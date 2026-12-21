@@ -36,6 +36,8 @@ internal sealed class PlayScreen : Screen
         _view.Visibility = Visibility.Hidden;
         _view.Mouse += (x, y, left, right) => _runner?.MoveMouse(x, y, left, right);
         _watch.Tick += (_, _) => Watch();
+        _count = retro.Pads.All.Count;
+        retro.Pads.Changed += OnPads;
         Loaded += (_, _) => Start();
     }
 
@@ -142,6 +144,17 @@ internal sealed class PlayScreen : Screen
         yield return new("Leave the game", () => _retro.Host.CloseScreen(), Then.Leave) { Icon = MenuIcons.Leave, Help = "You can carry on from here next time." };
     }
 
+    /// <summary>A third controller plugs the adapter in. One that ran out of battery stops the game.</summary>
+    private void OnPads()
+    {
+        var (before, now) = (_count, _retro.Pads.All.Count);
+        if (!_retro.Host.InFront) return;
+        _count = now;
+        if (now != before) Apply();
+        if (now < before) OpenMenu();
+    }
+    private int _count;
+
     private void Refresh() { if (_runner is { } r) r.Showing = Showing(); }
 
     /// <summary>Brings changed settings into the game that runs.</summary>
@@ -209,6 +222,7 @@ internal sealed class PlayScreen : Screen
         if (_closed) return;
         _closed = true;
         _watch.Stop();
+        _retro.Pads.Changed -= OnPads;
         if (_runner is { } r)
         {
             if (!r.Paused) Count();

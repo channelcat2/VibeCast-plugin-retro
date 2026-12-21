@@ -1,0 +1,210 @@
+using System.IO;
+using System.IO.Compression;
+using System.Text;
+using SDL;
+using Xunit;
+using static SDL.SDL3;
+
+namespace VibeCast.Retro.Tests;
+
+public sealed class PartsTests : IDisposable
+{
+    private readonly string _folder = Directory.CreateTempSubdirectory("retro parts ").FullName;
+    public void Dispose() => Directory.Delete(_folder, true);
+
+    [Theory]
+    [InlineData("Legend of Zelda, The - A Link to the Past (USA) (Rev 1)", "The Legend of Zelda: A Link to the Past", "USA, Rev 1")]
+    [InlineData("Super Mario World (USA)", "Super Mario World", "USA")]
+    [InlineData("Tetris Attack (USA) (En)", "Tetris Attack", "USA")]
+    [InlineData("My_Game (v2) [!]", "My Game", "v2")]
+    [InlineData("(Only) Brackets", "(Only) Brackets", "Only")]
+    public void Names(string file, string title, string tags) => Assert.Equal((title, tags), Game.Split(file));
+
+    [Fact]
+    public void KnownGamesHaveFacts()
+    {
+        Assert.True(Facts.All.Games.Count > 6000);
+        var crc = Facts.All.Games.First(g => g.Value.Name.StartsWith("Super Bomberman 2 (USA)")).Key;
+        var g = Game.Of("x.sfc", null, Convert.ToUInt32(crc, 16), 1);
+        Assert.Equal("Super Bomberman 2", g.Title);
+        Assert.True(g.Players >= 4);
+        Assert.Contains("Bomberman", g.About.Text);
+        Assert.Equal('S', g.Letter);
+        Assert.NotNull(g.Fact!.Box);
+        Assert.Equal(Device.Controller, Fit.Second(g, new(), 2));
+        Assert.Equal(Device.Multitap, Fit.Second(g, new(), 3));
+        Assert.Equal(Device.Mouse, Fit.Second(g, new() { Port2 = "mouse" }, 3));
+        // Every number in the list leads somewhere.
+        Assert.All(Facts.All.Games.Values, f =>
+        {
+            Assert.True(f.Text is null || f.Text < Facts.All.Texts.Length);
+            foreach (var n in new[] { f.Box, f.Scene, f.Opening, f.Logo }) Assert.True(n is null || n < Facts.All.Pictures.Length);
+        });
+    }
+
+    [Theory]
+    [InlineData("Mario Paint (Japan, USA)", Device.Mouse, Device.Controller)]
+    [InlineData("Super Scope 6 (USA)", Device.Controller, Device.SuperScope)]
+    [InlineData("Something Else", Device.Controller, Device.Controller)]
+    public void WhatFits(string name, object one, object two)
+    {
+        var g = Game.Of(name + ".sfc", null, 1, 1);
+        Assert.Equal(((Device)one, (Device)two), (Fit.First(g, new()), Fit.Second(g, new(), 5)));
+    }
+
+    [Fact]
+    public async Task FindsGames()
+    {
+        var games = Directory.CreateDirectory(Path.Combine(_folder, "games", "in ner")).Parent!.FullName;
+        byte[] a = new byte[0x8000], b = new byte[0x8000];
+        (a[5], b[5]) = (1, 2);
+        File.WriteAllBytes(Path.Combine(games, "B game (USA).sfc"), a);
+        File.WriteAllBytes(Path.Combine(games, "in ner", "Same with a header.smc"), [.. new byte[512], .. a]);
+        File.WriteAllText(Path.Combine(games, "notes.txt"), "no");
+        File.WriteAllText(Path.Combine(games, "broken.zip"), "no");
+        using (var z = ZipFile.Open(Path.Combine(games, "in ner", "packed.zip"), ZipArchiveMode.Create))
+        {
+            using (var s = z.CreateEntry("read me.txt").Open()) s.Write("x"u8);
+            using (var s = z.CreateEntry("The A game.sfc").Open()) s.Write(b);
+        }
+        using (var z = ZipFile.Open(Path.Combine(games, "other.zip"), ZipArchiveMode.Create)) z.CreateEntry("photo.jpg");
+        var library = new Library(_folder, _ => { });
+        await library.Look(games);
+        Assert.Equal(["The A game", "B game"], library.Games.Select(g => g.Title));
+        Assert.Null(library.Problem);
+        // A second one knows them without reading them, and a missing folder is told.
+        var again = new Library(_folder, _ => { });
+        await again.Look(games);
+        Assert.Equal(library.Games.Select(g => g.Id), again.Games.Select(g => g.Id));
+        await again.Look(Path.Combine(_folder, "gone"));
+        Assert.NotNull(again.Problem);
+
+        // Packed: unpacked to run, and a save beside it is taken over once.
+        var packed = library.Games[0];
+        File.WriteAllText(Path.ChangeExtension(packed.Path, ".srm"), "save");
+        var saves = new Saves(_folder, packed);
+        var (rom, folder) = saves.Prepare(packed, _folder);
+        Assert.Equal(b, File.ReadAllBytes(rom));
+        var mine = Path.Combine(folder, Path.GetFileNameWithoutExtension(rom) + ".srm");
+        Assert.Equal("save", File.ReadAllText(mine));
+        File.WriteAllText(mine, "newer");
+        saves.Prepare(packed, _folder);
+        Assert.Equal("newer", File.ReadAllText(mine));
+        // The file was renamed: the save goes along.
+        var renamed = packed with { Path = Path.Combine(games, "Other name.sfc"), Inside = null };
+        var (_, same) = saves.Prepare(renamed, _folder);
+        Assert.Equal("newer", File.ReadAllText(Path.Combine(same, "Other name.srm")));
+    }
+
+    [Fact]
+    public void KeepsPlaces()
+    {
+        var saves = new Saves(_folder, Game.Of("x.sfc", null, 7, 1));
+        Assert.Null(saves.Read("1"));
+        Assert.Throws<InvalidDataException>(() => saves.Write("1", [], null));
+        var state = Encoding.UTF8.GetBytes(new string('a', 5000));
+        saves.Write("1", state, null);
+        Assert.Equal(state, saves.Read("1"));
+        Assert.NotNull(saves.When("1"));
+        File.WriteAllText(Path.Combine(saves.Folder, "2.state"), "broken");
+        Assert.Null(saves.Read("2"));
+        saves.Delete("1");
+        Assert.Null(saves.When("1"));
+    }
+
+    [Fact]
+    public void Shapes()
+    {
+        var tv = Stage.Place(3840, 2160, 224, 4f / 3, "tv");
+        Assert.Equal((480f, 0f, 2880f, 2160f), tv);
+        var whole = Stage.Place(3840, 2160, 224, 4f / 3, "whole");
+        Assert.Equal(0, whole.H % 224);
+        Assert.Equal(2016, whole.H);
+        var square = Stage.Place(1080, 1920, 224, 4f / 3, "square");
+        Assert.Equal(1080, square.W);
+        Assert.InRange(square.H, 944, 946);
+    }
+
+    [Fact]
+    public void BindsButtons()
+    {
+        var pad = new Pads.Pretended(0);
+        var b = new Binding(pad, [Button.B, Button.A, Button.Up]);
+        Assert.False(b.Look([Pad.South])); // Still held from choosing the menu.
+        Assert.False(b.Look([]));
+        Assert.True(b.Look([Pad.East])); // What was A before. So A gets the button that B had.
+        Assert.Equal([Pad.East], b.Bound[Button.B]);
+        Assert.Equal([Pad.South], b.Bound[Button.A]);
+        Assert.False(b.Look([Pad.East]));
+        b.Skip();
+        Assert.False(b.Look([]));
+        Assert.True(b.Look([Pad.Up]));
+        Assert.Contains(Pad.StickUp, b.Bound[Button.Up]);
+        Assert.Null(b.Asked);
+        pad.Bound = b.Bound;
+        pad.Down1.Add(Pad.East);
+        Assert.Equal(1 << (int)Button.B, pad.Buttons);
+    }
+
+    [Fact]
+    public void RepeatsWhileHeld()
+    {
+        var pad = new Pads.Pretended(0);
+        var menu = new PadMenu();
+        pad.Down1.Add(Pad.South);
+        Assert.Empty(menu.Next([pad], 0, false)); // Held in the game, so it does nothing after it.
+        Assert.Empty(menu.Next([pad], 10, true));
+        pad.Down1.Clear();
+        menu.Next([pad], 20, true);
+        pad.Down1.Add(Pad.Down);
+        Assert.Equal([Nav.Down], menu.Next([pad], 1000, true));
+        Assert.Empty(menu.Next([pad], 1200, true));
+        Assert.Equal([Nav.Down], menu.Next([pad], 1400, true));
+        Assert.Equal([Nav.Down], menu.Next([pad], 1500, true));
+    }
+
+    /// <summary>A controller that SDL itself pretends goes the whole way a real one does.</summary>
+    [Fact]
+    public unsafe void ReadsControllers()
+    {
+        var settings = RetroSettings.Load(_folder, _ => { });
+        var front = true;
+        var pressed = new List<Nav>();
+        using var pads = new Pads(settings, () => front, a => { lock (pressed) a(); }, _ => { });
+        pads.Pressed += pressed.Add;
+        bool Until(Func<bool> so) { for (var i = 0; i < 400; i++) { if (so()) return true; Thread.Sleep(10); } return false; }
+        Assert.True(Until(() => SDL_WasInit(SDL_InitFlags.SDL_INIT_GAMEPAD) != 0));
+        var before = pads.Count;
+        SDL_VirtualJoystickDesc d = default;
+        (d.version, d.type, d.naxes, d.nbuttons) = ((uint)sizeof(SDL_VirtualJoystickDesc), (ushort)SDL_JoystickType.SDL_JOYSTICK_TYPE_GAMEPAD, 6, 15);
+        var id = SDL_AttachVirtualJoystick(&d);
+        Assert.True(id != 0, SDL_GetError());
+        try
+        {
+            Assert.True(Until(() => pads.All.Count == before + 1), "The controller was not found.");
+            var pad = pads.All[^1];
+            Assert.True(pad.Known);
+            var stick = SDL_GetJoystickFromID(id);
+            Assert.True(stick is not null);
+            void Hold(int b, bool on) => SDL_SetJoystickVirtualButton(stick, b, on);
+            int Held() { var h = 0; pads.Read(_ => h = pad.Buttons); return h; }
+            Hold(Pad.South, true);
+            Assert.True(Until(() => { lock (pressed) return pressed.Contains(Nav.Select); }), "The press did not arrive.");
+            Assert.Equal(1 << (int)Button.B, Held());
+            // In a game its buttons are not for moving through the pages.
+            pads.Taken = true;
+            Hold(Pad.South, false);
+            lock (pressed) pressed.Clear();
+            Hold(Pad.Up, true);
+            Hold(Pad.Start, true);
+            Assert.Equal(1 << (int)Button.Up | 1 << (int)Button.Start, Held());
+            Thread.Sleep(60);
+            Assert.Empty(pressed);
+            // Another program is in front, so it is let go.
+            front = false;
+            Assert.True(Until(() => pads.All.Count == 0));
+            Assert.True(pads.Count >= 1);
+        }
+        finally { SDL_DetachVirtualJoystick(id); }
+    }
+}
