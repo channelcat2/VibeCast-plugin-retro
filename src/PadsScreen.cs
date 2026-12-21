@@ -16,8 +16,8 @@ internal sealed class PadDrawing : Canvas
     {
         (Width, Height) = (760, 380);
         // Shoulders first, for they lie behind.
-        Put(Button.L, new Rectangle { Width = 190, Height = 60, RadiusX = 28, RadiusY = 28 }, 85, 22, Pieces.Solid(Color.FromRgb(0x7C, 0x7D, 0x8C)), "L", 0, -8, Colors.White);
-        Put(Button.R, new Rectangle { Width = 190, Height = 60, RadiusX = 28, RadiusY = 28 }, 485, 22, Pieces.Solid(Color.FromRgb(0x7C, 0x7D, 0x8C)), "R", 0, -8, Colors.White);
+        Put(Button.L, new Rectangle { Width = 190, Height = 60, RadiusX = 28, RadiusY = 28 }, 85, 12, Pieces.Solid(Color.FromRgb(0x7C, 0x7D, 0x8C)), "L", 0, -17, Colors.White);
+        Put(Button.R, new Rectangle { Width = 190, Height = 60, RadiusX = 28, RadiusY = 28 }, 485, 12, Pieces.Solid(Color.FromRgb(0x7C, 0x7D, 0x8C)), "R", 0, -17, Colors.White);
         Add(new Path { Data = Geometry.Parse("M180 45H580A155 155 0 1 1 488 325H272A155 155 0 1 1 180 45Z"), Fill = Body }, 0, 0);
         Add(new Ellipse { Width = 220, Height = 220, Fill = Well, Opacity = 0.35 }, 470, 90);
         Add(new Rectangle { Width = 62, Height = 62, Fill = Dark }, 149, 169);
@@ -48,7 +48,7 @@ internal sealed class PadDrawing : Canvas
         _buttons[b] = (s, calm);
         Add(s, x, y);
         if (letter is null) return;
-        var t = Pieces.OneLine(letter, 28, Pieces.Solid(ink ?? Colors.White), true);
+        var t = Pieces.OneLine(letter, b is Button.L or Button.R ? 22 : 28, Pieces.Solid(ink ?? Colors.White), true);
         t.IsHitTestVisible = false;
         t.Measure(new Size(200, 200));
         Add(t, x + (s.Width - t.DesiredSize.Width) / 2 + dx, y + (s.Height - t.DesiredSize.Height) / 2 - 2 + dy);
@@ -78,6 +78,7 @@ internal sealed class PadsScreen : Screen
     private readonly PadDrawing _drawing = new();
     private readonly TextBlock _title = Ui.Label("", 36, bold: true), _hint = Ui.Label("", 23, Ui.Dim, maxWidth: 760), _count = Ui.Label("", 27, Ui.Dim);
     private readonly TextBlock _keys = Ui.Label("", 20, Ui.Dim, maxWidth: 760);
+    private readonly WrapPanel _legend = new() { Width = 760, Margin = new Thickness(0, 20, 0, 0) };
     private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromMilliseconds(25) };
     private Binding? _binding;
     private long _since;
@@ -91,7 +92,7 @@ internal sealed class PadsScreen : Screen
         left.Margin = new Thickness(90, 80, 0, 0);
         left.HorizontalAlignment = HorizontalAlignment.Left;
         Children.Add(left);
-        var right = Ui.Stack(new Viewbox { Child = _drawing, Height = 380, HorizontalAlignment = HorizontalAlignment.Left }, _title.Margin(0, 34, 0, 0), _hint.Margin(0, 10, 0, 0), _keys.Margin(0, 20, 0, 0));
+        var right = Ui.Stack(new Viewbox { Child = _drawing, Height = 380, HorizontalAlignment = HorizontalAlignment.Left }, _title.Margin(0, 34, 0, 0), _hint.Margin(0, 10, 0, 0), _keys.Margin(0, 20, 0, 0), _legend);
         (right.VerticalAlignment, right.HorizontalAlignment, right.Margin) = (VerticalAlignment.Center, HorizontalAlignment.Right, new Thickness(0, 0, 100, 0));
         right.Width = 760;
         Children.Add(right);
@@ -130,6 +131,7 @@ internal sealed class PadsScreen : Screen
     private void About()
     {
         if (_binding is not null) return;
+        _legend.Children.Clear();
         if (Chosen is not { } p)
         {
             (_title.Text, _hint.Text, _keys.Text) = ("Any controller will do", "Plug it in with a cable, or pair it in the Bluetooth settings of Windows. Those of Xbox, PlayStation, Switch and most others are known.",
@@ -138,7 +140,15 @@ internal sealed class PadsScreen : Screen
         }
         _title.Text = p.Name;
         _hint.Text = !p.Known && p.Bound.Count == 0 ? "This one is not known yet. Press OK and bind its buttons." : $"Press its buttons to try them. OK opens what can be changed.{(p.Battery is < 20 and var c ? $" Its battery is at {c} %." : "")}";
-        _keys.Text = string.Join("   ", Order.Take(8).Select(o => $"{o.Button}: {p.Say(o.Button)}"));
+        _keys.Text = "";
+        foreach (var o in Order.Take(8))
+        {
+            var what = Pieces.OneLine(p.Say(o.Button), 20, Ui.Dim);
+            what.Margin = new Thickness(14, 0, 0, 0);
+            var name = Pieces.OneLine(o.Button.ToString(), 20, bold: true);
+            name.Width = 64;
+            _legend.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Width = 380, Margin = new Thickness(0, 0, 0, 8), Children = { name, what } });
+        }
     }
 
     private void Menu(Pad p) => _retro.Host.ShowMenu(() =>
@@ -161,6 +171,7 @@ internal sealed class PadsScreen : Screen
 
     private void Ask()
     {
+        _legend.Children.Clear();
         if (_binding is not { Asked: { } b } now) return;
         _title.Text = $"Press the button for {Order.First(o => o.Button == b).Name}";
         _hint.Text = now.Left > 1 ? $"{now.Left} to go. Without a press for 8 seconds, it stays as it is." : "Without a press for 8 seconds, it stays as it is.";
