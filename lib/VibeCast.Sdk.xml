@@ -31,9 +31,6 @@
         <member name="M:VibeCast.VideoFilter.Create(System.IntPtr)">
             <param name="device">An ID3D11Device of feature level 11.0 or higher. The filter adds its own reference if it keeps it.</param>
         </member>
-        <member name="P:VibeCast.VideoFilter.WebShader">
-            <summary>The same look for videos on websites, as a fragment shader of WebGL 2 for services without copy protection. See docs/plugins.md. Null when it has none.</summary>
-        </member>
         <member name="M:VibeCast.VideoFilter.Values(VibeCast.FilterChoice)">
             <summary>The value of every setting: the filter's own, then the preset's, then what the person changed.</summary>
         </member>
