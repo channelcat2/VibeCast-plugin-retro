@@ -29,6 +29,7 @@ internal sealed unsafe class Runner : IDisposable
     private Audio? _audio;
     private int _ignored; // 1 when the game goes on. The buttons held then only count once they were let go.
     private readonly int[] _held = new int[5];
+    private Device _port1, _port2;
     private long _pictures, _late, _worked;
     private string _way = "";
 
@@ -48,7 +49,7 @@ internal sealed unsafe class Runner : IDisposable
 
     public Runner(Session session, nint window, Pads pads, Showing showing, Action<string> log)
     {
-        (_session, _window, _pads, _showing, _log) = (session, window, pads, showing, log);
+        (_session, _window, _pads, _showing, _log, _port1, _port2) = (session, window, pads, showing, log, session.Port1, session.Port2);
         _thread = new Thread(Run) { IsBackground = true, Name = "Game", Priority = ThreadPriority.AboveNormal };
         _thread.SetApartmentState(ApartmentState.MTA);
         _thread.Start();
@@ -89,6 +90,16 @@ internal sealed unsafe class Runner : IDisposable
     {
         if (!c.Restore(state)) return false;
         if (_paused) { c.OnSound = null; c.Run(); c.OnSound = Hear; _redraw = true; }
+        return true;
+    });
+
+    /// <summary>Other settings and other things plugged in, while it runs.</summary>
+    public Task<bool> Change(IReadOnlyDictionary<string, string> options, Device one, Device two, int volume) => Do(c =>
+    {
+        c.Options(options);
+        if (one != _port1) c.Plug(0, _port1 = one);
+        if (two != _port2) c.Plug(1, _port2 = two);
+        _audio?.Volume(volume);
         return true;
     });
 
@@ -267,8 +278,8 @@ internal sealed unsafe class Runner : IDisposable
         }
         core.FastForward = fast;
 
-        var mouse = _session.Port1 == Device.Mouse || _session.Port2 == Device.Mouse;
-        if (!mouse && _session.Port2 != Device.SuperScope) return;
+        var mouse = _port1 == Device.Mouse || _port2 == Device.Mouse;
+        if (!mouse && _port2 != Device.SuperScope) return;
         (int X, int Y, bool Left, bool Right) m;
         lock (_wake) { m = _mouse; _mouse = (0, 0, m.Left, m.Right); }
         var one = core.Held[0];

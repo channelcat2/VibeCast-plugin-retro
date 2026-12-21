@@ -1,0 +1,268 @@
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+namespace VibeCast.Retro;
+
+/// <summary>A game that runs, over the whole page. The menu lies over it, with the picture of the game standing still behind it.</summary>
+internal sealed class PlayScreen : Screen
+{
+    private readonly Retro _retro;
+    private readonly Game _game;
+    private readonly Saves _saves;
+    private readonly GameView _view = new();
+    private readonly TextBlock _note = Ui.Label("", 26, Ui.Dim);
+    private readonly DispatcherTimer _watch = new() { Interval = TimeSpan.FromMilliseconds(400) };
+    private string? _slot;
+    private Runner? _runner;
+    private bool _closed, _starting, _hdr, _front = true, _over;
+    private int _keys, _pulses;
+    private DateTime _since = DateTime.UtcNow;
+
+    /// <param name="slot">The saved place to go to, or null for the beginning.</param>
+    public PlayScreen(Retro retro, Game game, string? slot)
+    {
+        (_retro, _game, _slot, _saves) = (retro, game, slot, new Saves(retro.Host.Data, game));
+        Background = Brushes.Black;
+        _note.HorizontalAlignment = HorizontalAlignment.Center;
+        _note.VerticalAlignment = VerticalAlignment.Center;
+        Children.Add(_note);
+        Children.Add(_view);
+        _view.Visibility = Visibility.Hidden;
+        _view.Mouse += (x, y, left, right) => _runner?.MoveMouse(x, y, left, right);
+        _watch.Tick += (_, _) => Watch();
+        Loaded += (_, _) => Start();
+    }
+
+    public override bool Busy => !_closed;
+
+    private Showing Showing()
+    {
+        var choice = GameMenu.FilterOf(_retro, _game);
+        var all = _retro.Host.Filters;
+        // Without a filter the points are still drawn cleanly, which stretching alone does not.
+        var filter = all.FirstOrDefault(f => f.Id == choice.Filter) ?? all.First(f => f.Id == "sharp");
+        return new(filter, filter.Values(filter.Id == choice.Filter ? choice : new()), _retro.Settings.Of(_game).Settings.Shape ?? "tv", _retro.Settings.White);
+    }
+
+    private async void Start()
+    {
+        if (_starting || _closed) return;
+        _starting = true;
+        try
+        {
+            Sounds.Stop();
+            _retro.Pads.Taken = true;
+            var settings = _retro.Settings.Of(_game).Settings;
+            if (_retro.Settings.Hdr && _retro.Host.Hdr is { Supported: true, On: false }) { _hdr = true; await _retro.Host.UseHdr(true); }
+            var (rom, saves) = await Task.Run(() => _saves.Prepare(_game, _retro.Host.Data));
+            var state = _slot is null ? null : await Task.Run(() => _saves.Read(_slot));
+            if (_closed) return;
+            _view.Visibility = Visibility.Visible;
+            UpdateLayout();
+            var library = Path.Combine(_retro.Host.Folder, "bsnes_libretro.dll");
+            var session = new Session(library, rom, saves, _retro.Host.Data, Fit.Options(_game, settings), Fit.First(_game, settings), Fit.Second(_game, settings, _retro.Pads.All.Count), _retro.Host.Hdr.On, settings.Volume ?? 100);
+            var runner = _runner = new Runner(session, _view.Handle, _retro.Pads, Showing(), _retro.Host.Log);
+            runner.Failed += why => _retro.Host.Later(() => Fail(why));
+            runner.MenuAsked += () => _retro.Host.Later(OpenMenu);
+            runner.Minute += (s, picture) => Task.Run(() => Keep("auto", s, picture));
+            if (state is not null) _ = runner.Restore(state).ContinueWith(t => { if (!t.Result) _retro.Host.Log("a saved place could not be read"); }, TaskContinuationOptions.OnlyOnRanToCompletion);
+            _view.TakeMouse(UsesMouse(session.Port1, session.Port2));
+            _since = DateTime.UtcNow;
+            _watch.Start();
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            _retro.Host.Log($"{_game.File} did not start: {e.Message}");
+            Fail("The file of this game can't be read. Check that its drive is connected.");
+        }
+    }
+
+    private static bool UsesMouse(Device one, Device two) => one == Device.Mouse || two is Device.Mouse or Device.SuperScope;
+
+    private void Fail(string why)
+    {
+        if (_closed) return;
+        _retro.Pads.Taken = false;
+        _over = true;
+        _view.Visibility = Visibility.Collapsed;
+        _note.Text = why + "\n\nPress Back.";
+        _note.TextAlignment = TextAlignment.Center;
+    }
+
+    private void Keep(string slot, byte[] state, BitmapSource? picture)
+    {
+        try { _saves.Write(slot, state, picture); }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { _retro.Host.Log($"a place could not be saved: {e.Message}"); }
+    }
+
+    // ---- The menu ----
+
+    private bool OnTop => !_closed && IsVisible;
+
+    private void Pause(bool on)
+    {
+        if (_runner is not { } r || r.Paused == on) return;
+        if (on) Count();
+        else _since = DateTime.UtcNow;
+        (r.Keys, _keys) = (0, 0);
+        _retro.Pads.Taken = !on;
+        r.Paused = on;
+    }
+
+    /// <summary>Adds the time since it went on to what was played.</summary>
+    private void Count()
+    {
+        var record = _retro.Settings.Of(_game);
+        record.Seconds += (long)Math.Max(0, (DateTime.UtcNow - _since).TotalSeconds);
+        record.Played = _since = DateTime.UtcNow;
+        _retro.Settings.Save();
+    }
+
+    private void OpenMenu()
+    {
+        if (!OnTop || _over || _runner is null || _retro.Host.MenuOpen) return;
+        Pause(true);
+        _retro.Host.ShowMenu(Items, "Paused", LibraryScreen.CardOf(_retro, _game), () => { if (OnTop) Pause(false); });
+    }
+
+    private IEnumerable<MenuItem> Items()
+    {
+        yield return new("Go on", () => { }) { Icon = MenuIcons.Play };
+        yield return new("Save or go to a place", () => _retro.Host.Open(new PlacesScreen(_retro, _game, _saves, SaveTo, GoTo)), Then.Leave) { Icon = MenuIcons.Save, Help = $"{Saves.Slots} places for this game. Where you leave it is always kept by itself." };
+        yield return GameMenu.Filter(_retro, _game, Refresh);
+        yield return new("Settings of this game", () => { }) { Icon = MenuIcons.Settings, Sub = () => GameMenu.Settings(_retro, _game, Apply) };
+        yield return new("Controllers", () => { }) { Icon = MenuIcons.Pad, Value = () => _retro.Pads.All.Count.ToString(), Sub = () => GameMenu.Controllers(_retro) };
+        yield return new("Start again", () => { }) { Icon = MenuIcons.Restart, Sub = () => [new("Yes, press Reset", () => _ = _runner?.Do(c => { c.Reset(); return true; })) { Icon = MenuIcons.Restart, Help = "Like the Reset button of the console. What the game itself has saved stays." }] };
+        yield return new("Leave the game", () => _retro.Host.CloseScreen(), Then.Leave) { Icon = MenuIcons.Leave, Help = "You can carry on from here next time." };
+    }
+
+    private void Refresh() { if (_runner is { } r) r.Showing = Showing(); }
+
+    /// <summary>Brings changed settings into the game that runs.</summary>
+    private void Apply()
+    {
+        if (_runner is not { } r) return;
+        var s = _retro.Settings.Of(_game).Settings;
+        var (options, one, two) = (Fit.Options(_game, s), Fit.First(_game, s), Fit.Second(_game, s, _retro.Pads.All.Count));
+        _view.TakeMouse(UsesMouse(one, two));
+        _ = r.Change(options, one, two, s.Volume ?? 100);
+        Refresh();
+    }
+
+    private async void SaveTo(string slot)
+    {
+        if (_runner is not { } r) return;
+        var (state, picture) = await r.Save();
+        if (state is not null) await Task.Run(() => Keep(slot, state, picture));
+        _return = true;
+        _retro.Host.CloseScreen();
+    }
+
+    private async void GoTo(string slot)
+    {
+        if (_runner is { } r && await Task.Run(() => _saves.Read(slot)) is { } state && !await r.Restore(state)) _retro.Host.Log($"place {slot} could not be read");
+        _return = true;
+        _retro.Host.CloseScreen();
+    }
+    private bool _return; // Straight back into the game, without the menu.
+
+    /// <summary>A page over the game was closed.</summary>
+    public override void OnShown()
+    {
+        if (_runner is null) return;
+        if (_return) { _return = false; Pause(false); }
+        else _retro.Host.Later(OpenMenu);
+    }
+
+    // ---- In front or not ----
+
+    private void Watch()
+    {
+        // In a check VibeCast is never in front.
+        var front = _retro.Host.InFront;
+        if (_front && !front && _wasFront) { if (OnTop && _runner is { Paused: false }) { Pause(true); Autosave(); } }
+        else if (!_front && front && OnTop && _runner is { Paused: true } && !_retro.Host.MenuOpen) OpenMenu();
+        _wasFront |= front;
+        _front = front;
+        // A controller doesn't tell Windows that somebody is there, so the screen would go dark.
+        if (_runner is { Paused: false }) SetThreadExecutionState(3);
+    }
+    private bool _wasFront;
+
+    private async void Autosave()
+    {
+        if (_runner is not { } r) return;
+        var (state, picture) = await r.Save();
+        if (state is not null) await Task.Run(() => Keep("auto", state, picture));
+    }
+
+    public override void OnLeaving() { if (OnTop) { Pause(true); Autosave(); } }
+
+    public override void Close()
+    {
+        if (_closed) return;
+        _closed = true;
+        _watch.Stop();
+        if (_runner is { } r)
+        {
+            if (!r.Paused) Count();
+            try
+            {
+                if (r.Save() is var last && last.Wait(2000) && last.Result.State is { Length: > 0 } state) Keep("auto", state, last.Result.Picture);
+            }
+            catch (AggregateException e) { _retro.Host.Log($"the place could not be kept: {e.InnerException?.Message}"); }
+            r.Dispose();
+            _retro.Host.Log($"{_game.Title}: {r.Describe()}");
+        }
+        _retro.Pads.Taken = false;
+        _view.TakeMouse(false);
+        _view.Dispose();
+        if (_hdr) _ = _retro.Host.UseHdr(false);
+    }
+
+    // ---- Keyboard and remote ----
+
+    private static readonly Dictionary<Key, Button> Keyboard = new()
+    {
+        [Key.Up] = Button.Up, [Key.Down] = Button.Down, [Key.Left] = Button.Left, [Key.Right] = Button.Right, [Key.X] = Button.A, [Key.Z] = Button.B, [Key.Y] = Button.B, [Key.S] = Button.X, [Key.A] = Button.Y,
+        [Key.Q] = Button.L, [Key.W] = Button.R, [Key.Enter] = Button.Start, [Key.RightShift] = Button.Select, [Key.Space] = Button.Select,
+    };
+
+    public override bool OnKey(Key key, bool down, bool repeat)
+    {
+        if (_over || _runner is not { Paused: false } r || !Keyboard.TryGetValue(key, out var b)) return false;
+        _keys = down ? _keys | 1 << (int)b : _keys & ~(1 << (int)b);
+        r.Keys = _keys;
+        return true;
+    }
+
+    public override bool OnEscape() { if (_over) return false; OpenMenu(); return _runner is not null; }
+
+    /// <summary>A remote can only tell that a button was pressed, so the game sees a short press.</summary>
+    public override bool OnNav(Nav key)
+    {
+        if (_over) return key != Nav.Back && key != Nav.Menu;
+        if (_runner is null) return key != Nav.Back;
+        if (key is Nav.Back or Nav.Menu or Nav.Pause or Nav.Stop) { OpenMenu(); return true; }
+        Button? b = key switch { Nav.Up => Button.Up, Nav.Down => Button.Down, Nav.Left => Button.Left, Nav.Right => Button.Right, Nav.Select => Button.A, Nav.PlayPause or Nav.Play => Button.Start, Nav.PageUp => Button.L, Nav.PageDown => Button.R, _ => null };
+        if (b is { } press) Pulse(press);
+        return true;
+    }
+
+    private async void Pulse(Button b)
+    {
+        if (_runner is not { Paused: false } r) return;
+        var turn = ++_pulses;
+        r.Keys = _keys | 1 << (int)b;
+        await Task.Delay(110);
+        if (turn == _pulses) r.Keys = _keys;
+    }
+
+    [DllImport("kernel32")] private static extern uint SetThreadExecutionState(uint flags);
+}

@@ -20,11 +20,17 @@ internal sealed record Fact
     [JsonPropertyName("s")] public string? Series { get; init; }
     [JsonPropertyName("h")] public string? Chip { get; init; }
     [JsonPropertyName("t")] public int? Text { get; init; }
+    [JsonPropertyName("b")] public int? Box { get; init; }
+    [JsonPropertyName("c")] public int? Scene { get; init; }
+    [JsonPropertyName("i")] public int? Opening { get; init; }
+    [JsonPropertyName("l")] public int? Logo { get; init; }
 }
 
 internal sealed class Facts
 {
     [JsonPropertyName("texts")] public string[][] Texts { get; init; } = [];
+    /// <summary>The names of the pictures there are, in the collection of libretro.</summary>
+    [JsonPropertyName("pictures")] public string[] Pictures { get; init; } = [];
     [JsonPropertyName("games")] public Dictionary<string, Fact> Games { get; init; } = [];
 
     private static readonly Lazy<Facts> Read = new(() =>
@@ -52,9 +58,6 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
     /// <summary>For the order in lists.</summary>
     public string Sort { get; init; } = "";
     public char Letter => Sort.Length > 0 && char.IsAsciiLetter(Sort[0]) ? char.ToUpperInvariant(Sort[0]) : '#';
-
-    /// <summary>The name it has in the list everybody uses, which its pictures go by.</summary>
-    public string PictureName => Fact?.Name is { Length: > 0 } n ? n : File;
 
     public static Game Of(string path, string? inside, uint crc, long size)
     {

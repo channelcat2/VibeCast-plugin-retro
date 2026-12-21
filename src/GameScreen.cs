@@ -1,0 +1,123 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
+
+namespace VibeCast.Retro;
+
+/// <summary>Everything about one game, and the ways into it.</summary>
+internal sealed class GameScreen : Screen
+{
+    private readonly Retro _retro;
+    private readonly Game _game;
+    private readonly Saves _saves;
+    private readonly Backdrop _back = new();
+    private readonly ChipRow _chips = new() { Active = true, Margin = new Thickness(0, 34, 0, 0) };
+    private readonly TextBlock _note = Ui.Label("", 21, Ui.Dim);
+    private readonly Border _pads = new() { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 26, 0, 0) };
+    private readonly Border _box = new() { Width = 620, Height = 450, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, CornerRadius = new CornerRadius(20) };
+
+    public GameScreen(Retro retro, Game game)
+    {
+        (_retro, _game, _saves) = (retro, game, new Saves(retro.Host.Data, game));
+        Background = Ui.Background;
+        Children.Add(_back);
+        var wide = retro.Wide;
+        var name = new Border { HorizontalAlignment = HorizontalAlignment.Left, Child = Ui.Label(game.Title, game.Title.Length > 34 ? 50 : 66, bold: true) };
+        var about = Ui.Label(game.About.Text, 25, Pieces.Solid(Color.FromRgb(0xD6, 0xDA, 0xE1)));
+        about.LineHeight = 37;
+        var words = Ui.Stack(name, Pieces.FactsOf(game, 21).Margin(0, 20, 0, 14), about);
+        if (game.About.Article is { } article) words.Children.Add(Ui.Label($"From the article “{article}” on Wikipedia, CC BY-SA 4.0", 16, Ui.Dim).Margin(0, 10, 0, 0));
+        words.Children.Add(_chips);
+        words.Children.Add(_note.Margin(0, 26, 0, 0));
+        words.Children.Add(_pads);
+        words.VerticalAlignment = VerticalAlignment.Center;
+        var columns = new Grid { Margin = new Thickness(90, 40, 90, 40), ColumnDefinitions = { new() { Width = new GridLength(Math.Min(700, wide * 0.4)) }, new() } };
+        SetColumn(words, 1);
+        columns.Children.Add(new Viewbox { Child = _box, StretchDirection = StretchDirection.DownOnly, Margin = new Thickness(0, 0, 60, 0) });
+        columns.Children.Add(words);
+        Children.Add(columns);
+
+        // The box comes in with a small turn, and the words follow line by line.
+        var (size, move) = (new ScaleTransform(0.8, 0.8), new TranslateTransform());
+        _box.RenderTransform = new TransformGroup { Children = { size, move } };
+        _box.RenderTransformOrigin = new Point(0.5, 0.5);
+        _box.Background = new VisualBrush(Pieces.PlainBox(game, 620, 450)) { Stretch = Stretch.Fill };
+        _box.Effect = new DropShadowEffect { BlurRadius = 50, ShadowDepth = 18, Opacity = 0.55, Direction = 270 };
+        var ease = new BackEase { Amplitude = 0.3, EasingMode = EasingMode.EaseOut };
+        Ui.Move(size, ScaleTransform.ScaleXProperty, 1, 520, from: 0.72, ease: ease);
+        Ui.Move(size, ScaleTransform.ScaleYProperty, 1, 520, from: 0.72, ease: ease);
+        Ui.Move(move, TranslateTransform.YProperty, 0, 520, from: 90);
+        for (var i = 0; i < words.Children.Count; i++)
+        {
+            var up = new TranslateTransform();
+            words.Children[i].RenderTransform = up;
+            Ui.Move(up, TranslateTransform.YProperty, 0, 460, 60 + i * 55, 44);
+            Ui.Animate(words.Children[i], OpacityProperty, 1, 360, 0, 60 + i * 55);
+        }
+        _chips.Clicked += () => _chips.Active = true;
+        _retro.Pads.Changed += Paint;
+        Paint();
+        Load(name);
+    }
+
+    private async void Load(Border name)
+    {
+        var (scene, cover, logo) = (_retro.Art.Scene(_game), _retro.Art.Cover(_game, 1000), _retro.Art.Logo(_game));
+        _back.Show(scene);
+        if (await cover is { } c)
+        {
+            // In its own shape, as large as the place allows.
+            var shape = c.Width / c.Height;
+            _box.Width = Math.Min(620, 640 * shape);
+            _box.Height = _box.Width / shape;
+            var b = new ImageBrush(c) { Stretch = Stretch.Fill };
+            RenderOptions.SetBitmapScalingMode(b, BitmapScalingMode.HighQuality);
+            _box.Background = b;
+        }
+        if (await logo is not { } l) return;
+        var picture = new Image { Source = l, MaxHeight = 190, MaxWidth = 700, HorizontalAlignment = HorizontalAlignment.Left, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly };
+        RenderOptions.SetBitmapScalingMode(picture, BitmapScalingMode.HighQuality);
+        // Many logos have black letters, which need light behind them here.
+        picture.Effect = new DropShadowEffect { Color = Colors.White, BlurRadius = 26, ShadowDepth = 0, Opacity = 0.75 };
+        name.Child = picture;
+        Ui.Animate(picture, OpacityProperty, 1, 300, 0);
+    }
+
+    public override void OnShown() => Paint();
+    public override void Close() => _retro.Pads.Changed -= Paint;
+
+    private void Paint()
+    {
+        var at = _chips.Index;
+        var record = _retro.Settings.Games.GetValueOrDefault(_game.Id);
+        _chips.Clear();
+        var left = _saves.When("auto");
+        if (left is not null) _chips.Add("Carry on", () => Play("auto"), 26);
+        _chips.Add(left is null ? "Play" : "From the beginning", () => Play(null), 26);
+        if (GameMenu.Places(_saves).Any()) _chips.Add("Saved places", () => _retro.Host.Open(new PlacesScreen(_retro, _game, _saves, null, Play)), 26);
+        _chips.Add("Filter", () => _retro.Host.ShowMenu(() => GameMenu.Filter(_retro, _game, null).Sub!(), "Filter", LibraryScreen.CardOf(_retro, _game)), 26);
+        _chips.Add("Settings", () => _retro.Host.ShowMenu(() => GameMenu.Settings(_retro, _game, null), "Settings of this game", LibraryScreen.CardOf(_retro, _game)), 26);
+        _chips.Add(record?.Favourite == true ? "★" : "☆", () => { var r = _retro.Settings.Of(_game); r.Favourite = !r.Favourite; _retro.Settings.Save(); Paint(); }, 26);
+        _chips.Focus(at);
+        var said = new List<string>();
+        if (record?.Played is { } played) said.Add($"Last played {Pieces.Ago(played.ToLocalTime())}" + (Pieces.Played(record.Seconds) is { Length: > 0 } t ? $", {t} in all" : ""));
+        said.Add($"Filter: {FilterMenu.Describe(_retro.Host.Filters, GameMenu.FilterOf(_retro, _game)).Replace("Off", "plain")}");
+        said.Add("While you play, hold Select and Start for the menu, or press Esc.");
+        _note.Text = string.Join("\n", said);
+        _note.LineHeight = 31;
+        _pads.Child = Pieces.PadsLine(_retro.Pads, 34);
+    }
+
+    private void Play(string? slot) => _retro.Host.Open(new PlayScreen(_retro, _game, slot));
+
+    public override bool OnNav(Nav key)
+    {
+        if (_chips.OnNav(key)) return true;
+        if (key is Nav.Play or Nav.PlayPause) { Play(_saves.When("auto") is null ? null : "auto"); return true; }
+        if (key == Nav.Menu) { _retro.Host.ShowMenu(() => GameMenu.For(_retro, _game, Paint), _game.Title, LibraryScreen.CardOf(_retro, _game)); return true; }
+        return key is Nav.Up or Nav.Down or Nav.Left or Nav.Right;
+    }
+}

@@ -59,6 +59,8 @@ internal sealed unsafe class Core
     /// <summary>Starts a game. Null when the file is not a game that works. Waits for another one that is still ending.</summary>
     public static Core? Load(string library, string rom, string saves, string system, IReadOnlyDictionary<string, string> options, Device one, Device two)
     {
+        // The emulator says yes to anything. The smallest cartridges had 32 KB.
+        if (new FileInfo(rom) is not { Exists: true, Length: >= 0x8000 }) return null;
         One.Enter();
         var core = new Core(saves, system, options);
         var started = false;

@@ -135,7 +135,35 @@ for g in games.values():
         found.add(t)
         if end not in places: places[end] = len(texts); texts.append([end, shorten(extract)])
         g['t'] = places[end]
-out = dict(source='libretro-database and Wikipedia, CC BY-SA 4.0', texts=texts, games=games)
+
+# ---- Pictures ----
+# Which ones the collection of libretro has. A version without its own gets those of another version, best of the same country.
+THUMBS = 'https://api.github.com/repos/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/git/trees/'
+def tree(sha):
+    file = f'{cache}/tree_{sha}' if cache else None
+    if file and os.path.exists(file): return json.load(open(file, encoding='utf8'))
+    with urllib.request.urlopen(urllib.request.Request(THUMBS + sha, headers={'User-Agent': 'retro-games-facts'}), timeout=60) as r: answer = json.load(r)['tree']
+    if file: json.dump(answer, open(file, 'w', encoding='utf8'))
+    return answer
+folders = {t['path']: t['sha'] for t in tree('master')}
+pictures, index = [], {}
+for key, folder in (('b', 'Named_Boxarts'), ('c', 'Named_Snaps'), ('i', 'Named_Titles'), ('l', 'Named_Logos')):
+    files = {t['path'][:-4] for t in tree(folders[folder]) if t['path'].endswith('.png') and t['mode'] == '100644' and t.get('size', 0) > 300}
+    by = {}
+    for f in sorted(files): by.setdefault(plain(turned(title(f))), []).append(f)
+    count = 0
+    for g in games.values():
+        own = re.sub(r'[&*/:`<>?\\|"]', '_', g['n'])
+        best = own if own in files else None
+        if best is None and (others := by.get(plain(turned(title(g['n']))))):
+            land = next((c for c in ('USA', 'Europe', 'Japan') if c in g['n']), 'USA')
+            best = min(others, key=lambda f: (land not in f, 'USA' not in f, len(f)))
+        if best is None: continue
+        count += 1
+        if best not in index: index[best] = len(pictures); pictures.append(best)
+        g[key] = index[best]
+    print(folder, len(files), 'files, for', count, 'of', len(games))
+out = dict(pictures=pictures, source='libretro-database and Wikipedia, CC BY-SA 4.0', texts=texts, games=games)
 raw = json.dumps(out, ensure_ascii=False, separators=(',', ':')).encode()
 here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.makedirs(f'{here}/src/data', exist_ok=True)

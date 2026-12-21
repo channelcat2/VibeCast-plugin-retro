@@ -1,0 +1,52 @@
+namespace VibeCast.Retro;
+
+/// <summary>Super Nintendo games as an app of VibeCast.</summary>
+public sealed class RetroPlugin : IPlugin
+{
+    private Retro? _retro;
+
+    public void Start(IPluginHost host)
+    {
+        var settings = RetroSettings.Load(host.Data, host.Log);
+        var pads = new Pads(settings, () => host.InFront, host.Later, host.Log);
+        pads.Pressed += host.Press;
+        var retro = _retro = new Retro(host, settings, new Library(host.Data, host.Log), pads);
+        host.AddApp(new PluginApp("retro", new Look("Retro games", "Super Nintendo", Look.Rgb(0x2B1B5A), Look.Rgb(0x7E62C9), Look.Rgb(0xB9A7EE),
+            [("M7.5 6H16.5A6.5 6.5 0 1 1 13.2 16.8H10.8A6.5 6.5 0 1 1 7.5 6ZM6.6 9V11.1H4.5V12.9H6.6V15H8.4V12.9H10.5V11.1H8.4V9ZM17 8.6A1.2 1.2 0 1 0 17 11A1.2 1.2 0 1 0 17 8.6M17 13A1.2 1.2 0 1 0 17 15.4A1.2 1.2 0 1 0 17 13M14.8 10.8A1.2 1.2 0 1 0 14.8 13.2A1.2 1.2 0 1 0 14.8 10.8M19.2 10.8A1.2 1.2 0 1 0 19.2 13.2A1.2 1.2 0 1 0 19.2 10.8", 1)]),
+            () => new LibraryScreen(retro)));
+        host.AddSettings(() => Options(retro));
+    }
+
+    public void Stop()
+    {
+        _retro?.Pads.Dispose();
+        _retro = null;
+    }
+
+    private static IEnumerable<Option> Options(Retro r)
+    {
+        var s = r.Settings;
+        yield return new("Games", MenuIcons.Folder, "Folder with your games", () => s.Folder is null ? "Files that end in .sfc or .smc, also in .zip files and in folders inside it." : $"{s.Folder}. Files that end in .sfc or .smc, also in .zip files and in folders inside it.")
+            { Value = () => s.Folder is null ? "Choose" : System.IO.Path.GetFileName(s.Folder.TrimEnd('\\')) is { Length: > 0 } n ? n : s.Folder, Do = () => r.Host.Open(new FolderScreen(r)) };
+        yield return new("Games", MenuIcons.Film, "Boxes and pictures from the internet", () => "Gets the box and two pictures of each known game from the collection of libretro on GitHub. A picture beside a game, with the same name, comes first. Off, nothing is fetched.")
+            { On = () => s.Covers, Do = () => { s.Covers = !s.Covers; s.Save(); } };
+        yield return new("Controllers", MenuIcons.Pad, "Controllers", () => "Who plays with which, what their buttons do, and a place to try them.") { Value = () => Pieces.Count(r.Pads).Split('.')[0], Do = () => r.Host.Open(new PadsScreen(r)) };
+        yield return new("Controllers", MenuIcons.Remote, "Controllers move through VibeCast", () => "All of VibeCast can be used with a controller, not only the games. The lower button is OK, the right one is Back.")
+            { On = () => s.PadsMove, Do = () => { s.PadsMove = !s.PadsMove; s.Save(); } };
+        yield return new("Picture", FilterMenu.Icon, "Filter for every game", () => "Each game can have another one. Its presets and parts are in the menu of a game, where you see what they do.")
+        {
+            Value = () => FilterMenu.Describe(r.Host.Filters, s.Filter).Replace("Off", "Plain"),
+            Choices = () => [.. r.Host.Filters.Select(f => f.Name).Prepend("Plain")],
+            At = () => r.Host.Filters.ToList().FindIndex(f => f.Id == s.Filter.Filter) + 1,
+            Pick = i => { s.Filter = i == 0 ? new() : new() { Filter = r.Host.Filters[i - 1].Id, Preset = r.Host.Filters[i - 1].Presets.FirstOrDefault()?.Id }; s.Save(); },
+        };
+        yield return new("Picture", MenuIcons.Sun, "Use HDR for games", () => r.Host.Hdr.Supported
+            ? "Switches the screen to HDR while you play. The dots of the picture tube can then shine as bright as real ones, so the picture is not darker for having them. When Windows is in HDR already, this happens by itself."
+            : "The screen says that it can't show HDR.")
+            { On = () => s.Hdr, Do = () => { s.Hdr = !s.Hdr; s.Save(); } };
+        int[] nits = [150, 200, 250, 300, 400, 500];
+        yield return new("Picture", MenuIcons.Sun, "Brightness in HDR", () => "How bright white is, in nits. A picture tube had about 150, and a bright room wants more.")
+            { Value = () => $"{s.White} nits", Choices = () => [.. nits.Select(n => $"{n} nits")], At = () => Array.IndexOf(nits, s.White), Pick = i => { s.White = nits[i]; s.Save(); } };
+        yield return new("About", MenuIcons.About, "Where it all comes from", () => "The emulator is bsnes by Near and its contributors, under the GPL 3. What is known about games is from libretro-database and Wikipedia, under CC BY-SA 4.0. Boxes and pictures belong to their makers.") { Do = () => { } };
+    }
+}
