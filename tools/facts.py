@@ -1,0 +1,144 @@
+"""Makes src/data/snes.json.gz: what the plugin knows about each SNES game, so that nothing has to be looked up while it runs.
+
+  python tools/facts.py <checkout of github.com/libretro/libretro-database>
+
+Names, makers, years, genres and players are from libretro-database, descriptions from the English Wikipedia. Both are CC BY-SA 4.0, and so is the result.
+"""
+import collections, gzip, html, json, os, re, sys, time, unicodedata, urllib.parse, urllib.request
+
+db = sys.argv[1]
+cache = sys.argv[2] if len(sys.argv) > 2 else None  # Keeps the answers of Wikipedia here, for another run.
+SYSTEM = 'Nintendo - Super Nintendo Entertainment System.dat'
+
+
+def api(**q):
+    q |= dict(format='json', formatversion='2')
+    key = re.sub(r'\W+', '_', json.dumps(q))[:60] + format(__import__('zlib').crc32(json.dumps(q).encode()), '08x')
+    if cache and os.path.exists(f'{cache}/{key}'): return json.load(open(f'{cache}/{key}', encoding='utf8'))
+    request = urllib.request.Request('https://en.wikipedia.org/w/api.php', urllib.parse.urlencode(q).encode(), {'User-Agent': 'retro-games-facts/1.0 (python-urllib)'})
+    for wait in (5, 20, 60, None):
+        try:
+            with urllib.request.urlopen(request, timeout=30) as r: answer = json.load(r)
+            break
+        except urllib.error.HTTPError as e:
+            if e.code != 429 or wait is None: raise
+            time.sleep(wait)
+    if cache: json.dump(answer, open(f'{cache}/{key}', 'w', encoding='utf8'))
+    time.sleep(0.3)
+    return answer
+
+
+def plain(name):
+    """The name without what differs between two ways to write it."""
+    name = unicodedata.normalize('NFKD', html.unescape(name).replace('×', 'x').replace('&', ' and '))
+    name = ''.join(c for c in name if not unicodedata.combining(c)).lower()
+    name = re.sub(r"['’.!?]", '', re.sub(r' rev \w+$', '', name))
+    words = re.sub(r'[^a-z0-9]+', ' ', name).split()
+    roman = dict(ii='2', iii='3', iv='4', v='5', vi='6', vii='7', viii='8')
+    return ' '.join(roman.get(w, w) for w in words if w not in ('the', 'a', 'and'))
+
+
+# ---- Descriptions ----
+text = api(action='parse', page='List of Super Nintendo Entertainment System games', prop='wikitext')['parse']['wikitext']
+articles = {}
+for row in text.split('\n|-'):
+    cell = re.search(r"\n\|(?:[^\n|\[]*\|)?\s*(''.*)", row)
+    if not cell: continue
+    cell = re.sub(r'<ref.*?(</ref>|/>)', '', cell[1])
+    links = re.findall(r'\[\[([^\]|]+)(?:\|([^\]]*))?\]\]', cell)
+    links = [(t, s) for t, s in links if '#' not in t]
+    if not links: continue
+    target = links[0][0][0].upper() + links[0][0][1:].replace('_', ' ')
+    names = [s or t for t, s in links] + [re.sub(r'\s*\([^)]*\)$', '', target)]
+    names += re.split(r'<br\s*/?>|\{\{|\}\}|\||•|\n', re.sub(r"\[\[(?:[^\]|]*\|)?([^\]]*)\]\]", r'\1', cell))
+    for n in names:
+        n = re.sub(r"<[^>]*>|'''?|\b(JP|NA|PAL|EU|vgrelease|vgrtbl|efn.*)\b", '', n)
+        if len(plain(n)) > 1: articles.setdefault(plain(n), target)
+
+for name, target in (('Final Fantasy III', 'Final Fantasy VI'), ('Final Fantasy II', 'Final Fantasy IV'), ('Street Fighter II Turbo', 'Street Fighter II: Hyper Fighting')):
+    articles[plain(name)] = target
+targets = sorted(set(articles.values()))
+extracts = {}
+for i in range(0, len(targets), 20):
+    q = dict(action='query', prop='extracts', exintro='1', explaintext='1', exlimit='20', redirects='1', titles='|'.join(targets[i:i + 20]))
+    answer = api(**q)['query']
+    pages = {p['title']: p.get('extract', '') for p in answer['pages']}
+    moved = {m['from']: m['to'] for m in answer.get('normalized', []) + answer.get('redirects', [])}
+    for t in targets[i:i + 20]:
+        end = t
+        for _ in range(3): end = moved.get(end, end)
+        extracts[t] = (end, pages.get(end, ''))
+
+
+def shorten(t, most=620):
+    t = re.sub(r'\s*\((?=[^)]*(?:Japanese|Hepburn|lit\.|stylized|pronounced|;|[^\x00-\u024f]))[^()]*(?:\([^()]*\)[^()]*)*\)', '', t)
+    t = re.sub(r'\s+', ' ', t.replace(' ,', ',')).strip()
+    if len(t) <= most: return t
+    cut = t[:most]
+    ends = [m.end() for m in re.finditer(r'[.!?]["”]?(?= [A-Z0-9"“])', cut) if not re.search(r'(\b[A-Z]|\b(Dr|Mr|vs|Vs|St|No|Jr|Co|al))$', cut[:m.start()])]
+    return cut[:ends[-1]] if ends and ends[-1] > 80 else cut[:cut.rfind(' ')] + '…'
+
+
+# ---- Facts ----
+def read(folder):
+    path = f'{db}/metadat/{folder}/{SYSTEM}'
+    for block in re.findall(r'\ngame \((.*?)\n\)', open(path, encoding='utf8').read(), re.S):
+        fields = dict((k, v.strip('"')) for k, v in re.findall(r'^\s*(\w+) ("[^\n]*"|\d+)\s*$', block, re.M))
+        for crc in re.findall(r'\bcrc ([0-9A-Fa-f]{8})', block): yield crc.upper(), fields
+
+
+GENRES = {'Role-playing (RPG)': 'Role-playing', "Beat'em Up": "Beat 'em up", "Shoot'em Up": "Shoot 'em up", 'Sports with Animals': 'Sports', 'Hunting and Fishing': 'Sports',
+          'Lightgun Shooter': 'Light gun', 'Various': None, 'Adult': None, 'Casual Game': 'Puzzle', 'Music / Dancing': 'Music', 'Board': 'Board and cards', 'Card': 'Board and cards', 'Gambling': 'Board and cards'}
+games = collections.OrderedDict()
+for folder in ('no-intro', 'libretro-dats', 'homebrew', 'tosec'):
+    if os.path.exists(f'{db}/metadat/{folder}/{SYSTEM}'):
+        for crc, f in read(folder):
+            if 'name' in f: games.setdefault(crc, {'n': f['name']})
+for folder, field, key in (('developer', 'developer', 'd'), ('publisher', 'publisher', 'p'), ('genre', 'genre', 'g'), ('releaseyear', 'releaseyear', 'y'),
+                           ('maxusers', 'users', 'u'), ('franchise', 'franchise', 's'), ('enhancement_hw', 'enhancement_hw', 'h')):
+    for crc, f in read(folder):
+        if crc in games and field in f:
+            value = f[field]
+            if key == 'g': value = GENRES.get(value, value)
+            if key in 'yu': value = int(value) if value.isdigit() else None
+            if value: games[crc].setdefault(key, value)
+
+# Versions of one game share what is known about any of them.
+def title(name): return re.sub(r'\s*[\(\[].*', '', name)
+def turned(t):
+    m = re.match(r'(.*?), (The|A|An|Les|Le|La|Der|Die|Das)\b(.*)', t)
+    return f'{m[2]} {m[1]}{m[3]}' if m else t
+joined = {k.replace(' ', ''): v for k, v in articles.items()}
+def article(names):
+    for x in names:
+        if x in articles: return articles[x]
+        if x.replace(' ', '') in joined: return joined[x.replace(' ', '')]
+    # A name that is only the start of a longer one, when no other game starts like it and no number tells them apart.
+    x = names[0]
+    longer = {articles[k] for k in articles if k.startswith(x + ' ') and not re.match(r'\d', k[len(x) + 1:])}
+    return longer.pop() if len(longer) == 1 and (' ' in x or len(x) > 6) else None
+known = {}
+for g in games.values():
+    for k in 'dpguysh':
+        if k in g: known.setdefault(plain(turned(title(g['n']))), {}).setdefault(k, g[k])
+texts, places, found, names = [], {}, set(), set()
+for g in games.values():
+    t = plain(turned(title(g['n'])))
+    names.add(t)
+    for k in 'dpgus':
+        if k in known.get(t, {}): g.setdefault(k, known[t][k])
+    tries = [t] + [plain(x) for x in re.split(r' - ', turned(title(g['n']))) if len(plain(x)) > 9]
+    target = article(tries)
+    if target:
+        end, extract = extracts[target]
+        if not re.search(r'\bgames?\b|\bRPG\b|shooter|platformer|simulat', extract[:700]): continue
+        found.add(t)
+        if end not in places: places[end] = len(texts); texts.append([end, shorten(extract)])
+        g['t'] = places[end]
+out = dict(source='libretro-database and Wikipedia, CC BY-SA 4.0', texts=texts, games=games)
+raw = json.dumps(out, ensure_ascii=False, separators=(',', ':')).encode()
+here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+os.makedirs(f'{here}/src/data', exist_ok=True)
+with open(f'{here}/src/data/snes.json.gz', 'wb') as f: f.write(gzip.compress(raw, 9, mtime=0))
+print(len(games), 'files,', len(names), 'games,', len(found), 'with a description,', len(texts), 'articles,', len(raw) >> 10, 'KB,', os.path.getsize(f'{here}/src/data/snes.json.gz') >> 10, 'KB packed')
+if '--list' in sys.argv: print('\n'.join(sorted(names - found)))

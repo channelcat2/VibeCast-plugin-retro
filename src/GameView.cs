@@ -1,0 +1,84 @@
+using System.Runtime.InteropServices;
+using System.Windows.Interop;
+
+namespace VibeCast.Retro;
+
+/// <summary>The piece of the window that a game draws on. WPF can put nothing of its own over it.</summary>
+internal sealed class GameView : HwndHost
+{
+    private delegate nint NativeProc(nint hwnd, uint msg, nint w, nint l);
+    private static readonly NativeProc Proc = DefWindowProcW;
+    private static bool _registered;
+
+    /// <summary>The mouse went this far, and holds these buttons.</summary>
+    public event Action<int, int, bool, bool>? Mouse;
+    private bool _left, _right;
+
+    protected override unsafe HandleRef BuildWindowCore(HandleRef parent)
+    {
+        const string name = "VibeCastGame";
+        var instance = GetModuleHandleW(null);
+        if (!_registered)
+            fixed (char* n = name)
+            {
+                var wc = new WndClass { Proc = Marshal.GetFunctionPointerForDelegate(Proc), Instance = instance, Background = GetStockObject(4), Name = (nint)n };
+                _registered = RegisterClassW(&wc) != 0;
+            }
+        return new(this, CreateWindowExW(0, name, "", 0x40000000 | 0x02000000, 0, 0, 1, 1, parent.Handle, 0, instance, 0));
+    }
+
+    protected override void DestroyWindowCore(HandleRef hwnd)
+    {
+        TakeMouse(false);
+        DestroyWindow(hwnd.Handle);
+    }
+
+    /// <summary>How far the mouse itself moves, also at the edge of the screen.</summary>
+    public void TakeMouse(bool on)
+    {
+        if (on == _taking) return;
+        _taking = on;
+        (_left, _right) = (false, false);
+        RegisterRawInputDevices([new RawDevice { Page = 1, Usage = 2, Flags = on ? 0u : 1u, Target = on ? Handle : 0 }], 1, (uint)Marshal.SizeOf<RawDevice>());
+    }
+    private bool _taking;
+
+    protected override unsafe nint WndProc(nint hwnd, int msg, nint w, nint l, ref bool handled)
+    {
+        if (msg == 0xFF && _taking)
+        {
+            RawMouse m;
+            var size = (uint)sizeof(RawMouse);
+            if (GetRawInputData(l, 0x10000003, &m, ref size, (uint)(8 + 2 * sizeof(nint))) != uint.MaxValue && m.Type == 0)
+            {
+                if ((m.Buttons & 1) != 0) _left = true;
+                if ((m.Buttons & 2) != 0) _left = false;
+                if ((m.Buttons & 4) != 0) _right = true;
+                if ((m.Buttons & 8) != 0) _right = false;
+                Mouse?.Invoke((m.Flags & 1) == 0 ? m.X : 0, (m.Flags & 1) == 0 ? m.Y : 0, _left, _right);
+            }
+        }
+        else if (msg == 0x20)
+        {
+            SetCursor(Pointer.Hidden || _taking ? 0 : LoadCursorW(0, 32512));
+            handled = true;
+            return 1;
+        }
+        else if (msg == 0x200) Pointer.Moved();
+        return 0;
+    }
+
+    [StructLayout(LayoutKind.Sequential)] private struct WndClass { public uint Style; public nint Proc; public int Extra, WndExtra; public nint Instance, Icon, Cursor, Background, Menu, Name; }
+    [StructLayout(LayoutKind.Sequential)] private struct RawDevice { public ushort Page, Usage; public uint Flags; public nint Target; }
+    [StructLayout(LayoutKind.Sequential)] private struct RawMouse { public uint Type, Size; public nint Device, Param; public ushort Flags; public uint Buttons, Raw; public int X, Y; public uint Extra; }
+    [DllImport("user32")] private static extern bool RegisterRawInputDevices(RawDevice[] devices, uint count, uint size);
+    [DllImport("user32")] private static extern unsafe uint GetRawInputData(nint input, uint what, void* data, ref uint size, uint header);
+    [DllImport("user32")] private static extern nint SetCursor(nint cursor);
+    [DllImport("user32")] private static extern nint LoadCursorW(nint instance, nint name);
+    [DllImport("user32")] private static extern unsafe ushort RegisterClassW(WndClass* wc);
+    [DllImport("user32", CharSet = CharSet.Unicode)] private static extern nint CreateWindowExW(uint ex, string cls, string title, uint style, int x, int y, int w, int h, nint parent, nint menu, nint instance, nint param);
+    [DllImport("user32")] private static extern nint DefWindowProcW(nint hwnd, uint msg, nint w, nint l);
+    [DllImport("user32")] private static extern bool DestroyWindow(nint hwnd);
+    [DllImport("gdi32")] private static extern nint GetStockObject(int i);
+    [DllImport("kernel32", CharSet = CharSet.Unicode)] private static extern nint GetModuleHandleW(string? name);
+}

@@ -1,0 +1,312 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace VibeCast.Retro;
+
+/// <summary>What a game needs to run.</summary>
+internal sealed record Session(string Library, string Rom, string Saves, string System, IReadOnlyDictionary<string, string> Options, Device Port1, Device Port2, bool Hdr, int Volume);
+
+/// <summary>
+/// Runs a game on a thread of its own: it reads the controllers, lets the emulator work out a picture, draws that through the filter and shows it.
+/// On a screen whose refresh rate is a multiple of the game's, each picture stays for exactly as many refreshes as the last.
+/// </summary>
+internal sealed unsafe class Runner : IDisposable
+{
+    private readonly Session _session;
+    private readonly nint _window;
+    private readonly Pads _pads;
+    private readonly Action<string> _log;
+    private readonly ConcurrentQueue<Action<Core>> _orders = new();
+    private readonly AutoResetEvent _wake = new(false);
+    private readonly Thread _thread;
+    private readonly byte[]?[] _frame = new byte[1][];
+    private (int W, int H) _frameSize;
+    private volatile bool _end, _gone, _paused, _redraw;
+    private volatile Showing _showing;
+    private Audio? _audio;
+    private int _ignored; // 1 when the game goes on. The buttons held then only count once they were let go.
+    private readonly int[] _held = new int[5];
+    private long _pictures, _late, _worked;
+    private string _way = "";
+
+    /// <summary>Buttons a keyboard or a remote holds, for player 1.</summary>
+    public volatile int Keys;
+    /// <summary>How far a mouse went since the last picture, and its buttons.</summary>
+    public (int X, int Y, bool Left, bool Right) Mouse { get { lock (_wake) return _mouse; } }
+    private (int X, int Y, bool Left, bool Right) _mouse;
+
+    /// <summary>The first picture is there. On the game's thread, as are the others.</summary>
+    public event Action? Started;
+    public event Action<string>? Failed;
+    /// <summary>Somebody asked for the menu on a controller.</summary>
+    public event Action? MenuAsked;
+    /// <summary>A minute has passed, so it is time to save.</summary>
+    public event Action<byte[], BitmapSource?>? Minute;
+
+    public Runner(Session session, nint window, Pads pads, Showing showing, Action<string> log)
+    {
+        (_session, _window, _pads, _showing, _log) = (session, window, pads, showing, log);
+        _thread = new Thread(Run) { IsBackground = true, Name = "Game", Priority = ThreadPriority.AboveNormal };
+        _thread.SetApartmentState(ApartmentState.MTA);
+        _thread.Start();
+    }
+
+    public Showing Showing { get => _showing; set { _showing = value; _redraw = true; _wake.Set(); } }
+    public bool Paused
+    {
+        get => _paused;
+        set
+        {
+            if (_paused == value) return;
+            _paused = value;
+            if (!value) _ignored = 1;
+            _wake.Set();
+        }
+    }
+
+    public void MoveMouse(int x, int y, bool left, bool right) { lock (_wake) _mouse = (_mouse.X + x, _mouse.Y + y, left, right); }
+
+    /// <summary>Does something with the emulator between two pictures. The answer comes on the game's thread. Null when the game has ended.</summary>
+    public Task<T?> Do<T>(Func<Core, T> order)
+    {
+        var done = new TaskCompletionSource<T?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (_end) { done.SetResult(default); return done.Task; }
+        _orders.Enqueue(core => { try { done.SetResult(core is null ? default : order(core)); } catch (Exception e) { done.SetException(e); } });
+        _wake.Set();
+        if (_gone) Drop();
+        return done.Task;
+    }
+
+    /// <summary>Whoever asked too late hears that the game has ended.</summary>
+    private void Drop() { while (_orders.TryDequeue(out var o)) o(null!); }
+
+    public Task<(byte[] State, BitmapSource? Picture)> Save() => Do(c => (c.Save(), Snapshot()));
+    /// <summary>Goes to a saved place, and shows it at once, also while paused.</summary>
+    public Task<bool> Restore(byte[] state) => Do(c =>
+    {
+        if (!c.Restore(state)) return false;
+        if (_paused) { c.OnSound = null; c.Run(); c.OnSound = Hear; _redraw = true; }
+        return true;
+    });
+
+    /// <summary>The last picture, as the game made it.</summary>
+    private BitmapSource? Snapshot()
+    {
+        if (_frame[0] is not { } data || _frameSize.W == 0) return null;
+        var b = BitmapSource.Create(_frameSize.W, _frameSize.H, 96, 96, PixelFormats.Bgr32, null, data, _frameSize.W * 4);
+        b.Freeze();
+        return b;
+    }
+
+    /// <summary>For checks and the log.</summary>
+    public string Describe() => $"{_frameSize.W}x{_frameSize.H}, {_pictures} pictures, {_late} late, {_worked / Math.Max(1.0, _pictures) / 1000:0.00} ms each, {_way}, sound {_audio?.State.Waiting * 1000:0} ms waiting at {_audio?.State.Ratio:0.0000}";
+
+    private void Hear(short* data, int frames) => _audio?.Add(data, frames);
+
+    private void Run()
+    {
+        Core? core = null;
+        Stage? stage = null;
+        var task = 0u;
+        var mm = AvSetMmThreadCharacteristicsW("Games", ref task);
+        var timer = CreateWaitableTimerExW(0, 0, 2, 0x1F0003);
+        try
+        {
+            core = Core.Load(_session.Library, _session.Rom, _session.Saves, _session.System, _session.Options, _session.Port1, _session.Port2);
+            if (core is null) { Failed?.Invoke("This file is not a game that can be played, or it is damaged."); return; }
+            _audio = new Audio(core.SampleRate, _log);
+            _audio.Volume(_session.Volume);
+            core.OnSound = Hear;
+            core.OnPicture = (data, w, h, pitch) =>
+            {
+                if (_frame[0]?.Length != w * h * 4) _frame[0] = new byte[w * h * 4];
+                _frameSize = (w, h);
+                fixed (byte* to = _frame[0]) for (var y = 0; y < h; y++) Buffer.MemoryCopy((byte*)data + y * pitch, to + y * w * 4, w * 4, w * 4);
+            };
+            stage = new Stage(_window, _session.Hdr);
+            Loop(core, ref stage, timer);
+        }
+        catch (Exception e)
+        {
+            _log($"the game stopped: {e}");
+            Failed?.Invoke("The game stopped over an error.");
+        }
+        finally
+        {
+            _end = true;
+            while (_orders.TryDequeue(out var o)) o(core!);
+            try { stage?.Dispose(); } catch (Exception e) { _log($"{e.Message}"); }
+            _audio?.Dispose();
+            core?.Close();
+            CloseHandle(timer);
+            if (mm != 0) AvRevertMmThreadCharacteristics(mm);
+            _gone = true;
+            Drop();
+        }
+    }
+
+    private void Loop(Core core, ref Stage stage, nint timer)
+    {
+        var clock = Stopwatch.StartNew();
+        double Now() => clock.Elapsed.TotalSeconds;
+        var (due, looked, saved, started, sounding) = (Now(), -10.0, Now(), false, false);
+        var hz = 60.0;
+        while (!_end)
+        {
+            while (_orders.TryDequeue(out var o)) o(core);
+            if (_paused)
+            {
+                if (sounding) { _audio!.Play(sounding = false); }
+                var how = _showing;
+                if (_redraw || how.Filter.Moves || stage.Size != Seen())
+                {
+                    _redraw = false;
+                    Draw(core, ref stage, how, Now(), 1);
+                    if (!how.Filter.Moves) _wake.WaitOne(100);
+                    else Sleep(timer, 0.012);
+                }
+                else _wake.WaitOne(100);
+                due = Now();
+                continue;
+            }
+            if (Now() - looked > 3) { looked = Now(); hz = Stage.RefreshOf(_window); }
+            // A 60 Hz screen shows each picture once, a 120 Hz one twice. When the rates are further apart than sound can follow unheard, a clock sets the pace.
+            var times = Math.Round(hz / core.Fps);
+            var locked = times is >= 1 and <= 4 && Math.Abs(hz / times / core.Fps - 1) < 0.005 && !core.FastForward;
+            var period = locked ? times / hz : 1 / core.Fps;
+            _way = locked ? $"with the screen, {hz:0} Hz" : $"by the clock, screen {hz:0} Hz";
+            stage.Wait();
+            var now = Now();
+            if (core.FastForward) due = now;
+            // The clock's pace; and with the screen a guard, for a window that isn't on it is never waited for.
+            var gate = locked ? due - period * 0.25 : due;
+            if (now < gate) { Sleep(timer, gate - now); now = Now(); }
+            if (now - due > period * 1.5) { if (started) _late++; due = now; }
+            due += period;
+            var began = Stopwatch.GetTimestamp();
+            Listen(core);
+            core.Run();
+            if (core.FastForward) { core.Run(); core.Run(); }
+            Draw(core, ref stage, _showing, now, locked ? (int)times : core.FastForward ? 1 : 0);
+            _worked += (long)Stopwatch.GetElapsedTime(began).TotalMicroseconds;
+            if (!sounding) { _audio!.Play(sounding = true); }
+            _audio!.Steer(locked ? hz / times / core.Fps : 1);
+            _pictures++;
+            if (!started && _pictures >= 2) { started = true; Started?.Invoke(); }
+            if (now - saved > 60) { saved = now; Minute?.Invoke(core.Save(), Snapshot()); }
+        }
+    }
+
+    private (int, int) Seen() { GetClientRect(_window, out var r); return (Math.Max(8, r.R), Math.Max(8, r.B)); }
+
+    private void Draw(Core core, ref Stage stage, Showing how, double time, int refreshes)
+    {
+        if (_frameSize.W == 0) return;
+        fixed (byte* p = _frame[0]) stage.Take((nint)p, _frameSize.W, _frameSize.H, _frameSize.W * 4);
+        if (stage.Show(how, core.Aspect, time, refreshes)) return;
+        _log("the graphics card was lost, starting it again");
+        stage.Dispose();
+        Thread.Sleep(300);
+        stage = new Stage(_window, _session.Hdr);
+        _redraw = true;
+    }
+
+    private static void Sleep(nint timer, double seconds)
+    {
+        var due = -(long)(seconds * 1e7);
+        if (due >= 0) return;
+        SetWaitableTimer(timer, due, 0, 0, 0, false);
+        WaitForSingleObject(timer, 1000);
+    }
+
+    // ---- Buttons ----
+
+    private long _menuSince;
+    private bool _menuDown;
+    private float _restX, _restY;
+
+    private void Listen(Core core)
+    {
+        Span<int> now = stackalloc int[5];
+        now[0] = Keys;
+        var (menu, fast, stick, firing) = (false, false, (X: 0f, Y: 0f), (Fire: false, Cursor: false, Turbo: false, Pause: false));
+        fixed (int* n = now)
+        {
+            var to = n;
+            _pads.Read(all =>
+            {
+                foreach (var p in all)
+                {
+                    if (p.Player is < 0 or > 4) continue;
+                    var b = p.Buttons;
+                    to[p.Player] |= b;
+                    if (p.Known && p.Holds(Pad.Guide) || (b & Both) == Both) menu = true;
+                    if (p.Known && p.Holds(Pad.RightTrigger) && p.Bound.Values.All(v => !v.Contains(Pad.RightTrigger))) fast = true;
+                    if (p.Player != 0) continue;
+                    stick = (Dead(p.Axis(0)) + Way(b, Button.Right) - Way(b, Button.Left), Dead(p.Axis(1)) + Way(b, Button.Down) - Way(b, Button.Up));
+                }
+            });
+        }
+        // Back and Start together for half a second, or the button in the middle at once.
+        var tick = Environment.TickCount64;
+        if (!menu) (_menuSince, _menuDown) = (0, false);
+        else if (_menuSince == 0) _menuSince = tick;
+        if (menu && !_menuDown && (tick - _menuSince > 450 || (now[0] & Both) != Both && (now[1] & Both) != Both && (now[2] & Both) != Both && (now[3] & Both) != Both && (now[4] & Both) != Both))
+        {
+            _menuDown = true;
+            MenuAsked?.Invoke();
+        }
+        if (_ignored == 1) { for (var i = 0; i < 5; i++) _held[i] = now[i]; _ignored = 2; }
+        for (var i = 0; i < 5; i++)
+        {
+            _held[i] &= now[i];
+            core.Held[i] = now[i] & ~_held[i];
+        }
+        core.FastForward = fast;
+
+        var mouse = _session.Port1 == Device.Mouse || _session.Port2 == Device.Mouse;
+        if (!mouse && _session.Port2 != Device.SuperScope) return;
+        (int X, int Y, bool Left, bool Right) m;
+        lock (_wake) { m = _mouse; _mouse = (0, 0, m.Left, m.Right); }
+        var one = core.Held[0];
+        bool Has(Button b) => (one & (1 << (int)b)) != 0;
+        if (mouse)
+        {
+            // Slowly pushed, the stick moves by less than a point each time, so the rest is kept.
+            (_restX, _restY) = (_restX + stick.X * 4, _restY + stick.Y * 4);
+            var (x, y) = ((int)_restX, (int)_restY);
+            (_restX, _restY) = (_restX - x, _restY - y);
+            core.MouseMove = (core.MouseMove.X + m.X + x, core.MouseMove.Y + m.Y + y, m.Left || Has(Button.B) || Has(Button.Y), m.Right || Has(Button.A) || Has(Button.X));
+        }
+        else
+        {
+            var a = core.Aim;
+            core.Aim = (Math.Clamp(a.X + m.X / 1400f + stick.X * 0.014f, 0, 1), Math.Clamp(a.Y + m.Y / 1050f + stick.Y * 0.016f, 0, 1),
+                m.Left || Has(Button.B) || Has(Button.R), m.Right || Has(Button.A) || Has(Button.L), Has(Button.X), Has(Button.Start));
+        }
+    }
+
+    private const int Both = 1 << (int)Button.Select | 1 << (int)Button.Start;
+    private static float Way(int held, Button b) => (held & (1 << (int)b)) != 0 ? 0.6f : 0;
+    private static float Dead(float v) => Math.Abs(v) < 0.18f ? 0 : v;
+
+    /// <summary>Ends the game and waits until it has saved.</summary>
+    public void Dispose()
+    {
+        _end = true;
+        _wake.Set();
+        if (Thread.CurrentThread != _thread) _thread.Join(5000);
+    }
+
+    private struct Box { public int L, T, R, B; }
+    [DllImport("user32")] private static extern bool GetClientRect(nint hwnd, out Box r);
+    [DllImport("avrt", CharSet = CharSet.Unicode)] private static extern nint AvSetMmThreadCharacteristicsW(string task, ref uint index);
+    [DllImport("avrt")] private static extern bool AvRevertMmThreadCharacteristics(nint handle);
+    [DllImport("kernel32", CharSet = CharSet.Unicode)] private static extern nint CreateWaitableTimerExW(nint security, nint name, uint flags, uint access);
+    [DllImport("kernel32")] private static extern bool SetWaitableTimer(nint timer, in long due, int period, nint routine, nint arg, bool resume);
+    [DllImport("kernel32")] private static extern uint WaitForSingleObject(nint handle, uint ms);
+    [DllImport("kernel32")] private static extern bool CloseHandle(nint handle);
+}

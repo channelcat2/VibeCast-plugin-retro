@@ -1,0 +1,328 @@
+using System.Runtime.InteropServices;
+using SDL;
+using static SDL.SDL3;
+
+namespace VibeCast.Retro;
+
+/// <summary>
+/// One game controller. What it has is told by numbers: 0 to 99 are the buttons SDL knows by their place, and 100 to 199 its axes, two each, for the
+/// one way and the other. Controllers that SDL doesn't know have buttons from 1000, a cross from 2000 and axes from 3000.
+/// </summary>
+internal abstract class Pad
+{
+    public const int South = 0, East = 1, West = 2, North = 3, Back = 4, Guide = 5, Start = 6, StickIn = 7, OtherIn = 8, LeftShoulder = 9, RightShoulder = 10, Up = 11, Down = 12, Left = 13, Right = 14;
+    public const int StickLeft = 100, StickRight = 101, StickUp = 102, StickDown = 103, OtherLeft = 104, OtherRight = 105, OtherUp = 106, OtherDown = 107, LeftTrigger = 109, RightTrigger = 111;
+
+    /// <summary>The buttons of a SNES controller lie where they lie on this one, so B is the lowest and A the one at the right, whatever is printed on them.</summary>
+    public static IReadOnlyDictionary<Button, int[]> Usual { get; } = new Dictionary<Button, int[]>
+    {
+        [Button.B] = [South], [Button.A] = [East], [Button.Y] = [West], [Button.X] = [North], [Button.Select] = [Back], [Button.Start] = [Start], [Button.L] = [LeftShoulder], [Button.R] = [RightShoulder],
+        [Button.Up] = [Up, StickUp], [Button.Down] = [Down, StickDown], [Button.Left] = [Left, StickLeft], [Button.Right] = [Right, StickRight],
+    };
+
+    public abstract string Name { get; }
+    /// <summary>The same for every controller of this kind. What was bound is kept under it.</summary>
+    public abstract string Kind { get; }
+    /// <summary>SDL knows where its buttons are. Otherwise it has to be bound first.</summary>
+    public virtual bool Known => true;
+    /// <summary>In hundredths, or null for a cable or when it does not say.</summary>
+    public virtual int? Battery => null;
+    /// <summary>0 for player 1.</summary>
+    public int Player { get; set; }
+    public Dictionary<Button, int[]> Bound { get; set; } = [];
+
+    public abstract bool Holds(int input);
+    /// <summary>From -1 to 1.</summary>
+    public virtual float Axis(int axis) => 0;
+    /// <summary>Everything that can be pressed on it.</summary>
+    public abstract IEnumerable<int> Inputs { get; }
+    public virtual void Close() { }
+
+    public int[] For(Button b) => Bound.TryGetValue(b, out var own) ? own : Known ? Usual[b] : [];
+    public bool Holds(Button b) { foreach (var i in For(b)) if (Holds(i)) return true; return false; }
+    /// <summary>A bit for each button of the SNES that is held.</summary>
+    public int Buttons
+    {
+        get
+        {
+            var all = 0;
+            for (var b = 0; b < 12; b++) if (Holds((Button)b)) all |= 1 << b;
+            // A cross can't be pressed both ways at once, and some games break when a stick and the cross do it together.
+            if ((all & 0x30) == 0x30) all &= ~0x30;
+            if ((all & 0xC0) == 0xC0) all &= ~0xC0;
+            return all;
+        }
+    }
+
+    public string Say(Button b) => For(b) is { Length: > 0 } f ? string.Join(" or ", f.Select(Say)) : "not bound";
+    public virtual string Say(int input) => input switch
+    {
+        South => "Lower button", East => "Right button", West => "Left button", North => "Upper button", Back => "Back", Guide => "Home", Start => "Start", StickIn => "Left stick in", OtherIn => "Right stick in",
+        LeftShoulder => "Left shoulder", RightShoulder => "Right shoulder", Up => "Cross up", Down => "Cross down", Left => "Cross left", Right => "Cross right",
+        StickLeft => "Stick left", StickRight => "Stick right", StickUp => "Stick up", StickDown => "Stick down", OtherLeft => "Right stick left", OtherRight => "Right stick right", OtherUp => "Right stick up", OtherDown => "Right stick down",
+        LeftTrigger => "Left trigger", RightTrigger => "Right trigger", < 100 => $"Button {input + 1}", < 1000 => $"Axis {(input - 100) / 2 + 1}",
+        < 2000 => $"Button {input - 999}", < 3000 => ((input - 2000) % 4) switch { 0 => "Cross up", 1 => "Cross right", 2 => "Cross down", _ => "Cross left" }, _ => $"Axis {(input - 3000) / 2 + 1}{(input % 2 == 0 ? " −" : " +")}",
+    };
+}
+
+/// <summary>Whom the controllers are for, and what their buttons do in VibeCast's menus. Reads them on a thread of its own, and only while VibeCast is in front.</summary>
+internal sealed unsafe class Pads : IDisposable
+{
+    private readonly RetroSettings _settings;
+    private readonly Func<bool> _front;
+    private readonly Action<Action> _later;
+    private readonly Action<string> _log;
+    private readonly Lock _lock = new();
+    private readonly List<Pad> _pads = [];
+    private readonly Dictionary<string, int> _was = []; // Whoever comes back is the player they were.
+    private readonly ManualResetEventSlim _stop = new();
+    private readonly Thread? _thread;
+    private int _connected;
+
+    /// <summary>A controller came or went, or changed places. On the interface thread.</summary>
+    public event Action? Changed;
+    /// <summary>A button that moves through VibeCast. On the interface thread.</summary>
+    public event Action<Nav>? Pressed;
+    /// <summary>A game or the page that binds buttons has the controllers for itself.</summary>
+    public volatile bool Taken;
+
+    public Pads(RetroSettings settings, Func<bool> front, Action<Action> later, Action<string> log)
+    {
+        (_settings, _front, _later, _log) = (settings, front, later, log);
+        // For checks: controllers that are only pretended, so that nobody's real ones are touched.
+        if (int.TryParse(Environment.GetEnvironmentVariable("VIBECAST_RETRO_PADS"), out var fake))
+        {
+            for (var i = 0; i < fake; i++) Add(new Pretended(i));
+            return;
+        }
+        _thread = new Thread(Watch) { IsBackground = true, Name = "Controllers" };
+        _thread.Start();
+    }
+
+    /// <summary>In the order of the players.</summary>
+    public List<Pad> All { get { lock (_lock) return [.. _pads.OrderBy(p => p.Player)]; } }
+    /// <summary>How many are connected, also while VibeCast leaves them alone.</summary>
+    public int Count { get { lock (_lock) return Math.Max(_connected, _pads.Count); } }
+
+    internal void Add(Pad pad)
+    {
+        lock (_lock)
+        {
+            var key = pad.Kind;
+            pad.Player = _was.TryGetValue(key, out var was) && _pads.All(p => p.Player != was) ? was : Enumerable.Range(0, 99).First(n => _pads.All(p => p.Player != n));
+            if (_settings.Bindings.TryGetValue(pad.Kind, out var bound)) pad.Bound = new(bound);
+            _pads.Add(pad);
+        }
+        _later(() => Changed?.Invoke());
+    }
+
+    /// <summary>Gives a controller to another player. Whoever had that place takes the old one.</summary>
+    public void Seat(Pad pad, int player)
+    {
+        lock (_lock)
+        {
+            if (_pads.FirstOrDefault(p => p.Player == player) is { } other) other.Player = pad.Player;
+            pad.Player = player;
+        }
+        Changed?.Invoke();
+    }
+
+    /// <summary>Binds a button on every controller of this kind. Null goes back to what is usual.</summary>
+    public void Bind(Pad pad, Dictionary<Button, int[]>? bound)
+    {
+        lock (_lock)
+        {
+            if (bound is null) _settings.Bindings.Remove(pad.Kind);
+            else _settings.Bindings[pad.Kind] = bound;
+            foreach (var p in _pads) if (p.Kind == pad.Kind) p.Bound = bound is null ? [] : new(bound);
+        }
+        _settings.Save();
+        Changed?.Invoke();
+    }
+
+    /// <summary>Asks the controllers now, for a game that is about to work out its next picture.</summary>
+    public void Read(Action<IReadOnlyList<Pad>> read)
+    {
+        lock (_lock)
+        {
+            if (_thread is not null && _pads.Count > 0) SDL_UpdateJoysticks();
+            read(_pads);
+        }
+    }
+
+    // ---- The thread ----
+
+    private void Watch()
+    {
+        // Starting takes a while, and the home page comes first.
+        if (_stop.Wait(1500)) return;
+        try
+        {
+            SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1"); // There is no window of SDL's own to be in front.
+            SDL_SetHint("SDL_JOYSTICK_THREAD"u8, "1"u8);
+            if (!SDL_InitSubSystem(SDL_InitFlags.SDL_INIT_GAMEPAD | SDL_InitFlags.SDL_INIT_JOYSTICK)) { _log($"controllers can't be read: {SDL_GetError()}"); return; }
+            var menu = new PadMenu();
+            var looked = 0L;
+            while (!_stop.IsSet)
+            {
+                var front = _front();
+                if (Environment.TickCount64 - looked > 400) { looked = Environment.TickCount64; Look(front); }
+                Nav[] pressed = [];
+                if (front && _pads.Count > 0)
+                    lock (_lock)
+                    {
+                        SDL_UpdateJoysticks();
+                        pressed = menu.Next(_pads, Environment.TickCount64, !Taken && _settings.PadsMove);
+                    }
+                foreach (var n in pressed) _later(() => { if (_front() && !Taken) Pressed?.Invoke(n); });
+                _stop.Wait(!front || _pads.Count == 0 ? 250 : 12);
+            }
+        }
+        catch (Exception e) { _log($"controllers stopped: {e}"); }
+        finally
+        {
+            Look(false);
+            SDL_QuitSubSystem(SDL_InitFlags.SDL_INIT_GAMEPAD | SDL_InitFlags.SDL_INIT_JOYSTICK);
+        }
+    }
+
+    /// <summary>Opens the controllers that came and lets go of those that left. Of all of them, while VibeCast is not in front, for other programs may want them.</summary>
+    private void Look(bool front)
+    {
+        SDL_UpdateJoysticks();
+        var here = new List<SDL_JoystickID>();
+        int n;
+        var ids = SDL_GetJoysticks(&n);
+        if (ids is not null) { for (var i = 0; i < n; i++) here.Add(ids[i]); SDL_free(ids); }
+        var changed = here.Count != _connected;
+        _connected = here.Count;
+        List<Pad> gone;
+        lock (_lock)
+        {
+            gone = _pads.Where(p => !front || !here.Contains(((Real)p).Id)).ToList();
+            foreach (var p in gone) { _pads.Remove(p); _was[p.Kind] = p.Player; p.Close(); }
+        }
+        if (front) foreach (var id in here) if (All.All(p => ((Real)p).Id != id) && Real.Open(id) is { } pad) { Add(pad); changed = false; }
+        if (changed || gone.Count > 0) _later(() => Changed?.Invoke());
+    }
+
+    public void Dispose()
+    {
+        _stop.Set();
+        _thread?.Join(2000);
+    }
+
+    private sealed class Real : Pad
+    {
+        private readonly SDL_Gamepad* _pad;
+        private readonly SDL_Joystick* _stick;
+        private readonly int _buttons, _hats, _axes;
+        private readonly short[] _rest;
+        public SDL_JoystickID Id { get; }
+        public override string Name { get; }
+        public override string Kind { get; }
+        public override bool Known => _pad is not null;
+
+        public static Real? Open(SDL_JoystickID id)
+        {
+            var pad = SDL_IsGamepad(id) ? SDL_OpenGamepad(id) : null;
+            var stick = pad is not null ? SDL_GetGamepadJoystick(pad) : SDL_OpenJoystick(id);
+            return stick is null ? null : new Real(id, pad, stick);
+        }
+
+        private Real(SDL_JoystickID id, SDL_Gamepad* pad, SDL_Joystick* stick)
+        {
+            Id = id;
+            _pad = pad;
+            _stick = stick;
+            Name = (pad is not null ? SDL_GetGamepadName(pad) : SDL_GetJoystickName(stick)) ?? "Controller";
+            var guid = SDL_GetJoystickGUID(stick);
+            Kind = Convert.ToHexString(new ReadOnlySpan<byte>(&guid, 16));
+            (_buttons, _hats, _axes) = (SDL_GetNumJoystickButtons(stick), SDL_GetNumJoystickHats(stick), SDL_GetNumJoystickAxes(stick));
+            _rest = new short[Math.Max(0, _axes)];
+            // Some axes, such as triggers, rest at one end.
+            for (var i = 0; i < _rest.Length; i++) { short at; if (SDL_GetJoystickAxisInitialState(stick, i, &at)) _rest[i] = at; }
+        }
+
+        public override int? Battery
+        {
+            get
+            {
+                int percent;
+                var state = SDL_GetJoystickPowerInfo(_stick, &percent);
+                return state == SDL_PowerState.SDL_POWERSTATE_ON_BATTERY && percent >= 0 ? percent : null;
+            }
+        }
+
+        public override IEnumerable<int> Inputs => Known
+            ? Enumerable.Range(0, (int)SDL_GamepadButton.SDL_GAMEPAD_BUTTON_COUNT).Concat(Enumerable.Range(100, 8)).Append(LeftTrigger).Append(RightTrigger)
+            : Enumerable.Range(1000, _buttons).Concat(Enumerable.Range(2000, _hats * 4)).Concat(Enumerable.Range(3000, _axes * 2));
+
+        public override bool Holds(int input)
+        {
+            if (input < 1000 != Known) return false;
+            if (input < 100) return SDL_GetGamepadButton(_pad, (SDL_GamepadButton)input);
+            if (input < 1000)
+            {
+                var v = SDL_GetGamepadAxis(_pad, (SDL_GamepadAxis)((input - 100) / 2));
+                return input % 2 == 0 ? v < -16000 : v > (input >= 108 ? 10000 : 16000);
+            }
+            if (input < 2000) return SDL_GetJoystickButton(_stick, input - 1000);
+            if (input < 3000) return (SDL_GetJoystickHat(_stick, (input - 2000) / 4) & (1 << ((input - 2000) % 4))) != 0;
+            var axis = (input - 3000) / 2;
+            if (axis >= _rest.Length) return false;
+            var moved = SDL_GetJoystickAxis(_stick, axis) - _rest[axis];
+            return input % 2 == 0 ? moved < -16000 : moved > 16000;
+        }
+
+        public override float Axis(int axis) => _pad is null ? 0 : SDL_GetGamepadAxis(_pad, (SDL_GamepadAxis)axis) / 32767f;
+        public override void Close() { if (_pad is not null) SDL_CloseGamepad(_pad); else SDL_CloseJoystick(_stick); }
+    }
+
+    /// <summary>For checks.</summary>
+    internal sealed class Pretended(int number) : Pad
+    {
+        public HashSet<int> Down1 { get; } = [];
+        public override string Name => new[] { "Xbox Wireless Controller", "DualSense Wireless Controller", "Nintendo Switch Pro Controller", "SNES Controller", "8BitDo Pro 2" }[number % 5];
+        public override string Kind => $"pretended{number}";
+        public override int? Battery => number switch { 0 => 80, 1 => 15, _ => null };
+        public override bool Holds(int input) => Down1.Contains(input);
+        public override IEnumerable<int> Inputs => Enumerable.Range(0, 15);
+    }
+}
+
+/// <summary>Turns the buttons of controllers into moves through menus. A held direction repeats.</summary>
+internal sealed class PadMenu
+{
+    private static readonly (int[] Inputs, Nav Nav, bool Repeats)[] Moves =
+    [
+        ([Pad.Up, Pad.StickUp], Nav.Up, true), ([Pad.Down, Pad.StickDown], Nav.Down, true), ([Pad.Left, Pad.StickLeft], Nav.Left, true), ([Pad.Right, Pad.StickRight], Nav.Right, true),
+        ([Pad.South], Nav.Select, false), ([Pad.East], Nav.Back, false), ([Pad.North, Pad.Start], Nav.Menu, false), ([Pad.Guide], Nav.Escape, false), ([Pad.West], Nav.PlayPause, false),
+        ([Pad.LeftShoulder], Nav.PageUp, true), ([Pad.RightShoulder], Nav.PageDown, true),
+    ];
+    private readonly long[] _next = new long[Moves.Length]; // 0 while it is up.
+
+    /// <param name="wanted">Without it, what is held now only counts once it was let go.</param>
+    public Nav[] Next(IReadOnlyList<Pad> pads, long now, bool wanted)
+    {
+        var all = new List<Nav>();
+        for (var i = 0; i < Moves.Length; i++)
+        {
+            var (inputs, nav, repeats) = Moves[i];
+            var held = pads.Any(p => p.Known ? inputs.Any(p.Holds) : p.Bound.Count > 0 && Stands(p, nav));
+            if (!held) { _next[i] = 0; continue; }
+            if (!wanted) { _next[i] = long.MaxValue; continue; }
+            if (_next[i] != 0 && now < _next[i]) continue;
+            all.Add(nav);
+            _next[i] = !repeats ? long.MaxValue : now + (_next[i] == 0 ? 380 : 95);
+        }
+        return [.. all];
+    }
+
+    /// <summary>A controller SDL doesn't know, once its buttons are bound.</summary>
+    private static bool Stands(Pad p, Nav nav) => nav switch
+    {
+        Nav.Up => p.Holds(Button.Up), Nav.Down => p.Holds(Button.Down), Nav.Left => p.Holds(Button.Left), Nav.Right => p.Holds(Button.Right), Nav.Select => p.Holds(Button.B), Nav.Back => p.Holds(Button.A),
+        Nav.Menu => p.Holds(Button.Start) && !p.Holds(Button.Select), Nav.PageUp => p.Holds(Button.L), Nav.PageDown => p.Holds(Button.R), _ => false,
+    };
+}

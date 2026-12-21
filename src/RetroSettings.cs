@@ -1,0 +1,87 @@
+using System.IO;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace VibeCast.Retro;
+
+/// <summary>What was chosen for one game. Null everywhere means what fits the game by itself.</summary>
+internal sealed class GameSettings
+{
+    public FilterChoice? Filter { get; set; }
+    /// <summary>"tv", "square" or "whole".</summary>
+    public string? Shape { get; set; }
+    public bool? AllLines { get; set; }
+    /// <summary>"pad", "mouse", and for the second port also "multitap" or "scope".</summary>
+    public string? Port1 { get; set; }
+    public string? Port2 { get; set; }
+    public int? Ahead { get; set; }
+    public int? Sharper { get; set; }
+    public int? Faster { get; set; }
+    public bool? NoFlicker { get; set; }
+    public bool? Blend { get; set; }
+    public int? Volume { get; set; }
+
+    [JsonIgnore] public bool Empty => Filter is null && Shape is null && AllLines is null && Port1 is null && Port2 is null && Ahead is null && Sharper is null && Faster is null && NoFlicker is null && Blend is null && Volume is null;
+}
+
+/// <summary>What is remembered about one game.</summary>
+internal sealed class GameRecord
+{
+    public DateTime? Played { get; set; }
+    public long Seconds { get; set; }
+    public bool Favourite { get; set; }
+    public GameSettings Settings { get; set; } = new();
+}
+
+/// <summary>Everything the plugin remembers, in settings.json of its data folder.</summary>
+internal sealed class RetroSettings
+{
+    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, Converters = { new JsonStringEnumConverter() } };
+    private readonly Lock _writing = new();
+    private string? _file;
+
+    public string? Folder { get; set; }
+    public bool Covers { get; set; } = true;
+    public bool PadsMove { get; set; } = true;
+    /// <summary>Switches the screen to HDR for a game, so that the filter has light to spare.</summary>
+    public bool Hdr { get; set; }
+    /// <summary>How bright white is then, in nits.</summary>
+    public int White { get; set; } = 250;
+    /// <summary>For every game without one of its own.</summary>
+    public FilterChoice Filter { get; set; } = new() { Filter = "crt", Preset = "trinitron" };
+    /// <summary>By the kind of controller.</summary>
+    public Dictionary<string, Dictionary<Button, int[]>> Bindings { get; set; } = [];
+    /// <summary>By <see cref="Game.Id"/>.</summary>
+    public Dictionary<string, GameRecord> Games { get; set; } = [];
+
+    public static RetroSettings Load(string folder, Action<string> log)
+    {
+        var file = Path.Combine(folder, "settings.json");
+        RetroSettings? s = null;
+        try { if (File.Exists(file)) s = JsonSerializer.Deserialize<RetroSettings>(File.ReadAllText(file), Json); }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
+        {
+            log($"settings.json can't be read: {e.Message}");
+            try { File.Copy(file, file + ".bad", true); } catch (Exception x) when (x is IOException or UnauthorizedAccessException) { }
+        }
+        s ??= new();
+        s._file = file;
+        return s;
+    }
+
+    public GameRecord Of(Game g) => Games.TryGetValue(g.Id, out var r) ? r : Games[g.Id] = new();
+
+    /// <summary>On the interface thread.</summary>
+    public void Save()
+    {
+        if (_file is null) return;
+        var text = JsonSerializer.Serialize(this, Json);
+        lock (_writing)
+            try
+            {
+                File.WriteAllText(_file + ".new", text);
+                File.Move(_file + ".new", _file, true);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+}
