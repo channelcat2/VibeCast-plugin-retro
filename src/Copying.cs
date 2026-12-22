@@ -267,11 +267,13 @@ internal sealed class Copying : IDisposable
     /// <summary>While something plays it takes a quarter of what it could, so that the film or game has the rest.</summary>
     private async Task Breathe(CancellationToken ct)
     {
-        if (!_gentle) { _next = 0; return; }
+        if (!_gentle && Slow is null) { _next = 0; return; }
         var now = Environment.TickCount64;
-        _next = Math.Max(_next, now) + Told.Piece * 1000.0 / Most;
+        _next = Math.Max(_next, now) + Told.Piece * 1000.0 / (Slow ?? Most);
         if (_next - now > 15) await Task.Delay((int)Math.Min(5000, _next - now), ct).ConfigureAwait(false);
     }
+    /// <summary>For looking at the page with small files: so many KB a second.</summary>
+    private static readonly double? Slow = int.TryParse(Environment.GetEnvironmentVariable("VIBECAST_RETRO_SLOW"), out var kb) ? kb << 10 : null;
     private double Most => Math.Clamp((_best > 0 ? _best : _settings.CopySpeed ?? 16 << 20) / 4, 512 << 10, 10 << 20);
 
     /// <summary>A file that says how far it was read, and whether it was its own fault when something breaks.</summary>
