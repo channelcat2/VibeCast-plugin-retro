@@ -81,7 +81,7 @@ internal abstract class Kit
     /// <summary>Where the camera is and looks when the game goes in.</summary>
     public virtual (Vector3 At, Vector3 To) Close => (new(0.10f, 0.92f, 0.62f), new(0.0f, 0.60f, -0.05f));
 
-    public static IReadOnlyDictionary<string, Kit> All { get; } = new Kit[] { new Kits.Snes(), new Kits.Nes(), new Kits.Genesis(), new Kits.MasterSystem(), new Kits.GameBoy(), new Kits.GameBoyColor(), new Kits.GameBoyAdvance(), new Kits.GameGear(), new Kits.PlayStation(), new Kits.Nintendo64(), new Kits.PlayStation2(), new Kits.GameCube() }.ToDictionary(k => k.Id);
+    public static IReadOnlyDictionary<string, Kit> All { get; } = new Kit[] { new Kits.Snes(), new Kits.Nes(), new Kits.Genesis(), new Kits.MasterSystem(), new Kits.GameBoy(), new Kits.GameBoyColor(), new Kits.GameBoyAdvance(), new Kits.GameGear(), new Kits.PlayStation(), new Kits.Nintendo64(), new Kits.PlayStation2(), new Kits.GameCube(), new Kits.Xbox(), new Kits.PlayStation3() }.ToDictionary(k => k.Id);
 
     // ---- Boxes ----
 
