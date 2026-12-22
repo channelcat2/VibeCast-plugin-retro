@@ -10,12 +10,14 @@ namespace VibeCast.Retro;
 /// </summary>
 internal sealed unsafe class Audio : IDisposable
 {
-    private const double Wanted = 0.045, Most = 0.004;
+    private const double Most = 0.004;
+    /// <summary>Seconds of sound that should wait.</summary>
+    private readonly double _wanted;
     private const int Piece = 26880; // Whole samples with any number of speakers.
     private static readonly byte[] Quiet = new byte[Piece]; // Not on the stack: some emulators call from one of their own, which is far too small for it.
     private readonly SDL_AudioStream* _stream;
     private int _second; // Bytes in one, as they go into the stream.
-    private double _level = Wanted, _ratio = 1;
+    private double _level, _ratio = 1;
     private readonly int _rate;
     private SoundFilter? _filter;
     private SoundRun? _run;
@@ -26,8 +28,10 @@ internal sealed unsafe class Audio : IDisposable
     private long _heard;
     private bool _playing, _trying;
 
-    public Audio(int rate, Action<string> log)
+    /// <param name="wanted">Seconds of sound that should wait. More for what comes from far, which does not come evenly.</param>
+    public Audio(int rate, Action<string> log, double wanted = 0.045)
     {
+        _wanted = _level = wanted;
         (_rate, _second, _last) = (rate, rate * 4, new short[rate * 2 * 3]);
         if (Environment.GetEnvironmentVariable("VIBECAST_RETRO_QUIET") == "1") SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy"); // For checks.
         SDL_SetHint(SDL_HINT_AUDIO_DEVICE_STREAM_NAME, "VibeCast");
@@ -49,14 +53,14 @@ internal sealed unsafe class Audio : IDisposable
         if (_stream is null) return;
         if (_trying) { _trying = false; SDL_ClearAudioStream(_stream); }
         var waiting = (double)SDL_GetAudioStreamQueued(_stream) / _second;
-        if (waiting > Wanted * 3) return; // Fast forward, or a long wait.
+        if (waiting > _wanted * 3) return; // Fast forward, or a long wait.
         if (waiting < 0.002)
         {
             // It ran dry. A little silence first, so that it doesn't at once again.
             var one = _second / _rate;
             fixed (byte* quiet = Quiet)
-                for (var left = (int)(Wanted * _rate) * one; left > 0; left -= Piece) SDL_PutAudioStreamData(_stream, (nint)quiet, Math.Min(left, Piece));
-            _level = Wanted;
+                for (var left = (int)(_wanted * _rate) * one; left > 0; left -= Piece) SDL_PutAudioStreamData(_stream, (nint)quiet, Math.Min(left, Piece));
+            _level = _wanted;
         }
         var sound = new ReadOnlySpan<short>(data, frames * 2);
         foreach (var v in sound) _last[_heard++ % _last.Length] = v;
@@ -141,7 +145,7 @@ internal sealed unsafe class Audio : IDisposable
     {
         if (_stream is null) return;
         _level += ((double)SDL_GetAudioStreamQueued(_stream) / _second - _level) * 0.05;
-        _ratio = speed + Math.Clamp((_level - Wanted) / Wanted, -1, 1) * Most;
+        _ratio = speed + Math.Clamp((_level - _wanted) / _wanted, -1, 1) * Most;
         SDL_SetAudioStreamFrequencyRatio(_stream, (float)_ratio);
     }
 

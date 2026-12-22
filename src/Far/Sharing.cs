@@ -1,0 +1,289 @@
+using System.Text;
+using VibeCast.Core;
+
+namespace VibeCast.Retro.Far;
+
+/// <summary>A controller of somebody who joined.</summary>
+internal sealed class FarPad(string who, int index)
+{
+    public string Who { get; } = who;
+    public int Index { get; } = index;
+    public string Person { get; set; } = "";
+    public string Title { get; set; } = "";
+    /// <summary>From 0, or -1 while it only looks on.</summary>
+    public int Player { get; set; } = -1;
+    public Held Held { get; set; }
+    /// <summary>It is connected now.</summary>
+    public bool Here { get; set; }
+}
+
+/// <summary>
+/// The game that runs here, for the others of the party: its picture and sound go out, and their buttons come in. Whoever runs it decides
+/// who is which player. The game's own thread only copies; the work is done on another.
+/// </summary>
+internal sealed class Sharing : IDisposable
+{
+    /// <summary>Pictures that may wait before some are left out.</summary>
+    private const int Waiting = 6;
+    /// <summary>Buttons that were not heard of for so long are let go.</summary>
+    private const long Silence = 1500;
+
+    private sealed class Guest(byte number, string person)
+    {
+        public byte Number { get; } = number;
+        public string Person { get; } = person;
+        public string? Who { get; set; }
+        /// <summary>When the buttons were pressed that came last, and those that the game has taken, by the clock over there.</summary>
+        public uint Stamp { get; set; }
+        public uint Taken { get; set; }
+        public int Delay { get; set; }
+        public long Heard { get; set; }
+    }
+
+    private readonly Game _game;
+    private readonly Func<string, string> _name;
+    private readonly Func<IEnumerable<int>> _taken;
+    private readonly Action<string> _log;
+    private readonly Lock _gate = new();
+    private readonly AutoResetEvent _wake = new(false);
+    private readonly Dictionary<byte, Guest> _guests = [];
+    private readonly List<FarPad> _pads = []; // Also of those who left, so that whoever comes back is the player they were.
+    private readonly Wire _wire;
+    private readonly Thread _thread;
+    private volatile bool _end, _whole, _paused;
+    private bool _sticks;
+
+    private byte[] _next = [], _now = [];
+    private (int W, int H, float Aspect, double Fps) _size;
+    private List<(byte Number, uint Stamp)> _answers = [];
+    private bool _fresh;
+    private short[] _sound = new short[1 << 16];
+    private int _heard, _rate;
+    private Pace? _pace;
+
+    /// <summary>What the party calls it.</summary>
+    public string Key { get; }
+    /// <summary>Somebody came or went, or plays with another controller. On any thread.</summary>
+    public event Action? Changed;
+
+    /// <param name="name">What a person is called.</param>
+    /// <param name="taken">The players of the controllers that are here.</param>
+    public Sharing(IServer server, Game game, string key, bool sticks, Func<string, string> name, Func<IEnumerable<int>> taken, Action<string> log)
+    {
+        (Key, _game, _sticks, _name, _taken, _log) = (key, game, sticks, name, taken, log);
+        _wire = new(server, $"v1/game?show={key}", Take, on => { if (!on) Alone(); }, log);
+        _thread = new(Run) { IsBackground = true, Name = "Shared game" };
+        _thread.Start();
+    }
+
+    /// <summary>Those who are connected now.</summary>
+    public List<FarPad> Pads { get { lock (_gate) return [.. _pads.Where(p => p.Here)]; } }
+    /// <summary>The people who look on or play.</summary>
+    public List<string> People { get { lock (_gate) return [.. _guests.Values.Select(g => g.Person).Distinct()]; } }
+    /// <summary>How long the buttons of somebody take until they see what they did, in milliseconds. 0 while that is not known.</summary>
+    public int DelayOf(string who) { lock (_gate) return _guests.Values.FirstOrDefault(g => g.Who == who)?.Delay ?? 0; }
+
+    public bool Paused { get => _paused; set { if (_paused == value) return; _paused = value; Tell(); } }
+    /// <summary>The sticks of the controllers are sticks in this game.</summary>
+    public bool Sticks { get => _sticks; set { if (_sticks == value) return; _sticks = value; Tell(); } }
+
+    /// <summary>Makes a controller another player, or lets it only look on with -1. Two may hold the same one.</summary>
+    public void Seat(FarPad pad, int player)
+    {
+        lock (_gate) { pad.Player = player; pad.Held = default; }
+        Tell();
+        Changed?.Invoke();
+    }
+
+    // ---- On the game's thread ----
+
+    public void Heard(ReadOnlySpan<short> sound, int rate)
+    {
+        lock (_wake)
+        {
+            if (_rate != rate) (_rate, _heard) = (rate, 0);
+            if (_heard + sound.Length > _sound.Length) _heard = 0; // Nobody has taken it for long.
+            sound[..Math.Min(sound.Length, _sound.Length)].CopyTo(_sound.AsSpan(_heard));
+            _heard += Math.Min(sound.Length, _sound.Length);
+        }
+        _wake.Set();
+    }
+
+    public void Seen(byte[] picture, int w, int h, float aspect, double fps)
+    {
+        if (w <= 0 || h <= 0 || w > 4096 || h > 4096 || picture.Length < w * h * 4) return;
+        List<(byte, uint)> answers;
+        lock (_gate) answers = [.. _guests.Values.Where(g => g.Who is not null).Select(g => (g.Number, g.Taken))];
+        lock (_wake)
+        {
+            _answers = answers;
+            if (_next.Length != w * h * 4) _next = new byte[w * h * 4];
+            Buffer.BlockCopy(picture, 0, _next, 0, _next.Length);
+            (_size, _fresh) = ((w, h, aspect, fps), true);
+        }
+        _wake.Set();
+    }
+
+    /// <summary>Adds what the others hold to what is held here.</summary>
+    public void Read(Span<int> held, (float X, float Y, float OtherX, float OtherY)[] sticks)
+    {
+        var now = Environment.TickCount64;
+        lock (_gate)
+        {
+            foreach (var g in _guests.Values) g.Taken = g.Stamp;
+            foreach (var p in _pads)
+            {
+                if (!p.Here || p.Player < 0 || p.Player >= held.Length) continue;
+                if (!_guests.Values.Any(g => g.Who == p.Who && now - g.Heard < Silence)) continue;
+                held[p.Player] |= p.Held.Buttons;
+                if (!_sticks) continue;
+                var (mine, far) = (sticks[p.Player], p.Held);
+                sticks[p.Player] = (More(mine.X, far.X), More(mine.Y, far.Y), More(mine.OtherX, far.OtherX), More(mine.OtherY, far.OtherY));
+            }
+        }
+        static float More(float a, float b) => Math.Abs(b) > Math.Abs(a) ? b : a;
+    }
+
+    public void Shake(int player, float strong, float weak) => _wire.Send([Msg.Shake, (byte)player, (byte)(strong * 255), (byte)(weak * 255)]);
+
+    // ---- What comes from the others ----
+
+    private void Take(byte[] m)
+    {
+        if (m.Length < 2) return;
+        if (m[0] == Msg.Server) { FromServer(m); return; }
+        var changed = false;
+        lock (_gate)
+        {
+            if (!_guests.TryGetValue(m[0], out var guest)) return;
+            var said = m.AsSpan(1);
+            if (said[0] == Msg.Buttons && Msg.TryPads(said, out var stamp, out var delay, out var pads))
+            {
+                if (guest.Stamp != stamp) { (guest.Stamp, guest.Delay) = (stamp, delay); _pace?.Late(guest.Number, delay); }
+                guest.Heard = Environment.TickCount64;
+                foreach (var p in _pads) if (p.Here && p.Who == guest.Who) p.Held = p.Index < pads.Length ? pads[p.Index] : default;
+            }
+            else if (said[0] == Msg.Joins && Msg.Read<Hello>(said) is { Who.Length: > 0 and <= 40, Pads: { Count: <= Msg.MostPads } titles } hello)
+            {
+                // Nobody can take the place of somebody else.
+                if (_guests.Values.Any(g => g != guest && g.Who == hello.Who) || _pads.Any(p => p.Who == hello.Who && p.Person != guest.Person)) return;
+                guest.Who = hello.Who;
+                for (var i = 0; i < Math.Max(titles.Count, _pads.Count(p => p.Who == hello.Who)); i++)
+                {
+                    var pad = _pads.Find(p => p.Who == hello.Who && p.Index == i);
+                    if (i >= titles.Count) { if (pad is not null) (pad.Here, pad.Held) = (false, default); continue; }
+                    var first = pad is null;
+                    if (pad is null) _pads.Add(pad = new(hello.Who, i) { Person = guest.Person });
+                    (pad.Title, pad.Here) = (ServerText.Clean(titles[i], 60) ?? "Controller", true);
+                    if (first) pad.Player = Free();
+                }
+                changed = true;
+            }
+        }
+        if (!changed) return;
+        Tell();
+        Changed?.Invoke();
+    }
+
+    /// <summary>The next player nobody is, or -1. The first is whoever runs the game.</summary>
+    private int Free()
+    {
+        var taken = _taken().Concat(_pads.Where(p => p.Here).Select(p => p.Player)).ToHashSet();
+        for (var i = 1; i < Math.Min(5, _game.Console.Players); i++) if (!taken.Contains(i)) return i;
+        return -1;
+    }
+
+    private void FromServer(byte[] m)
+    {
+        if (m[1] == Msg.WantsWhole) { _whole = true; _wake.Set(); return; }
+        if (m.Length < 3) return;
+        lock (_gate)
+        {
+            if (m[1] == Msg.Came) _guests[m[2]] = new(m[2], Encoding.UTF8.GetString(m, 3, m.Length - 3));
+            else if (m[1] == Msg.Left && _guests.Remove(m[2], out var gone))
+            {
+                foreach (var p in _pads.Where(p => p.Who == gone.Who)) (p.Here, p.Held) = (false, default);
+                _pace?.Gone(gone.Number);
+            }
+        }
+        Tell();
+        Changed?.Invoke();
+    }
+
+    /// <summary>The connection broke, so nobody presses anything.</summary>
+    private void Alone()
+    {
+        lock (_gate) { _guests.Clear(); foreach (var p in _pads) (p.Here, p.Held) = (false, default); }
+        Changed?.Invoke();
+    }
+
+    private void Tell()
+    {
+        Info info;
+        lock (_gate)
+            info = new(_game.Title, _game.Console.Id, _sticks, _paused, [.. _pads.Where(p => p.Here).Select(p => new Seat(p.Who, p.Index, _name(p.Person), p.Title, p.Player))],
+                _guests.Values.Where(g => g.Who is not null).ToDictionary(g => g.Who!, g => g.Number));
+        _wire.Send(Msg.Say(Msg.About, info));
+    }
+
+    // ---- The thread that makes the video ----
+
+    private void Run()
+    {
+        Encoder? encoder = null;
+        var sound = new short[_sound.Length];
+        var skips = false;
+        try
+        {
+            while (!_end)
+            {
+                _wake.WaitOne(200);
+                if (_end) return;
+                int heard, rate;
+                (int W, int H, float Aspect, double Fps) size;
+                bool fresh;
+                List<(byte, uint)> answers;
+                lock (_wake)
+                {
+                    answers = _answers;
+                    (heard, rate, _heard) = (_heard, _rate, 0);
+                    _sound.AsSpan(0, heard).CopyTo(sound);
+                    (size, fresh, _fresh) = (_size, _fresh, false);
+                    if (fresh) (_now, _next) = (_next, _now);
+                }
+                bool any;
+                lock (_gate) any = _guests.Count > 0;
+                if (!any || !_wire.Open) { skips = true; continue; }
+                if (heard > 0) _wire.Send(Msg.Heard(sound.AsSpan(0, heard), rate));
+                if (size.W == 0 || !fresh && !_whole) continue;
+                if (_wire.Pictures > Waiting) { skips = true; lock (_gate) _pace?.Lost(); }
+                if (skips && _wire.Pictures > 1) continue; // It has to catch up first.
+                var fit = VideoSize.Of(size.W, size.H);
+                if (encoder?.Fit != fit)
+                {
+                    encoder?.Dispose();
+                    encoder = null;
+                    lock (_gate) _pace = new(fit.Rate);
+                    encoder = new(fit, size.Fps is > 10 and < 200 ? size.Fps : 60, fit.Rate);
+                    skips = true;
+                }
+                int most;
+                lock (_gate) most = _pace!.Next(Environment.TickCount64);
+                encoder.Take(most);
+                var whole = skips || _whole;
+                (_whole, skips) = (false, false);
+                if (encoder.Encode(_now, whole) is { } video) _wire.Send(Msg.Picture(whole, size.W, size.H, size.Aspect, answers, video));
+            }
+        }
+        catch (Exception e) { _log($"the game can't be shared: {e.Message}"); }
+        finally { encoder?.Dispose(); }
+    }
+
+    public void Dispose()
+    {
+        _end = true;
+        _wake.Set();
+        _wire.Dispose();
+        _thread.Join(2000);
+    }
+}

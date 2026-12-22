@@ -1,0 +1,225 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using VibeCast.Core;
+
+namespace VibeCast.Retro.Far;
+
+/// <summary>A game that somebody else in the party runs, over the whole page. Its menu lies over it while the game goes on.</summary>
+internal sealed class FarScreen : Screen
+{
+    private readonly Retro _retro;
+    private readonly PartyItem _item;
+    private readonly GameView _view = new();
+    private readonly TextBlock _note = Ui.Label("", 30, Ui.Dim);
+    private readonly DispatcherTimer _watch = new() { Interval = TimeSpan.FromMilliseconds(400) };
+    private Joining? _far;
+    private Game _game; // Stands for it in the settings, for this PC may not have it. One for each console.
+    private bool _closed, _began, _hdr, _gone;
+    private int _keys, _pulses, _player = -2;
+    private DateTime _since = DateTime.UtcNow;
+
+    public FarScreen(Retro retro, PartyItem item)
+    {
+        (_retro, _item) = (retro, item);
+        _game = Stand(GameSystem.Snes);
+        Background = Brushes.Black;
+        _note.HorizontalAlignment = HorizontalAlignment.Center;
+        _note.VerticalAlignment = VerticalAlignment.Center;
+        _note.TextAlignment = TextAlignment.Center;
+        _note.TextWrapping = TextWrapping.Wrap;
+        _note.MaxWidth = 1100;
+        Children.Add(_note);
+        Children.Add(_view);
+        _view.Visibility = Visibility.Hidden;
+        _watch.Tick += (_, _) => Watch();
+        Loaded += (_, _) => Start();
+        Say();
+    }
+
+    private Game Stand(GameSystem console) => new($"far/{console.Id}", "", null, 0, 0) { Console = console, Title = _item.Title };
+    private string Host => _retro.Host.Server.People.FirstOrDefault(p => p.Id == _item.By)?.Name ?? "Somebody";
+    public override bool Busy => !_closed;
+
+    private async void Start()
+    {
+        if (_far is not null || _closed) return;
+        Sounds.Stop();
+        _retro.Pads.Taken = true;
+        if (_retro.Settings.Hdr && _retro.Host.Hdr is { Supported: true, On: false }) { _hdr = true; await _retro.Host.UseHdr(true); }
+        if (_closed) return;
+        UpdateLayout();
+        Settle();
+        var far = _far = new Joining(_retro.Host.Server, _item.Key, _view.Handle, _retro.Host.Hdr.On, _retro.Pads, PlayScreen.ShowingOf(_retro, _game), _retro.Host.Log) { MenuWith = _retro.Settings.MenuWith };
+        Refresh();
+        far.Started += () => _retro.Host.Later(Begin);
+        far.Changed += () => _retro.Host.Later(OnFar);
+        far.MenuAsked += () => _retro.Host.Later(OpenMenu);
+        _retro.Host.Server.Changed += OnParty;
+        _watch.Start();
+        OnParty();
+    }
+
+    private void Begin()
+    {
+        if (_closed || _gone) return;
+        _began = true;
+        _view.Visibility = Visibility.Visible;
+        UpdateLayout();
+        Settle();
+    }
+
+    private void Settle() { RenderTransform = Transform.Identity; _view.UpdateWindowPos(); _view.Measure(); }
+
+    /// <summary>What is known of the game changed.</summary>
+    private void OnFar()
+    {
+        if (_closed || _far is not { } far) return;
+        if (far.Info is { } info && GameSystem.Of(info.Console) is { } console)
+        {
+            if (_game.Console != console || _retro.Pads.For != console.Id) { _game = Stand(console); _retro.Pads.For = console.Id; Refresh(); }
+            _retro.Pads.Sticks = info.Sticks;
+        }
+        Say();
+    }
+
+    /// <summary>The party has something else on, or nothing: the game is over.</summary>
+    private void OnParty()
+    {
+        if (_closed || _gone || !_retro.Host.Server.Online) return;
+        if (_retro.Host.Server.Party?.Now?.Item.Id == _item.Id) return;
+        _gone = true;
+        _far?.Dispose();
+        _view.Visibility = Visibility.Collapsed;
+        _retro.Pads.Taken = false;
+        Say();
+    }
+
+    private void Say()
+    {
+        // The window of the game lies over the words, so while it shows they are in the menu.
+        var info = _far?.Info;
+        _note.Text = _gone ? $"{Host} has ended the game.\n\n{InHand.Say("Press Back.")}"
+            : info is { Paused: true } ? $"{Host} has paused {_item.Title}" : _began ? "" : $"Joining {Host}'s game\n{_item.Title}";
+        if (_began && !_gone) _view.Visibility = info?.Paused == true || _far?.Connected == false ? Visibility.Hidden : Visibility.Visible;
+        if (_began && !_gone && _far?.Connected == false) _note.Text = $"The connection to {Host}'s game broke.\nTrying again.";
+        // Whoever becomes a player hears of it.
+        var player = _far?.Mine.Select(s => s.Player).DefaultIfEmpty(-1).First() ?? -1;
+        if (player == _player || info is null) return;
+        _player = player;
+        if (player >= 0) Sounds.Play(Cue.Open);
+    }
+
+    private void Refresh()
+    {
+        if (_far is not { } f) return;
+        f.Showing = PlayScreen.ShowingOf(_retro, _game);
+        (f.Filter, f.Mode) = (GameMenu.SoundNow(_retro, _game), GameMenu.ModeOf(_retro, _game));
+    }
+
+    // ---- The menu ----
+
+    private bool OnTop => !_closed && IsVisible;
+
+    private void OpenMenu()
+    {
+        if (!OnTop || _gone || _far is not { } f || _retro.Host.MenuOpen) return;
+        (f.Deaf, f.Keys, _keys) = (true, 0, 0);
+        _retro.Pads.Taken = false;
+        _retro.Host.ShowMenu(Items, _item.Title, null, () =>
+        {
+            if (_closed || _gone || !OnTop) return;
+            f.Deaf = false;
+            _retro.Pads.Taken = true;
+        });
+    }
+
+    private IEnumerable<MenuItem> Items()
+    {
+        yield return new("Go on", () => { }) { Icon = MenuIcons.Play, Help = $"The game runs at {Host}'s and goes on while this menu is open." };
+        if (_far is { } f)
+        {
+            yield return new("You play as", () => { }, Then.Stay) { Icon = MenuIcons.Pad, Value = () => Mine(f), Help = $"{Host} chooses who plays with which controller." };
+            yield return new("Who plays", () => { }) { Icon = MenuIcons.People, Sub = () => Everybody(f), Value = () => $"{f.Info?.Seats.Count(s => s.Player >= 0) ?? 0}" };
+        }
+        yield return GameMenu.Filter(_retro, _game, Refresh);
+        yield return GameMenu.Sound(_retro, _game, Refresh);
+        yield return GameMenu.Mode(_retro, _game, Refresh);
+        yield return new("Try and bind the buttons", () => _retro.Host.Open(new PadsScreen(_retro, _game.Console)), Then.Leave) { Icon = MenuIcons.Settings };
+        if (_far is { Delay: > 0 } d) yield return new("From button to picture", () => { }, Then.Stay) { Icon = MenuIcons.About, Value = () => $"{d.Delay} ms", Help = "How long it takes until you see what you pressed. Under 80 feels like at home. The way over the internet is most of it, and a cable helps more than Wi-Fi." };
+        yield return new("Leave the game", _retro.Host.CloseScreen, Then.Leave) { Icon = MenuIcons.Leave, Help = "The others go on. You stay in the party, and can come back through Together." };
+    }
+
+    private static string Mine(Joining f) => string.Join(", ", f.Mine.Select(s => s.Player < 0 ? "You look on" : $"Player {s.Player + 1}").Distinct()) is { Length: > 0 } s ? s : "You look on";
+
+    private IEnumerable<MenuItem> Everybody(Joining f)
+    {
+        yield return new(Host, () => { }, Then.Stay) { Icon = MenuIcons.Person, Value = () => "Runs the game" };
+        foreach (var s in f.Info?.Seats ?? [])
+            yield return new(s.Person, () => { }, Then.Stay) { Icon = MenuIcons.Person, Value = () => s.Player < 0 ? "Looks on" : $"Player {s.Player + 1}", Help = s.Title };
+    }
+
+    public override void OnShown()
+    {
+        if (_far is not { } f || _closed || _gone) return;
+        _retro.Host.Later(Settle);
+        _retro.Pads.For = _game.Console.Id;
+        _retro.Pads.Sticks = f.Info?.Sticks ?? false;
+        (f.MenuWith, f.Deaf, _retro.Pads.Taken) = (_retro.Settings.MenuWith, false, true);
+    }
+
+    private void Watch()
+    {
+        if (IsVisible && _began && !_gone) { _view.UpdateWindowPos(); SetThreadExecutionState(3); }
+    }
+
+    public override void Close()
+    {
+        if (_closed) return;
+        _closed = true;
+        _watch.Stop();
+        _retro.Host.Server.Changed -= OnParty;
+        if (_far is { } f)
+        {
+            f.Dispose();
+            _retro.Host.Log($"{_item.Title}: {f.Describe()}, {(DateTime.UtcNow - _since).TotalMinutes:0} minutes");
+        }
+        (_retro.Pads.Taken, _retro.Pads.For) = (false, null);
+        _view.Dispose();
+        if (_hdr) _ = _retro.Host.UseHdr(false);
+    }
+
+    // ---- Keyboard and remote ----
+
+    public override bool OnKey(Key key, bool down, bool repeat)
+    {
+        if (_gone || _far is not { Deaf: false } f || !PlayScreen.Keyboard.TryGetValue(key, out var b)) return false;
+        _keys = down ? _keys | 1 << (int)b : _keys & ~(1 << (int)b);
+        f.Keys = _keys;
+        return true;
+    }
+
+    public override bool OnEscape() { if (_gone || _far is null) return false; OpenMenu(); return true; }
+
+    public override bool OnNav(Nav key)
+    {
+        if (_gone) return key != Nav.Back && key != Nav.Menu;
+        if (_far is null) return key != Nav.Back;
+        if (key is Nav.Back or Nav.Menu or Nav.Pause or Nav.Stop) { OpenMenu(); return true; }
+        if (PlayScreen.Remote(key) is { } b) Pulse(b);
+        return true;
+    }
+
+    private async void Pulse(Button b)
+    {
+        if (_far is not { Deaf: false } f) return;
+        var turn = ++_pulses;
+        f.Keys = _keys | 1 << (int)b;
+        await Task.Delay(110);
+        if (turn == _pulses) f.Keys = _keys;
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32")] private static extern uint SetThreadExecutionState(uint flags);
+}

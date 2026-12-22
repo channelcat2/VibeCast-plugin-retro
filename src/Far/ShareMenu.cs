@@ -1,0 +1,65 @@
+using System.Net.Http;
+using VibeCast.Core;
+
+namespace VibeCast.Retro.Far;
+
+/// <summary>The lines about playing together, in the menu of whoever runs the game.</summary>
+internal static class ShareMenu
+{
+    /// <summary>Null without a server, or before somebody has said who they are there.</summary>
+    /// <param name="now">What is shared, once it is.</param>
+    public static MenuItem? For(Retro r, GameSystem console, Func<Sharing?> now, Action share, Action stop)
+    {
+        if (r.Host.Server is not { Online: true, Me: { } me } server) return null;
+        if (now() is null && server.Party is { } p && p.Host != me.Id)
+            return new("Play together", () => { }, Then.Stay) { Icon = MenuIcons.People, Value = () => $"{Name(server, p.Host)} is the host", Help = "Only the host of the party puts something on for everybody. They can make you the host in the menu Together." };
+        if (now() is null) return new("Play together", share)
+        {
+            Icon = MenuIcons.People, Value = () => server.Party is { Members.Count: > 1 } party ? $"{party.Members.Count} people" : "",
+            Help = "The others in your party see and hear this game and can play along, each at home. They need the app Retro games, but not the game.",
+        };
+        return new("Play together", () => { }) { Icon = MenuIcons.People, Value = () => now() is { } s ? s.People.Count switch { 0 => "Nobody yet", 1 => "1 person", var n => $"{n} people" } : "Off", Sub = () => Lines(r, console, now, stop) };
+    }
+
+    private static string Name(IServer s, string id) => s.People.FirstOrDefault(p => p.Id == id)?.Name ?? "Somebody";
+
+    private static IEnumerable<MenuItem> Lines(Retro r, GameSystem console, Func<Sharing?> now, Action stop)
+    {
+        if (now() is not { } sharing) yield break;
+        var server = r.Host.Server;
+        var pads = sharing.Pads;
+        if (pads.Count > 0) yield return MenuItem.Heading("Who plays with which controller");
+        foreach (var p in pads) yield return Of(p, server, sharing, console);
+        var here = sharing.People;
+        var others = server.People.Where(p => p.Id != server.Me?.Id && !here.Contains(p.Id)).OrderByDescending(p => p.Online).ThenBy(p => p.Name).ToList();
+        if (others.Count > 0) yield return MenuItem.Heading("Invite");
+        foreach (var p in others)
+        {
+            var inside = server.Party?.Members.Contains(p.Id) == true;
+            yield return new(p.Name, () => { if (!inside) Ask(r, new(PartyDo.Invite, p.Id)); }, Then.Stay)
+            {
+                Icon = MenuIcons.Person, Help = inside ? "They are in the party, but not in this game yet." : $"{p.Name} is asked whether to join.",
+                Value = () => inside ? "In the party" : server.Party?.Invited.Contains(p.Id) == true ? "Invited" : p.Online ? "Here now" : "Away",
+            };
+        }
+        if (others.Count == 0 && pads.Count == 0) yield return new("Nobody else yet", () => { }, Then.Stay) { Icon = MenuIcons.Person, Help = "Let others in to your server first: Settings, Server, Invite somebody." };
+        yield return MenuItem.Heading("This game");
+        yield return new("Stop playing together", stop) { Icon = MenuIcons.Stop, Help = "The game goes on here, for you alone." };
+    }
+
+    /// <summary>A controller of somebody who joined.</summary>
+    public static MenuItem Of(FarPad p, IServer server, Sharing sharing, GameSystem console)
+    {
+        var most = Math.Min(5, console.Players);
+        string Value() => (p.Player < 0 ? "Looks on" : $"Player {p.Player + 1}") + (sharing.DelayOf(p.Who) is > 0 and var ms ? $"  ·  {ms} ms" : "");
+        // From looking on through every player, and around.
+        void Move(int way) => sharing.Seat(p, (p.Player + 1 + way + most + 1) % (most + 1) - 1);
+        return new(Name(server, p.Person), () => Move(1), Then.Stay) { Icon = MenuIcons.Pad, Value = Value, Adjust = Move, Help = $"{p.Title}. Left and Right choose which player they are. The time is how long their buttons take to be seen." };
+    }
+
+    public static async void Ask(Retro r, PartyAsk ask)
+    {
+        try { await r.Host.Server.Ask<ServerState>(HttpMethod.Post, "v1/party", ask); }
+        catch (Exception e) when (Shared.IsTrouble(e)) { r.Host.Log($"the party: {e.Message}"); }
+    }
+}

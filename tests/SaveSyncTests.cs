@@ -28,6 +28,7 @@ public sealed class SaveSyncTests : IDisposable
         public string Title => "Attic";
         public Person? Me => People.First(p => p.Id == who);
         public IReadOnlyList<Person> People { get; } = [new("ann", "Ann", "fox", 0), new("ben", "Ben", "bear", 1)];
+        public Party? Party => null;
         public event Action? Changed;
         public event Action<Live>? Heard { add { } remove { } }
         public void Turn(bool online) { Online = online; Changed?.Invoke(); }

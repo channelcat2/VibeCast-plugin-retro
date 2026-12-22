@@ -50,6 +50,10 @@ internal sealed unsafe class Runner : IDisposable
     public (int X, int Y, bool Left, bool Right) Mouse { get { lock (_wake) return _mouse; } }
     private (int X, int Y, bool Left, bool Right) _mouse;
 
+    /// <summary>Where the picture and the sound go for others, and where their buttons come from. Null while nobody else is in the game.</summary>
+    public Far.Sharing? Shares { get => _shares; set => _shares = value; }
+    private volatile Far.Sharing? _shares;
+
     /// <summary>The first picture is there. On the game's thread, as are the others.</summary>
     public event Action? Started;
     public event Action<string>? Failed;
@@ -173,6 +177,7 @@ internal sealed unsafe class Runner : IDisposable
     private void Sound()
     {
         if (_fresh == 0) return;
+        _shares?.Heard(_new.AsSpan(0, _fresh), _rate);
         fixed (short* s = _new) _audio?.Add(s, _fresh / 2);
         _fresh = 0;
     }
@@ -183,7 +188,7 @@ internal sealed unsafe class Runner : IDisposable
         Stage? stage = null;
         var task = 0u;
         var mm = AvSetMmThreadCharacteristicsW("Games", ref task);
-        var timer = CreateWaitableTimerExW(0, 0, 2, 0x1F0003);
+        var timer = Timer();
         try
         {
             (Core.Unwanted, Core.Patience) = (() => _end, _session.Console.Patience);
@@ -196,7 +201,7 @@ internal sealed unsafe class Runner : IDisposable
             _audio.Volume(_volume = _session.Volume);
             _audio.Filter(_sound = _session.Sound);
             core.OnSound = Hear;
-            core.OnShake = _pads.Shake;
+            core.OnShake = (player, strong, weak) => { _pads.Shake(player, strong, weak); _shares?.Shake(player, strong, weak); };
             core.OnPicture = (data, w, h, pitch) =>
             {
                 if (_frame[0]?.Length != w * h * 4) _frame[0] = new byte[w * h * 4];
@@ -290,6 +295,7 @@ internal sealed unsafe class Runner : IDisposable
             if (_lent is not null && !away) stage.Ahead = 1;
             if (away) Give(core);
             else Draw(core, ref stage, _showing, now, locked ? (int)times : core.FastForward ? 1 : 0);
+            if (_frame[0] is { } made) _shares?.Seen(made, _frameSize.W, _frameSize.H, core.Aspect, core.Fps);
             _worked += (long)Stopwatch.GetElapsedTime(began).TotalMicroseconds;
             if (!sounding) { _audio!.Play(sounding = true); }
             _audio!.Steer(locked ? hz / times / core.Fps : 1);
@@ -347,7 +353,9 @@ internal sealed unsafe class Runner : IDisposable
         _redraw = true;
     }
 
-    private static void Sleep(nint timer, double seconds)
+    internal static nint Timer() => CreateWaitableTimerExW(0, 0, 2, 0x1F0003);
+    internal static void Close(nint timer) => CloseHandle(timer);
+    internal static void Sleep(nint timer, double seconds)
     {
         var due = -(long)(seconds * 1e7);
         if (due >= 0) return;
@@ -388,6 +396,7 @@ internal sealed unsafe class Runner : IDisposable
                 }
             });
         }
+        _shares?.Read(now, core.Sticks);
         if (menu) MenuAsked?.Invoke();
         if (_ignored == 1) { for (var i = 0; i < 5; i++) _held[i] = now[i]; _ignored = 2; }
         for (var i = 0; i < 5; i++)
@@ -429,7 +438,7 @@ internal sealed unsafe class Runner : IDisposable
     private const int Cross = 1 << (int)Button.Up | 1 << (int)Button.Down | 1 << (int)Button.Left | 1 << (int)Button.Right;
     private static float Full(int held, Button b) => (held & (1 << (int)b)) != 0 ? 1 : 0;
     private static float Way(int held, Button b) => (held & (1 << (int)b)) != 0 ? 0.6f : 0;
-    private static float Dead(float v) => Math.Abs(v) < 0.18f ? 0 : v;
+    internal static float Dead(float v) => Math.Abs(v) < 0.18f ? 0 : v;
 
     /// <summary>Ends the game and waits until it has saved.</summary>
     public void Dispose()

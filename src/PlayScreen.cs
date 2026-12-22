@@ -255,6 +255,7 @@ internal sealed class PlayScreen : Screen
     {
         if (_leaving) return;
         _leaving = true;
+        Unshare(true);
         _watch.Stop();
         _retro.Pads.Taken = false;
         _view.TakeMouse(false);
@@ -283,6 +284,7 @@ internal sealed class PlayScreen : Screen
         if (_closed) return;
         _retro.Pads.Taken = false;
         _over = true;
+        Unshare(true);
         if (_lent is not null) { Failed?.Invoke(why); return; }
         _view.Visibility = Visibility.Collapsed;
         Children.Remove(_loader);
@@ -335,6 +337,7 @@ internal sealed class PlayScreen : Screen
         (r.Keys, _keys) = (0, 0);
         _retro.Pads.Taken = !on;
         r.Paused = on;
+        if (_sharing is { } s) s.Paused = on;
     }
 
     /// <summary>Adds the time since it went on to what was played.</summary>
@@ -365,8 +368,59 @@ internal sealed class PlayScreen : Screen
         if (_runner?.Discs > 1) yield return new("Change the disc", () => { }) { Icon = MenuIcons.Update, Value = () => $"{_runner?.Disc + 1} of {_runner?.Discs}", Help = "When the game asks for another one.",
             Sub = () => Enumerable.Range(0, _runner?.Discs ?? 0).Select(i => new MenuItem($"Disc {i + 1}", () => { _ = _runner?.Insert(i); }, Then.Close, _runner?.Disc == i) { Radio = true }) };
         yield return new("Controllers", () => { }) { Icon = MenuIcons.Pad, Value = () => _retro.Pads.All.Count.ToString(), Sub = () => GameMenu.Controllers(_retro, _game.Console) };
+        if (Far.ShareMenu.For(_retro, _game.Console, () => _sharing, Share, () => Unshare(true)) is { } together) yield return together;
         yield return new("Start again", () => { }) { Icon = MenuIcons.Restart, Sub = () => [new("Yes, press Reset", StartAgain) { Icon = MenuIcons.Restart, Help = "Like the Reset button of the console. What the game itself has saved stays." }] };
         yield return new("Leave the game", () => { if (_leave is null) _retro.Host.CloseScreen(); else _leave(); }, _leave is null ? Then.Leave : Then.Close) { Icon = MenuIcons.Leave, Help = _game.Console.Moments ? "You can carry on from here next time." : "Save in the game itself first. Moments can't be kept on this console." };
+    }
+
+    // ---- For others ----
+
+    private Far.Sharing? _sharing;
+    /// <summary>How many play, with those who joined from elsewhere.</summary>
+    private int Playing => Math.Max(_retro.Pads.All.Count, _sharing?.Pads.Select(p => p.Player + 1).DefaultIfEmpty(0).Max() ?? 0);
+
+    /// <summary>Puts this game on for the party, or starts a party with it.</summary>
+    private async void Share()
+    {
+        if (_sharing is not null || _runner is not { } r) return;
+        var server = _retro.Host.Server;
+        var key = Guid.NewGuid().ToString("N");
+        try { await server.Ask<ServerState>(System.Net.Http.HttpMethod.Post, "v1/party", new PartyAsk(PartyDo.Play, Item: new("", PartyItem.Game, key, _game.Title, null, ""))); }
+        catch (Exception e) when (Shared.IsTrouble(e)) { r.Say(Drawn(e is ServerRefused ? e.Message : "The VibeCast server does not answer")); return; }
+        if (_closed || _over || _sharing is not null) { Far.ShareMenu.Ask(_retro, new(PartyDo.Stop)); return; }
+        var sharing = _sharing = new(server, _game, key, r.Sticks, id => server.People.FirstOrDefault(p => p.Id == id)?.Name ?? "Somebody", () => _retro.Pads.All.Select(p => p.Player), _retro.Host.Log) { Paused = r.Paused };
+        sharing.Changed += () => _retro.Host.Later(() => { if (!_closed && _sharing == sharing) OnShared(); });
+        _known = false;
+        server.Changed += OnParty;
+        OnParty();
+        r.Shares = sharing;
+        r.Say(Drawn("You play together now. Invite others from the menu"));
+    }
+
+    private int _playing;
+    /// <summary>Somebody came, went or changed places. A third player plugs the adapter in.</summary>
+    private void OnShared() { if (Playing is var now && now != _playing) { _playing = now; Apply(); } }
+
+    /// <summary>The party went on to something else.</summary>
+    private void OnParty()
+    {
+        if (_sharing is not { } s || !_retro.Host.Server.Online) return;
+        // What the server tells may still be from before.
+        if (_retro.Host.Server.Party?.Now?.Item.Key == s.Key) _known = true;
+        else if (_known) Unshare(false);
+    }
+    private bool _known;
+
+    /// <param name="tell">The party doesn't know yet.</param>
+    private void Unshare(bool tell)
+    {
+        if (_sharing is not { } s) return;
+        _sharing = null;
+        _retro.Host.Server.Changed -= OnParty;
+        if (_runner is { } r) r.Shares = null;
+        if (tell) Far.ShareMenu.Ask(_retro, new(PartyDo.Stop));
+        Task.Run(s.Dispose);
+        if (!_closed) OnShared();
     }
 
     /// <summary>The game goes on while the buttons change its filter.</summary>
@@ -407,10 +461,11 @@ internal sealed class PlayScreen : Screen
     {
         if (_runner is not { } r) return;
         var s = _retro.Settings.Of(_game).Settings;
-        var (options, one, two) = (Fit.Options(_game, s, _retro.Pads.All.Count), Fit.First(_game, s), Fit.Second(_game, s, _retro.Pads.All.Count));
+        var (options, one, two) = (Fit.Options(_game, s, Playing), Fit.First(_game, s), Fit.Second(_game, s, Playing));
         _mouse = UsesMouse(one, two);
         if (_lent is null || _arrived && !_leaving) _view.TakeMouse(_mouse);
         _retro.Pads.Sticks = r.Sticks = Fit.Sticks(_game, s);
+        if (_sharing is { } far) far.Sticks = r.Sticks;
         _ = r.Change(options, one, two, s.Volume ?? 100, Fit.Ahead(_game, s));
         Refresh();
     }
@@ -477,6 +532,7 @@ internal sealed class PlayScreen : Screen
     {
         if (_closed) return;
         _closed = true;
+        Unshare(true);
         _gone.Cancel();
         _watch.Stop();
         _retro.Pads.Changed -= OnPads;
@@ -502,7 +558,7 @@ internal sealed class PlayScreen : Screen
 
     // ---- Keyboard and remote ----
 
-    private static readonly Dictionary<Key, Button> Keyboard = new()
+    internal static readonly Dictionary<Key, Button> Keyboard = new()
     {
         [Key.Up] = Button.Up, [Key.Down] = Button.Down, [Key.Left] = Button.Left, [Key.Right] = Button.Right, [Key.X] = Button.A, [Key.Z] = Button.B, [Key.Y] = Button.B, [Key.S] = Button.X, [Key.A] = Button.Y,
         [Key.Q] = Button.L, [Key.W] = Button.R, [Key.Enter] = Button.Start, [Key.RightShift] = Button.Select, [Key.Space] = Button.Select,
@@ -525,10 +581,15 @@ internal sealed class PlayScreen : Screen
         if (_over) return key != Nav.Back && key != Nav.Menu;
         if (_runner is null || _wait) return key != Nav.Back;
         if (key is Nav.Back or Nav.Menu or Nav.Pause or Nav.Stop) { OpenMenu(); return true; }
-        Button? b = key switch { Nav.Up => Button.Up, Nav.Down => Button.Down, Nav.Left => Button.Left, Nav.Right => Button.Right, Nav.Select => Button.A, Nav.PlayPause or Nav.Play => Button.Start, Nav.PageUp => Button.L, Nav.PageDown => Button.R, _ => null };
-        if (b is { } press) Pulse(press);
+        if (Remote(key) is { } press) Pulse(press);
         return true;
     }
+
+    /// <summary>What a button of a remote is in a game.</summary>
+    internal static Button? Remote(Nav key) => key switch
+    {
+        Nav.Up => Button.Up, Nav.Down => Button.Down, Nav.Left => Button.Left, Nav.Right => Button.Right, Nav.Select => Button.A, Nav.PlayPause or Nav.Play => Button.Start, Nav.PageUp => Button.L, Nav.PageDown => Button.R, _ => null,
+    };
 
     private async void Pulse(Button b)
     {

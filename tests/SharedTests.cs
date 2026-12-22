@@ -22,6 +22,7 @@ public sealed class SharedTests : IDisposable
         public string Title => "Attic";
         public Person? Me => null;
         public IReadOnlyList<Person> People => [];
+        public Party? Party => null;
         public event Action? Changed { add { } remove { } }
         public event Action<Live>? Heard { add { } remove { } }
         public void Say(Live message) { }
