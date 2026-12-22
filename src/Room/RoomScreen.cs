@@ -462,6 +462,7 @@ internal sealed class RoomScreen : Screen
     private Holding? _held;
     /// <summary>It is on its way back.</summary>
     private bool _letting;
+    public bool Holds => _held is not null || _letting;
     private CancellationTokenSource? _fetch;
 
     /// <summary>Takes the box in focus from the shelf, or only wants its manual. While a game runs, that comes from below.</summary>
@@ -497,6 +498,8 @@ internal sealed class RoomScreen : Screen
         if (_held is not { } h) return;
         if (did is Holding.Did.Moved or Holding.Did.Turned or Holding.Did.Leafed) Tick();
         if (did == Holding.Did.Away) { LetGo(); return; }
+        // Whoever goes on has read that there is no manual.
+        if (!h.Reading && did != Holding.Did.Nothing) { _notes++; _scene?.Say("note", null); }
         if (did == Holding.Did.Shut) _fetch?.Cancel();
         if (did == Holding.Did.Manual && h.Pages == 0) Fetch();
         Show();
@@ -507,6 +510,8 @@ internal sealed class RoomScreen : Screen
         if (_held is null) return;
         _fetch?.Cancel();
         (_held, _letting) = (null, true);
+        _notes++;
+        _scene?.Say("note", null);
         _scene?.Say("held", null);
         _scene?.Hold(null);
     }

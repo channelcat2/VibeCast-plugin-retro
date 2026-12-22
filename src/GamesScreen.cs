@@ -47,7 +47,7 @@ internal sealed class GamesScreen : Screen
         if (none && (lib.Looking || !lib.Looked)) { if (_inner is null) Load(); return; }
         var view = _retro.Settings.View == Room && !_broken && !none ? Room : List;
         if (view == _view) return;
-        if (_inner is Room.RoomScreen { Busy: true }) return;
+        if (_inner is Room.RoomScreen { Busy: true } or Room.RoomScreen { Holds: true }) return;
         var old = _inner;
         _view = view;
         if (old is not null) Children.Remove(old);
@@ -123,9 +123,11 @@ internal sealed class GamesScreen : Screen
     /// <summary>What is pressed for that on what is used now. Null when it has nothing for it, and the menu does it.</summary>
     public string? SwapKey => InHand.With == Hand.Keyboard ? "Tab" : InHand.Name(Nav.PlayPause);
 
+    /// <summary>A box or a manual is in the hand, and the buttons are for that.</summary>
+    private bool Holds => _inner is Room.RoomScreen { Holds: true };
     public void Swap()
     {
-        if (_closed || Busy || _retro.Games.Count == 0) return;
+        if (_closed || Busy || Holds || _retro.Games.Count == 0) return;
         Sounds.Play(Cue.Select);
         _broken = false;
         _retro.Settings.View = Other.Id;
@@ -139,7 +141,7 @@ internal sealed class GamesScreen : Screen
 
     public override bool OnNav(Nav key)
     {
-        if (key == Nav.PlayPause && !Busy && _retro.Games.Count > 0) { Swap(); return true; }
+        if (key == Nav.PlayPause && !Busy && !Holds && _retro.Games.Count > 0) { Swap(); return true; }
         return _inner?.OnNav(key) ?? key != Nav.Back;
     }
     public override void OnShown()
@@ -159,7 +161,8 @@ internal sealed class GamesScreen : Screen
         if (_inner?.OnKey(key, down, repeat) == true) return true;
         if (Busy || !down) return false;
         if (key != Key.Tab || Keyboard.Modifiers != ModifierKeys.None) return false;
-        if (!repeat) Swap();
+        if (Holds) { if (!repeat) OnNav(Nav.PlayPause); }
+        else if (!repeat) Swap();
         return true;
     }
     public override bool OnEscape() => _inner?.OnEscape() ?? false;

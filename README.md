@@ -77,6 +77,17 @@ The boxes and pictures come from [libretro-thumbnails](https://github.com/libret
 
 In the game room each cartridge has its real label and each disc its real print. They are cut out of the scans of the [LaunchBox Games Database](https://gamesdb.launchbox-app.com), and fetched for the games you come to. `tools/media.py` makes the lists that say which scan belongs to which game, and `src/Room/Stickers.cs` cuts them out. A game without a scan gets the middle of its box instead, and on the Master System its title on the red strip. The same setting turns them off.
 
+### Boxes and manuals
+
+**Look at the box** and **Read the manual** are in the menu of a game, and on its page. In the game room both are real things there: the box comes off the shelf into your hand, and the booklet comes out of it. While you play, **Read the manual** in the menu holds it in front of the television, and the game waits.
+
+- Left and Right turn the box round to its side and its back, or turn a page. Up and Down tip the box. Page up and down turn four leaves of a manual.
+- OK goes closer and farther. From near by, the arrows look around on a box, and Down alone reads a manual from its first page to its last.
+- Play/Pause or Menu takes the manual out of the box, Back closes it and puts the box back. With a mouse, click the sides to turn, click the middle to go closer, and right-click to go back.
+- A side that nobody scanned is made from what is known about the game. A game without a known manual says so. **One of your own** goes beside the game, as a PDF file with the same name, or into the folder of the game.
+
+The sides of the boxes come from the LaunchBox Games Database, and the manuals from the [Internet Archive](https://archive.org). No scan is in this plugin: each is fetched when somebody opens it, and kept, up to 300 MB of boxes and 1 GB of manuals. The setting for boxes and pictures turns this off too. `src/data/boxes` and `src/data/manuals` only say which scan belongs to which game, made by `tools/boxes.py` and `tools/manuals.py`. `src/Holding.cs` is what the buttons do, `src/Room/Hand.cs` how it looks in the room, `src/BoxScreen.cs` the page outside of it, and `src/Booklet.cs` cuts scans of open booklets into pages.
+
 ### The game room
 
 While something takes a moment, such as looking through the games, fetching one from the server or starting a later console, a screen says what is being done and how far it is. The room is made ready a few seconds after VibeCast has started, so that it opens at once.
@@ -133,7 +144,7 @@ dotnet build src -c Release
 - `core/build-rpcs3.sh` builds the emulator of the PlayStation 3, with MSYS2.
 - `src/Packed.cs` looks into archives, `src/Unpacked.cs` keeps what was unpacked. SharpCompress stays at 0.50: its version 1.0.0 starts from the beginning for every file of a `.7z`, which takes minutes for a disc with many tracks. `tools/archives.py` makes the archives for the tests.
 - `tools/facts.py` makes the files in `src/data`, what is known about each game: `python tools/facts.py <libretro-database> <a folder to keep pages in> gba`.
-- `tools/RoomShots` takes pictures of the room without a window: `RoomShots.exe <folder> 1920x1080 snes:1.8 gb:3.82:1` is the SNES 1.8 seconds after OK, and the Game Boy at the end of the zoom, which it also compares with the picture of the game.
+- `tools/RoomShots` takes pictures of the room without a window: `RoomShots.exe <folder> 1920x1080 snes:1.8 gb:3.82:1` is the SNES 1.8 seconds after OK, and the Game Boy at the end of the zoom, which it also compares with the picture of the game. `snes:0:hand=2` holds the box with its back to the front, and `snes:0:book=3.5` its manual, the file in `ROOM_MANUAL`, while a leaf is turned. `RoomShots.exe <folder> 1920x1080 pages <folder with PDF files>` shows how manuals are cut into pages.
 - `src/Room/Era.cs` has the rooms: their walls, their light and which consoles belong to them. It also works out how light goes from wall to wall, once for each room. `Dressing.cs` has the things in them.
 - The bookcase in the room has 3 parts, or 5 on a very wide screen. In the middle of it the games slide along instead of the camera, only while neither end can be seen. See `_slid` in `World.cs`, and the test `TheBookcaseIsShortAndNobodySeesItMove`.
 - `src/Room/Kits.*.cs` has the consoles. A new one is a `Kit`: its box, its cartridge or disc, the console, how the one goes into the other, and where its reset button or power switch is.
