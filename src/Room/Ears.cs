@@ -1,0 +1,166 @@
+using System.Numerics;
+
+namespace VibeCast.Retro.Room;
+
+/// <summary>One sound that is to be heard: which, how much of it, on which side (-1 to 1), how near (1 is at the table), and after how many seconds.</summary>
+internal readonly record struct Heard(string Name, float Loud, float Side, float Near, float Wait);
+
+/// <summary>Knows what is heard at which moment of the play, on the way there and on the way back, and from where. It only looks on, and plays nothing itself.</summary>
+internal sealed class Ears(World world, Action<Heard> play)
+{
+    private enum Spot { Box, Media, Console, Tv }
+    private readonly record struct Mark(float At, string Name, float Loud, Spot From);
+
+    private static string Sized(string name, Voice v) => $"{name}:{(int)MathF.Round(v.Size * 100)}";
+
+    /// <summary>What is heard while a game goes into its console: each sound begins a little before what is seen, for its loudest moment comes later.</summary>
+    private static List<Mark> There(Kit k, World w)
+    {
+        var v = Voice.Of(k);
+        List<Mark> all =
+        [
+            new(0.0001f, "grab." + v.Box, 1, Spot.Box), new(World.OpenBox, "open." + v.Box, 1, Spot.Box), new(World.TakeOut + 0.03f, "take." + v.Media, 1, Spot.Media),
+            new(World.Out + 0.31f, "shut." + v.Box, 1, Spot.Box), new(World.Out + 0.52f, "down." + v.Box, 1, Spot.Box),
+        ];
+        if (w.Blow) all.Add(new(World.BlowFrom, "blow", 1, Spot.Media));
+        var (over, into, pushed) = (w.OverSlot, w.In, w.Pushed);
+        switch (v.Way)
+        {
+            case "press":
+                all.AddRange([new(over - 0.60f, "flap", 1, Spot.Console), new(over - 0.18f, Sized("stop", v), 0.6f, Spot.Console), new(into - 0.17f, Sized("rub." + v.Media, v), 1, Spot.Media), new(into - 0.02f, Sized("touch." + v.Media, v), 1, Spot.Media),
+                    new(pushed - 0.07f, Sized("press", v), 1, Spot.Console), new(pushed + 0.24f, Sized("clap", v), 0.6f, Spot.Console)]);
+                break;
+            case "lid":
+                all.AddRange([new(over - 0.62f, Sized("lid", v), 1, Spot.Console), new(over - 0.18f, Sized("stop", v), 1, Spot.Console), new(pushed - 0.03f, Sized("hub", v), 1, Spot.Media), new(pushed + 0.24f, Sized("clap", v), 1, Spot.Console)]);
+                break;
+            case "tray":
+                all.AddRange([new(over - 0.62f, Sized("trayout", v), 1, Spot.Console), new(into - 0.01f, "lay", 1, Spot.Media), new(pushed - 0.01f, Sized("trayin", v), 1, Spot.Console)]);
+                break;
+            case "pull": all.AddRange([new(into - 0.02f, Sized("touch." + v.Media, v), 0.6f, Spot.Media), new(into + 0.02f, Sized("draw", v), 1, Spot.Console)]); break;
+            default: all.AddRange([new(into - 0.13f, Sized("rub." + v.Media, v), 1, Spot.Media), new(into + 0.02f, Sized("seat." + v.Media, v), 1, Spot.Console)]); break;
+        }
+        all.Add(new(w.Switch, On(v), 1, Spot.Console));
+        if (v.Runs != "") all.Add(new(w.Switch + 0.16f, v.Runs == "pc" ? Sized("pc", v) : Sized("spin", v), 1, Spot.Console));
+        return all;
+    }
+
+    /// <summary>And on the way back, where the hours are passed the other way round.</summary>
+    private static List<Mark> Back(Kit k, World w)
+    {
+        var v = Voice.Of(k);
+        var (over, into, pushed) = (w.OverSlot, w.In, w.Pushed);
+        List<Mark> all =
+        [
+            new(World.Out + 0.54f, "up." + v.Box, 1, Spot.Box), new(World.Out + 0.41f, "open." + v.Box, 0.8f, Spot.Box), new(World.TakeOut + 0.22f, "keep." + v.Media, 1, Spot.Media),
+            new(World.OpenBox + 0.10f, "shut." + v.Box, 1, Spot.Box), new(0.16f, "home." + v.Box, 1.5f, Spot.Box),
+        ];
+        switch (v.Way)
+        {
+            case "press":
+                all.AddRange([new(pushed + 0.28f, "flap", 1, Spot.Console), new(pushed + 0.06f, Sized("loose", v), 1, Spot.Console), new(into, Sized("rub." + v.Media, v), 0.9f, Spot.Media), new(over - 0.57f, Sized("clap", v), 0.7f, Spot.Console)]);
+                break;
+            case "lid":
+                all.AddRange([new(pushed + 0.29f, Sized("lid", v), 1, Spot.Console), new(pushed + 0.01f, Sized("stop", v), 0.8f, Spot.Console), new(pushed - 0.05f, Sized("hub", v), 0.8f, Spot.Media), new(over - 0.58f, Sized("clap", v), 1, Spot.Console)]);
+                break;
+            case "tray":
+                all.AddRange([new(pushed + 0.29f, Sized("trayout", v), 1, Spot.Console), new(into, "lay", 0.5f, Spot.Media), new(over - 0.15f, Sized("trayin", v), 1, Spot.Console)]);
+                break;
+            case "pull": all.Add(new(pushed + 0.05f, Sized("give", v), 1, Spot.Console)); break;
+            default: all.Add(new(into + 0.08f, Sized("pull." + v.Media, v), 1, Spot.Console)); break;
+        }
+        return all;
+    }
+
+    private static string On(Voice v) => Sized("on." + v.Power, v);
+    private static string Off(Voice v) => Sized("off." + v.Power, v);
+
+    /// <summary>All that is needed for a console, so that it can be made before.</summary>
+    public static IEnumerable<string> Needed(Kit k, World w)
+    {
+        var v = Voice.Of(k);
+        // First what comes first.
+        return ((string[])["out." + v.Box, "home." + v.Box, "brush." + v.Box, "glide", .. There(k, w).OrderBy(m => m.At).Select(m => m.Name), .. k.Own is null ? new[] { "tube", "dark" } : [],
+            Off(v), Sized("on." + v.Reset, v), Sized("off." + v.Reset, v), .. v.Runs switch { "pc" => new[] { "pcoff" }, "" => [], _ => ["spun"] }, .. Back(k, w).Select(m => m.Name), Sized("stand", v), "blow"]).Distinct().Where(n => n != "blow" || k.Blown);
+    }
+
+    // ---- What happens ----
+
+    private (Kit Kit, bool Blow, List<Mark> There, List<Mark> Back)? _marks;
+
+    /// <summary>The play has moved on from one time to another, or back.</summary>
+    public void Moved(float from, float to)
+    {
+        if (world.Focus is not { } p || from == to) return;
+        // Another hour of the same play, for nobody blows any more.
+        if (_marks is not { } m || m.Kit != p.Kit || m.Blow != world.Blow) _marks = m = (p.Kit, world.Blow, There(p.Kit, world), Back(p.Kit, world));
+        foreach (var s in to > from ? m.There : m.Back)
+            if (to > from ? from < s.At && to >= s.At : from >= s.At && to < s.At) Say(s.Name, s.Loud, s.From);
+    }
+
+    private float _since = 9;
+    /// <summary>Time goes by.</summary>
+    public void Step(float seconds)
+    {
+        _since += seconds;
+        // Another console was lifted onto the table while somebody saw it.
+        if (_lifted > 0 && world.Lifted == 0 && world.Station is { } k) Say(Sized("stand", Voice.Of(k)), 1, Spot.Console);
+        _lifted = world.Lifted;
+    }
+    private float _lifted;
+
+    /// <summary>Somebody went along the shelf from one game to another.</summary>
+    public void Along(Place? from, Place to)
+    {
+        if (from == to) return;
+        var (fast, v) = (_since < 0.15f, Voice.Of(to.Kit));
+        _since = 0;
+        // Where it will be, not where it is now: whoever looks goes along.
+        var far = from is null ? 0 : Vector3.Distance(from.At, to.At);
+        var side = from is null ? 0 : Math.Clamp((to.At.X - from.At.X) * 0.9f, -0.45f, 0.45f);
+        if (far > 1.3f) play(new("glide", 1, side, 1, 0));
+        else if (fast) { play(new("brush." + v.Box, 1, side, 1, 0)); return; }
+        play(new("out." + v.Box, 1, side * 0.6f, 1, far > 1.3f ? 0.24f : 0));
+        if (from is not null && far <= 1.3f) play(new("home." + Voice.Of(from.Kit).Box, 1, -side, 0.9f, 0.11f));
+    }
+
+    /// <summary>The first picture is on the tube, or the last one is gone.</summary>
+    public void Tube(bool on) { if (world.Station is { Own: null }) Say(on ? "tube" : "dark", 1, Spot.Tv); }
+
+    public void PowerOff()
+    {
+        if (world.Station is not { } k) return;
+        var v = Voice.Of(k);
+        Say(Off(v), 1, Spot.Console);
+        if (v.Runs != "") Say(v.Runs == "pc" ? "pcoff" : "spun", 1, Spot.Console);
+    }
+
+    /// <summary>The button for starting again goes down, or up.</summary>
+    public void Press(bool down)
+    {
+        if (world.Station is not { } k) return;
+        var v = Voice.Of(k);
+        if (k.HasReset) Say(Sized((down ? "on." : "off.") + v.Reset, v), down ? 1 : 0.5f, Spot.Console);
+        else Say(down ? Off(v) : On(v), 1, Spot.Console);
+    }
+
+    private void Say(string name, float loud, Spot from)
+    {
+        var at = from switch
+        {
+            Spot.Box when world.Focus is { } p => world.Box(p).At, Spot.Media when world.Focus is { } p => world.Media(p).At,
+            Spot.Tv => Plan.TvScreen, _ => (world.Station?.At.At ?? new(0, Plan.TableY, 0)) + new Vector3(0, 0.05f, 0),
+        };
+        var (side, near) = Where(world.Camera(), at, world.Aspect);
+        play(new(name, loud, side, near, 0));
+    }
+
+    /// <summary>Where something is for whoever looks: at the edge of the picture it comes mostly from one loudspeaker, and nothing is louder than when it is held in front of the face.</summary>
+    internal static (float Side, float Near) Where(Eye eye, Vector3 at, float aspect)
+    {
+        var z = Vector3.Normalize(eye.To - eye.At);
+        var right = Vector3.Normalize(Vector3.Cross(z, Vector3.UnitY));
+        var to = at - eye.At;
+        var side = Vector3.Dot(to, right) / Math.Max(0.15f, Vector3.Dot(to, z)) / (World.Lens * aspect);
+        return (Math.Clamp(side * 0.75f, -0.8f, 0.8f), Math.Clamp(MathF.Pow(0.85f / Math.Max(0.1f, to.Length()), 0.6f), 0.5f, 1.3f));
+    }
+}

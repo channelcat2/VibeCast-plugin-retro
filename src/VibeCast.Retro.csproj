@@ -11,6 +11,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="VibeCast.Retro.Tests" />
     <InternalsVisibleTo Include="RoomShots" />
+    <InternalsVisibleTo Include="RoomSounds" />
     <Reference Include="VibeCast.Sdk" HintPath="..\lib\VibeCast.Sdk.dll" Private="false" />
     <Reference Include="VibeCast.Core" HintPath="..\lib\VibeCast.Core.dll" Private="false" />
     <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />

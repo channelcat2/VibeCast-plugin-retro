@@ -268,6 +268,8 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
     }
 
     private float _lift, _wait;
+    /// <summary>How far the console is above the table, while it is exchanged for another.</summary>
+    public float Lifted => _lift;
 
     // ---- Which room ----
 
