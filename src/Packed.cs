@@ -53,7 +53,8 @@ internal static class Packed
 
     /// <summary>The files in there, in their order.</summary>
     public static List<IArchiveEntry> Files(IArchive all) => [.. all.Entries.Where(e => !e.IsDirectory && e.Key is not null)];
-    public static bool IsPiece(IArchiveEntry e) => Pieces.Contains(Ending(e.Key!));
+    public static bool IsPiece(IArchiveEntry e) => IsPiece(e.Key!);
+    public static bool IsPiece(string name) => Pieces.Contains(Ending(name));
 
     private static string Ending(string key) => Path.GetExtension(key).ToLowerInvariant();
     private static string Stem(string key) => Path.GetFileNameWithoutExtension(key);

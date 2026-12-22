@@ -15,7 +15,8 @@ internal sealed record Seat(string Who, int Index, string Person, string Title, 
 /// <param name="Numbers">What stands for each VibeCast in the pictures.</param>
 /// <param name="People">Everybody, also whoever runs the game. Null from versions before 1.23.</param>
 /// <param name="Net">What it takes to run the game too, when the others may. Null when it is only streamed.</param>
-internal sealed record Info(string Title, string Console, bool Sticks, bool Paused, List<Seat> Seats, Dictionary<string, byte> Numbers, List<Side>? People = null, NetGame? Net = null);
+/// <param name="Lends">The files of the game, for those who don't have it. Null from versions before 1.30.</param>
+internal sealed record Info(string Title, string Console, bool Sticks, bool Paused, List<Seat> Seats, Dictionary<string, byte> Numbers, List<Side>? People = null, NetGame? Net = null, List<Loan>? Lends = null);
 
 /// <summary>What a VibeCast that joins has.</summary>
 /// <param name="Net">It runs the game itself, so it needs no pictures.</param>
@@ -26,12 +27,12 @@ internal sealed record Hello(string Who, List<string> Pads, bool Net = false, st
 internal readonly record struct Held(int Buttons, float X, float Y, float OtherX, float OtherY);
 
 /// <summary>
-/// What goes between who runs a game and those who joined it. The first byte says what it is; the server knows 1, 2 and 255. Whatever comes
+/// What goes between who runs a game and those who joined it. The first byte says what it is; the server knows 1, 2, 10 and 255. Whatever comes
 /// from others is looked over here, so that a wrong message is no more than a message that is left out.
 /// </summary>
 internal static class Msg
 {
-    public const byte Whole = 1, Part = 2, Sound = 3, About = 4, Shake = 5, Holds = 6, Turns = 7, Places = 8, Truths = 9, Buttons = 20, Joins = 21, Plays = 22, Asks = 23, All = 255, Server = 255, Came = 1, Left = 2, WantsWhole = 3;
+    public const byte Whole = 1, Part = 2, Sound = 3, About = 4, Shake = 5, Holds = 6, Turns = 7, Places = 8, Truths = 9, Lends = 10, Buttons = 20, Joins = 21, Plays = 22, Asks = 23, Asking = 24, All = 255, Server = 255, Came = 1, Left = 2, WantsWhole = 3;
     public const int MostPads = 5;
     private const int Head = 14;
 
@@ -147,7 +148,8 @@ internal static class Msg
     /// <summary>What the controllers of somebody who joined hold in a picture.</summary>
     public static byte[] Mine(int frame, ReadOnlySpan<Held> pads) { var m = Pads((uint)frame, 0, pads); m[0] = Plays; return m; }
 
-    private const int Piece = 32 << 10, MostPlace = 64 << 20;
+    public const int Piece = 32 << 10;
+    private const int MostPlace = 64 << 20;
     /// <summary>A place in the game, in pieces, so that the buttons can go in between.</summary>
     public static IEnumerable<byte[]> Place(byte to, int frame, byte[] packed)
     {
@@ -181,6 +183,31 @@ internal static class Msg
         (frame, what) = (0, 0);
         if (m.Length != 13 || m[0] != Truths) return false;
         (frame, what) = (BitConverter.ToInt32(m, 1), BitConverter.ToUInt64(m, 5));
+        return true;
+    }
+
+    // ---- The game itself, for those who don't have it ----
+
+    /// <param name="to">A bit for each of those who asked for it, by their number.</param>
+    public static byte[] Lend(ushort to, int file, int piece, ReadOnlySpan<byte> data) => [Lends, (byte)to, (byte)(to >> 8), .. BitConverter.GetBytes((ushort)file), .. BitConverter.GetBytes(piece), .. data];
+    public static bool TryLend(byte[] m, out int file, out int piece, out ReadOnlySpan<byte> data)
+    {
+        (file, piece) = (0, 0);
+        data = default;
+        if (m.Length <= 9 || m[0] != Lends) return false;
+        (file, piece) = (BitConverter.ToUInt16(m, 3), BitConverter.ToInt32(m, 5));
+        data = m.AsSpan(9);
+        return piece >= 0;
+    }
+
+    public static byte[] Wants(int file, IReadOnlyCollection<int> pieces) => [Asking, .. BitConverter.GetBytes((ushort)file), .. pieces.SelectMany(BitConverter.GetBytes)];
+    public static bool TryWants(ReadOnlySpan<byte> m, out int file, out int[] pieces)
+    {
+        (file, pieces) = (0, []);
+        if (m.Length < 7 || m[0] != Asking || (m.Length - 3) % 4 != 0 || m.Length > 3 + 4 * 1024) return false;
+        file = BitConverter.ToUInt16(m[1..]);
+        pieces = new int[(m.Length - 3) / 4];
+        for (var i = 0; i < pieces.Length; i++) if ((pieces[i] = BitConverter.ToInt32(m[(3 + i * 4)..])) < 0) return false;
         return true;
     }
 
@@ -218,6 +245,8 @@ internal sealed class Wire : IDisposable
     public bool Open => _open;
     /// <summary>Pictures that wait to be sent.</summary>
     public int Pictures => Volatile.Read(ref _pictures);
+    /// <summary>Large things that wait.</summary>
+    public int Slow { get { lock (_out) return _slow.Count; } }
 
     public void Send(byte[] m)
     {

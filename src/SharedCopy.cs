@@ -38,12 +38,28 @@ internal sealed partial class Shared
     public static Parcel Pack(Game g)
     {
         var all = Files(g, File.Exists);
-        var root = Path.GetDirectoryName(all[0])!;
-        foreach (var f in all) while (!f.StartsWith(root.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase) && Path.GetDirectoryName(root) is { } up) root = up;
+        var root = Common(all);
         if (Art.Endings.Select(e => Path.ChangeExtension(g.Path, e)).FirstOrDefault(File.Exists) is { } picture) all.Add(picture);
         // Several files stay together in a folder, so that tracks with the same name don't meet.
         var folder = g.Console.Name + "/" + (all.Count(f => !Art.Endings.Contains(Path.GetExtension(f).ToLowerInvariant())) > 1 ? DiscFile.Part(Path.GetFileNameWithoutExtension(g.Path)).Name.Trim(' ', '.') + "/" : "");
         return new(g.Id, g.Title, g.Console, [.. all.Select(f => (f, folder + Path.GetRelativePath(root, f).Replace('\\', '/')))], all.Sum(f => new FileInfo(f).Length));
+    }
+
+    /// <summary>Only what the game is made of, and what each file is called beside the others.</summary>
+    internal static List<(string Path, string Name)> Bare(Game g)
+    {
+        var all = Files(g, File.Exists);
+        if (all.Count == 0) return [];
+        var root = Common(all);
+        return [.. all.Select(f => (f, Path.GetRelativePath(root, f).Replace('\\', '/')))];
+    }
+
+    /// <summary>The folder that has them all.</summary>
+    private static string Common(List<string> all)
+    {
+        var root = Path.GetDirectoryName(all[0])!;
+        foreach (var f in all) while (!f.StartsWith(root.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase) && Path.GetDirectoryName(root) is { } up) root = up;
+        return root;
     }
 
     /// <summary>A program that a console starts with.</summary>

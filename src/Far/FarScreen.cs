@@ -25,6 +25,9 @@ internal sealed class FarScreen : Room.Running
     private bool _asked;
     private string? _why;
     private readonly CancellationTokenSource _end = new();
+    private CancellationTokenSource? _trying;
+    /// <summary>How much of the game has come from the host, from 0 to 1. Below 0 when it is not on its way.</summary>
+    private double _part = -1;
     private Game _game; // Stands for it in the settings, for this PC may not have it. One for each console.
     private bool _closed, _began, _hdr, _gone, _powered, _arrived, _leaving;
     private int _keys, _pulses, _player = -2;
@@ -142,6 +145,7 @@ internal sealed class FarScreen : Room.Running
     {
         if (_asked && net == _net || _gone || _leaving) return;
         (_asked, _net) = (true, net);
+        _trying?.Cancel();
         if (net is null) { Streamed(null); return; }
         _ = Try(net, console);
     }
@@ -164,10 +168,23 @@ internal sealed class FarScreen : Room.Running
 
     private async Task Try(NetGame net, GameSystem console)
     {
-        var getting = Ready(net, console);
+        using var trying = _trying = CancellationTokenSource.CreateLinkedTokenSource(_end.Token);
+        var began = DateTime.UtcNow;
+        var getting = Ready(net, console, trying.Token);
         // It is streamed until the game is here.
-        if (await Task.WhenAny(getting, Task.Delay(1500)) != getting && _net == net && !_closed && !_gone) Streamed("the game is still being fetched");
+        if (await Task.WhenAny(getting, Task.Delay(1500)) != getting && _net == net && !_closed && !_gone) Streamed(Coming());
+        var said = _part;
+        while (await Task.WhenAny(getting, Task.Delay(1000)) != getting)
+        {
+            // Whoever runs the game sees it too.
+            if (_net != net || _closed || _gone || _part < said + 0.05) continue;
+            said = _part;
+            _far?.Say(false, _why = Coming());
+        }
         var (session, why) = await getting;
+        if (_trying == trying) _trying = null;
+        var lent = _part >= 0;
+        _part = -1;
         if (_closed || _gone || _leaving || _net != net || _far is not { } f) return;
         if (session is null) { _retro.Host.Log($"{_item.Title} is streamed: {why}"); Streamed(why); return; }
         var follow = _follow = new Following(console, () => f.Holding, () => f.Players, () => f.Number, () => f.Info?.Paused == true, () => f.Info?.Sticks == true, f.Send, _retro.Host.Log);
@@ -183,6 +200,7 @@ internal sealed class FarScreen : Room.Running
         Beside();
         Say();
         _over = null;
+        if (lent) _retro.Host.Log($"{_item.Title} came from the host in {(DateTime.UtcNow - began).TotalSeconds:0} s");
 
         void Lost(string reason) => _retro.Host.Later(() =>
         {
@@ -194,39 +212,47 @@ internal sealed class FarScreen : Room.Running
         });
     }
 
-    /// <summary>More than this is not fetched while the others play already.</summary>
+    /// <summary>What to say while it is streamed only because the game is not here yet.</summary>
+    private string Coming() => _part < 0 ? "the game is still being fetched" : $"the game is on its way to this PC, {Math.Floor(_part * 100):0} % is here";
+
+    /// <summary>More than this is not fetched from the server at full speed while the others play already.</summary>
     private const long Small = 80 << 20;
 
     /// <summary>The same game with the same emulator, or why it can't be had. The reason stands in the middle of a sentence.</summary>
-    private async Task<(Session? Session, string? Why)> Ready(NetGame net, GameSystem console)
+    private async Task<(Session? Session, string? Why)> Ready(NetGame net, GameSystem console, CancellationToken ct)
     {
         try
         {
             if (!Netplay.Knows(console)) return (null, "netplay does not work for this console");
             var library = _retro.Library;
             if (!library.Looked) await library.Look(_retro.Settings.Folder);
-            if (library.Games.FirstOrDefault(g => g.Id == net.Id && g.Console == console) is not { } game) return (null, "this PC does not have the game");
-            if (_retro.Shared.Owns(game))
-            {
-                if (!_retro.Shared.Here(game) && _retro.Shared.Size(game) > Small) return (null, "the game has to be downloaded first");
-                await _retro.Shared.Fetch(game, null, _end.Token);
-            }
-            await _retro.Shared.Programs(console, _end.Token);
-            var discs = Unpacked.Needs(game) ? await _retro.Unpacked.Open(game, null, _end.Token) : null;
+            await _retro.Shared.Programs(console, ct);
             var (programs, data, system, hdr, sound) = (_retro.Host.Folder, _retro.Host.Data, ConsoleFiles.Folder(_retro, console), _retro.Host.Hdr.On, GameMenu.SoundNow(_retro, _game));
+            var file = System.IO.Path.Combine(programs, console.Library);
+            if (await Task.Run(() => Netplay.Mark(file, console, system), ct) != net.Mark) return (null, console.Id == "psx" ? "the emulator or the console's starting program is another one here" : "the emulator is another version here");
+            var game = library.Games.FirstOrDefault(g => g.Id == net.Id && g.Console == console);
+            var slow = game is not null && _retro.Shared.Owns(game) && !_retro.Shared.Here(game) && _retro.Shared.Size(game) > Small;
+            if (game is null || slow)
+            {
+                // It comes from the host, a little at a time.
+                if (_far is not { Info.Lends: { } lends } far) return (null, slow ? "the game has to be downloaded first" : "this PC does not have the game");
+                _part = 0;
+                game = await _retro.Borrowed.Get(net, console, lends, far.Send, take => far.Lent = take, p => _part = p, ct);
+            }
+            else if (_retro.Shared.Owns(game)) await _retro.Shared.Fetch(game, null, ct);
+            var discs = Unpacked.Needs(game) ? await _retro.Unpacked.Open(game, null, ct) : null;
             var s = _retro.Settings.Of(_game).Settings;
             var edges = _retro.Settings.Games.GetValueOrDefault(game.Id)?.Edges;
             return await Task.Run<(Session?, string?)>(() =>
             {
-                var file = System.IO.Path.Combine(programs, console.Library);
-                if (Netplay.Mark(file, console, system) != net.Mark) return (null, console.Id == "psx" ? "the emulator or the console's starting program is another one here" : "the emulator is another version here");
                 // One's own saves are left alone: what the cartridge remembers comes from whoever runs the game.
                 var folder = System.IO.Path.Combine(data, "netplay");
                 if (System.IO.Directory.Exists(folder)) foreach (var old in System.IO.Directory.GetFiles(folder)) System.IO.File.Delete(old);
                 var (rom, saves) = new Saves(folder).Prepare(game, data, discs);
                 return (new Session(console, null, 0, file, rom, saves, system, Netplay.Options(console, Fit.Options(game, new() { Sharper = s.Sharper })), Fit.First(game, new()), Device.Controller, hdr, s.Volume ?? 100, sound, Edges: edges, Unswept: Fit.Unswept(game)), null);
-            });
+            }, ct);
         }
+        catch (Borrowing.Full) { return (null, "this PC has no room left for the game"); }
         catch (OperationCanceledException) { return (null, "the game could not be fetched"); }
         catch (Exception e) when (Shared.IsTrouble(e) || e is System.IO.InvalidDataException) { _retro.Host.Log($"no netplay: {e.Message}"); return (null, "the game could not be fetched"); }
         catch (Exception e) { _retro.Host.Log($"no netplay: {e}"); return (null, "something went wrong"); }
@@ -319,7 +345,7 @@ internal sealed class FarScreen : Room.Running
         yield return GameMenu.Mode(_retro, _game, Refresh);
         yield return new("Try and bind the buttons", () => _retro.Host.Open(new PadsScreen(_retro, _game.Console)), Then.Leave) { Icon = MenuIcons.Settings };
         if (_runner is not null) yield return new("Netplay", () => { }, Then.Stay) { Icon = MenuIcons.About, Value = () => "On", Help = $"The game runs on this PC too, and only the buttons go between you and {Host}." };
-        else if (_net is not null && _why is { } why) yield return new("Netplay", () => { }, Then.Stay) { Icon = MenuIcons.About, Value = () => "Streamed", Help = $"The picture comes from {Host}, because {why}." };
+        else if (_net is not null && _why is { } why) yield return new("Netplay", () => { }, Then.Stay) { Icon = MenuIcons.About, Value = () => _part < 0 ? "Streamed" : $"Getting the game, {Math.Floor(_part * 100):0} %", Help = _part < 0 ? $"The picture comes from {Host}, because {why}." : $"{Host}'s game is on its way to this PC. Until it is here you see {Host}'s picture, and then it goes on by itself. It is removed again when the party is over." };
         if (_runner is null && _far is { Delay: > 0 } d) yield return new("From button to picture", () => { }, Then.Stay) { Icon = MenuIcons.About, Value = () => $"{d.Delay} ms", Help = "How long it takes until you see what you pressed. Under 80 feels like at home. The way over the internet is most of it, and a cable helps more than Wi-Fi." };
     }
 

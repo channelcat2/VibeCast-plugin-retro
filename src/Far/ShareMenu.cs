@@ -34,7 +34,7 @@ internal static class ShareMenu
     public static readonly (string Name, bool Net, string Help)[] Ways =
     [
         ("Streamed", false, "Your PC runs the game and sends picture and sound. Works for every game, and the others don't need it."),
-        ("Netplay", true, "Everybody's PC runs the game and only the buttons are sent: a sharp picture, and one's own buttons work at once. Whoever doesn't have the same game gets it streamed. Consoles from the PlayStation 2 and GameCube on are always streamed."),
+        ("Netplay", true, "Everybody's PC runs the game and only the buttons are sent: a sharp picture, and one's own buttons work at once. Whoever doesn't have the game gets a copy from you while they watch, which is removed when the party is over. Consoles from the PlayStation 2 and GameCube on are always streamed."),
     ];
 
     private static string Name(IServer s, string id) => s.People.FirstOrDefault(p => p.Id == id)?.Name ?? "Somebody";
