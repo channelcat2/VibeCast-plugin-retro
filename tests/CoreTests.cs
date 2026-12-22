@@ -193,7 +193,7 @@ public unsafe class CoreTests(ITestOutputHelper say) : IDisposable
     {
         File.WriteAllBytes(Path.Combine(_folder, "scph.bin"), Starter('A'));
         var disc = Path.Combine(_folder, "game.iso");
-        File.WriteAllBytes(disc, DiscTests.Disc("SYSTEM.CNF", "BOOT = cdrom:\\SLUS_000.01;1", false));
+        File.WriteAllBytes(disc, DiscTests.Disc("PSX.EXE", "", false));
         var game = Game.Of(disc, null, 0, 0, of: GameSystem.Of("psx"));
         string Seen(Core core)
         {
