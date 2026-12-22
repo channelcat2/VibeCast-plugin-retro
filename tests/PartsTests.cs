@@ -254,15 +254,21 @@ public sealed class PartsTests : IDisposable
     }
 
     [Fact]
-    public void ConsolesBeginInALivingRoom()
+    public void ConsolesBeginWithAVividTube()
     {
         FilterChoice Of(string text)
         {
             File.WriteAllText(Path.Combine(_folder, "settings.json"), text);
             return RetroSettings.Load(_folder, _ => { }).Filter;
         }
-        Assert.Equal("tv", RetroSettings.Load(Path.Combine(_folder, "nothing"), _ => { }).Filter.Preset);
-        Assert.Equal("tv", Of("""{ "Filter": { "Filter": "crt", "Preset": "trinitron" } }""").Preset);
+        Assert.Equal("vivid", RetroSettings.Load(Path.Combine(_folder, "nothing"), _ => { }).Filter.Preset);
+        Assert.Equal("vivid", Of("""{ "Filter": { "Filter": "crt", "Preset": "trinitron" } }""").Preset);
+        Assert.Equal("vivid", Of("""{ "Filter": { "Filter": "crt", "Preset": "tv" }, "Looks": 1 }""").Preset);
+        Assert.Equal("tv", Of("""{ "Filter": { "Filter": "crt", "Preset": "tv" }, "Looks": 2 }""").Preset); // Chosen since.
+        Assert.Equal("tv", Of("""{ "Filter": { "Filter": "crt", "Preset": "tv", "Values": { "bend": 0 } }, "Looks": 1 }""").Preset);
+        var g = Game.Of("Some Game (USA).sfc", null, 1, 1);
+        File.WriteAllText(Path.Combine(_folder, "settings.json"), $$"""{ "Looks": 1, "Games": { "{{g.Id}}": { "Settings": { "Filter": { "Filter": "crt", "Preset": "tv" } } } } }""");
+        Assert.Equal("tv", RetroSettings.Load(_folder, _ => { }).FilterFor(g).Preset); // Somebody gave it to this game.
         Assert.Equal("trinitron", Of("""{ "Filter": { "Filter": "crt", "Preset": "trinitron" }, "Looks": 1 }""").Preset); // Chosen since.
         Assert.Equal("trinitron", Of("""{ "Filter": { "Filter": "crt", "Preset": "trinitron", "Values": { "bend": 0 } } }""").Preset);
         Assert.Equal("arcade", Of("""{ "Filter": { "Filter": "crt", "Preset": "arcade" } }""").Preset);
@@ -461,12 +467,12 @@ public sealed class PartsTests : IDisposable
         var s = new RetroSettings();
         string? Has(Game g) => s.FilterFor(g).Preset ?? s.FilterFor(g).Filter;
         void Pick(Game g, string preset) => s.Of(g).Settings.Filter = new() { Filter = "crt", Preset = preset };
-        Assert.Equal((FilterScope.Screen, "tv", "handheld"), (s.ScopeOf(mario), Has(mario), Has(tetris)));
+        Assert.Equal((FilterScope.Screen, "vivid", "handheld"), (s.ScopeOf(mario), Has(mario), Has(tetris)));
 
         Pick(mario, "arcade");
-        Assert.Equal((FilterScope.Game, "tv"), (s.ScopeOf(mario), Has(zelda)));
+        Assert.Equal((FilterScope.Game, "vivid"), (s.ScopeOf(mario), Has(zelda)));
         s.SpreadFilter(mario, FilterScope.Console);
-        Assert.Equal((FilterScope.Console, "arcade", "arcade", "tv"), (s.ScopeOf(mario), Has(mario), Has(zelda), Has(metroid)));
+        Assert.Equal((FilterScope.Console, "arcade", "arcade", "vivid"), (s.ScopeOf(mario), Has(mario), Has(zelda), Has(metroid)));
 
         // The others on a television get it, but not a console or a game with its own, and no handheld.
         Pick(metroid, "studio");

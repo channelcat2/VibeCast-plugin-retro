@@ -106,9 +106,10 @@ internal sealed class RetroSettings
     /// <summary>How bright white is then, in nits.</summary>
     public int White { get; set; } = 250;
     /// <summary>For every game of a console without one of its own.</summary>
-    public FilterChoice Filter { get; set; } = new() { Filter = "crt", Preset = Living };
-    private const string Living = "tv";
-    /// <summary>Which first looks were chosen for it. Before 1, consoles began with a Trinitron.</summary>
+    public FilterChoice Filter { get; set; } = new() { Filter = "crt", Preset = FirstLook };
+    /// <summary>The preset of the picture tube that consoles begin with.</summary>
+    internal const string FirstLook = "vivid";
+    /// <summary>Which first look it began with. Before 1 that was a Trinitron, before 2 the living room television.</summary>
     public int Looks { get; set; }
     /// <summary>The same for handhelds, which had no picture tube.</summary>
     public FilterChoice Handheld { get; set; } = new() { Filter = "handheld" };
@@ -181,9 +182,9 @@ internal sealed class RetroSettings
             try { File.Copy(file, file + ".bad", true); } catch (Exception x) when (x is IOException or UnauthorizedAccessException) { }
         }
         s ??= new();
-        // Whoever never changed the look has the one that consoles begin with now. Those of single games were chosen, and stay.
-        if (s.Looks < 1 && s.Filter is { Filter: "crt", Preset: "trinitron", Values.Count: 0 }) s.Filter = new() { Filter = "crt", Preset = Living };
-        s.Looks = 1;
+        // Whoever never changed the look has the one that consoles begin with now. Those of single games and consoles were chosen, and stay.
+        if (s.Looks < 2 && s.Filter is { Filter: "crt", Values.Count: 0 } && (s.Filter.Preset == "tv" || s.Looks < 1 && s.Filter.Preset == "trinitron")) s.Filter = new() { Filter = "crt", Preset = FirstLook };
+        s.Looks = 2;
         s._file = file;
         return s;
     }

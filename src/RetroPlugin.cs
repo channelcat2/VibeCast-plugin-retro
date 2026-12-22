@@ -106,7 +106,7 @@ public sealed class RetroPlugin : IPlugin
             Value = () => GameMenu.FilterName(r.Filters, s.Filter),
             Choices = () => [.. r.Filters.Select(f => f.Name).Prepend("Plain")],
             At = () => r.Filters.ToList().FindIndex(f => f.Id == s.Filter.Filter) + 1,
-            Pick = i => { s.Filter = i == 0 ? new() : new() { Filter = r.Filters[i - 1].Id, Preset = r.Filters[i - 1].Presets.FirstOrDefault()?.Id }; s.Save(); },
+            Pick = i => { s.Filter = i == 0 ? new() : new() { Filter = r.Filters[i - 1].Id, Preset = r.Filters[i - 1].Id == "crt" ? RetroSettings.FirstLook : r.Filters[i - 1].Presets.FirstOrDefault()?.Id }; s.Save(); },
         };
         yield return new("Picture", FilterMenu.Icon, "Picture filter for computers", () => "For DOS. Its monitor had finer dots than a television, so that text could be read." + Apart(GameSystem.Of("dos")!))
         {
