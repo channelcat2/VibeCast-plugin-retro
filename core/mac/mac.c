@@ -124,6 +124,9 @@ int MacStart(void* memory, unsigned size, const void* rom, unsigned romSize, uns
 	Reserve();
 	memcpy(ROM, rom, kROM_Size);
 	CurMacDateInSeconds = date;
+#if 0 != vMacScreenDepth
+	ColorModeWorks = trueblnr; // It has to be there before the Mac is told which screens it has.
+#endif
 	InitKeyCodes();
 	return MacBegin();
 }

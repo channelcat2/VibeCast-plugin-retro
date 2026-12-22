@@ -32,7 +32,7 @@ internal static class Shots
         // Known games stand in for a collection. Their covers are fetched as the app does it, and kept.
         var kept = Directory.CreateDirectory(Path.Combine(folder, "covers")).FullName;
         var many = int.Parse(Environment.GetEnvironmentVariable("ROOM_GAMES") ?? "230");
-        var games = GameSystem.All.Where(s => Kit.All.ContainsKey(s.Id)).SelectMany(s => Facts.Of(s).Games.Where(f => f.Value.Box is not null && (s.Id == "dos" || f.Value.Name.Contains("(USA")) && f.Value.Text is not null).Take(many)
+        var games = GameSystem.All.Where(s => Kit.All.ContainsKey(s.Id)).SelectMany(s => Facts.Of(s).Games.Where(f => f.Value.Box is not null && (s.Id is "dos" or "mac" || f.Value.Name.Contains("(USA")) && f.Value.Text is not null).Take(many)
             .Select(f => Game.Example(s, f.Key)).DistinctBy(g => g.Title).OrderBy(g => g.Sort)).ToList();
         if (args.Length > 2 && args[2] == "list") { foreach (var g in games) Console.WriteLine($"{g.Console.Id} {g.Crc:X8} {g.Console.Endings[0]}"); return; }
         if (args.Length > 3 && args[2] == "stickers")

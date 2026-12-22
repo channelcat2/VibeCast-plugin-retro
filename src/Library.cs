@@ -109,7 +109,7 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
     {
         var system = of ?? GameSystem.OfFile(inside ?? path) ?? GameSystem.Snes;
         var facts = Facts.Of(system);
-        var fact = system.Id == Dos.Id ? Best(facts, serial, Split(called ?? "").Title) : !system.Discs ? facts.Games.GetValueOrDefault(crc.ToString("X8")) : (serial is null ? null : facts.Games.GetValueOrDefault(serial)) ?? facts.Named(called ?? DiscFile.Called(path));
+        var fact = system.Id == Dos.Id ? Best(facts, serial, Split(called ?? "").Title) : system.Id == Mac.Id ? facts.Games.GetValueOrDefault(serial ?? "") ?? Mac.Known(facts, called ?? DiscFile.Called(path)) : !system.Discs ? facts.Games.GetValueOrDefault(crc.ToString("X8")) : (serial is null ? null : facts.Games.GetValueOrDefault(serial)) ?? facts.Named(called ?? DiscFile.Called(path));
         // Games for both handhelds go by either ending.
         if (fact is null && system.Id is "gb" or "gbc" && GameSystem.Of(system.Id == "gb" ? "gbc" : "gb")! is var other && Facts.Of(other).Games.TryGetValue(crc.ToString("X8"), out var there))
             (system, facts, fact) = (other, Facts.Of(other), there);

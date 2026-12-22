@@ -108,3 +108,52 @@ internal sealed class DosPc : Kit
         return m;
     }
 }
+
+/// <summary>A small computer in one piece with its screen, a disk drive under it, and a keyboard and a square mouse. Smaller than it was, so that the television stays in sight.</summary>
+internal sealed class Macintosh : Kit
+{
+    public override string Id => "mac";
+    public override Vector3 Box => new(0.150f, 0.190f, 0.032f);
+    public override uint Band => 0xE8E4DA;
+    public override Vector3 MediaSize => new(0.090f, 0.094f, 0.0034f);
+    public override bool Blown => false;
+
+    private const float W = 0.190f, H = 0.240f, D = 0.190f, Foot = 0.0060f, Front = D / 2, DriveX = 0.0300f, DriveY = 0.0720f;
+    public override Pose At => new(-0.26f, Plan.TableY, -0.020f);
+    public override Pose Above => new(DriveX, DriveY, Front + 0.0900f, -90, 180);
+    public override Pose Slot => new(DriveX, DriveY, Front - MediaSize.Y / 2 - 0.0015f, -90, 180);
+    public override (Vector3 At, Vector3 To) Close => (new(0.05f, 0.84f, 0.66f), new(-0.215f, 0.560f, 0.02f));
+    public override Vector3 Button => new(-W / 2, 0.0300f, 0.0300f);
+    public override (Vector3 At, Vector3 To) Again => (At.At + new Vector3(-0.255f, 0.125f, 0.200f), At.At + new Vector3(-W / 2, 0.045f, 0.030f));
+
+    public override Mesh Media(Ink ink) => DosPc.Floppy(Matter.DmgGrey, Matter.Metal);
+
+    public override IEnumerable<Part> Console(Ink ink)
+    {
+        var m = new Mesh();
+        void Fill(float x0, float x1, float y0, float y1, float z0, float z1, Matter c, float r = 0.0014f) => m.Block(new((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), new(x1 - x0, y1 - y0, z1 - z0), r, c, 2);
+        const float left = -W / 2, right = W / 2;
+        // The case, with a foot that stands back, and the front as a frame of its own.
+        Fill(left + 0.006f, right - 0.006f, 0, 0.0200f, -D / 2 + 0.006f, Front - 0.0120f, Matter.Cream, 0.0020f);
+        Fill(left, right, 0.0180f, H, -D / 2, Front - 0.0100f, Matter.Cream, 0.0050f);
+        Fill(left - 0.0006f, right + 0.0006f, 0.0174f, H + 0.0006f, Front - 0.0110f, Front, Matter.Cream, 0.0050f);
+        // The screen lies behind a sloping edge. It is off: the game is on the television.
+        Fill(left + 0.0190f, right - 0.0190f, 0.1010f, 0.2220f, Front - 0.0050f, Front + 0.0004f, Matter.DmgGrey, 0.0060f);
+        Fill(left + 0.0240f, right - 0.0240f, 0.1060f, 0.2170f, Front - 0.0050f, Front + 0.0008f, Matter.GenGloss, 0.0080f);
+        // The drive, with the hollow for a finger at its right end.
+        Fill(DriveX - 0.0480f, DriveX + 0.0480f, DriveY - 0.0023f, DriveY + 0.0023f, Front - 0.0010f, Front + 0.0005f, Matter.Hole, 0);
+        Fill(DriveX + 0.0190f, DriveX + 0.0420f, DriveY - 0.0052f, DriveY + 0.0052f, Front - 0.0010f, Front + 0.0004f, Matter.DmgGrey, 0.0004f);
+        Fill(DriveX - 0.0480f, DriveX + 0.0480f, DriveY - 0.0020f, DriveY + 0.0020f, Front + 0.0001f, Front + 0.0007f, Matter.Hole, 0);
+        // Slits for the air on top, and where the keyboard goes in.
+        for (var i = 0; i < 14; i++) Fill(left + 0.0200f + i * 0.0112f, left + 0.0250f + i * 0.0112f, H - 0.0004f, H + 0.0003f, -D / 2 + 0.0150f, -D / 2 + 0.0650f, Matter.Hole, 0);
+        Fill(0.0580f, 0.0720f, 0.0230f, 0.0350f, Front - 0.0010f, Front + 0.0004f, Matter.Hole, 0);
+        yield return new(m);
+        // What starts it anew sticks out at the left side.
+        yield return new(new Mesh().Block(Vector3.Zero, new(0.0060f, 0.0100f, 0.0180f), 0.0014f, Matter.DmgGrey, 2), a => Move(-W / 2 - 0.0012f + 0.0026f * a.Reset, 0.0300f, 0.0300f));
+        foreach (var part in Wired(DosPc.Keyboard(ink), 0.04f, new(0.150f, 0.0075f, 0.170f), W / 2, new(0.0650f, 0.0290f, Front + 0.002f))) yield return part;
+        yield return new(new Mesh().Block(new(0.0650f, 0.0290f, Front + 0.0040f), new(0.0110f, 0.0090f, 0.0100f), 0.0012f, Matter.DmgGrey, 1));
+        // The mouse has one button.
+        var mouse = new Mesh().Block(new(0, 0.0095f, 0), new(0.0420f, 0.0190f, 0.0660f), 0.0045f, Matter.Cream, 2).Block(new(0, 0.0186f, -0.0190f), new(0.0300f, 0.0020f, 0.0200f), 0.0008f, Matter.DmgGrey, 1);
+        yield return new(mouse, _ => Matrix4x4.CreateRotationY(-0.10f) * Move(0.330f, 0, 0.190f)) { Pad = true };
+    }
+}

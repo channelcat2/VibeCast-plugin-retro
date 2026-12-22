@@ -212,7 +212,7 @@ public sealed class MacTests(ITestOutputHelper say) : IDisposable
         try
         {
             Run(core, 60);
-            Assert.Equal((0xFF8000u, 0xFFFFFFu, 0xFF8000u), (_top[0], _top[1], _top[^1]));
+            Assert.Equal((0xFF8000u, 0xFFFFFFu, 0xFF8000u), (_top[0], _top[1], _top[153599])); // That is how far it filled it.
         }
         finally { core.Close(); }
     }

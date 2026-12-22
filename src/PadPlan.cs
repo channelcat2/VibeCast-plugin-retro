@@ -47,7 +47,7 @@ internal sealed class PadPlan
             case "n64": p.N64(); break;
             case "xbox": p.Xbox(); break;
             case "gc": p.Cube(); break;
-            case "dos": p.Computer(); break;
+            case "dos" or Mac.Id: p.Computer(); break;
             default: p.Snes(); break;
         }
         return p;
@@ -243,8 +243,9 @@ internal sealed class PadPlan
         Put(Button.A, Disc(644, 154, 31), button, White, 16);
         Put(Button.B, Disc(588, 210, 31), button, White, 16);
         Put(Button.Y, Disc(532, 154, 31), button, White, 16);
-        Stick(false, 282, 254, 42, button, dark, "Keys");
-        Stick(true, 478, 254, 42, button, dark, "F2");
+        var mac = _console.Id == Mac.Id;
+        Stick(false, 282, 254, 42, button, dark, mac ? "Mouse" : "Keys");
+        Stick(true, 478, 254, 42, button, dark, mac ? "Slow" : "F2");
     }
 
     private void N64()

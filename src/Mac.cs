@@ -54,6 +54,14 @@ internal static partial class Mac
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 
+    /// <summary>Copies of disks are called in many ways, often with the version and the number of the disk.</summary>
+    public static Fact? Known(Facts facts, string name)
+    {
+        name = Game.Split(DiscFile.Part(name).Name.Replace('_', ' ')).Title.Trim();
+        return facts.Like(name) ?? (Version().Replace(name, "") is { Length: > 1 } bare && bare != name ? facts.Like(bare) : null);
+    }
+    [GeneratedRegex(@"[\s-]+(v ?\d+(\.\d+)*|\d+\.\d+(\.\d+)*)[a-z]?$", RegexOptions.IgnoreCase)] private static partial Regex Version();
+
     // ---- ROMs ----
 
     /// <summary>Which of the two a file is the ROM of. Each begins with a sum of all that is in it.</summary>

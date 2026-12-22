@@ -50,6 +50,13 @@ internal sealed record Badge(double Wide, Action<Badge.Pen> Draw)
             p.Body(2, 25, 44, 14, 2, 0xD6CCB0);
             p.Box(25, 29, 17, 2.5, 0.5, 0x3A3830); p.Box(6, 29, 9, 2, 0, 0x8C8570); p.Box(6, 33, 9, 2, 0, 0x8C8570); p.Dot(20, 34, 1.7, 0x3FC46B);
         }),
+        // One piece with a small screen, and the slit for the disk below it.
+        ["mac"] = new(32, p =>
+        {
+            p.Body(3, 1, 26, 35, 2.5, 0xDED6C2); p.Box(6.5, 5, 19, 15, 2, 0x8E887A); p.Box(8, 6.5, 16, 12, 1.5, 0xE9F0EE);
+            p.Fill("M10 8L10 14 11.500 12.700 12.800 15.300 13.800 14.800 12.600 12.300 14.500 12.100Z", 0x17181A);
+            p.Box(15, 26, 11, 1.8, 0.5, 0x3A3830); p.Box(3, 32.5, 26, 1, 0, 0xA79F8B);
+        }),
         // From the front: light above, dark below, with the flap and the two plugs.
         ["nes"] = new(60, p =>
         {
