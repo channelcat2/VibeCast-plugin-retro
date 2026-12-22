@@ -266,7 +266,8 @@ internal sealed class Scene : IDisposable
                 _world.Look(_focus);
                 _pictures!.Around(_shelf, _focus);
             }
-            foreach (var e in Era.All) _ = Baker.For(e, _world.Room.End);
+            // The light of this room first, then that of the others.
+            if (Renderer.Known(_world.Room)) foreach (var e in Era.All) if (!Baker.For(e, _world.Room.End).IsCompleted) break;
             var r = Ready();
             var stage = _stage!;
             if (Now() - looked > 3) { looked = Now(); hz = Stage.RefreshOf(_window); }
