@@ -10,19 +10,71 @@ internal sealed class Saves
     public const int Slots = 8;
     public string Folder { get; }
 
-    public Saves(string data, Game game) => Folder = Directory.CreateDirectory(Path.Combine(data, "games", game.Id)).FullName;
+    /// <summary>One at a time writes in a folder, whichever page it is.</summary>
+    public object Gate { get; }
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, object> Gates = [];
 
-    private string File(string slot) => Path.Combine(Folder, slot + ".state");
-    public DateTime? When(string slot) => System.IO.File.Exists(File(slot)) ? System.IO.File.GetLastWriteTime(File(slot)) : null;
+    /// <summary>What is known of the saves on the VibeCast server, by <see cref="SaveSync"/>. Some of them are only listed there.</summary>
+    public Dictionary<string, SaveSync.Known> Far { get; set; } = [];
+    /// <summary>Fetches one of those.</summary>
+    public Action<string>? Bring { get; set; }
+    /// <summary>Says that one of those was deleted.</summary>
+    public Action<string>? Forget { get; set; }
+
+    public Saves(string data, Game game) : this(Path.Combine(data, "games", game.Id)) { }
+    /// <summary>The folder is made when something is saved.</summary>
+    public Saves(string folder) => (Folder, Gate) = (Path.GetFullPath(folder), Gates.GetOrAdd(Path.GetFullPath(folder), _ => new()));
+
+    internal string File(string slot) => Path.Combine(Folder, slot + ".state");
+    internal string PictureFile(string slot) => Path.Combine(Folder, slot + ".png");
+    internal string DiscFile(string slot) => Path.Combine(Folder, slot + ".disc");
+    private SaveSync.Known? Away(string slot) => Far.GetValueOrDefault(slot + ".state") is { Away: true } k ? k : null;
+    public DateTime? When(string slot) => System.IO.File.Exists(File(slot)) ? System.IO.File.GetLastWriteTime(File(slot)) : Away(slot) is { } k ? new DateTime(k.Time, DateTimeKind.Utc).ToLocalTime() : null;
+    /// <summary>Who saved it, when it came from the server.</summary>
+    public string? By(string slot) => Far.GetValueOrDefault(slot + ".state") is { By.Length: > 0 } k ? k.By : null;
+
+    /// <summary>Puts a place here that somebody saved elsewhere. Without a state, it is only listed.</summary>
+    internal void Put(string slot, byte[]? state, byte[]? picture, int disc, DateTime time)
+    {
+        lock (Gate)
+        {
+            Directory.CreateDirectory(Folder);
+            if (picture is not null) System.IO.File.WriteAllBytes(PictureFile(slot), picture);
+            if (disc > 0) System.IO.File.WriteAllText(DiscFile(slot), disc.ToString()); else System.IO.File.Delete(DiscFile(slot));
+            if (state is null) { System.IO.File.Delete(File(slot)); return; }
+            System.IO.File.WriteAllBytes(File(slot) + ".new", state);
+            System.IO.File.SetLastWriteTimeUtc(File(slot) + ".new", time);
+            System.IO.File.Move(File(slot) + ".new", File(slot), true);
+        }
+    }
+
+    internal void Move(string slot, string to)
+    {
+        lock (Gate) foreach (var (a, b) in new[] { (PictureFile(slot), PictureFile(to)), (DiscFile(slot), DiscFile(to)), (File(slot), File(to)) }) if (System.IO.File.Exists(a)) System.IO.File.Move(a, b, true);
+    }
+
+    /// <summary>Copies a place to the saves of somebody else.</summary>
+    internal bool Copy(string slot, Saves other, string to)
+    {
+        if (Away(slot) is not null) Bring?.Invoke(slot);
+        lock (Gate)
+        {
+            if (!System.IO.File.Exists(File(slot))) return false;
+            Directory.CreateDirectory(other.Folder);
+            foreach (var (a, b) in new[] { (PictureFile(slot), other.PictureFile(to)), (DiscFile(slot), other.DiscFile(to)), (File(slot), other.File(to)) }) if (System.IO.File.Exists(a)) System.IO.File.Copy(a, b, true);
+            return true;
+        }
+    }
 
     /// <summary>The disc that was in the console then, from 0.</summary>
-    public int Disc(string slot) { try { return int.Parse(System.IO.File.ReadAllText(Path.Combine(Folder, slot + ".disc"))); } catch (Exception e) when (e is IOException or FormatException or UnauthorizedAccessException) { return 0; } }
+    public int Disc(string slot) { try { return int.Parse(System.IO.File.ReadAllText(DiscFile(slot))); } catch (Exception e) when (e is IOException or FormatException or UnauthorizedAccessException) { return 0; } }
 
     public void Write(string slot, byte[] state, BitmapSource? picture, int disc = 0)
     {
         if (state.Length == 0) throw new InvalidDataException("The emulator gave no state.");
-        lock (Folder)
+        lock (Gate)
         {
+            Directory.CreateDirectory(Folder);
             // The picture first. Until the state is there, the slot is as it was.
             if (picture is not null)
             {
@@ -42,7 +94,8 @@ internal sealed class Saves
     {
         try
         {
-            lock (Folder)
+            if (!System.IO.File.Exists(File(slot)) && Away(slot) is not null) Bring?.Invoke(slot);
+            lock (Gate)
             {
                 if (!System.IO.File.Exists(File(slot))) return null;
                 using var z = new ZLibStream(System.IO.File.OpenRead(File(slot)), CompressionMode.Decompress);
@@ -58,7 +111,7 @@ internal sealed class Saves
     {
         try
         {
-            lock (Folder)
+            lock (Gate)
             {
                 var file = Path.Combine(Folder, slot + ".png");
                 if (!System.IO.File.Exists(file)) return null;
@@ -73,8 +126,11 @@ internal sealed class Saves
 
     public void Delete(string slot)
     {
-        lock (Folder)
+        lock (Gate)
         {
+            if (!Directory.Exists(Folder)) return;
+            // One that was only listed is known as gone by not being listed as away any more.
+            if (Away(slot) is not null) Forget?.Invoke(slot);
             System.IO.File.Delete(File(slot));
             System.IO.File.Delete(Path.Combine(Folder, slot + ".png"));
             System.IO.File.Delete(Path.Combine(Folder, slot + ".disc"));
@@ -88,6 +144,7 @@ internal sealed class Saves
     public (string Rom, string Folder) Prepare(Game game, string data)
     {
         var rom = game.Path;
+        Directory.CreateDirectory(Folder);
         if (game.Inside is not null)
         {
             var run = Path.Combine(data, "unpacked");

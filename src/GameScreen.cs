@@ -12,8 +12,10 @@ internal sealed class GameScreen : Screen
 {
     private readonly Retro _retro;
     private readonly Game _game;
-    private readonly Saves _saves;
+    private Saves _saves;
     private readonly Backdrop _back = new();
+    /// <summary>What each of them is, so that the same one stays in focus when others come or go.</summary>
+    private readonly List<string> _names = [];
     private readonly ChipRow _chips = new() { Active = true, Margin = new Thickness(0, 34, 0, 0) };
     private readonly TextBlock _note = Ui.Label("", 21, Ui.Dim);
     private readonly Border _pads = new() { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 26, 0, 0) };
@@ -21,7 +23,7 @@ internal sealed class GameScreen : Screen
 
     public GameScreen(Retro retro, Game game)
     {
-        (_retro, _game, _saves) = (retro, game, new Saves(retro.Host.Data, game));
+        (_retro, _game, _saves) = (retro, game, retro.Saves.Of(game));
         Background = Ui.Background;
         Children.Add(_back);
         var wide = retro.Wide;
@@ -61,7 +63,9 @@ internal sealed class GameScreen : Screen
         _retro.Pads.Changed += Paint;
         InHand.While(this, Paint);
         _retro.Shared.Changed += Paint;
+        _retro.Saves.Changed += Paint;
         Paint();
+        _ = _retro.Saves.Sync(_game);
         Load(name);
     }
 
@@ -89,23 +93,29 @@ internal sealed class GameScreen : Screen
     }
 
     public override void OnShown() => Paint();
-    public override void Close() { _retro.Pads.Changed -= Paint; _retro.Shared.Changed -= Paint; }
+    public override void Close() { _retro.Pads.Changed -= Paint; _retro.Shared.Changed -= Paint; _retro.Saves.Changed -= Paint; }
 
     private void Paint()
     {
-        var at = _chips.Index;
+        var was = _names.ElementAtOrDefault(_chips.Index);
+        _saves = _retro.Saves.Of(_game);
         var record = _retro.Settings.Games.GetValueOrDefault(_game.Id);
         _chips.Clear();
+        _names.Clear();
+        void Chip(string name, string label, Action then) { _names.Add(name); _chips.Add(label, then, 26); }
         var left = _saves.When("auto");
-        if (left is not null) _chips.Add("Carry on", () => Play("auto"), 26);
-        _chips.Add(left is null ? "Play" : "From the beginning", () => Play(null), 26);
-        if (GameMenu.Slots(_saves).Any()) _chips.Add("Load a save", () => _retro.Host.Open(new SavesScreen(_retro, _game, _saves, Play)), 26);
-        _chips.Add("Filters", () => _retro.Host.ShowMenu(() => [GameMenu.Filter(_retro, _game, Paint), GameMenu.Sound(_retro, _game, null), GameMenu.Mode(_retro, _game, null)], "Filters", LibraryScreen.CardOf(_retro, _game)), 26);
-        _chips.Add("Settings", () => _retro.Host.ShowMenu(() => GameMenu.Settings(_retro, _game, null), "Settings of this game", LibraryScreen.CardOf(_retro, _game)), 26);
-        _chips.Add(record?.Favourite == true ? "★" : "☆", () => { var r = _retro.Settings.Of(_game); r.Favourite = !r.Favourite; _retro.Settings.Save(); Paint(); }, 26);
-        if (GameMenu.FromServer(_retro, _game, Paint) is { Icon: MenuIcons.Update } fetch) _chips.Add(fetch.Label, fetch.Do, 26);
-        _chips.Focus(at);
+        if (left is not null) Chip("play", "Carry on", () => Play("auto"));
+        Chip(left is null ? "play" : "again", left is null ? "Play" : "From the beginning", () => Play(null));
+        if (GameMenu.Slots(_saves).Any()) Chip("load", "Load a save", () => _retro.Host.Open(new SavesScreen(_retro, _game, _saves, Play)));
+        if (GameMenu.Whose(_retro, _game, Paint) is { Value: { } whose, Sub: { } choose }) Chip("saves", $"Saves: {whose().ToLowerInvariant()}", () => _retro.Host.ShowMenu(choose, "Saves", LibraryScreen.CardOf(_retro, _game)));
+        Chip("filters", "Filters", () => _retro.Host.ShowMenu(() => [GameMenu.Filter(_retro, _game, Paint), GameMenu.Sound(_retro, _game, null), GameMenu.Mode(_retro, _game, null)], "Filters", LibraryScreen.CardOf(_retro, _game)));
+        Chip("settings", "Settings", () => _retro.Host.ShowMenu(() => GameMenu.Settings(_retro, _game, null), "Settings of this game", LibraryScreen.CardOf(_retro, _game)));
+        Chip("star", record?.Favourite == true ? "★" : "☆", () => { var r = _retro.Settings.Of(_game); r.Favourite = !r.Favourite; _retro.Settings.Save(); Paint(); });
+        if (GameMenu.FromServer(_retro, _game, Paint) is { Icon: MenuIcons.Update } fetch) Chip("fetch", fetch.Label, fetch.Do);
+        _chips.Focus(Math.Max(0, was is null ? 0 : _names.IndexOf(was)));
         var said = new List<string>();
+        if (_retro.Saves.News(_game) is { } news) said.Add(news);
+        if (left is { } then && _retro.Saves.Together(_game) && _saves.By("auto") is { } by) said.Add($"{(by == _retro.Host.Server.Me?.Name ? "You" : by)} left it here {Pieces.Ago(then)}.");
         if (record?.Played is { } played) said.Add($"Last played {Pieces.Ago(played.ToLocalTime())}" + (Pieces.Played(record.Seconds) is { Length: > 0 } t ? $", {t} in all" : ""));
         said.Add($"Filter: {FilterMenu.Describe(_retro.Filters, GameMenu.FilterOf(_retro, _game)).Replace("Off", "plain")}" + (GameMenu.SoundNow(_retro, _game) is { } sound ? $"  ·  Sound: {sound.Name}" : ""));
         said.Add($"{MenuButton.Say(_retro.Settings.MenuWith, _game.Console, _retro.Pads.Used)} while you play.");

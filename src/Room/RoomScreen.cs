@@ -152,7 +152,7 @@ internal sealed class RoomScreen : Screen
 
     // ---- Words ----
 
-    private bool HasPlace(Game g) => new Saves(_retro.Host.Data, g).When("auto") is not null;
+    private bool HasPlace(Game g) => _retro.Saves.Of(g).When("auto") is not null;
 
     /// <summary>What is known about the game in focus. While somebody runs along the shelf, nothing is said.</summary>
     private async void Tell()

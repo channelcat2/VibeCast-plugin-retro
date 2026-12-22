@@ -20,6 +20,7 @@ internal sealed record Retro(IPluginHost Host, RetroSettings Settings, Library L
     /// <summary>The games of the VibeCast server.</summary>
     public Shared Shared { get; } = new(Host.Server, Settings, Library, Host.Data, Host.Log);
     public Art Art { get; } = new(Host, Settings);
+    public SaveSync Saves { get; } = new(Host.Server, Settings, Library, Host.Data, Host.Log, Host.Later);
     /// <summary>The boxes of the list. While a game runs, nothing is fetched.</summary>
     public Boxes Boxes { get; } = new(Host.Data, Settings, () => Pads.Taken, Host.Log);
     /// <summary>The width of the page, in units of a screen 1080 high.</summary>

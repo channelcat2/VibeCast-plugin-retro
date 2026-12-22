@@ -35,6 +35,7 @@ public sealed class RetroPlugin : IPlugin
         _retro?.Pads.Dispose();
         _retro?.Boxes.Dispose();
         _retro?.Shared.Dispose();
+        _retro?.Saves.Dispose();
         _retro = null;
     }
 

@@ -41,6 +41,8 @@ internal sealed class GameRecord
     public long Seconds { get; set; }
     public bool Favourite { get; set; }
     public GameSettings Settings { get; set; } = new();
+    /// <summary>It goes on with the saves of everybody on the VibeCast server. Null for what counts for all games.</summary>
+    public bool? Together { get; set; }
 }
 
 /// <summary>Everything the plugin remembers, in settings.json of its data folder.</summary>
@@ -58,6 +60,13 @@ internal sealed class RetroSettings
     public int? SharedRoom { get; set; } = 50;
     /// <summary>Those that were downloaded to stay, by <see cref="Game.Id"/>.</summary>
     public HashSet<string> Kept { get; set; } = [];
+    /// <summary>What <see cref="GameRecord.Together"/> is for games without a choice.</summary>
+    public bool SavesTogether { get; set; }
+    /// <summary>Whoever used this VibeCast last on the server, for when that is away.</summary>
+    public string? Person { get; set; }
+    /// <summary>The person who has the saves in the folder "games", and the server that knows them.</summary>
+    public string? SavesOf { get; set; }
+    public string? SavesServer { get; set; }
     public bool PadsMove { get; set; } = true;
     /// <summary>Controllers shake when a game wants it.</summary>
     public bool Shakes { get; set; } = true;

@@ -13,11 +13,12 @@ internal static class GameMenu
     {
         var then = play is null ? Then.Leave : Then.Close;
         play ??= slot => r.Host.Open(new PlayScreen(r, g, slot));
-        var saves = new Saves(r.Host.Data, g);
+        var saves = r.Saves.Of(g);
         if (saves.When("auto") is not null) yield return new("Carry on", () => play("auto"), then) { Icon = MenuIcons.Play, Help = "Where you left it." };
         yield return new(saves.When("auto") is null ? "Play" : "Start from the beginning", () => play(null), then) { Icon = saves.When("auto") is null ? MenuIcons.Play : MenuIcons.Restart, Help = "As if the console was just turned on. What the game itself has saved is there." };
         if (swap is not null) yield return swap;
         if (Slots(saves).Any()) yield return new("Load a save", () => r.Host.Open(new SavesScreen(r, g, saves, play)), Then.Leave) { Icon = MenuIcons.Update };
+        if (Whose(r, g, changed) is { } whose) yield return whose;
         yield return new("Favourite", () => { var rec = r.Settings.Of(g); rec.Favourite = !rec.Favourite; r.Settings.Save(); changed(); }, Then.Stay) { Icon = Star, On = () => r.Settings.Of(g).Favourite };
         if (FromServer(r, g, changed) is { } server) yield return server;
         yield return Filter(r, g, null);
@@ -30,6 +31,25 @@ internal static class GameMenu
     public static MenuItem? FromServer(Retro r, Game g, Action changed) => !r.Shared.Owns(g) ? null
         : r.Shared.Here(g) ? new("Remove from this PC", () => { r.Shared.Keep(g, false); changed(); }) { Icon = MenuIcons.Trash, Value = () => SharedScreen.Bytes(r.Shared.Size(g)), Help = $"It stays on {r.Shared.Title}, and is fetched again when you play it. Your saves stay." }
         : new("Download", () => { r.Shared.Keep(g, true); changed(); }) { Icon = MenuIcons.Update, Value = () => SharedScreen.Bytes(r.Shared.Size(g)), Help = "Brings it to this PC to stay. Without that, it is fetched when you play it." };
+
+    /// <summary>The choice between one's own saves and those of everybody on the VibeCast server. Null without one.</summary>
+    public static MenuItem? Whose(Retro r, Game g, Action changed)
+    {
+        if (!r.Saves.Offers(g)) return null;
+        void Set(bool together) { r.Saves.Choose(g, together); changed(); }
+        return new("Saves", () => { })
+        {
+            Icon = MenuIcons.Save, Value = () => r.Saves.Together(g) ? "Everybody's" : "Yours", Help = "Whether this game goes on with your own saves, or with those that everybody on the server shares.",
+            Sub = () =>
+            [
+                new("Yours", () => Set(false), Then.Stay, !r.Saves.Together(g)) { Radio = true, Help = "Only you play on with these. They are also on every other VibeCast that you use." },
+                new("Everybody's", () => Set(true), Then.Stay, r.Saves.Together(g)) { Radio = true, Help = $"Everybody on {r.Saves.Title} plays on with the same saves, from where the last one left the game. Your own stay as they are." },
+                MenuItem.Heading("Which games"),
+                new("Use this for every game", () => { r.Settings.SavesTogether = r.Saves.Together(g); Set(r.Settings.SavesTogether); foreach (var o in r.Settings.Games.Values) o.Together = null; r.Settings.Save(); changed(); }, Then.Stay)
+                    { Icon = MenuIcons.Check, Value = () => r.Settings.SavesTogether == r.Saves.Together(g) && r.Settings.Games.Values.All(o => o.Together is null) ? "It is" : "" },
+            ],
+        };
+    }
 
     public static IEnumerable<string> Slots(Saves s) => Enumerable.Range(1, Saves.Slots).Select(n => n.ToString()).Where(n => s.When(n) is not null);
 

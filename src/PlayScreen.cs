@@ -15,7 +15,7 @@ internal sealed class PlayScreen : Screen
 {
     private readonly Retro _retro;
     private readonly Game _game;
-    private readonly Saves _saves;
+    private Saves _saves;
     private readonly GameView _view;
     private readonly Room.Lent? _lent;
     private readonly Action? _leave, _restart;
@@ -34,7 +34,7 @@ internal sealed class PlayScreen : Screen
     public PlayScreen(Retro retro, Game game, string? slot, (GameView View, Room.Lent Lent, Action Leave, Action Restart)? room = null)
     {
         (_view, _lent, _leave, _restart) = (room?.View ?? new(), room?.Lent, room?.Leave, room?.Restart);
-        (_retro, _game, _slot, _saves) = (retro, game, slot, new Saves(retro.Host.Data, game));
+        (_retro, _game, _slot, _saves) = (retro, game, slot, retro.Saves.Of(game));
         if (room is null) Background = Brushes.Transparent; // Until the game is there: see GamesScreen.
         if (room is null)
         {
@@ -121,6 +121,15 @@ internal sealed class PlayScreen : Screen
         {
             Sounds.Stop();
             if (!await Fetched()) return;
+            var newest = _retro.Saves.Begin(_game);
+            // Mostly it is over before anybody could read about it.
+            if (await Task.WhenAny(newest, Task.Delay(700)) != newest) { _doing = ($"Getting the newest saves from {_retro.Saves.Title}", null); Waiting?.Invoke(_doing.What); }
+            await newest;
+            _doing = ("Getting the game ready", null);
+            Waiting?.Invoke(null);
+            _begun = true;
+            if (_closed) { Finish(); return; }
+            _saves = _retro.Saves.Of(_game);
             _retro.Pads.Taken = _lent is null;
             _retro.Pads.For = _game.Console.Id;
             var settings = _retro.Settings.Of(_game).Settings;
@@ -284,6 +293,9 @@ internal sealed class PlayScreen : Screen
         _note.MaxWidth = 1100;
         _note.TextWrapping = TextWrapping.Wrap;
     }
+
+    private bool _begun;
+    private void Finish() { if (!_begun) return; _begun = false; _retro.Saves.Ended(_game); }
 
     private bool Keep(string slot, byte[] state, BitmapSource? picture)
     {
@@ -479,6 +491,7 @@ internal sealed class PlayScreen : Screen
             r.Dispose();
             _retro.Host.Log($"{_game.Title}: {r.Describe()}");
         }
+        Finish();
         _retro.Pads.Taken = false;
         _retro.Pads.For = null;
         _view.TakeMouse(false);

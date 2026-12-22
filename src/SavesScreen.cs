@@ -50,7 +50,7 @@ internal sealed class SavesScreen : Screen
         var back = new Backdrop();
         back.Show(_retro.Art.Scene(game));
         Children.Add(back);
-        var all = Ui.Stack(Ui.Label(title, 46, bold: true).Margin(8, 0, 0, 4), Ui.Label(what, 23, Ui.Dim).Margin(8, 0, 0, 26), _grid, _hint.Margin(8, 4, 0, 0));
+        var all = Ui.Stack(Ui.Label(title + (_retro.Saves.Together(game) ? $"  ·  everybody's on {_retro.Saves.Title}" : ""), 46, bold: true).Margin(8, 0, 0, 4), Ui.Label(what, 23, Ui.Dim).Margin(8, 0, 0, 26), _grid, _hint.Margin(8, 4, 0, 0));
         (all.VerticalAlignment, all.HorizontalAlignment) = (VerticalAlignment.Center, HorizontalAlignment.Center);
         Children.Add(new Viewbox { Child = all, StretchDirection = StretchDirection.DownOnly, Margin = new Thickness(60, 40, 60, 40) });
         InHand.While(this, () => { if (!_busy) Paint(); });
@@ -77,7 +77,7 @@ internal sealed class SavesScreen : Screen
             var face = new Border { Width = W - 20, Height = H - 15, CornerRadius = new CornerRadius(16), Background = Ui.Panel, Child = icon };
             var ring = new Border { BorderThickness = new Thickness(4), CornerRadius = new CornerRadius(21), Padding = new Thickness(5), Child = face, BorderBrush = Brushes.Transparent };
             var name = Pieces.OneLine(Called(slot), 22, bold: true);
-            var box = Ui.Stack(ring, name.Margin(10, 8, 0, 0), Pieces.OneLine(when is { } w ? $"Saved {Pieces.Ago(w)}" : "Empty", 18, Ui.Dim).Margin(10, 0, 0, 22));
+            var box = Ui.Stack(ring, name.Margin(10, 8, 0, 0), Pieces.OneLine(when is { } w ? $"Saved {Pieces.Ago(w)}" + (_retro.Saves.Together(_game) && _saves.By(slot) is { } by ? $" by {(by == _retro.Host.Server.Me?.Name ? "you" : by)}" : "") : "Empty", 18, Ui.Dim).Margin(10, 0, 0, 22));
             (box.Width, box.Margin, box.Cursor) = (W, new Thickness(0, 0, 30, 0), Cursors.Hand);
             var at = _all.Count;
             box.MouseLeftButtonUp += (_, e) => { e.Handled = true; _at = at; Paint(); Choose(); };
@@ -123,7 +123,7 @@ internal sealed class SavesScreen : Screen
         for (var i = 0; i < _all.Count; i++) _all[i].Ring.BorderBrush = i == _at ? Ui.Accent : Brushes.Transparent;
         if (_all.Count == 0) { _hint.Text = InHand.Say("Back: return"); return; }
         var name = Called(_all[_at].Slot);
-        _hint.Text = InHand.Say((_save is null ? $"OK: load {name}" : Filled ? $"OK: replace {name}" : $"OK: save in {name}") + (Filled && _all[_at].Slot != "auto" ? "     Menu: delete it" : "") + "     Back: return");
+        _hint.Text = InHand.Say((_save is null ? $"OK: load {name}" : Filled ? $"OK: replace {name}" : $"OK: save in {name}") + (!Filled ? "" : _load is not null && _retro.Saves.Offers(_game) ? "     Menu: copy or delete it" : _all[_at].Slot != "auto" ? "     Menu: delete it" : "") + "     Back: return");
     }
 
     private void Choose()
@@ -158,16 +158,42 @@ internal sealed class SavesScreen : Screen
         if (done && _all.Find(a => a.Slot == slot).Name is { } name) (name.Text, name.Foreground) = ("✓ Saved", Ui.Accent);
         await Task.Delay(done ? 1100 : 3000);
         if (_closed) return;
-        if (done) { _saved!(); return; }
+        if (done) { _ = _retro.Saves.Sync(_game); _saved!(); return; }
         (_hint.Foreground, _hint.FontWeight, _busy) = (Ui.Dim, FontWeights.Normal, false);
         Paint();
     }
     private volatile bool _closed;
     public override void Close() => _closed = true;
 
+    /// <summary>What else can be done with a save.</summary>
+    private void More(string slot)
+    {
+        if (_load is null || !_retro.Saves.Offers(_game)) { if (slot != "auto") Delete(slot); return; }
+        var to = _retro.Saves.Together(_game) ? "your own saves" : "everybody's saves";
+        _retro.Host.ShowMenu(() => new MenuItem[]
+        {
+            new($"Copy it to {to}", () => Give(slot, to)) { Icon = MenuIcons.Folder, Help = _retro.Saves.Together(_game) ? "You can play on from here by yourself then." : $"Everybody on {_retro.Saves.Title} can play on from here then. Yours stays as it is." },
+            new("Delete it", () => Delete(slot)) { Icon = MenuIcons.Trash },
+            new("Nothing", () => { }) { Icon = MenuIcons.Leave },
+        }.Where(i => slot != "auto" || i.Label != "Delete it"), Called(slot));
+    }
+
+    private async void Give(string slot, string to)
+    {
+        _busy = true;
+        _hint.Text = "Copying…";
+        var free = await _retro.Saves.Give(_game, slot);
+        if (_closed) return;
+        _hint.Text = free is null ? $"It could not be copied. Is there an empty slot in {to}?" : $"✓ It is in {Called(free)} of {to}";
+        (_hint.Foreground, _hint.FontWeight) = (free is null ? Ui.Danger : Ui.Accent, FontWeights.SemiBold);
+        await Task.Delay(2200);
+        (_hint.Foreground, _hint.FontWeight, _busy) = (Ui.Dim, FontWeights.Normal, false);
+        if (!_closed) Paint();
+    }
+
     private void Delete(string slot) => _retro.Host.ShowMenu(() =>
     [
-        new("Delete it", () => { _saves.Delete(slot); Fill(); }) { Icon = MenuIcons.Trash, Help = "It can't be brought back." },
+        new("Delete it", () => { _saves.Delete(slot); Fill(); _ = _retro.Saves.Sync(_game); }) { Icon = MenuIcons.Trash, Help = "It can't be brought back." },
         new("Keep it", () => { }) { Icon = MenuIcons.Leave },
     ], $"Delete {Called(slot)}?");
 
@@ -175,7 +201,7 @@ internal sealed class SavesScreen : Screen
     {
         if (_busy) return true;
         if (key == Nav.Select) { Choose(); return true; }
-        if (key == Nav.Menu && Filled && _all[_at].Slot != "auto") { Delete(_all[_at].Slot); return true; }
+        if (key == Nav.Menu && Filled) { More(_all[_at].Slot); return true; }
         var to = key switch { Nav.Left => _at - 1, Nav.Right => _at + 1, Nav.Up => _at - Columns, Nav.Down => _at + Columns, _ => _at };
         if (key is not (Nav.Left or Nav.Right or Nav.Up or Nav.Down)) return false;
         // Down from a full row to a shorter one goes to its last.
