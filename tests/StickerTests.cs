@@ -98,6 +98,49 @@ public class StickerTests
     }
 
     [Fact]
+    public void TheLabelsOfTheOthersAreFetchedAhead()
+    {
+        var shelf = new Shelf([.. Facts.Of(GameSystem.Of("n64")!).Games.Keys.Select(k => Game.Example(GameSystem.Of("n64")!, k)).Where(g => Stickers.Address(g) is not null).DistinctBy(Stickers.Address).Take(130)], [], []);
+        var folder = Directory.CreateTempSubdirectory("stickers").FullName;
+        var scan = Scan(950, 636, 0.254, 0.086, 0.746, 0.912);
+        var asked = new System.Collections.Concurrent.ConcurrentBag<string>();
+        using (var p = new Pictures(folder, _ => Task.FromResult<BitmapSource?>(null), () => false, _ => { }, g => { asked.Add(g.Id); return Task.FromResult<BitmapSource?>(scan); }) { Gap = 1, Pause = 50 })
+        {
+            p.Around(shelf, shelf.Places[0]);
+            var to = new Places();
+            for (var i = 0; i < 6000 && Directory.GetFiles(Path.Combine(folder, "room"), "*.label").Length < 130; i++) { p.Take(to, 1, 40); Thread.Sleep(5); }
+        }
+        Assert.Equal(130, Directory.GetFiles(Path.Combine(folder, "room"), "*.label").Length);
+        // Nothing is asked for twice.
+        Assert.Equal(asked.Distinct().Count(), asked.Count);
+    }
+
+    [Fact]
+    public void ALateLabelIsLaidOverTheFirstOne()
+    {
+        var scan = Scan(950, 636, 0.254, 0.086, 0.746, 0.912);
+        var blue = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgr32, null, new byte[] { 230, 20, 20, 0 }, 4);
+        blue.Freeze();
+        var come = new TaskCompletionSource<BitmapSource?>();
+        var shelf = new Shelf([Known("n64", "Super Mario 64 (USA)")], [], []);
+        using var p = new Pictures(Directory.CreateTempSubdirectory("stickers").FullName, _ => Task.FromResult<BitmapSource?>(blue), () => false, _ => { }, _ => come.Task) { Gap = -1 };
+        var to = new Places();
+        var t = new Thing(0, default);
+        p.Around(shelf, shelf.Places[0]);
+        for (var i = 0; i < 1500 && t.FrontIn < 1; i++) { p.Take(to, 0.1f, 40); p.Label(ref t, shelf.Places[0]); Thread.Sleep(5); }
+        Assert.Equal((-1, 1f), (t.Was, t.FrontIn));
+        var first = t.Front;
+        come.SetResult(scan);
+        for (var i = 0; i < 1500 && t.Was < 0; i++) { p.Take(to, 0.1f, 40); p.Label(ref t, shelf.Places[0]); Thread.Sleep(5); }
+        Assert.Equal(first, t.Was);
+        Assert.NotEqual(first, t.Front);
+        Assert.InRange(t.FrontIn, 0.01f, 0.5f);
+        for (var i = 0; i < 12; i++) p.Take(to, 0.1f, 40);
+        p.Label(ref t, shelf.Places[0]);
+        Assert.Equal((-1, 1f), (t.Was, t.FrontIn));
+    }
+
+    [Fact]
     public void TheRealStickerComesWhenItsScanIsThereAndIsKept()
     {
         string Folder() => Directory.CreateTempSubdirectory("stickers").FullName;

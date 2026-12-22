@@ -20,6 +20,8 @@ internal struct Thing(int shape, Matrix4x4 at)
     /// <summary>The place of its smaller cover, which is there for many more games.</summary>
     public int Front = -1;
     public float FrontIn;
+    /// <summary>Of a label: the one that was there before, while the new one comes in.</summary>
+    public int Was = -1;
     /// <summary>From one strip of light to the next in the shelf it stands in, and how much of that light it gets.</summary>
     public float Pitch, Lit;
     /// <summary>How bright its small lamp is, and its bulb.</summary>
@@ -110,7 +112,7 @@ internal interface IPlaces
 
 internal sealed unsafe class Renderer : IPlaces, IDisposable
 {
-    public const int CoverSize = 512, CoverSlots = 24, FrontSlots = 512, LabelSlots = 48, SpineW = 128, SpineH = 512, SpineSlots = 192, WritingSize = 4096;
+    public const int CoverSize = 512, CoverSlots = 24, FrontSlots = 512, LabelSlots = 112, SpineW = 128, SpineH = 512, SpineSlots = 192, WritingSize = 4096;
     private const int CastSize = 1536, MostThings = 4096;
     private static readonly ConcurrentDictionary<string, byte[]> Code = [];
 
@@ -599,7 +601,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
             _values[i] = new()
             {
                 X = new(m.M11, m.M21, m.M31, m.M41), Y = new(m.M12, m.M22, m.M32, m.M42), Z = new(m.M13, m.M23, m.M33, m.M43),
-                Tint = new(t.Tint, 0), Slots = new(t.Cover, t.Spine, t.CoverIn, t.SpineIn), More = new(t.Led, t.Screen ? 1 : 0, t.Bulb, t.Upright ? 1 : 0), Front = new(t.Front, t.FrontIn, t.Pitch, t.Lit), Extra = new(t.Slide, t.Seen, t.Picked, 0),
+                Tint = new(t.Tint, 0), Slots = new(t.Cover, t.Spine, t.CoverIn, t.SpineIn), More = new(t.Led, t.Screen ? 1 : 0, t.Bulb, t.Upright ? 1 : 0), Front = new(t.Front, t.FrontIn, t.Pitch, t.Lit), Extra = new(t.Slide, t.Seen, t.Picked, t.Was),
             };
         }
         fixed (ObjectValues* v = _values) Write(_things, v, count * sizeof(ObjectValues));

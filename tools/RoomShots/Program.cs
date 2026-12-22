@@ -2,6 +2,7 @@
 //   dotnet run --project tools/RoomShots -- <a folder for the pictures> <1920x1080> <shot> <shot> ...
 // With "bar" instead of a shot: the bar with the consoles, as it is on a 4K screen, for each part of it.
 // "stickers <folder>" shows what is cut out of the scans in it.
+// "instead" shows what stands in for the labels of games without a scan, for each console.
 // A shot is console:time[:zoom[:wide]], such as snes:3.2, gb:6.35:1 or nes:0. With "look=x,y,z,x,y,z" instead of the time, the camera is there.
 using System.IO;
 using System.Net.Http;
@@ -64,6 +65,33 @@ internal static class Shots
             }
             return;
         }
+        if (args.Length > 2 && args[2] == "instead")
+        {
+            const double high = 230;
+            var kinds = games.GroupBy(g => g.Console).ToList();
+            var v = new DrawingVisual();
+            RenderOptions.SetBitmapScalingMode(v, BitmapScalingMode.HighQuality);
+            using (var d = v.RenderOpen())
+                for (var y = 0; y < kinds.Count; y++)
+                {
+                    var kit = Kit.All[kinds[y].Key.Id];
+                    var x = 0.0;
+                    foreach (var g in kinds[y].OrderBy(g => g.Crc * 2654435761u))
+                    {
+                        var wide = Math.Max(kit.Sticker > 3.5 ? 34 : high, 0) * kit.Sticker;
+                        if (x + wide > 1900) break;
+                        if (Fetch(g, kept).Result is not { } cover) continue;
+                        d.DrawImage(BitmapSource.Create(512, 512, 96, 96, PixelFormats.Bgr32, null, Stickers.Instead(Pictures.Fitted(cover, kit), g, kit), 2048), new(x, y * (high + 6), wide, wide / kit.Sticker));
+                        x += wide + 6;
+                    }
+                }
+            var tall = (int)(kinds.Count * (high + 6));
+            using var o = File.Create(Path.Combine(folder, "instead.png"));
+            var png = new PngBitmapEncoder();
+            png.Frames.Add(BitmapFrame.Create(BitmapSource.Create(1900, tall, 96, 96, PixelFormats.Bgr32, null, Ink.Pixels(v, 1900, tall), 7600)));
+            png.Save(o);
+            return;
+        }
         if (args.Length > 2 && args[2] == "bar")
         {
             var all = new Browse(new Shelf(games, games.Take(3), games.Take(5)), new Shelf(games).Places[0]).Tabs;
@@ -87,7 +115,7 @@ internal static class Shots
         }
         var some = games.Where(g => g.Crc % 7 == 0).OrderBy(g => g.Crc * 2654435761u).ToList();
         var shelf = new Shelf(games, some, some.Skip(5).Take(20));
-        using var pictures = new Pictures(folder, g => Environment.GetEnvironmentVariable("ROOM_PLAIN") is null ? Fetch(g, kept) : Task.FromResult<BitmapSource?>(null), () => false, Console.WriteLine, g => Environment.GetEnvironmentVariable("ROOM_NOSCAN") is null && Stickers.Address(g) is { } scan ? Fetch(scan, Path.Combine(kept, scan[(scan.LastIndexOf('/') + 1)..]), 0) : Task.FromResult<BitmapSource?>(null)) { Now = 2000 };
+        using var pictures = new Pictures(folder, g => Environment.GetEnvironmentVariable("ROOM_PLAIN") is null ? Fetch(g, kept) : Task.FromResult<BitmapSource?>(null), () => false, Console.WriteLine, g => Environment.GetEnvironmentVariable("ROOM_NOSCAN") is null && Stickers.Address(g) is { } scan ? Fetch(scan, Path.Combine(kept, scan[(scan.LastIndexOf('/') + 1)..]), 0) : Task.FromResult<BitmapSource?>(null)) { Now = 2000, Gap = -1 };
         var world = new World(models, shelf, pictures) { Aspect = (float)w / h, Wide = 0 };
         using var target = new Sheet(device!, w, h, Format.B8G8R8A8_UNorm);
         using var read = device!.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm, (uint)w, (uint)h, 1, 1, BindFlags.None, ResourceUsage.Staging, CpuAccessFlags.Read));
@@ -135,6 +163,9 @@ internal static class Shots
             var (every, none) = (new List<Thing>(), new List<Mote>());
             while (r.Curious(world.Room)) { world.Show(every, none, true); r.Reflect(every, world.Room); }
             world.Show(things, motes, look is not null);
+            // ROOM_IN shows the labels while they come in, from 0 to 1.
+            if (Environment.GetEnvironmentVariable("ROOM_IN") is { } part)
+                for (var i = 0; i < things.Count; i++) if (things[i].Front >= Renderer.FrontSlots) things[i] = things[i] with { FrontIn = float.Parse(part), Was = things.First(t => t.Front >= 0).Front };
             for (var i = 0; i < 6; i++) r.Draw(target.Target, w, h, 1, eye, world.Screen(), world.Dark, things, motes, panels, game, false, 80, 1.5, world.Room, 1);
             if (Environment.GetEnvironmentVariable("ROOM_RUNS") is { } runs) for (var i = 0; i < int.Parse(runs); i++) { r.Draw(target.Target, w, h, 1, eye, world.Screen(), world.Dark, things, motes, panels, game, false, 80, 1.5, world.Room, 1); context!.Flush(); }
             context!.CopyResource(read, target.Texture);

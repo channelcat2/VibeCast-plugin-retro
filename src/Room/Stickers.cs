@@ -203,12 +203,77 @@ internal static class Stickers
     }
     private static readonly Brush Silver = Ink.Solid(0x9A9DA6);
 
-    /// <summary>The picture with nothing sharp in it.</summary>
-    private static BitmapSource Soft(BitmapSource from)
+    /// <summary>Which part of the front of a box is its picture, from 0 to 1, and the colour of the strip beside it, if it has one.</summary>
+    private static (double First, double Last, Color? Colour) Strip(byte[] cover, Kit kit)
     {
-        var few = new TransformedBitmap(from, new ScaleTransform(1.0 / 64, 1.0 / 64));
-        few.Freeze();
-        return few;
+        // Where it ends, and whether it is on the right.
+        var (at, right) = kit.Id switch { "genesis" or "gb" => (0.15, false), "gg" or "gbc" => (0.16, false), "gba" => (0.19, false), "n64" => (0.84, true), _ => (0, false) };
+        if (at == 0) return (0, 1, null);
+        var edge = Edge(cover, N, N * at, N * 0.055, 0, N, true, right ? -1 : 1, out var clear);
+        if (clear < 26) return (0, 1, null);
+        var colours = new List<Color>();
+        for (var y = N / 20; y < N * 19 / 20; y += 3)
+            for (var k = 1; k < 8; k++)
+            {
+                var i = (y * N + (int)(right ? edge + (N - edge) * k / 8 : edge * k / 8)) * 4;
+                colours.Add(Color.FromRgb(cover[i + 2], cover[i + 1], cover[i]));
+            }
+        // The most common one, as there are words on it.
+        var most = colours.GroupBy(c => (c.R / 32, c.G / 32, c.B / 32)).MaxBy(c => c.Count())!.ToList();
+        var colour = Color.FromRgb((byte)most.Average(c => c.R), (byte)most.Average(c => c.G), (byte)most.Average(c => c.B));
+        return right ? (0, edge / N, colour) : (edge / N, 1, colour);
+    }
+
+    /// <summary>The part of a label that has no picture.</summary>
+    private static void Field(DrawingContext d, Rect r, Game g, Color b)
+    {
+        Color Times(double t) => Color.FromRgb((byte)Math.Min(255, b.R * t), (byte)Math.Min(255, b.G * t), (byte)Math.Min(255, b.B * t));
+        d.DrawRectangle(new LinearGradientBrush(Times(1.08), Times(0.80), r.Height > r.Width ? 90 : 0), null, r);
+        Brush ink = b.R * 0.3 + b.G * 0.59 + b.B * 0.11 > 165 ? Ink.Solid(0x17181C) : Brushes.White;
+        FormattedText Line(string text, double size, double room, double least = 0.2)
+        {
+            var t = Ink.Text(text, size, ink, true);
+            if (t.Width > room) t = Ink.Text(text, Math.Max(size * least, size * room / t.Width * 0.99), ink, true);
+            if (t.Width > room) (t.MaxTextWidth, t.MaxLineCount, t.Trimming) = (room, 1, TextTrimming.CharacterEllipsis);
+            return t;
+        }
+        var name = g.Console.Id is "nes" ? "NES" : g.Console.Name.ToUpperInvariant();
+        if (name.IndexOf(" (") is > 0 and var more) name = name[..more];
+        if (r.Width > r.Height)
+        {
+            // Along the bottom.
+            var small = Line(name, r.Height * 0.26, r.Width * 0.30);
+            var title = Line(g.Title, r.Height * 0.50, r.Width * 0.92 - small.Width - r.Height * 0.3, 0.55);
+            d.DrawText(title, new(r.X + r.Width * 0.04, r.Y + (r.Height - title.Height) / 2));
+            d.DrawText(small, new(r.Right - r.Width * 0.04 - small.Width, r.Y + (r.Height - small.Height) / 2));
+        }
+        else if (r.Width < N * 0.42)
+        {
+            // Up the side.
+            d.PushTransform(new TranslateTransform(r.X + r.Width / 2, r.Bottom));
+            d.PushTransform(new RotateTransform(-90));
+            var t = Line(name, Math.Min(r.Width * 0.62, N * 0.15), r.Height * 0.86);
+            d.DrawText(t, new(r.Height * 0.07, -t.Height / 2));
+            d.Pop();
+            d.Pop();
+        }
+        else
+        {
+            var small = Line(name, N * 0.062, r.Width * 0.84);
+            d.DrawText(small, new(r.X + r.Width * 0.08, r.Bottom - N * 0.07 - small.Height));
+            d.DrawRectangle(ink, null, new(r.X + r.Width * 0.08, r.Bottom - N * 0.095 - small.Height, r.Width * 0.84, N * 0.007));
+            // The title in as many lines as it needs, as large as its longest word lets it be.
+            for (var size = N * 0.115; ; size -= N * 0.006)
+            {
+                var t = Ink.Text(g.Title, size, ink, true);
+                (t.MaxTextWidth, t.LineHeight) = (r.Width * 0.84, size * 1.12);
+                var last = size < N * 0.05;
+                if (!last && (t.Height > N * 0.66 || g.Title.Split(' ').Any(w => Ink.Text(w, size, ink, true).Width > r.Width * 0.84))) continue;
+                (t.MaxTextHeight, t.Trimming) = (N * 0.70, TextTrimming.CharacterEllipsis);
+                d.DrawText(t, new(r.X + r.Width * 0.08, r.Y + N * 0.08));
+                break;
+            }
+        }
     }
 
     /// <summary>For a game without a scan: the cover of its box. The title in the pattern of the maker on the narrow strip of a Master System cartridge, which never had a picture.</summary>
@@ -246,14 +311,32 @@ internal static class Stickers
             }
             else
             {
-                // All of the front, as large as it fits, so that no title is cut off. Around it is the same picture, out of focus and darker.
-                d.DrawImage(Soft(from), new(-N * 0.1, -N * 0.1, N * 1.2, N * 1.2));
-                d.DrawRectangle(Ink.Solid(0x000000, 0.35), null, all);
-                var wide = Math.Min(1, box / kit.Sticker);
-                var high = Math.Min(1, kit.Sticker / box);
-                // A little is left free, except where it almost fills it.
-                if (wide < 0.97 && high >= 1 || high < 0.97 && wide >= 1) (wide, high) = (wide * 0.94, high * 0.94);
-                d.DrawRectangle(Part(from, new(N * 0.01, N * 0.01, N * 0.98, N * 0.98)), null, new(N * (1 - wide) / 2, N * (1 - high) / 2, N * wide, N * high));
+                // Laid out in its true shape, as the real ones were: the picture up to the edges, and the rest is a field in the colour of the console with its name and the title.
+                double wide = N * kit.Sticker, shape = kit.Sticker;
+                // Many boxes have the name of the console on a strip at their side. The label has that itself, in the same colour.
+                var (first, last, colour) = Strip(cover, kit);
+                box *= last - first;
+                d.PushTransform(new ScaleTransform(1 / shape, 1));
+                Rect art, field;
+                if (shape > box * 1.08)
+                {
+                    var w = N * Math.Min(shape - 0.15, box * (kit.Id == "snes" ? 1.28 : 1.55));
+                    // A narrow field runs up the left side, a wide one is on the right.
+                    var right = wide - w > N * 0.42;
+                    (art, field) = (new(right ? 0 : wide - w, 0, w, N), new(right ? w : 0, 0, wide - w, N));
+                }
+                else if (shape < box * 0.95)
+                {
+                    var h = N * Math.Min(0.87, shape / box * 1.08);
+                    (art, field) = (new(0, 0, wide, h), new(0, h, wide, N - h));
+                }
+                else (art, field) = (new(0, 0, wide, N), Rect.Empty);
+                // As much of the front as there is room for. Titles are mostly at its top, so more of its bottom is left out.
+                var want = art.Width / art.Height;
+                var (pw, ph) = want > box ? (0.97, 0.97 * box / want) : (0.97 * want / box, 0.97);
+                (first, last) = (N * first, N * (last - first));
+                d.DrawRectangle(Part(from, new(first + last * (1 - pw) / 2, N * (0.015 + (0.97 - ph) * 0.05), last * pw, N * ph)), null, art);
+                if (!field.IsEmpty) Field(d, field, g, colour ?? (kit.Id == "snes" ? Color.FromRgb(0x18, 0x18, 0x1C) : ((SolidColorBrush)Ink.Solid(kit.Band)).Color));
             }
         }
         return Ink.Pixels(v, N, N);

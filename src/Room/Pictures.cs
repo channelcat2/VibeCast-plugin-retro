@@ -18,7 +18,7 @@ internal sealed class Pictures : ICovers, IDisposable
     private const int Version = 4;
     /// <summary>Covers around the one in focus that are kept ready, large and small.</summary>
     private const int Near = 12, Around_ = Renderer.FrontSlots - 90;
-    private const int Labels = Renderer.LabelSlots * 2 / 3;
+    private const int Labels = Renderer.LabelSlots * 4 / 7;
     private enum What { Front, Cover, Spine, Label }
 
     private sealed class Entry
@@ -26,6 +26,8 @@ internal sealed class Pictures : ICovers, IDisposable
         /// <summary>The place of each kind on the graphics card, and how far it has come in.</summary>
         public readonly int[] Slot = [-1, -1, -1, -1];
         public readonly float[] In = new float[4];
+        /// <summary>The place of the label before this one, while this one comes in.</summary>
+        public int Was = -1;
         public long Used;
         public Vector3 Colour;
     }
@@ -74,6 +76,9 @@ internal sealed class Pictures : ICovers, IDisposable
             t.SetApartmentState(ApartmentState.STA);
             t.Start();
         }
+        var ahead = new Thread(Ahead) { IsBackground = true, Name = "Room labels ahead", Priority = ThreadPriority.Lowest };
+        ahead.SetApartmentState(ApartmentState.STA);
+        ahead.Start();
     }
 
     // ---- For the thread that draws ----
@@ -97,7 +102,7 @@ internal sealed class Pictures : ICovers, IDisposable
     public void Label(ref Thing thing, Place place)
     {
         var e = Of(place.Game.Id, place.Game.Crc);
-        (thing.Front, thing.FrontIn) = (e.Slot[(int)What.Label], e.In[(int)What.Label]);
+        (thing.Front, thing.FrontIn, thing.Was) = (e.Slot[(int)What.Label], e.In[(int)What.Label], e.Was);
         (thing.Cover, thing.CoverIn) = (-1, 0);
     }
 
@@ -120,15 +125,15 @@ internal sealed class Pictures : ICovers, IDisposable
         var leaps = new[] { shelf.Next(focus, Nav.PageDown), shelf.Next(focus, Nav.PageUp), shelf.Next(focus, Nav.Left), shelf.Next(focus, Nav.Right), shelf.Next(focus, Nav.Up), shelf.Next(focus, Nav.Down) }.DistinctBy(q => q.Game.Id).ToList();
         Task_ Of(Place q, What what) => new(q.Game.Id, what, q.Game, q.Kit, q.Game.Title);
         tasks.Add(Of(focus, What.Cover));
-        tasks.Add(Of(focus, What.Label));
+        tasks.AddRange(leaps.Prepend(focus).Select(q => Of(q, What.Label)));
         tasks.AddRange(near.Take(70).Select(q => Of(q, What.Front)));
         tasks.AddRange(shelf.Bays.OrderBy(b => Math.Abs(b.X - focus.At.X)).DistinctBy(b => b.Name).Take(24).Select(b => new Task_("sign " + b.Name, What.Spine, null, focus.Kit, b.Name)));
         tasks.Add(Of(focus, What.Spine));
         var large = leaps.Concat(near).DistinctBy(q => q.Game.Id).Take(Near).ToList();
         tasks.AddRange(large.Where(q => q.Game.Id != focus.Game.Id).Select(q => Of(q, What.Cover)));
         tasks.AddRange(large.Where(q => q.Game.Id != focus.Game.Id).Select(q => Of(q, What.Spine)));
-        // The cartridge beside the box, those of the next step, and those that peek out from behind their boxes.
-        tasks.AddRange(leaps.Prepend(focus).Concat(near.Take(60).Where(q => q.Beside > 0)).DistinctBy(q => q.Game.Id).Take(Labels).Select(q => Of(q, What.Label)));
+        // The cartridges of the next steps, and those that peek out from behind their boxes.
+        tasks.AddRange(leaps.Prepend(focus).Concat(near.Take(24)).Concat(near.Take(120).Where(q => q.Beside > 0)).DistinctBy(q => q.Game.Id).Take(Labels).Select(q => Of(q, What.Label)));
         // Around where a leap may lead, too.
         tasks.AddRange(leaps.Take(2).SelectMany(l => p.Skip(Math.Max(0, l.Index - 6)).Take(24)).DistinctBy(q => q.Game.Id).Select(q => Of(q, What.Front)));
         tasks.AddRange(near.Skip(70).Select(q => Of(q, What.Front)));
@@ -136,6 +141,7 @@ internal sealed class Pictures : ICovers, IDisposable
         _keep = [.. tasks.Select(t => (t.Key, t.What))];
         lock (_lock)
         {
+            (_all, _at) = (p, focus.Index);
             // Those that had to make room are painted again when they come near.
             foreach (var t in tasks) if (_entries.TryGetValue(t.Key, out var e) && e.Slot[(int)t.What] < 0) { if (_gone.Remove((t.Key, t.What))) _done.Remove((t.Key, t.What)); }
             _wanted = tasks;
@@ -168,14 +174,22 @@ internal sealed class Pictures : ICovers, IDisposable
             if (n.Colour != default) e.Colour = n.Colour;
             if (n.Sizes is null) continue;
             var k = (int)n.What;
+            if (n.What == What.Label && e.Slot[k] >= 0 && Free(What.Label) is >= 0 and var next)
+            {
+                // The one before it stays until the new one is all there.
+                if (e.Was >= 0) _free[k].Enqueue(e.Was);
+                (e.Was, e.Slot[k]) = (e.Slot[k], next);
+            }
             if (e.Slot[k] < 0) e.Slot[k] = Free(n.What);
-            // The real sticker takes the place of the first one at once.
-            (e.In[k], e.Used) = (n.What == What.Label ? e.In[k] : 0, _clock);
+            (e.In[k], e.Used) = (0, _clock);
             if (e.Slot[k] < 0) { lock (_lock) _gone.Add((n.Key, n.What)); continue; }
             if (n.What == What.Cover) r.Cover(e.Slot[k], n.Sizes); else if (n.What is What.Front or What.Label) r.Front(e.Slot[k], n.Sizes); else r.Spine(e.Slot[k], n.Sizes);
         }
         foreach (var e in _entries.Values)
-            for (var k = 0; k < e.In.Length; k++) if (e.Slot[k] >= 0 && e.In[k] < 1) e.In[k] = Math.Min(1, e.In[k] + seconds * 5);
+        {
+            for (var k = 0; k < e.In.Length; k++) if (e.Slot[k] >= 0 && e.In[k] < 1) e.In[k] = Math.Min(1, e.In[k] + seconds * (k == (int)What.Label ? 1.6f : 5));
+            if (e.Was >= 0 && e.In[(int)What.Label] >= 1) { _free[(int)What.Label].Enqueue(e.Was); e.Was = -1; }
+        }
         if (_clock % 120 == 0) Check();
     }
 
@@ -225,6 +239,7 @@ internal sealed class Pictures : ICovers, IDisposable
         var old = _entries.Where(e => e.Value.Slot[k] >= 0 && !_keep.Contains((e.Key, what))).MinBy(e => e.Value.Used);
         if (old.Value is null) return -1;
         lock (_lock) _gone.Add((old.Key, what));
+        if (what == What.Label && old.Value.Was >= 0) { _free[k].Enqueue(old.Value.Was); old.Value.Was = -1; }
         slot = old.Value.Slot[k];
         (old.Value.Slot[k], old.Value.In[k]) = (-1, 0);
         return slot;
@@ -318,35 +333,113 @@ internal sealed class Pictures : ICovers, IDisposable
     private Ready? Sticker(Task_ t, bool again, bool wordsOnly)
     {
         var address = wordsOnly ? null : Stickers.Address(t.Game!);
-        var file = address is null ? null : Kept($"{Version}|{Stickers.Version}|{address}|{t.Kit.Id}", ".label");
+        var file = address is null ? null : LabelFile(address, t.Kit);
         if (file is not null && File.Exists(file) && Read(file, Renderer.CoverSize, Renderer.CoverSize) is { } kept) return new(t.Key, What.Label, kept.Sizes, default);
         if (file is not null)
         {
             // Nothing can be cut out of this one, as was found before.
             if (new FileInfo(file) is { Exists: true, Length: 0 }) return Stand(t, again, wordsOnly);
+            // The threads that may wait get it, those nearest to where one is now first.
+            if (!again)
+            {
+                lock (_lock) _plain.Add((t.Key, t.What));
+                return Stand(t, again, wordsOnly);
+            }
             var scan = _scan(t.Game!);
-            bool here;
-            try { here = scan.Wait(again ? 25000 : 120); lock (_lock) _late.Remove(t.Key); }
+            try
+            {
+                if (!scan.Wait(60000)) throw new AggregateException(new IOException("it takes too long"));
+                lock (_lock) _late.Remove(t.Key);
+            }
             catch (AggregateException e) when (e.InnerException is IOException)
             {
                 bool stands;
                 lock (_lock) { _late.Add(t.Key); stands = _stood.Contains(t.Key); }
-                return stands && again ? null : Stand(t, again, wordsOnly);
+                return stands ? null : Stand(t, again, wordsOnly);
             }
-            if (!here) { if (!again) lock (_lock) _plain.Add((t.Key, t.What)); }
-            else if (scan.Result is { } s && Stickers.Cut(s, t.Kit, t.Game!.Console.Discs) is { } cut)
-            {
-                var sizes = Sizes(cut, Renderer.CoverSize, Renderer.CoverSize);
-                Keep(file, default, sizes);
-                return new(t.Key, What.Label, sizes, default);
-            }
-            else if (scan.Result is { } odd)
-            {
-                _log($"no label can be cut out of the scan of {t.Name}, which is {odd.PixelWidth}x{odd.PixelHeight}: {address}");
-                try { File.WriteAllBytes(file, []); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-            }
+            if (scan.Result is { } s && Made(s, t.Game!, t.Kit, file) is { } sizes) return new(t.Key, What.Label, sizes, default);
+            // What stands there already is the same one.
+            lock (_lock) if (_stood.Contains(t.Key)) return null;
         }
         return Stand(t, again, wordsOnly);
+    }
+
+    /// <summary>The real label out of its scan, which is kept. An empty file says that nothing can be cut out of it.</summary>
+    private byte[][]? Made(BitmapSource scan, Game g, Kit kit, string file)
+    {
+        if (Stickers.Cut(scan, kit, g.Console.Discs) is { } cut)
+        {
+            var sizes = Sizes(cut, Renderer.CoverSize, Renderer.CoverSize);
+            Keep(file, default, sizes);
+            return sizes;
+        }
+        _log($"no label can be cut out of the scan of {g.Title}, which is {scan.PixelWidth}x{scan.PixelHeight}: {Stickers.Address(g)}");
+        try { File.WriteAllBytes(file, []); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return null;
+    }
+
+    private string LabelFile(string address, Kit kit) => Kept($"{Version}|{Stickers.Version}|{address}|{kit.Id}", ".label");
+
+    // ---- Ahead of time ----
+
+    /// <summary>All games of the room, in the order they stand in, and where one is.</summary>
+    private IReadOnlyList<Place>? _all;
+    private int _at;
+    /// <summary>Between two scans that nobody waits for, in milliseconds. Below 0 none are fetched ahead. The site belongs to others.</summary>
+    public int Gap = 1500;
+    /// <summary>Nothing is fetched ahead when the disk has less room than this.</summary>
+    private const long Room = 5L << 30;
+
+    /// <summary>Gets the labels of all the other games, one after another and those nearest to where one is first, so that they are there before anybody comes by.</summary>
+    private void Ahead()
+    {
+        var seen = new HashSet<string>();
+        var (fetched, told) = (0, false);
+        while (!_end)
+        {
+            Place? next = null;
+            string? file = null;
+            IReadOnlyList<Place>? all;
+            int at;
+            bool busy;
+            // Those that are wanted now come first.
+            lock (_lock) (all, at, busy) = (_all, _at, _plain.Count > 0 || _wanted.Any(w => !_done.Contains((w.Key, w.What))));
+            if (all is null || busy || Gap < 0 || _wait()) { Rest(500); continue; }
+            for (var away = 0; away < all.Count && next is null && !_end; away++)
+                foreach (var i in away == 0 ? [at] : new[] { at + away, at - away })
+                {
+                    if (i < 0 || i >= all.Count || !seen.Add(all[i].Game.Id)) continue;
+                    if (Stickers.Address(all[i].Game) is not { } address || File.Exists(file = LabelFile(address, all[i].Kit))) continue;
+                    next = all[i];
+                    break;
+                }
+            if (next is null)
+            {
+                if (fetched > 0 && !told) _log($"the labels of all games are here, {fetched} of them were fetched ahead");
+                told = true;
+                Rest(5000);
+                continue;
+            }
+            try
+            {
+                if (new DriveInfo(Path.GetPathRoot(_folder)!).AvailableFreeSpace < Room) { _log("no more labels are fetched ahead: the disk is almost full"); return; }
+                var scan = _scan(next.Game);
+                if (!scan.Wait(60000)) throw new IOException("it takes too long");
+                if (scan.Result is { } s && Made(s, next.Game, next.Kit, file!) is not null) fetched++;
+                Rest(Gap);
+            }
+            catch (Exception e) when ((e as AggregateException)?.InnerException is IOException || e is IOException)
+            {
+                seen.Remove(next.Game.Id);
+                Rest(Math.Max(Gap, Pause));
+            }
+            catch (Exception e) when (e is AggregateException or UnauthorizedAccessException or NotSupportedException or FileFormatException or ArgumentException or InvalidOperationException or System.Runtime.InteropServices.COMException or OverflowException)
+            {
+                _log($"the label of {next.Game.Title} can't be made ahead: {(e.InnerException ?? e).Message}");
+                Rest(Gap);
+            }
+        }
+        void Rest(int time) { for (; time > 0 && !_end; time -= 100) Thread.Sleep(Math.Min(100, time)); }
     }
 
     /// <summary>What stands in for a label. The cover it is made of may be on its way as well.</summary>
@@ -575,7 +668,7 @@ internal sealed class Pictures : ICovers, IDisposable
     }
 
     /// <summary>A cover over the whole front of the box. One of quite another shape stays whole, on its own colours.</summary>
-    private static byte[] Fitted(BitmapSource cover, Kit kit)
+    internal static byte[] Fitted(BitmapSource cover, Kit kit)
     {
         const int n = Renderer.CoverSize;
         double shape = cover.Width / cover.Height, box = kit.Box.X / kit.Box.Y;

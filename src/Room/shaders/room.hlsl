@@ -581,6 +581,17 @@ float3 CoverOf(Object o, float2 uv, float3 plain)
     return plain;
 }
 
+/// The label of a cartridge or the print of a disc. A new one is laid over the one before it from side to side, and light runs along with it.
+float3 LabelOf(Object o, float2 uv, float3 plain)
+{
+    if (o.Front.x < 0) return plain;
+    float3 now = Fronts.Sample(Fine, float3(uv, o.Front.x)).rgb;
+    if (o.Front.y >= 1) return now;
+    float3 was = o.Extra.w >= 0 ? Fronts.Sample(Fine, float3(uv, o.Extra.w)).rgb : plain;
+    float past = lerp(-0.2, 1.3, o.Front.y) - (uv.x * 0.8 + uv.y * 0.2);
+    return lerp(was, now, smoothstep(-0.10, 0.10, past)) + 0.45 * exp(-past * past * 160);
+}
+
 float4 Solid(V v) : SV_Target
 {
     Object o = Objects[v.Id];
@@ -660,8 +671,8 @@ float4 Solid(V v) : SV_Target
     else if (kind == 11) { s.Colour = o.Tint.rgb * (0.8 + 0.1 * Noise(v.Own * 300)); s.Coat = 0.25; }
     else if (kind == 10)
     {
-        // A sticker with the middle of the cover.
-        s.Colour = CoverOf(o, v.Uv, o.Tint.rgb);
+        // The sticker of a cartridge, or the print of a disc.
+        s.Colour = LabelOf(o, v.Uv, o.Tint.rgb);
         s.Coat = 0.3;
     }
     else if (kind == 9) { float4 w = Writing.Sample(Fine, v.Uv); if (w.a < 0.004) discard; s.Colour = w.rgb / max(w.a, 0.01); return float4(Shade(v.At, s, geo, ao, o.Front, o.Extra.z), w.a * o.Extra.y); }
