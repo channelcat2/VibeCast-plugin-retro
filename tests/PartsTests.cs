@@ -307,4 +307,34 @@ public sealed class PartsTests : IDisposable
         Assert.True(f.Rests);
         Assert.Equal(1000, f.Now);
     }
+
+    private sealed class Pretend(string id, params string[] presets) : VideoFilter
+    {
+        public override string Id => id;
+        public override string Name => id.ToUpperInvariant();
+        public override string Help => "";
+        public override IReadOnlyList<FilterPreset> Presets => [.. presets.Select(p => new FilterPreset(p, p, "", new Dictionary<string, double>()))];
+        public override IFilterPass Create(nint device) => throw new NotSupportedException();
+    }
+
+    [Fact]
+    public void GoesThroughFiltersAndPresets()
+    {
+        var now = new FilterChoice { Filter = "a", Preset = "two", Values = { ["x"] = 3 } };
+        var s = new FilterSteps([new Pretend("a", "one", "two", "three"), new Pretend("b")], () => now, c => now = c, "Plain");
+        Assert.Equal((1, 3, "A", "two, adjusted"), (s.At, s.Count, s.Name, s.PresetName));
+        s.Filter(1);
+        Assert.Equal(("b", 0), (now.Filter, s.PresetCount));
+        s.Preset(1); // Has none, so nothing happens.
+        s.Filter(1);
+        Assert.Equal(((string?)null, "Plain", 0), (now.Filter, s.Name, s.At));
+        s.Filter(1); // Round again, and as it was left.
+        Assert.Equal(("a", "two", 3.0), (now.Filter, now.Preset, now.Values["x"]));
+        s.Preset(1);
+        s.Preset(1);
+        Assert.Equal(("one", 0), (now.Preset, now.Values.Count));
+        s.Filter(-1);
+        s.Undo();
+        Assert.Equal(("a", "two", 3.0), (now.Filter, now.Preset, now.Values["x"]));
+    }
 }

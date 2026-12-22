@@ -115,6 +115,27 @@
         <member name="P:VibeCast.FilterChoice.Filter">
             <summary>Null for no filter.</summary>
         </member>
+        <member name="T:VibeCast.FilterSteps">
+            <summary>Goes through filters and their presets one by one. Each filter keeps the preset and the changes it had when it comes up again.</summary>
+            <param name="get">What is chosen now.</param>
+            <param name="set">Takes each new choice, so that the picture follows.</param>
+            <param name="off">What having no filter is called.</param>
+        </member>
+        <member name="M:VibeCast.FilterSteps.#ctor(System.Collections.Generic.IReadOnlyList{VibeCast.VideoFilter},System.Func{VibeCast.FilterChoice},System.Action{VibeCast.FilterChoice},System.String)">
+            <summary>Goes through filters and their presets one by one. Each filter keeps the preset and the changes it had when it comes up again.</summary>
+            <param name="get">What is chosen now.</param>
+            <param name="set">Takes each new choice, so that the picture follows.</param>
+            <param name="off">What having no filter is called.</param>
+        </member>
+        <member name="P:VibeCast.FilterSteps.Now">
+            <summary>Null while there is none.</summary>
+        </member>
+        <member name="P:VibeCast.FilterSteps.At">
+            <summary>The place in the list. The first is to have none.</summary>
+        </member>
+        <member name="M:VibeCast.FilterSteps.Undo">
+            <summary>Back to what was chosen at the start.</summary>
+        </member>
         <member name="T:VibeCast.FilterMenu">
             <summary>The lines of a menu that choose a filter, its preset and its settings.</summary>
         </member>
@@ -327,6 +348,12 @@
         <member name="P:VibeCast.IPluginHost.MenuOpen">
             <summary>Whether a menu lies over the page.</summary>
         </member>
+        <member name="M:VibeCast.IPluginHost.TryFilters(VibeCast.FilterSteps,System.Action)">
+            <summary>
+            A small strip over the page in front, which keeps running: Up and Down try each filter, Left and Right its presets. Until it closes it gets
+            every button that comes as Nav. Since version 2.
+            </summary>
+        </member>
         <member name="M:VibeCast.IPluginHost.Press(VibeCast.Nav)">
             <summary>Does what a button of the remote does. For devices that a plugin reads itself, such as a game controller.</summary>
         </member>
@@ -334,7 +361,7 @@
             <summary>VibeCast is in front, so that a device it reads itself is meant for it.</summary>
         </member>
         <member name="P:VibeCast.IPluginHost.ViewSize">
-            <summary>The size of the window, and how much a page laid out for 1080 lines is enlarged in it.</summary>
+            <summary>The size of a page, which is 16:9 in the middle of a wider screen, and how much a page laid out for 1080 lines is enlarged in it.</summary>
         </member>
         <member name="M:VibeCast.IPluginHost.Picture(System.String,System.Int32,System.Threading.CancellationToken)">
             <summary>A picture from the web, kept on the disk for the next time. Null when there is none. Only for https addresses.</summary>

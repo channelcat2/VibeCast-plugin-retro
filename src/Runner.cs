@@ -35,6 +35,9 @@ internal sealed unsafe class Runner : IDisposable
 
     /// <summary>Buttons a keyboard or a remote holds, for player 1.</summary>
     public volatile int Keys;
+    /// <summary>The controllers are used for something over the game, which goes on without them.</summary>
+    public bool Deaf { get => _deaf; set { if (_deaf && !value) _ignored = 1; _deaf = value; } }
+    private volatile bool _deaf;
     /// <summary>How far a mouse went since the last picture, and its buttons.</summary>
     public (int X, int Y, bool Left, bool Right) Mouse { get { lock (_wake) return _mouse; } }
     private (int X, int Y, bool Left, bool Right) _mouse;
@@ -250,7 +253,7 @@ internal sealed unsafe class Runner : IDisposable
         fixed (int* n = now)
         {
             var to = n;
-            _pads.Read(all =>
+            if (!_deaf) _pads.Read(all =>
             {
                 foreach (var p in all)
                 {

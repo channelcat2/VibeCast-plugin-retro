@@ -25,7 +25,7 @@ The boxes and pictures come from [libretro-thumbnails](https://github.com/libret
 
 - **Saves**: Save and Load in the menu keep up to 8 moments of a game. It also saves by itself, so that it goes on where you left it. What the game itself saves is kept as well.
 - **Controllers**: up to five. The page at the top shows how many there are and lets you bind each button and choose who is which player. The adapter for five players is plugged in when a third controller is there and the game knows it.
-- **Filters**: every game starts on a Trinitron picture tube, and can have another filter. Plain shows its pixels as they are.
+- **Filters**: every game starts on a Trinitron picture tube, and can have another filter. Plain shows its pixels as they are. “Try them while you play” goes through the filters and their presets while the game goes on.
 - **Sound filters**: a television, an arcade cabinet, a tape and more. Off at first. “Match the picture” chooses the one that belongs to the picture filter.
 - **Settings of a game**: shape, edges, volume, less delay, finer tilted ground, a faster console, less flicker, and what is plugged in. Games made for the mouse or the Super Scope get those by themselves.
 

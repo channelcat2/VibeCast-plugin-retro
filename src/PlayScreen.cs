@@ -150,12 +150,26 @@ internal sealed class PlayScreen : Screen
         yield return new("Go on", () => { }) { Icon = MenuIcons.Play };
         yield return new("Save", () => _retro.Host.Open(new SavesScreen(_retro, _game, _saves, SaveTo, Resume)), Then.Leave) { Icon = MenuIcons.Save, Help = $"Keeps this exact moment, in one of {Saves.Slots} slots." };
         yield return new("Load", () => _retro.Host.Open(new SavesScreen(_retro, _game, _saves, GoTo, running: true)), Then.Leave) { Icon = MenuIcons.Update, Help = "Goes back to a moment you saved." };
-        yield return GameMenu.Filter(_retro, _game, Refresh);
+        yield return GameMenu.Filter(_retro, _game, Refresh, TryFilters);
         yield return GameMenu.Sound(_retro, _game, Refresh);
         yield return new("Settings of this game", () => { }) { Icon = MenuIcons.Settings, Sub = () => GameMenu.Settings(_retro, _game, Apply) };
         yield return new("Controllers", () => { }) { Icon = MenuIcons.Pad, Value = () => _retro.Pads.All.Count.ToString(), Sub = () => GameMenu.Controllers(_retro) };
         yield return new("Start again", () => { }) { Icon = MenuIcons.Restart, Sub = () => [new("Yes, press Reset", () => _ = _runner?.Do(c => { c.Reset(); return true; })) { Icon = MenuIcons.Restart, Help = "Like the Reset button of the console. What the game itself has saved stays." }] };
         yield return new("Leave the game", () => _retro.Host.CloseScreen(), Then.Leave) { Icon = MenuIcons.Leave, Help = "You can carry on from here next time." };
+    }
+
+    /// <summary>The game goes on while the buttons change its filter.</summary>
+    private void TryFilters()
+    {
+        if (!OnTop || _runner is not { } r) return;
+        Pause(false);
+        (r.Keys, _keys, r.Deaf) = (0, 0, true);
+        _retro.Pads.Taken = false;
+        _retro.Host.TryFilters(GameMenu.Steps(_retro, _game, Refresh), () =>
+        {
+            r.Deaf = false;
+            if (!_closed) _retro.Pads.Taken = !r.Paused;
+        });
     }
 
     /// <summary>A third controller plugs the adapter in. One that ran out of battery stops the game.</summary>

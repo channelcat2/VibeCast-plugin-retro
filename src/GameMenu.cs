@@ -50,11 +50,25 @@ internal static class GameMenu
         };
     }
 
+    private static void SetFilter(Retro r, Game g, FilterChoice? c, Action? changed) { r.Settings.Of(g).Settings.Filter = c; r.Settings.Save(); changed?.Invoke(); }
+
+    /// <summary>For going through the filters of this game while it runs.</summary>
+    public static FilterSteps Steps(Retro r, Game g, Action changed)
+    {
+        // Until another one was tried, a game without a filter of its own stays that way.
+        var own = r.Settings.Of(g).Settings.Filter;
+        var first = FilterOf(r, g);
+        return new(r.Filters, () => FilterOf(r, g), c => SetFilter(r, g, own is null && Same(c, first) ? null : c, changed), "Plain");
+        static bool Same(FilterChoice a, FilterChoice b) => a.Filter == b.Filter && a.Preset == b.Preset && a.Values.Count == b.Values.Count && a.Values.All(v => b.Values.TryGetValue(v.Key, out var o) && o == v.Value);
+    }
+
     /// <summary>The filter for this game, or for all.</summary>
-    public static MenuItem Filter(Retro r, Game g, Action? changed) => new("Picture filter", () => { })
+    /// <param name="live">Tries them while the game goes on. Null when none runs.</param>
+    public static MenuItem Filter(Retro r, Game g, Action? changed, Action? live = null) => new("Picture filter", () => { })
     {
         Icon = FilterMenu.Icon, Value = () => FilterMenu.Describe(r.Filters, FilterOf(r, g)).Replace("Off", "Plain").Split(", ")[^1], Help = "How the picture looks. Chosen here, it is only for this game.",
-        Sub = () => FilterMenu.Build(r.Filters, () => FilterOf(r, g), c => { r.Settings.Of(g).Settings.Filter = c; r.Settings.Save(); changed?.Invoke(); }, "Plain")
+        Sub = () => (live is null ? [] : new[] { new MenuItem("Try them while you play", live) { Icon = MenuIcons.Play, Help = "The game goes on. Up and Down change the filter, Left and Right its preset." } })
+            .Concat(FilterMenu.Build(r.Filters, () => FilterOf(r, g), c => SetFilter(r, g, c, changed), "Plain"))
             .Append(MenuItem.Heading("Which games"))
             .Append(new("Use this for every game", () => { r.Settings.Filter = FilterOf(r, g).Copy(); r.Settings.Of(g).Settings.Filter = null; r.Settings.Save(); changed?.Invoke(); }, Then.Stay)
                 { Icon = MenuIcons.Check, Help = "Every game gets this filter, except those that have one of their own.", Value = () => r.Settings.Games.GetValueOrDefault(g.Id)?.Settings.Filter is null ? "It is" : "" })
