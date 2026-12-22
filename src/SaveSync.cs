@@ -20,7 +20,7 @@ internal sealed record SharedSave(string Name, string Rev, long Size, long Time,
 /// </summary>
 internal sealed class SaveSync : IDisposable
 {
-    private static readonly string[] Memory = [".srm", ".rtc", ".sav", ".eep", ".sra", ".fla", ".mpk", ".mcr", ".mcd", ".mc", ".ps2", ".raw", ".gci", ".brm"];
+    private static readonly string[] Memory = [".srm", ".rtc", ".sav", ".eep", ".sra", ".fla", ".mpk", ".mcr", ".mcd", ".mc", ".ps2", ".raw", ".gci", ".brm", ".zip"];
     private const string Cartridge = "memory.zip", List = "server.json", Kept = "kept";
     private const long AtOnce = 2 << 20, MostMemory = 64 << 20;
     private readonly IServer _server;

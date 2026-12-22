@@ -50,6 +50,19 @@ internal sealed class Facts
         return _names.GetValueOrDefault(name);
     }
 
+    private Dictionary<string, Fact>? _like;
+    /// <summary>The same, when it may be written another way.</summary>
+    public Fact? Like(string name)
+    {
+        if (_like is null)
+        {
+            var all = new Dictionary<string, Fact>();
+            foreach (var f in Games.Values.OrderBy(f => f.Text is null).ThenBy(f => f.Box is null)) all.TryAdd(Dos.Plain(Game.Split(f.Name).Title), f);
+            _like = all;
+        }
+        return _like.GetValueOrDefault(Dos.Plain(name));
+    }
+
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<Facts>> Read = [];
     /// <summary>Read when it is first asked for, which takes a moment, and then kept.</summary>
     public static Facts Of(GameSystem system) => Read.GetOrAdd(system.Id, id => new(() =>
@@ -67,7 +80,11 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
     /// <summary>The name of its file, without the ending.</summary>
     /// <summary>All its discs, when there are several. For those in an archive, see <see cref="Packed"/>.</summary>
     public IReadOnlyList<string> Discs { get; init; } = [];
-    public string File => System.IO.Path.GetFileNameWithoutExtension(Inside ?? Path);
+    public string File => Console.Id == Dos.Id && !Packed.Is(Path) ? System.IO.Path.GetFileName(Path) : System.IO.Path.GetFileNameWithoutExtension(Inside ?? Path);
+    /// <summary>For DOS, what can be started, the likely one first.</summary>
+    public IReadOnlyList<string> Programs { get; init; } = [];
+    /// <summary>It is a folder with files of any kind, or a file that the server doesn't take.</summary>
+    public bool Stays => Shared.IsFolder(Path) || Console.Id == Dos.Id && !Path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase);
     public Fact? Fact { get; init; }
     /// <summary>The host of the party has it. Here nothing more is known than what it is.</summary>
     public bool Theirs { get; init; }
@@ -90,7 +107,7 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
     {
         var system = of ?? GameSystem.OfFile(inside ?? path) ?? GameSystem.Snes;
         var facts = Facts.Of(system);
-        var fact = !system.Discs ? facts.Games.GetValueOrDefault(crc.ToString("X8")) : (serial is null ? null : facts.Games.GetValueOrDefault(serial)) ?? facts.Named(called ?? DiscFile.Called(path));
+        var fact = system.Id == Dos.Id ? Best(facts, serial, Split(called ?? "").Title) : !system.Discs ? facts.Games.GetValueOrDefault(crc.ToString("X8")) : (serial is null ? null : facts.Games.GetValueOrDefault(serial)) ?? facts.Named(called ?? DiscFile.Called(path));
         // Games for both handhelds go by either ending.
         if (fact is null && system.Id is "gb" or "gbc" && GameSystem.Of(system.Id == "gb" ? "gbc" : "gb")! is var other && Facts.Of(other).Games.TryGetValue(crc.ToString("X8"), out var there))
             (system, facts, fact) = (other, Facts.Of(other), there);
@@ -99,6 +116,13 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
         var (title, tags) = Split(name);
         var g = new Game(crc.ToString("x8"), path, inside, crc, size) { Console = system, Discs = discs ?? [], Fact = fact, Title = title, Tags = tags, Sort = Regex.Replace(title, @"^(The|A|An) ", "", RegexOptions.IgnoreCase) };
         return g with { About = fact?.Text is { } t && t < facts.Texts.Length ? (facts.Texts[t][1], facts.Texts[t][0]) : (Sentence(g), null) };
+    }
+
+    /// <summary>Its program is the surest sign, but one program can run several games. Then the name tells.</summary>
+    private static Fact? Best(Facts facts, string? program, string name)
+    {
+        var (sure, like) = (program is null ? null : facts.Games.GetValueOrDefault(program), facts.Like(name));
+        return sure is null || like is not null && Dos.Plain(Split(sure.Name).Title) != Dos.Plain(name) ? like ?? sure : sure;
     }
 
     /// <summary>One of the known games, without a file: for tests and for looking at the room.</summary>
@@ -144,13 +168,15 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
 /// <summary>Finds the games in the folder that was chosen, also in folders inside it, in .zip files and, for discs, in .7z files.</summary>
 internal sealed class Library(string data, Action<string> log)
 {
-    private readonly string _known = Path.Combine(data, "library5.json"); // The ones before knew fewer consoles.
+    private readonly string _known = Path.Combine(data, "library6.json"); // The ones before knew fewer consoles.
     private Dictionary<string, Known> _files = [];
 
     internal sealed record Known(long Size, long Time, uint Crc, string? Inside, long Length, string? Serial = null, string? System = null)
     {
         /// <summary>The discs in an archive. Null when it was not looked for any, as versions before did.</summary>
         public List<Packed.Disc>? Packs { get; init; }
+        /// <summary>For DOS, see <see cref="Dos.Found"/>.</summary>
+        public List<string>? Programs { get; init; }
     }
 
     public List<Game> Games { get; private set; } = [];
@@ -211,6 +237,22 @@ internal sealed class Library(string data, Action<string> log)
             var whole = files.Where(f => f.Name.Equals("PS3_DISC.SFB", StringComparison.OrdinalIgnoreCase) || f.Name.Equals("PARAM.SFO", StringComparison.OrdinalIgnoreCase)).Select(f => f.DirectoryName!).ToHashSet(StringComparer.OrdinalIgnoreCase);
             bool Inside(FileInfo file) => whole.Count > 0 && DiscFile.Within(whole.Contains(file.DirectoryName!) && file.Extension.ToLowerInvariant() is ".sfb" or ".sfo" ? Path.GetDirectoryName(file.DirectoryName!)! : file.DirectoryName!, whole);
             files = [.. files.Where(f => !Inside(f) && !listed.Contains(f.FullName))];
+            if (Only is null)
+            {
+                // A game for DOS is a folder as well, whatever lies in there.
+                var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var (place, inside) in Dos.Folders(folder!, files))
+                    try
+                    {
+                        if (Folder(place, inside) is not { } k) continue;
+                        now[place] = k;
+                        if (k.Length == 0) continue;
+                        games.TryAdd(k.Crc, Made(place, k));
+                        taken.UnionWith(inside.Select(f => f.FullName));
+                    }
+                    catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException) { log($"{place} can't be read: {e.Message}"); }
+                if (taken.Count > 0) files.RemoveAll(f => taken.Contains(f.FullName));
+            }
             Examine(files);
             foreach (var file in files)
             {
@@ -224,7 +266,7 @@ internal sealed class Library(string data, Action<string> log)
                     now[file.FullName] = k;
                     if (k.Length == 0) continue; // A .zip with something else.
                     if (GameSystem.OfFile(file.Name)?.Discs == true || k.Packs is { Count: > 0 }) { discs.AddRange(Found(file.FullName, k)); continue; }
-                    games.TryAdd(k.Crc, Game.Of(file.FullName, k.Inside, k.Crc, k.Length));
+                    games.TryAdd(k.Crc, Made(file.FullName, k));
                 }
                 catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException) { log($"{file.Name} can't be read: {e.Message}"); }
             }
@@ -238,15 +280,33 @@ internal sealed class Library(string data, Action<string> log)
             theirs.Add((path, k));
             if (IsDisc((path, k)))
                 foreach (var disc in Found(path, k).ToList()) { if (discs.Any(d => d.Known.Crc == disc.Known.Crc)) twice.Add(disc.Known.Crc.ToString("x8")); discs.Add(disc); }
-            else if (!games.TryAdd(k.Crc, Game.Of(path, k.Inside, k.Crc, k.Length))) twice.Add(k.Crc.ToString("x8"));
+            else if (!games.TryAdd(k.Crc, Made(path, k))) twice.Add(k.Crc.ToString("x8"));
         }
         foreach (var g in Discs(discs)) games.TryAdd(g.Crc, g);
-        Shared?.Theirs = [.. Discs(theirs.Where(IsDisc).SelectMany(t => Found(t.Path, t.Known))).Concat(theirs.Where(t => !IsDisc(t)).Select(t => Game.Of(t.Path, t.Known.Inside, t.Known.Crc, t.Known.Length))).OrderBy(g => g.Sort, StringComparer.CurrentCultureIgnoreCase).ThenBy(g => g.Tags)];
+        Shared?.Theirs = [.. Discs(theirs.Where(IsDisc).SelectMany(t => Found(t.Path, t.Known))).Concat(theirs.Where(t => !IsDisc(t)).Select(t => Made(t.Path, t.Known))).OrderBy(g => g.Sort, StringComparer.CurrentCultureIgnoreCase).ThenBy(g => g.Tags)];
         (_files, Programs, Twice) = (now, programs, twice);
         try { File.WriteAllText(_known, JsonSerializer.Serialize(now)); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         return ([.. games.Values.OrderBy(g => g.Sort, StringComparer.CurrentCultureIgnoreCase).ThenBy(g => g.Tags)], problem);
     }
+
+    private static Game Made(string path, Known k) => k.System != Dos.Id ? Game.Of(path, k.Inside, k.Crc, k.Length)
+        : Game.Of(path, null, k.Crc, k.Length, k.Serial, null, GameSystem.Of(Dos.Id), Packed.Is(path) || path.EndsWith(".dosz", StringComparison.OrdinalIgnoreCase) ? Path.GetFileNameWithoutExtension(path) : Path.GetFileName(path)) with { Programs = k.Programs ?? [] };
+
+    private static Known Made(Dos.Found? f) => f is null ? new(0, 0, 0, null, 0) { Packs = [] } : new(0, 0, f.Sum, null, Math.Max(1, f.Length), f.Fact, Dos.Id) { Packs = [], Programs = f.Programs };
+
+    /// <summary>A folder with programs, which is looked at again when a file in it is another one.</summary>
+    private Known? Folder(string folder, List<FileInfo> files)
+    {
+        var (size, time) = (files.Sum(f => f.Length), files.Max(f => f.LastWriteTimeUtc.Ticks) + files.Count);
+        if (_files.TryGetValue(folder, out var was) && was.Size == size && was.Time == time) return was;
+        // Discs of consoles can have programs beside them as well.
+        var other = Dos.Foreign(files.Select(f => f.Name)) || files.Where(f => f.Extension.ToLowerInvariant() is ".cue" or ".iso" or ".chd").Take(4).Any(f => DiscFile.Look(f.FullName) is ({ }, _));
+        return Made(other ? null : Dos.Folder(folder, files)) with { Size = size, Time = time };
+    }
+
+    /// <summary>What an archive has in it besides cartridges: discs, or a game for DOS.</summary>
+    internal static Known Archive(string path) => Discs(path) is var discs && (discs.Length > 0 || Packed.IsSeven(path)) ? discs : Made(Dos.Zip(path));
 
     /// <summary>What is known of a file that has not changed since. An archive in which nothing was found before discs were looked for is new.</summary>
     private Known? Remembered(FileInfo f) => _files.TryGetValue(f.FullName, out var k) && k.Size == f.Length && k.Time == f.LastWriteTimeUtc.Ticks && !(k.Length == 0 && k.Packs is null && Packed.Is(f.Name)) ? k : null;
@@ -301,11 +361,13 @@ internal sealed class Library(string data, Action<string> log)
     private static Known Examine(FileInfo file, bool zip)
     {
         string? inside = null;
+        if (file.Extension.Equals(".dosz", StringComparison.OrdinalIgnoreCase)) return Made(Dos.Zip(file.FullName));
         if (zip)
         {
-            if (file.Length > 128 << 20 || Packed.IsSeven(file.FullName)) return Discs(file.FullName);
+            if (file.Length > 128 << 20 || Packed.IsSeven(file.FullName)) return Archive(file.FullName);
             using var z = ZipFile.OpenRead(file.FullName);
             if (z.Entries.Any(e => Packed.IsList(e.Name)) && Discs(file.FullName) is { Length: > 0 } discs) return discs;
+            if (Dos.Zip(file.FullName, z) is { } dos) return Made(dos);
             inside = z.Entries.FirstOrDefault(e => GameSystem.OfFile(e.Name) is { Discs: false } s && e.Length <= s.Largest)?.FullName;
             if (inside is null) return new(0, 0, 0, null, 0) { Packs = [] };
         }
@@ -352,9 +414,9 @@ internal static class Fit
 
     /// <summary>Whether it is played with a controller that has sticks. Early games of the PlayStation don't answer to one.</summary>
     public static bool Sticks(Game g, GameSettings s) => g.Console.Sticks && (g.Console.Id != "psx" || s.Port1 switch { "sticks" => true, "pad" => false, _ => g.Fact is not { Sticks: null } });
-    public static Device First(Game g, GameSettings s) => g.Console.Id == "psx" ? Sticks(g, s) ? Device.DualShock : Device.Controller : (s.Port1 ?? Port1(g)) == "mouse" ? Device.Mouse : Device.Controller;
+    public static Device First(Game g, GameSettings s) => g.Console.Id == Dos.Id ? s.Port1 switch { "keys" => Device.DosKeys, "mouse" => Device.DosMouse, "gravis" => Device.DosPad, "joystick" => Device.DosJoystick, _ => Device.Controller } : g.Console.Id == "psx" ? Sticks(g, s) ? Device.DualShock : Device.Controller : (s.Port1 ?? Port1(g)) == "mouse" ? Device.Mouse : Device.Controller;
     /// <param name="players">How many can play now. Two need no adapter, and a few games don't like one.</param>
-    public static Device Second(Game g, GameSettings s, int players) => g.Console != GameSystem.Snes ? First(g, s) : (s.Port2 ?? (Port2(g) == "multitap" && players < 3 ? "pad" : Port2(g))) switch
+    public static Device Second(Game g, GameSettings s, int players) => g.Console.Id == Dos.Id ? Device.Controller : g.Console != GameSystem.Snes ? First(g, s) : (s.Port2 ?? (Port2(g) == "multitap" && players < 3 ? "pad" : Port2(g))) switch
         { "mouse" => Device.Mouse, "multitap" => Device.Multitap, "scope" => Device.SuperScope, _ => Device.Controller };
 
     /// <summary>The colours a Game Boy game can have, by the name the emulator has for them.</summary>
@@ -365,7 +427,7 @@ internal static class Fit
     ];
 
     /// <summary>Pictures worked out ahead by us, for emulators that don't do it themselves.</summary>
-    public static int Ahead(Game g, GameSettings s) => g.Console == GameSystem.Snes || g.Console.Solid ? 0 : Math.Clamp(s.Ahead ?? 0, 0, 3);
+    public static int Ahead(Game g, GameSettings s) => g.Console == GameSystem.Snes || g.Console.Solid || g.Console.Id == Dos.Id ? 0 : Math.Clamp(s.Ahead ?? 0, 0, 3);
 
     /// <summary>How many times finer than the console an emulator draws whose picture grows with that. 0 for the others.</summary>
     public static int Finer(Game g, GameSettings s) => g.Console.Emulator switch
@@ -384,6 +446,12 @@ internal static class Fit
     /// <param name="intro">The PlayStation shows its own intro when it is turned on or reset.</param>
     public static Dictionary<string, string> Options(Game g, GameSettings s, int players = 1, bool intro = false) => g.Console.Emulator switch
     {
+        "dosbox_pure" => new()
+        {
+            ["dosbox_pure_savestate"] = "on", ["dosbox_pure_menu_time"] = "99", ["dosbox_pure_on_screen_keyboard"] = "true", ["dosbox_pure_auto_mapping"] = "true", ["dosbox_pure_mouse_input"] = "true", ["dosbox_pure_cycles"] = s.Speed ?? "auto",
+            // In software: the other way draws with the graphics card, which only few games are worth.
+            ["dosbox_pure_voodoo_perf"] = "1", ["dosbox_pure_aspect_correction"] = "doublescan", ["dosbox_pure_audiorate"] = "48000", ["dosbox_pure_perfstats"] = "none",
+        },
         "mesen" => new()
         {
             ["mesen_aspect_ratio"] = "Auto", ["mesen_overscan_up"] = s.AllLines == true ? "None" : "8px", ["mesen_overscan_down"] = s.AllLines == true ? "None" : "8px", ["mesen_ntsc_filter"] = "Disabled",

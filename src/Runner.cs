@@ -93,6 +93,18 @@ internal sealed unsafe class Runner : IDisposable
 
     public void MoveMouse(int x, int y, bool left, bool right) { lock (_wake) _mouse = (_mouse.X + x, _mouse.Y + y, left, right); }
 
+    /// <summary>A key of a keyboard, for a game that has one.</summary>
+    public void Type(uint key, bool down) => _ = Do(c => { c.Type(key, down); return true; });
+    /// <summary>Starts again, but with the list of everything that can be started.</summary>
+    public void Choose() => _ = Do(c =>
+    {
+        c.Untype();
+        c.Type(DosKeys.LeftShift, true); // The emulator asks for that at this moment.
+        c.Reset();
+        c.Type(DosKeys.LeftShift, false);
+        return true;
+    });
+
     /// <summary>Does something with the emulator between two pictures. The answer comes on the game's thread. Null when the game has ended.</summary>
     public Task<T?> Do<T>(Func<Core, T> order)
     {
@@ -115,7 +127,9 @@ internal sealed unsafe class Runner : IDisposable
         // Some must run a little before they can go anywhere.
         c.OnSound = null;
         var there = c.Restore(state);
-        for (var (i, since) = (0, Stopwatch.GetTimestamp()); i < 60 && !there && !_end && Stopwatch.GetElapsedTime(since).TotalSeconds < 5 && (state.Length == c.StateSize || _session.Console.Apart); i++) { c.Run(); there = c.Restore(state); }
+        // A PC first has to start, and then the game on it.
+        var (dos, since) = (_session.Console.Id == Dos.Id, Stopwatch.GetTimestamp());
+        for (var i = 0; i < (dos ? 3000 : 60) && !there && !_end && !c.Ended && Stopwatch.GetElapsedTime(since).TotalSeconds < (dos ? 20 : 5) && (dos || state.Length == c.StateSize || _session.Console.Apart); i++) { c.Run(); there = c.Restore(state); }
         c.OnSound = Hear;
         if (!there) return false;
         if (_paused) { c.OnSound = null; c.Run(); c.OnSound = Hear; _redraw = true; }
@@ -257,7 +271,7 @@ internal sealed unsafe class Runner : IDisposable
             var away = _lent?.Look() == true;
             if (_paused)
             {
-                if (sounding) { _pads.Calm(); _audio!.Play(sounding = false); _battery?.Keep(core); }
+                if (sounding) { core.Untype(); _pads.Calm(); _audio!.Play(sounding = false); _battery?.Keep(core); }
                 var how = _showing;
                 if (away) { if (_redraw) { _redraw = false; Give(core); } _wake.WaitOne(100); }
                 else if (_redraw || how.Filter.Moves || stage.Size != Seen())
@@ -443,6 +457,12 @@ internal sealed unsafe class Runner : IDisposable
         }
         core.FastForward = fast;
 
+        if (_session.Console.Id == Dos.Id)
+        {
+            // What a controller does there is up to the emulator.
+            lock (_wake) { core.MouseMove = (core.MouseMove.X + _mouse.X, core.MouseMove.Y + _mouse.Y, _mouse.Left, _mouse.Right); _mouse = (0, 0, _mouse.Left, _mouse.Right); }
+            return;
+        }
         var mouse = _port1 == Device.Mouse || _port2 == Device.Mouse;
         if (!mouse && _port2 != Device.SuperScope) return;
         (int X, int Y, bool Left, bool Right) m;

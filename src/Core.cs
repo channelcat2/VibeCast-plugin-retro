@@ -8,7 +8,9 @@ namespace VibeCast.Retro;
 internal enum Button { B, Y, Select, Start, Up, Down, Left, Right, A, X, L, R, L2, R2, L3, R3 }
 
 /// <summary>What can be plugged into a port of the SNES.</summary>
-internal enum Device { Controller = 1, Mouse = 2, Multitap = 1 | (1 << 8), SuperScope = 4 | (1 << 8), DualShock = 5 | (2 << 8) }
+internal enum Device { Controller = 1, Mouse = 2, Multitap = 1 | (1 << 8), SuperScope = 4 | (1 << 8), DualShock = 5 | (2 << 8),
+    // For DOS: what the buttons of a controller are there. A plain controller is whatever fits the game.
+    DosKeys = 1 | (1 << 8), DosMouse = 1 | (2 << 8), DosPad = 1 | (4 << 8), DosJoystick = 1 | (5 << 8) }
 
 /// <summary>
 /// An emulator, through the interface of libretro. One runs at a time in the program, and after Load everything must
@@ -16,7 +18,7 @@ internal enum Device { Controller = 1, Mouse = 2, Multitap = 1 | (1 << 8), Super
 /// </summary>
 internal unsafe class Core
 {
-    private const uint Joypad = 1, Mouse = 2, Analog = 5, Pointer = 6;
+    private const uint Joypad = 1, Mouse = 2, Keyboard = 3, Analog = 5, Pointer = 6;
     private static readonly Lock One = new();
     private static readonly Dictionary<string, nint> Libraries = [];
     private static nint _library; // Of the game that runs.
@@ -42,6 +44,11 @@ internal unsafe class Core
     /// <summary>For the Super Scope: where it aims, from 0 to 1, and its buttons.</summary>
     public (float X, float Y, bool Fire, bool Cursor, bool Turbo, bool Pause) Aim = (0.5f, 0.5f, false, false, false, false);
     public bool FastForward;
+    private delegate* unmanaged[Cdecl]<byte, uint, uint, ushort, void> _typed;
+    private readonly HashSet<uint> _down = [];
+    /// <summary>How far a mouse can go in one picture. That of the SNES had only so many bits.</summary>
+    private int Farthest => _whole ? 127 : short.MaxValue;
+    private bool _whole = true; // False when a saved place has another size each time.
 
     public double Fps { get; protected set; }
     public int SampleRate { get; protected set; }
@@ -84,11 +91,11 @@ internal unsafe class Core
     public static Core? Load(string library, string rom, string saves, string system, IReadOnlyDictionary<string, string> options, Device one, Device two)
     {
         // The emulators say yes to nearly anything. The smallest cartridges had 8 KB, and those of the SNES 32. For a disc the file only names others.
-        if (new FileInfo(rom) is not { Exists: true } file || file.Length < (library.Contains("bsnes") ? 0x8000 : library.Contains("pcsx") || library.Contains("rpcs3") ? 1 : 0x1000)) return null;
+        if (new FileInfo(Dos.Bare(rom)) is not { Exists: true } file || file.Length < (library.Contains("bsnes") ? 0x8000 : library.Contains("pcsx") || library.Contains("rpcs3") || library.Contains("dosbox") ? 1 : 0x1000)) return null;
         if (Apart.Wants(library)) return Apart.Start(library, rom, saves, system, options, one, two);
         // A game that hangs would never leave its place.
         if (!One.TryEnter(10_000)) throw new InvalidOperationException("The game before this one never ended.");
-        var core = new Core(saves, system, options);
+        var core = new Core(saves, system, options) { _whole = !library.Contains("dosbox") };
         var started = false;
         try
         {
@@ -144,6 +151,15 @@ internal unsafe class Core
     public virtual void Plug(int port, Device device) => ((delegate* unmanaged[Cdecl]<uint, uint, void>)Export("retro_set_controller_port_device"))((uint)port, (uint)device);
     /// <summary>Emulates one picture.</summary>
     public virtual void Run() => ((delegate* unmanaged[Cdecl]<void>)Export("retro_run"))();
+    /// <summary>A key of a keyboard, by the number SDL gave it.</summary>
+    public virtual void Type(uint key, bool down)
+    {
+        if (_typed is null || !(down ? _down.Add(key) : _down.Remove(key))) return;
+        _typed((byte)(down ? 1 : 0), key, down && key is >= 32 and < 127 ? key : 0, 0);
+    }
+    /// <summary>Lets go of every key.</summary>
+    public void Untype() { foreach (var k in _down.ToList()) Type(k, false); }
+
     public virtual void Reset() => Plain("retro_reset");
     /// <summary>How many lines the console sends just now, from the emulators that say so. Else 0.</summary>
     public virtual int Lines => NativeLibrary.TryGetExport(_library, "retro_console_lines", out var f) ? ((delegate* unmanaged[Cdecl]<int>)f)() : 0;
@@ -185,7 +201,7 @@ internal unsafe class Core
     public virtual bool Restore(byte[] data)
     {
         // A shorter one would make the emulator read past its end.
-        if (data.Length != (int)((delegate* unmanaged[Cdecl]<nuint>)Export("retro_serialize_size"))()) return false;
+        if (data.Length == 0 || _whole && data.Length != (int)((delegate* unmanaged[Cdecl]<nuint>)Export("retro_serialize_size"))()) return false;
         fixed (byte* p = data) return ((delegate* unmanaged[Cdecl]<byte*, nuint, byte>)Export("retro_unserialize"))(p, (nuint)data.Length) != 0;
     }
 
@@ -248,6 +264,7 @@ internal unsafe class Core
             case 3: *(byte*)data = 1; return 1; // It may say that a picture is the same as the last.
             case 9: *(nint*)data = c._system; return 1;
             case 10: c._format = *(int*)data; return (byte)(c._format is 1 or 2 ? 1 : 0);
+            case 12: c._typed = *(delegate* unmanaged[Cdecl]<byte, uint, uint, ushort, void>*)data; return 1;
             case 13: c._change = Marshal.PtrToStructure<Changer>(data); return 1;
             case 58: c._change = Marshal.PtrToStructure<Changer>(data); return 1; // The same with more after it.
             case 7: c.Ended = true; return 1; // The emulator gave the game up.
@@ -383,6 +400,7 @@ internal unsafe class Core
         switch (device & 0xFF)
         {
             case Joypad: return (short)(port < c.Held.Length && id < 16 ? (c.Held[port] >> (int)id) & 1 : 0);
+            case Keyboard: return (short)(c._down.Contains(id) ? 1 : 0);
             case Analog:
                 if (port >= c.Sticks.Length) return 0;
                 var s = c.Sticks[port];
@@ -392,8 +410,8 @@ internal unsafe class Core
                 var m = c.MouseMove;
                 switch (id)
                 {
-                    case 0: c.MouseMove.X = 0; return (short)Math.Clamp(m.X, -127, 127);
-                    case 1: c.MouseMove.Y = 0; return (short)Math.Clamp(m.Y, -127, 127);
+                    case 0: c.MouseMove.X = 0; return (short)Math.Clamp(m.X, -c.Farthest, c.Farthest);
+                    case 1: c.MouseMove.Y = 0; return (short)Math.Clamp(m.Y, -c.Farthest, c.Farthest);
                     case 2: return (short)(m.Left ? 1 : 0);
                     case 3: return (short)(m.Right ? 1 : 0);
                 }

@@ -51,6 +51,7 @@ internal static class ConsoleFiles
     public static string Folder(Retro r, GameSystem of)
     {
         if (of.Id == "gc") return r.Host.Folder; // It has free ones of its own, which come with the plugin.
+        if (of.Id == Dos.Id) return Directory.CreateDirectory(Path.Combine(r.Host.Data, "console", "dos")).FullName;
         if (!of.Discs) return r.Host.Data;
         var root = Directory.CreateDirectory(Path.Combine(r.Host.Data, "console")).FullName;
         if (of.Id == "ps3")

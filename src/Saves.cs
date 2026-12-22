@@ -142,8 +142,9 @@ internal sealed class Saves
     /// Discs in an archive were unpacked before that, see <see cref="Unpacked"/>. A save that lies beside the game, from another emulator, is taken over the first time.
     /// </summary>
     /// <param name="discs">Where its discs are, when they were unpacked.</param>
-    public (string Rom, string Folder) Prepare(Game game, string data, IReadOnlyList<string>? discs = null)
+    public (string Rom, string Folder) Prepare(Game game, string data, IReadOnlyList<string>? discs = null, GameSettings? settings = null)
     {
+        if (game.Console.Id == Dos.Id) { Directory.CreateDirectory(Folder); return (Dos.Prepare(game, data, Folder, settings ?? new()), Folder); }
         var rom = discs?[0] ?? game.Path;
         Directory.CreateDirectory(Folder);
         if (game.Inside is not null && !game.Console.Discs)

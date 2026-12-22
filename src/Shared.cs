@@ -175,7 +175,7 @@ internal sealed partial class Shared : IDisposable
             {
                 if (known.TryGetValue(path, out var was) && was.Size == f.Size && was.Time == f.Time && was.Packs is not null) k = was;
                 else
-                    try { k = Library.Discs(path); }
+                    try { k = Library.Archive(path); }
                     catch (Exception e) when (IsTrouble(e) || e is InvalidDataException or NotSupportedException) { _log($"{f.Path} on the server can't be looked at: {e.Message}"); }
             }
             if (k is not null) yield return (path, k with { Size = f.Size, Time = f.Time });
@@ -396,7 +396,7 @@ internal sealed partial class Shared : IDisposable
     }
 
     /// <summary>One's own games that the server does not have.</summary>
-    public List<Game> Mine() => [.. _library.Games.Where(g => !Owns(g) && !IsFolder(g.Path) && !_library.Twice.Contains(g.Id))];
+    public List<Game> Mine() => [.. _library.Games.Where(g => !Owns(g) && !g.Stays && !_library.Twice.Contains(g.Id))];
 
     private Task Work(string what, List<Game> games, Func<Game, Action<double>, CancellationToken, Task> one) => Work(what, games, g => g.Title, one, null);
 

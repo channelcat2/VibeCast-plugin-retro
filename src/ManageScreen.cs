@@ -130,7 +130,7 @@ internal sealed class ManageScreen : ListPage
         if (Closed) return;
         _said = null;
         // The one that looks most like it comes first.
-        var all = library.Games.Where(g => g.Console == old.Console && !Shared.IsFolder(g.Path)).OrderByDescending(g => g.Title == old.Title).ThenByDescending(g => g.Title.StartsWith(old.Title.Split(':')[0], StringComparison.CurrentCultureIgnoreCase)).ThenBy(g => g.Sort).Take(200).ToList();
+        var all = library.Games.Where(g => g.Console == old.Console && !g.Stays).OrderByDescending(g => g.Title == old.Title).ThenByDescending(g => g.Title.StartsWith(old.Title.Split(':')[0], StringComparison.CurrentCultureIgnoreCase)).ThenBy(g => g.Sort).Take(200).ToList();
         if (all.Count == 0) { _said = $"There is no game for the {old.Console.Name} in {folder}."; Explain(); return; }
         Explain();
         Retro.Host.ShowMenu(() => all.Select(g => new MenuItem(g.Title, () => { _ = Shared.Replace(old, g); Retro.Host.Open(new CopyScreen(Retro)); }, Then.Leave) { Icon = MenuIcons.Pad, Help = $"{System.IO.Path.GetFileName(g.Path)}. The one on the server is removed once this one has arrived, and can be brought back for {RemovedFiles.Days} days." }), $"Instead of {old.Title}");

@@ -27,6 +27,8 @@ SYSTEMS = {
     'gc': ('Nintendo - GameCube', ['List of GameCube games']),
     'xbox': ('Microsoft - Xbox', ['List of Xbox games']),
     'ps3': ('Sony - PlayStation 3', ['List of PlayStation 3 games (A–C)', 'List of PlayStation 3 games (D–I)', 'List of PlayStation 3 games (J–P)', 'List of PlayStation 3 games (Q–Z)']),
+    # Its games are known by the checksum of their program.
+    'dos': ('DOS', ['Index of DOS games (0–9)'] + [f'Index of DOS games ({c})' for c in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ']),
 }
 NAME, LISTS = SYSTEMS[ID]
 SYSTEM = NAME + '.dat'
@@ -106,9 +108,11 @@ def shorten(t, most=620):
 
 # ---- Facts ----
 def read(folder):
-    path = f'{db}/metadat/{folder}/{SYSTEM}'.replace('//', '/')
+    path = f'{db}/{folder}/{SYSTEM}' if ID == 'dos' else f'{db}/metadat/{folder}/{SYSTEM}'.replace('//', '/')
     if not os.path.exists(path): return
     for block in re.findall(r'\ngame \((.*?)\n\)', open(path, encoding='utf8').read(), re.S):
+        # Disks are not programs, and a name nobody here can read helps nobody.
+        if ID == 'dos' and (re.search(r'rom \( name "?[^"]*\.im[ag]\b', block, re.I) or 'Adult' in block or re.search(r'\n\s*name "[^"]*[^\x00-\u024f\u2000-\u206f"]', block)): continue
         fields = dict((k, v.strip('"')) for k, v in re.findall(r'^\s*(\w+) ("[^\n]*"|\d+)\s*$', block, re.M))
         if DISCS:
             for n in set(re.findall(NUMBER, block)): yield n, fields
@@ -121,14 +125,14 @@ GENRES = {'Role-playing (RPG)': 'Role-playing', "Beat'em Up": "Beat 'em up", "Sh
           'Gun': 'Light gun', 'Dancing': 'Music', 'Chess': 'Board and cards', 'Shogi': 'Board and cards', 'Mahjong': 'Board and cards', 'Basketball': 'Sports', 'Football': 'Sports', 'Tennis': 'Sports',
           'Boxing': 'Sports', 'Wrestling': 'Sports', 'Mini Games': 'Party', 'Interactive Comic': 'Adventure', 'Interactive Movie': 'Adventure', 'Sound Novel': 'Adventure', 'Breakout': 'Puzzle', 'Data': None}
 games = collections.OrderedDict()
-for folder in ('redump', 'no-intro', 'libretro-dats', 'homebrew', 'tosec'):
-    if os.path.exists(f'{db}/metadat/{folder}/{SYSTEM}'):
+for folder in ('dat',) if ID == 'dos' else ('redump', 'no-intro', 'libretro-dats', 'homebrew', 'tosec'):
+    if ID == 'dos' or os.path.exists(f'{db}/metadat/{folder}/{SYSTEM}'):
         for crc, f in read(folder):
             # Two countries can share a number.
             if 'name' in f and (crc not in games or '(Korea)' in games[crc]['n'] or ID == 'xbox' and '(USA' in f['name'] and '(USA' not in games[crc]['n']): games[crc] = {'n': f['name']}
 for folder, field, key in (('developer', 'developer', 'd'), ('publisher', 'publisher', 'p'), ('genre', 'genre', 'g'), ('releaseyear', 'releaseyear', 'y'),
                            ('maxusers', 'users', 'u'), ('franchise', 'franchise', 's'), ('enhancement_hw', 'enhancement_hw', 'h'),
-                           *([('', k, k[0]) for k in ('developer', 'publisher', 'genre', 'releaseyear', 'users')] if DISCS else [])):
+                           *([('', k, k[0]) for k in ('developer', 'publisher', 'genre', 'releaseyear', 'users')] if DISCS else [('dat', k, k[0]) for k in ('developer', 'genre', 'releaseyear')] if ID == 'dos' else [])):
     if key == 'r': key = 'y'
     for crc, f in read(folder):
         if crc in games and field in f:

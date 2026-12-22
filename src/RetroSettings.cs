@@ -30,10 +30,13 @@ internal sealed class GameSettings
     /// <summary>For the Nintendo 64, "memory" or "rumble": what is plugged into the controller.</summary>
     public string? Pak { get; set; }
     public int? Volume { get; set; }
+    /// <summary>For DOS, the program that starts, and how fast its PC is.</summary>
+    public string? Program { get; set; }
+    public string? Speed { get; set; }
     /// <summary>For the PlayStation, whether it starts with the console's own intro. Null for what counts for all games.</summary>
     public bool? Intro { get; set; }
 
-    [JsonIgnore] public bool Empty => Filter is null && Sound is null && Mode is null && Shape is null && AllLines is null && Port1 is null && Port2 is null && Ahead is null && Sharper is null && Faster is null && NoFlicker is null && Blend is null && Shades is null && Vivid is null && Pak is null && Volume is null && Intro is null;
+    [JsonIgnore] public bool Empty => Filter is null && Sound is null && Mode is null && Shape is null && AllLines is null && Port1 is null && Port2 is null && Ahead is null && Sharper is null && Faster is null && NoFlicker is null && Blend is null && Shades is null && Vivid is null && Pak is null && Volume is null && Intro is null && Program is null && Speed is null;
 }
 
 /// <summary>What is remembered about one game.</summary>

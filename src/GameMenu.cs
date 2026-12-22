@@ -154,7 +154,15 @@ internal static class GameMenu
         if (super || of.Id == "nes") yield return Choice("Top and bottom edge", MenuIcons.Full, "A television hid the outermost lines, which often hold nothing or rubbish.", [(false, "Hidden"), (true, "Shown")], () => s.AllLines == true, v => s.AllLines = v ? true : null);
         if (of.Id == "n64") yield return Choice("Black edges", MenuIcons.Full, "This console leaves a few lines black around its picture, which a television hid. They are found by themselves.", [(false, "Hidden"), (true, "Shown")], () => s.AllLines == true, v => s.AllLines = v ? true : null);
         yield return Choice("Volume", MenuIcons.Sound, "Of this game only.", [.. new[] { 25, 50, 75, 100, 125, 150, 200 }.Select(v => (v, $"{v} %"))], () => s.Volume ?? 100, v => s.Volume = v == 100 ? null : v);
-        if (!of.Solid) yield return Choice("Answers sooner", MenuIcons.Clock, "Works out pictures ahead, so that a press shows earlier than on the console. One is good for most games. With too many, movements skip.",
+        if (of.Id == Dos.Id)
+        {
+            if (g.Programs.Count > 1) yield return Choice("Starts with", MenuIcons.Play, "The program that begins the game. Counts from the next start.", [((string?)null, "Automatic: " + g.Programs[0]), .. g.Programs.Select(p => ((string?)p, p))], () => s.Program, v => s.Program = v);
+            yield return Choice("Speed of the PC", MenuIcons.Chip, "Old games can run too fast on a newer PC, and late ones too slowly on an old one. Automatic goes by the year of the game.",
+                [((string?)null, "Automatic"), ("315", "1981: 8088"), ("1320", "1984: 286"), ("4720", "1987: 386"), ("7800", "1989: fast 386"), ("13400", "1990: 486"), ("26800", "1992: fast 486"), ("77000", "1995: Pentium"), ("200000", "1997: Pentium II"), ("max", "As fast as it can")], () => s.Speed, v => s.Speed = v);
+            yield return Choice("Controller", MenuIcons.Pad, "What its buttons do. For many games the right keys are known. The left stick pressed in always brings the keyboard on the screen.",
+                [((string?)null, "Automatic, for this game"), ("keys", "Arrow keys and others"), ("mouse", "The mouse"), ("gravis", "Gamepad of a PC"), ("joystick", "Joystick")], () => s.Port1, v => s.Port1 = v);
+        }
+        if (!of.Solid && of.Id != Dos.Id) yield return Choice("Answers sooner", MenuIcons.Clock, "Works out pictures ahead, so that a press shows earlier than on the console. One is good for most games. With too many, movements skip.",
             [(0, "Off"), (1, "1 picture"), (2, "2 pictures"), (3, "3 pictures")], () => s.Ahead ?? 0, v => s.Ahead = v == 0 ? null : v);
         if (super) yield return Choice("Finer tilted ground", MenuIcons.Sun, "Draws ground and maps that tilt and turn with more points, as in racing games. The console could not.", [(1, "As on the console"), (2, "Twice as fine"), (4, "4 times"), (8, "8 times")], () => s.Sharper ?? 1, v => s.Sharper = v == 1 ? null : v);
         if (of.Id == "n64") yield return Choice("Fineness", MenuIcons.Sun, "How many points figures and landscapes are drawn with. Counts from the next start of the game.",

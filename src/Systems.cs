@@ -63,6 +63,12 @@ internal sealed record GameSystem(string Id, string Name, string Emulator, strin
     /// <summary>In the order they came out.</summary>
     public static IReadOnlyList<GameSystem> All { get; } =
     [
+        // Its games are folders or .zip files, see Dos. The buttons are what the emulator makes of them in a game that it doesn't know.
+        new("dos", "DOS PC", "dosbox_pure", "DOS", ".dosz")
+        {
+            Sticks = true, Hands = false, Largest = 4L << 30, Colour = Look.Rgb(0xB8AE94),
+            Buttons = Cross((Button.B, "Ctrl"), (Button.A, "Alt"), (Button.Y, "Shift"), (Button.X, "Space"), (Button.L, "1"), (Button.R, "2"), (Button.L2, "3"), (Button.R2, "4"), (Button.L3, "Keys"), (Button.R3, "F2"), (Button.Start, "Enter"), (Button.Select, "Esc")),
+        },
         new("nes", "Nintendo (NES)", "mesen", "Nintendo - Nintendo Entertainment System", ".nes", ".unf", ".unif") { Players = 4, Buttons = Two, Colour = Look.Rgb(0xC9423C) },
         new("sms", "Master System", "gearsystem", "Sega - Master System - Mark III", ".sms") { Buttons = Cross((Button.B, "1"), (Button.A, "2"), (Button.Start, "Pause")), Colour = Look.Rgb(0xD0503A) },
         new("genesis", "Genesis", "blastem", "Sega - Mega Drive - Genesis", ".md", ".gen", ".smd", ".bin")
@@ -122,5 +128,5 @@ internal sealed record GameSystem(string Id, string Name, string Emulator, strin
     /// <summary>How large a file with this ending can be, or -1 when it is no game.</summary>
     public static long Room(string file) { var e = System.IO.Path.GetExtension(file).ToLowerInvariant(); return All.Where(s => s.Endings.Contains(e)).Select(s => s.Largest).DefaultIfEmpty(-1).Max(); }
     /// <summary>For sentences about the files that are found.</summary>
-    public static string Files => string.Join(", ", All.Select(s => $"{s.Name} ({s.Endings[0]})"));
+    public static string Files => string.Join(", ", All.Select(s => $"{s.Name} ({(s.Id == Dos.Id ? "a folder or .zip" : s.Endings[0])})"));
 }

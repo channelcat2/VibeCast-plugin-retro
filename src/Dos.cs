@@ -1,0 +1,184 @@
+using System.IO;
+using System.IO.Compression;
+using System.IO.Hashing;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace VibeCast.Retro;
+
+/// <summary>
+/// Games for DOS. One is a folder with programs in it, or the same in a .zip. It goes by its programs, so that both are the same game. What a game
+/// writes goes into a file among its saves, and the folder or the .zip stays as it is.
+/// </summary>
+internal static partial class Dos
+{
+    public const string Id = "dos";
+    /// <summary>What it is called for the emulator, which names the file with everything the game wrote after it.</summary>
+    private const string Name = "game", Written = Name + ".pure.zip";
+    private static readonly string[] Endings = [".exe", ".com", ".bat"];
+    /// <summary>Cartridges and discs. With one of these, the programs beside it are tools for that.</summary>
+    private static readonly HashSet<string> Others = [.. GameSystem.All.Where(s => s.Id != Id).SelectMany(s => s.Endings).Except([".bin", ".md", ".gen", ".iso", ".cue", ".chd", ".m3u", ".elf", ".sms", ".gg", ".fig"])];
+    /// <summary>What many games bring along, and what is not the game.</summary>
+    [GeneratedRegex(@"^(set-?up|.*setup|install?|.*inst|instal.*|uninst.*|deinst.*|config|cfg|conf|readme|read|manual|help|hints?|order.*|catalog.*|register|vendor|.*setsnd|setsound|setblast|sound|snd.*|dos4gw|dos4g.*|dos32a|pmodew?|cwsdpmi|cwsdpr0|go32|emm386|himem|mouse|univbe|uvconfig|vesa.*|vbe.*|pkunzip|unzip|lha|arj|chkdsk|test.*|detect.*|update|patch.*|upgrade|convert|edit|editor|.*edit|commit|modem|sersetup|ipxsetup|dwango|autoexec|makeboot|makedisk|bootdisk|info|view|crack.*|trainer|cheat.*|autorun|copy.*)$")]
+    private static partial Regex Beside();
+
+    /// <summary>A file of a game, by its place in there with \ between folders.</summary>
+    internal sealed record Piece(string Path, long Size, Func<Stream> Open)
+    {
+        /// <summary>When it is known without reading it.</summary>
+        public uint? Crc { get; init; }
+    }
+
+    /// <summary>What was found.</summary>
+    /// <param name="Programs">The most likely one first.</param>
+    /// <param name="Fact">The program by which the list of known games knows it.</param>
+    internal sealed record Found(uint Sum, long Length, List<string> Programs, string? Fact);
+
+    public static bool IsProgram(string file) => Endings.Contains(Path.GetExtension(file).ToLowerInvariant());
+    /// <summary>Cartridges and discs lie there, so it is nothing for DOS.</summary>
+    public static bool Foreign(IEnumerable<string> files) => files.Any(f => Others.Contains(Path.GetExtension(f).ToLowerInvariant()));
+
+    /// <summary>What a folder or an archive is as a game for DOS, or null when it is none.</summary>
+    /// <param name="name">What the folder or the archive is called.</param>
+    public static Found? Look(string name, IReadOnlyList<Piece> files)
+    {
+        var programs = files.Where(f => IsProgram(f.Path) && f.Size > 0).ToList();
+        if (programs.Count == 0 || Foreign(files.Select(f => f.Path))) return null;
+        var top = programs.Min(Deep);
+        var like = Plain(Game.Split(name).Title);
+        var best = programs.Select(f => (File: f, Score: Score(f, like, top))).OrderByDescending(p => p.Score).ThenByDescending(p => p.File.Size).ToList();
+        // A program for Windows also ends in .exe. The text that a .bat is can be for anything.
+        var (known, runs) = (Facts.Of(GameSystem.Of(Id)!).Games, new List<(Piece File, int Score, string? Fact)>());
+        foreach (var (file, score) in best.Take(40))
+        {
+            var kind = Path.GetExtension(file.Path).ToLowerInvariant();
+            if (kind == ".bat") { runs.Add((file, score, null)); continue; }
+            if (kind == ".exe" && !Runs(file) || kind == ".com" && file.Size > 0x20000) continue;
+            var crc = file.Crc ?? (file.Size <= 16 << 20 ? Sum(file) : 0);
+            var fact = crc != 0 && known.ContainsKey(crc.ToString("X8")) ? crc.ToString("X8") : null;
+            runs.Add((file, score + (fact is null ? 0 : 60), fact));
+        }
+        if (!runs.Any(r => !r.File.Path.EndsWith(".bat", StringComparison.OrdinalIgnoreCase))) return null;
+        var all = runs.OrderByDescending(r => r.Score).ToList();
+        // The largest other file tells apart what has the same program, such as the free and the whole version of a game.
+        var large = files.Where(f => !IsProgram(f.Path)).Select(f => f.Size).DefaultIfEmpty(0).Max();
+        var parts = programs.Select(f => $"{Path.GetFileName(f.Path).ToUpperInvariant()}:{f.Size}").Order(StringComparer.Ordinal).Append(large.ToString());
+        return new(Crc32.HashToUInt32(Encoding.UTF8.GetBytes(string.Join('|', parts))), files.Sum(f => f.Size), [.. all.Take(24).Select(r => r.File.Path)], all.FirstOrDefault(r => r.Fact is not null).Fact);
+    }
+
+    private static int Deep(Piece f) => f.Path.Count(c => c == '\\');
+
+    private static int Score(Piece file, string like, int top)
+    {
+        var stem = Path.GetFileNameWithoutExtension(file.Path).ToLowerInvariant();
+        var (name, joined) = (Plain(stem).Replace(" ", ""), like.Replace(" ", ""));
+        var first = string.Concat(like.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(w => char.IsAsciiDigit(w[0]) ? w : w[..1]));
+        var score = Path.GetExtension(file.Path).ToLowerInvariant() switch { ".exe" => 3, ".com" => 2, _ => 1 } - 12 * (Deep(file) - top);
+        if (Beside().IsMatch(stem)) score -= 80;
+        if (name.Length == 0) return score;
+        if (name == joined) return score + 45;
+        if (name.Length >= 3 && joined.StartsWith(name) || joined.Length >= 3 && name.StartsWith(joined)) return score + 32;
+        if (name.Length >= 2 && name == first) return score + 28;
+        // DOOM2 for Doom II, and WOLF3D for Wolfenstein 3D: the start of it, and the number it ends with.
+        if (name.Length >= 4 && joined.Length >= 4 && name[..4] == joined[..4]) return score + 22;
+        if (stem is "start" or "run" or "play" or "go" or "game" or "main") return score + 10;
+        return score;
+    }
+
+    /// <summary>It is a program for DOS, and not one for Windows with only a word for DOS at its start.</summary>
+    private static bool Runs(Piece file)
+    {
+        using var s = file.Open();
+        var head = new byte[0x40];
+        if (s.ReadAtLeast(head, 0x40, false) < 0x1C || head[0] != 'M' && head[0] != 'Z' || head[1] != 'Z' && head[1] != 'M') return false;
+        var at = BitConverter.ToInt32(head, 0x3C);
+        if (at < 0x40 || at > file.Size - 2 || at > 1 << 20) return true;
+        // An archive only gives one byte after the other.
+        var skip = new byte[at - 0x40 + 2];
+        return s.ReadAtLeast(skip, skip.Length, false) < skip.Length || skip.AsSpan(at - 0x40) is not ([(byte)'P', (byte)'E'] or [(byte)'N', (byte)'E']);
+    }
+
+    private static uint Sum(Piece file) { using var s = file.Open(); var c = new Crc32(); c.Append(s); return c.GetCurrentHashAsUInt32(); }
+
+    /// <summary>A .zip, which can also be one that is not on this PC.</summary>
+    public static Found? Zip(string path)
+    {
+        using var file = DiscFile.Open(path);
+        using var zip = new ZipArchive(file, ZipArchiveMode.Read);
+        return Zip(path, zip);
+    }
+
+    public static Found? Zip(string path, ZipArchive zip) => zip.Entries.Any(e => IsProgram(e.Name)) && !zip.Entries.Any(e => e.IsEncrypted)
+        ? Look(Path.GetFileNameWithoutExtension(path), [.. zip.Entries.Where(e => e.Name.Length > 0).Select(e => new Piece(e.FullName.Replace('/', '\\'), e.Length, e.Open) { Crc = e.Crc32 })]) : null;
+
+    public static Found? Folder(string folder, IEnumerable<FileInfo> files) => Look(Path.GetFileName(folder), [.. files.Select(f => new Piece(Path.GetRelativePath(folder, f.FullName), f.Length, () => f.Open(FileMode.Open, FileAccess.Read, FileShare.ReadWrite)))]);
+
+    /// <summary>
+    /// The folders that may be a game, with all their files: those nearest to the top that have a program in them themselves. The folder with all the
+    /// games is none.
+    /// </summary>
+    public static List<(string Folder, List<FileInfo> Files)> Folders(string root, IReadOnlyList<FileInfo> files)
+    {
+        root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        var with = files.Where(f => IsProgram(f.Name)).Select(f => f.DirectoryName!).Where(d => !d.Equals(root, StringComparison.OrdinalIgnoreCase)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (with.Count == 0) return [];
+        var all = new Dictionary<string, List<FileInfo>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var f in files)
+        {
+            string? found = null;
+            for (var d = f.DirectoryName; d is not null && d.Length > root.Length; d = Path.GetDirectoryName(d)) if (with.Contains(d)) found = d;
+            if (found is null) continue;
+            if (!all.TryGetValue(found, out var list)) all[found] = list = [];
+            list.Add(f);
+        }
+        return [.. all.Select(a => (a.Key, a.Value))];
+    }
+
+    // ---- Names ----
+
+    /// <summary>A name without what differs between two ways to write it, as tools/facts.py has it.</summary>
+    internal static string Plain(string name)
+    {
+        var s = new StringBuilder();
+        foreach (var c in name.Replace("&", " and ").Normalize(NormalizationForm.FormKD).ToLowerInvariant())
+            if (char.IsAsciiLetterOrDigit(c)) s.Append(c);
+            else if (c is not ('\'' or '’' or '.' or '!' or '?') && System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark) s.Append(' ');
+        return string.Join(' ', s.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(w => w is not ("the" or "a" or "and")).Select(w => w switch { "ii" => "2", "iii" => "3", "iv" => "4", "v" => "5", "vi" => "6", "vii" => "7", "viii" => "8", _ => w }));
+    }
+
+    [GeneratedRegex(@"[\(\[]((?:19|20)\d\d)[\)\]]")] private static partial Regex InBrackets();
+    /// <summary>When it came out, which tells the emulator how fast the PC of that time was.</summary>
+    public static int? Year(Game g) => InBrackets().Match(Path.GetFileName(g.Path)) is { Success: true } m ? int.Parse(m.Groups[1].Value) : g.Fact?.Year;
+
+    // ---- Playing ----
+
+    /// <summary>The program that starts, or null when it is chosen in the menu that the emulator shows then.</summary>
+    public static string? Starts(Game g, GameSettings s) => s.Program is { } own && g.Programs.Contains(own) ? own : g.Programs.FirstOrDefault();
+
+    /// <summary>In DOS a name has eight letters, a point and three more. Longer ones get others there, which are not known here.</summary>
+    internal static bool Short(string path) => path.Split('\\').All(p => Regex.IsMatch(p, @"^[A-Za-z0-9_\-!#$%&'()@^`{}~]{1,8}(\.[A-Za-z0-9_\-!$%&'()@^`{}~]{1,3})?$")) && !path.Contains('#');
+
+    /// <summary>
+    /// What the emulator is given: a list that names the folder or the .zip. That way all of it lies under what the game writes, also when it is a
+    /// folder, and has the same name everywhere.
+    /// </summary>
+    /// <param name="folder">Where the saves are.</param>
+    public static string Prepare(Game g, string data, string folder, GameSettings s)
+    {
+        var own = Directory.CreateDirectory(Path.Combine(data, "dos", g.Id)).FullName;
+        if (Year(g) is { } year) own = Directory.CreateDirectory(Path.Combine(own, year.ToString())).FullName;
+        var list = Path.Combine(own, Name + ".m3u");
+        File.WriteAllText(list, $"#EXT-DOSBOX-PURE-OVERLAY\n{g.Path}\n");
+        var written = Path.Combine(folder, Written);
+        // From the server it comes under a shorter name.
+        if (Path.Combine(folder, Name + ".zip") is var came && File.Exists(came)) File.Move(came, written, true);
+        // The emulator writes down which program was started last from its own menu, and would start that one again: a setup, mostly.
+        if (File.Exists(written))
+            try { using var zip = ZipFile.Open(written, ZipArchiveMode.Update); if (zip.GetEntry("AUTOBOOT.DBP") is { } last) last.Delete(); }
+            catch (InvalidDataException) { }
+        return Starts(g, s) is { } program && Short(program) ? $"{list}#{program}" : list;
+    }
+
+    /// <summary>The file on the drive, without the program behind it.</summary>
+    public static string Bare(string rom) => rom.IndexOf(".m3u#", StringComparison.Ordinal) is > 0 and var at ? rom[..(at + 4)] : rom;
+}

@@ -69,7 +69,7 @@ internal sealed class AddScreen : ListPage
             var known = Shared.Theirs.Select(g => g.Id).ToHashSet();
             var games = own ? library.Games.Where(g => !Shared.Owns(g)).ToList() : library.Games;
             var packs = new Dictionary<string, Parcel>();
-            foreach (var g in games.Where(g => !known.Contains(g.Id) && !Shared.IsFolder(g.Path)))
+            foreach (var g in games.Where(g => !known.Contains(g.Id) && !g.Stays))
                 try { packs[g.Id] = Shared.Pack(g); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Retro.Host.Log($"{g.Title} can't be read: {e.Message}"); }
             var files = Shared.SystemFiles().Select(f => (Path.GetFileName(f.Path), f.Size)).ToHashSet();

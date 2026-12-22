@@ -143,7 +143,7 @@ internal sealed class PlayScreen : Room.Running
             // The others see at the same time how it is put into its console. Only what takes minutes to start is first waited for.
             if (_game.Console.Patience <= 60) Offer();
             if (_game.Inside is not null) _doing = ("Unpacking the game", null);
-            var (rom, saves) = await Task.Run(() => _saves.Prepare(_game, _retro.Host.Data, _discs));
+            var (rom, saves) = await Task.Run(() => _saves.Prepare(_game, _retro.Host.Data, _discs, settings));
             var state = _slot is null ? null : await Task.Run(() => _saves.Read(_slot));
             if (_closed) return;
             if (_lent is null)
@@ -166,7 +166,7 @@ internal sealed class PlayScreen : Room.Running
             runner.Minute += (s, picture) => Task.Run(() => Keep("auto", s, picture));
             runner.Sticks = Fit.Sticks(_game, settings);
             runner.MenuWith = _retro.Settings.MenuWith;
-            _tell = () => _retro.Host.Later(() => { if (!_closed && _runner == runner && _retro.Settings.Hints()) runner.Say(Drawn(MenuButton.Say(_retro.Settings.MenuWith, _game.Console, _retro.Pads.Used))); });
+            _tell = () => _retro.Host.Later(() => { if (!_closed && _runner == runner && _retro.Settings.Hints()) runner.Say(Drawn(IsDos && _retro.Pads.Used is null ? "Hold Esc for the menu" : MenuButton.Say(_retro.Settings.MenuWith, _game.Console, _retro.Pads.Used))); });
             runner.Started += () => _retro.Host.Later(() => { if (_runner == runner) Begin(); });
             if (_lent is null) runner.Started += _tell;
             else if (_powered) runner.Paused = false;
@@ -315,7 +315,8 @@ internal sealed class PlayScreen : Room.Running
         _view.Measure();
     }
 
-    private static bool UsesMouse(Device one, Device two) => one == Device.Mouse || two is Device.Mouse or Device.SuperScope;
+    private bool IsDos => _game.Console.Id == Dos.Id;
+    private bool UsesMouse(Device one, Device two) => IsDos || one == Device.Mouse || two is Device.Mouse or Device.SuperScope;
 
     private void Fail(string why)
     {
@@ -406,6 +407,11 @@ internal sealed class PlayScreen : Room.Running
         yield return new("Leave the game", () => { if (_leave is null) _retro.Host.CloseScreen(); else _leave(); }, _leave is null ? Then.Leave : Then.Close) { Icon = MenuIcons.Leave, Help = _game.Console.Moments ? "You can carry on from here next time." : "Save in the game itself first. Moments can't be kept on this console." };
         if (_game.Console.Moments) yield return new("Save", () => _retro.Host.Open(new SavesScreen(_retro, _game, _saves, SaveTo, Resume)), Then.Leave) { Icon = MenuIcons.Save, Help = $"Keeps this exact moment, in one of {Saves.Slots} slots." };
         if (_game.Console.Moments) yield return new("Load", () => _retro.Host.Open(new SavesScreen(_retro, _game, _saves, GoTo, running: true)), Then.Leave) { Icon = MenuIcons.Update, Help = "Goes back to a moment you saved." };
+        if (IsDos)
+        {
+            yield return new("On-screen keyboard", () => Pulse(Button.L3), Then.Close) { Icon = MenuIcons.Rows, Help = "For typing without a keyboard, and for changing disks. On a controller, press the left stick in." };
+            yield return new("Start another program", () => _runner?.Choose(), Then.Close) { Icon = MenuIcons.Update, Help = "Starts the PC again with a list of its programs, such as the one that sets up the sound." };
+        }
         yield return GameMenu.Filter(_retro, _game, Refresh, TryFilters);
         yield return GameMenu.Sound(_retro, _game, Refresh);
         yield return GameMenu.Mode(_retro, _game, Refresh, _runner?.Speakers ?? 0);
@@ -657,10 +663,43 @@ internal sealed class PlayScreen : Room.Running
 
     public override bool OnKey(Key key, bool down, bool repeat)
     {
+        if (IsDos) return Type(key, down, repeat);
         if (_over || _runner is not { Paused: false } r || !Keyboard.TryGetValue(key, out var b)) return false;
         _keys = down ? _keys | 1 << (int)b : _keys & ~(1 << (int)b);
         r.Keys = _keys;
         return true;
+    }
+
+    /// <summary>A game for DOS has the whole keyboard. Only Esc is for both: a short press is for the game, and a long one opens the menu.</summary>
+    private bool Type(Key key, bool down, bool repeat)
+    {
+        if (_over || _wait || !_began || _lent is not null && !_arrived || _runner is not { Paused: false, Deaf: false } r || _retro.Host.MenuOpen) { _escape = null; return false; }
+        if (DosKeys.Of(key) is not { } k) return false;
+        if (key == Key.Escape)
+        {
+            if (down && !repeat) Escape();
+            else if (!down && _escape is { } held) { _escape = null; held.Cancel(); Tap(DosKeys.Escape); }
+            return true;
+        }
+        if (!repeat) r.Type(k, down);
+        return true;
+    }
+    private CancellationTokenSource? _escape;
+    private async void Escape()
+    {
+        var held = _escape = new();
+        try { await Task.Delay(700, held.Token); } catch (OperationCanceledException) { return; }
+        if (_escape != held) return;
+        _escape = null;
+        OpenMenu();
+    }
+    /// <summary>A key goes down and up again, slowly enough for a game to see it.</summary>
+    private async void Tap(uint key)
+    {
+        if (_runner is not { Paused: false } r) return;
+        r.Type(key, true);
+        await Task.Delay(90);
+        r.Type(key, false);
     }
 
     public override bool OnEscape() { if (_over || _wait) return false; OpenMenu(); return _runner is not null; }
@@ -672,7 +711,8 @@ internal sealed class PlayScreen : Room.Running
         if (_over) return key != Nav.Back && key != Nav.Menu;
         if (_runner is null || _wait) return key != Nav.Back;
         if (key is Nav.Back or Nav.Menu or Nav.Pause or Nav.Stop) { OpenMenu(); return true; }
-        if (Remote(key) is { } press) Pulse(press);
+        if (IsDos) { if (DosKeys.Of(key) is { } typed) Tap(typed); }
+        else if (Remote(key) is { } press) Pulse(press);
         return true;
     }
 
