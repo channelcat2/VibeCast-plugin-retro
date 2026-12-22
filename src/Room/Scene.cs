@@ -81,7 +81,9 @@ internal sealed class Scene : IDisposable
     private Shelf? _shelf;
     private Place? _focus;
 
-    public void Look(Place at) => Do(() => { _focus = at; _touched = Environment.TickCount64; if (_way == Way.Shelf) _world?.Look(at); _pictures?.Around(_shelf!, at); });
+    /// <summary>Moving along the shelf is heard when moving through VibeCast is. In checks it always is, for they are silent.</summary>
+    private static bool Moves => VibeCast.Sounds.Allowed() || Foley.Check;
+    public void Look(Place at) => Do(() => { if (_way == Way.Shelf && _world is not null && _revealed && Moves) _ears?.Along(_focus, at); _focus = at; _touched = Environment.TickCount64; if (_way == Way.Shelf) _world?.Look(at); _pictures?.Around(_shelf!, at); });
     /// <summary>The filters that will be used, so that they are ready when a game starts.</summary>
     public Showing[] Warm { set => _warm = value; }
     private volatile Showing[] _warm = [];
@@ -292,7 +294,25 @@ internal sealed class Scene : IDisposable
     private Renderer? _renderer;
     private Stage? _drawnOn;
     private Task<Foley>? _sounds;
-    private void Sound(Noise n, float loud = 1) { if (_sounds is { IsCompletedSuccessfully: true } s) s.Result.Play(n, loud); }
+    private Ears? _ears;
+    private Foley? Sounds => _sounds is { IsCompletedSuccessfully: true } s ? s.Result : null;
+    /// <summary>What was chosen in the settings: one of <see cref="Foley.Ways"/>. Asked each time, on any thread.</summary>
+    public Func<string> Hears { private get; init; } = () => Foley.All;
+    private double _tended;
+    private (Kit, bool)? _needed;
+
+    /// <summary>The background of the room, and what will be heard next.</summary>
+    private void Tend(double now)
+    {
+        var passed = Math.Min(now - _tended, 1);
+        _tended = now;
+        if (Sounds is not { } s || _world is not { } w || _focus is not { } f) return;
+        var idle = Environment.TickCount64 - _touched > 120_000;
+        s.Tend(passed, !_visible || !_revealed || idle || _lent?.Room == false ? 0 : _way == Way.Shelf ? 1 : 0.5f * (1 - Ease.Soft(w.Z)), Era.Of(f.Kit).Id);
+        if (_needed == (f.Kit, w.Blow)) return;
+        _needed = (f.Kit, w.Blow);
+        s.Ready(Ears.Needed(f.Kit, w), Era.Of(f.Kit).Id);
+    }
 
     private void Run()
     {
@@ -303,7 +323,7 @@ internal sealed class Scene : IDisposable
             painter.SetApartmentState(ApartmentState.STA);
             painter.Start();
             // The sounds may take longer than all the rest, when the loudspeakers have to wake up.
-            var sounds = Task.Run(() => new Foley(_log));
+            var sounds = Task.Run(() => new Foley(_log, Hears));
             _pictures = new Pictures(_data, _cover, _busy, _log, _scan);
             _models = Models.Ready.GetAwaiter().GetResult();
             _sounds = sounds;
@@ -364,12 +384,14 @@ internal sealed class Scene : IDisposable
         while (!_end)
         {
             while (_orders.TryDequeue(out var o)) o();
+            Tend(Now());
             var mine = _lent?.Room != false;
             if (!_visible || _shelf is null || _focus is null || !mine) { _wake.WaitOne(mine ? 100 : 4); last = Now(); still = 0; continue; }
             if (_world is null)
             {
                 _world = new World(_models!, _shelf, _pictures!) { Fade = 1, Wide = Short ? 0.5f : 1 };
                 _world.Look(_focus);
+                _ears = new Ears(_world, h => Sounds?.Play(h));
                 _pictures!.Around(_shelf, _focus);
             }
             var r = Ready();
@@ -420,6 +442,7 @@ internal sealed class Scene : IDisposable
                 Direct(seconds);
                 _world.Life = Math.Clamp(_world.Life + (idle ? -seconds : seconds) / 1.5f, 0, 1);
                 _world.Step(seconds);
+                _ears!.Step(seconds);
             }
 
             if (!stage.Fit()) { Lost(); continue; }
@@ -493,7 +516,7 @@ internal sealed class Scene : IDisposable
                 // Its first picture may take a moment to come.
                 if (w.T >= w.On && _lent is { Number: > 0 })
                 {
-                    if (w.Warm == 0 && w.Station?.Own is null) Sound(Noise.TubeOn, 0.7f);
+                    if (w.Warm == 0) _ears!.Tube(true);
                     w.Warm = Math.Min(1, w.Warm + seconds / 0.55f);
                 }
                 if (w.T >= w.End - 0.05f && w.Warm > 0.6f) w.Z = Math.Min(1, w.Z + seconds / (World.Zoom / (_hurry ? 1.5f : 1)));
@@ -502,10 +525,9 @@ internal sealed class Scene : IDisposable
                 var (was, now) = (w.R, Math.Min(World.Done, w.R + seconds * (_hurry ? 1.6f : 1)));
                 w.Restart(now);
                 bool At(float time) => was < time && now >= time;
-                var reset = w.Focus!.Kit.HasReset;
-                if (At(World.Cut - 0.04f)) Sound(reset ? Noise.Button : Noise.Switch, 0.9f);
+                if (At(World.Cut - 0.04f)) _ears!.Press(true);
                 if (At(World.Cut)) Pressed?.Invoke();
-                if (At(World.Again - 0.04f)) Sound(reset ? Noise.Button : Noise.Switch, reset ? 0.45f : 0.9f);
+                if (At(World.Again - 0.04f)) _ears!.Press(false);
                 if (At(World.Again)) Switched?.Invoke();
                 break;
             case Way.Coming:
@@ -516,7 +538,7 @@ internal sealed class Scene : IDisposable
                 if (w.Z > 0) { w.Z = Math.Max(0, w.Z - seconds / (_hurry ? 0.5f : 0.75f)); _rate = 0.5f; if (w.Z > 0.30f) break; }
                 if (w.Warm > 0 && w.Off < 1)
                 {
-                    if (w.Off == 0) { Sound(Noise.Switch, 0.8f); if (w.Station?.Own is null) Sound(Noise.TubeOff, 0.7f); Dark(); }
+                    if (w.Off == 0) { _ears!.PowerOff(); _ears.Tube(false); Dark(); }
                     w.Off = Math.Min(1, w.Off + seconds / 0.30f);
                     if (w.Off < 0.7f || w.Z > 0) break;
                 }
@@ -538,20 +560,11 @@ internal sealed class Scene : IDisposable
     /// <summary>The game ends when its console is off.</summary>
     private void Dark() { if (_dark) return; _dark = true; Ended?.Invoke(); }
 
-    /// <summary>What makes a sound at its time, on the way there and on the way back.</summary>
+    /// <summary>What is heard on the way, and what the console does at its time.</summary>
     private void Heard(float from, float to)
     {
-        var (k, w) = (_focus!.Kit, _world!);
-        bool Past(float at) => from < at && to >= at || to < at && from >= at;
-        var there = to > from;
-        if (Past(there ? 0.0001f : 0.30f)) Sound(Noise.Slide, 0.7f);
-        if (Past(World.OpenBox + (there ? 0 : 0.30f))) Sound(Noise.Open, 0.7f);
-        if (Past(World.TakeOut + (there ? 0.02f : 0.26f))) Sound(Noise.Lift, 0.7f);
-        if (there && w.Blow && Past(World.BlowFrom)) Sound(Noise.Blow, 0.9f);
-        if (Past(World.Out + 0.49f)) Sound(Noise.Down, 0.45f);
-        if (Past(there ? w.In - 0.16f : w.In)) Sound(Noise.Insert, there ? 1 : 0.7f);
-        if ((k.HasLid || k.Between is not null) && Past(w.Pushed - 0.06f)) Sound(Noise.Push, 0.8f);
-        if (there && Past(w.Switch)) { Sound(Noise.Switch); Switched?.Invoke(); }
+        _ears!.Moved(from, to);
+        if (from < _world!.Switch && to >= _world.Switch) Switched?.Invoke();
     }
 
     public void Dispose()

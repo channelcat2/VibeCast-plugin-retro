@@ -490,4 +490,76 @@ public sealed class RoomTests
         Assert.Contains(GamesScreen.Views, v => v.Id == new RetroSettings().View);
         Assert.Equal(GamesScreen.Views.Length, GamesScreen.Views.Select(v => v.Id).Distinct().Count());
     }
+
+    // ---- What is heard ----
+
+    /// <summary>A console that nobody gave sounds to would sound like any other.</summary>
+    [Fact]
+    public void EveryConsoleHasSoundsOfItsOwn() => Assert.All(Kit.All.Keys, id => Assert.Contains(id, Voice.All.Keys));
+
+    /// <summary>A visit with every console, and with all of its ways: whatever is heard was made before, each thing is heard once on the way there, and all of it comes from somewhere.</summary>
+    [Fact]
+    public void WhatIsHeardIsReadyAndInItsPlace()
+    {
+        var shelf = new Shelf(Games(40));
+        foreach (var place in shelf.Places.GroupBy(p => p.Kit).Select(g => g.ElementAt(g.Count() / 2)))
+            foreach (var blow in new[] { false, true })
+            {
+                var world = new World(null!, shelf, null!) { Wide = 0, Life = 0 };
+                world.Look(place);
+                for (var i = 0; i < 600; i++) world.Step(1 / 60f);
+                world.Blow = blow && place.Kit.Blown;
+                var (heard, ready) = (new List<Heard>(), Ears.Needed(place.Kit, world).ToHashSet());
+                var ears = new Ears(world, heard.Add);
+                void Run(float to)
+                {
+                    while (world.T != to) { var was = world.T; world.T = to > was ? Math.Min(to, was + 1 / 120f) : Math.Max(to, was - 1 / 80f); ears.Moved(was, world.T); }
+                }
+                ears.Along(place, shelf.Next(place, Nav.Right));
+                ears.Along(place, shelf.Places[^1]);
+                heard.Clear(); // Those may be of another console.
+                Run(world.End);
+                var there = heard.Select(h => h.Name).ToList();
+                Assert.Equal(there.Count, there.Distinct().Count());
+                Assert.Equal(world.Blow, there.Contains("blow"));
+                Assert.InRange(there.Count, 8, 14);
+                ears.Tube(true); ears.Press(true); ears.Press(false); ears.PowerOff(); ears.Tube(false);
+                world.Blow = false;
+                Run(0);
+                Assert.DoesNotContain("blow", heard.Skip(there.Count).Select(h => h.Name));
+                Assert.All(heard, h => { Assert.Contains(h.Name, ready); Assert.InRange(h.Side, -0.8f, 0.8f); Assert.InRange(h.Near, 0.5f, 1.3f); Assert.InRange(h.Loud, 0.3f, 1.5f); });
+            }
+    }
+
+    /// <summary>All sounds of all consoles: each is a sound, as loud as meant, and begins and ends in silence so that nothing clicks.</summary>
+    [Fact]
+    public void EverySoundIsSound()
+    {
+        var shelf = new Shelf(Games(3));
+        var names = shelf.Places.GroupBy(p => p.Kit).SelectMany(g => { var w = new World(null!, shelf, null!); w.Look(g.First()); return Ears.Needed(g.Key, w); }).Distinct().ToList();
+        Parallel.ForEach(names, new() { MaxDegreeOfParallelism = 4 }, name =>
+        {
+            var t = Foley.Finished(name, 1);
+            Assert.All(new[] { t.Dry, t.Echo }, s =>
+            {
+                Assert.DoesNotContain(s, v => !float.IsFinite(v) || Math.Abs(v) > 0.95f);
+                Assert.InRange(Math.Abs(s[0]), 0, 0.003f);
+                Assert.InRange(Math.Abs(s[^1]), 0, 0.003f);
+            });
+            Assert.InRange(Making.Loudness(t.Dry), -37, -18);
+            Assert.Equal(t.Dry, Noises.Make(name, 1));
+            // What is loudest at the side and close by still fits.
+            Assert.InRange(Foley.Mix(t, new(name, 1, 0.8f, 1.3f, 0)).Max(Math.Abs), 0.001f, 0.8f);
+        });
+    }
+
+    /// <summary>The background goes on from its end to its beginning without a jump, and is very quiet.</summary>
+    [Fact]
+    public void TheBackgroundHasNoSeam() => Assert.All(Era.All, e =>
+    {
+        var s = Quiet.Of(e.Id);
+        var usual = Enumerable.Range(1, s.Length / 2 - 1).Max(i => Math.Abs(s[i * 2] - s[i * 2 - 2]));
+        Assert.InRange(Math.Abs(s[0] - s[^2]), 0, usual);
+        Assert.InRange(s.Max(v => Math.Abs((int)v)), 50, 2600);
+    });
 }
