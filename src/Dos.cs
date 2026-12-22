@@ -16,6 +16,7 @@ internal static partial class Dos
     /// <summary>What it is called for the emulator, which names the file with everything the game wrote after it.</summary>
     private const string Name = "game", Written = Name + ".pure.zip";
     private static readonly string[] Endings = [".exe", ".com", ".bat"];
+    private static readonly string[] Images = [".cue", ".iso", ".chd", ".ins"];
     /// <summary>Cartridges and discs. With one of these, the programs beside it are tools for that.</summary>
     private static readonly HashSet<string> Others = [.. GameSystem.All.Where(s => s.Id != Id).SelectMany(s => s.Endings).Except([".bin", ".md", ".gen", ".iso", ".cue", ".chd", ".m3u", ".elf", ".sms", ".gg", ".fig"])];
     /// <summary>What many games bring along, and what is not the game.</summary>
@@ -146,6 +147,16 @@ internal static partial class Dos
             if (!all.TryGetValue(found, out var list)) all[found] = list = [];
             list.Add(f);
         }
+        // A folder with nothing but that one in it belongs to the game when its name has a year, or when the CDs lie there.
+        foreach (var start in all.Keys.ToList())
+            for (var (at, up) = (start, Path.GetDirectoryName(start)!); up.Length > root.Length; (at, up) = (up, Path.GetDirectoryName(up)!))
+            {
+                if (all.Keys.Any(k => k != at && k.StartsWith(up + "\\", StringComparison.OrdinalIgnoreCase))) break;
+                var whole = files.Where(f => f.FullName.StartsWith(up + "\\", StringComparison.OrdinalIgnoreCase)).ToList();
+                if (!InBrackets().IsMatch(Path.GetFileName(up)) && !whole.Any(f => Images.Contains(f.Extension.ToLowerInvariant()) && !f.FullName.StartsWith(at + "\\", StringComparison.OrdinalIgnoreCase))) break;
+                all.Remove(at);
+                all[up] = whole;
+            }
         return [.. all.Select(a => (a.Key, a.Value))];
     }
 

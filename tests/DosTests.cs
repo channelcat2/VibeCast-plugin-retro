@@ -97,6 +97,10 @@ public sealed class DosTests(ITestOutputHelper say) : IDisposable
     {
         Folder("Adventures", ("Cave/CAVE.EXE", Exe("")), ("Cave/TOOLS/EDIT.COM", Program()), ("Hill/HILL.EXE", [.. Exe(""), 1]));
         Assert.Equal(["Cave", "Hill"], (await Look()).Games.Select(g => Path.GetFileName(g.Path)).Order());
+        // One alone in there is still not called after the shelf it is on, unless that is the game's own.
+        Folder("Shelf", ("Keep/KEEP.EXE", [.. Exe(""), 2]));
+        Folder("Tower (1990)", ("TW/TOWER.EXE", [.. Exe(""), 3]));
+        Assert.Equal(["Cave", "Hill", "Keep", "Tower (1990)"], (await Look()).Games.Select(g => Path.GetFileName(g.Path)).Order());
     }
 
     [Theory, InlineData("The Secret of Monkey Island", "Secret of Monkey Island, The", true), InlineData("Doom II", "Doom 2", true), InlineData("Doom", "Doom 2", false)]
