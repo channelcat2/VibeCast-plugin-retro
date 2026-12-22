@@ -162,13 +162,14 @@ internal sealed class Scene : IDisposable
         var (left, edge) = ((width - page) / 2, height * 0.075f);
         foreach (var (name, s) in _slots)
         {
-            if (s.Next is { } next && next.Key != s.Wanted) s.Next = null;
-            var right = s.Shown == s.Wanted && s.Next is null && s.Shown is not null;
+            // Words can be painted before the order for them is seen here, so others than the wanted ones are kept, not thrown away.
+            var next = s.Next is { } ready && ready.Key == s.Wanted ? s.Next : null;
+            var right = s.Shown == s.Wanted && next is null && s.Shown is not null;
             s.Seen = Math.Clamp(s.Seen + seconds * (right ? 7 : -11), 0, 1);
             if (!right && s.Seen <= 0)
             {
                 s.Shown = null;
-                if (s.Next is { } n)
+                if (next is { } n)
                 {
                     s.View?.Dispose();
                     s.View = r.Words(n.Pixels, n.Width, n.Height);
