@@ -490,7 +490,11 @@ internal sealed class PlayScreen : Room.Running
         var settings = _retro.Settings.Of(_game).Settings;
         Far.NetGame? net = null;
         if (_retro.Settings.Netplay && Far.Netplay.Knows(_game.Console) && Far.Netplay.Plugs(Fit.First(_game, settings), Fit.Second(_game, settings, Playing)))
-            try { net = new(_game.Id, await Task.Run(() => Far.Netplay.Mark(Path.Combine(_retro.Host.Folder, _game.Console.Library), _game.Console, ConsoleFiles.Folder(_retro, _game.Console)))); }
+            try
+            {
+                var (program, system) = (Path.Combine(_retro.Host.Folder, _game.Console.Library), ConsoleFiles.Folder(_retro, _game.Console));
+                net = new(_game.Id, await Task.Run(() => Far.Netplay.Mark(program, _game.Console, system)));
+            }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _retro.Host.Log($"no netplay: {e.Message}"); }
         // It may have been chosen anew meanwhile.
         if (_closed || _sharing != s || _retro.Settings.Netplay != (net is not null) && net is not null || s.Net == net) return;

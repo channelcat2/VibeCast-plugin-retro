@@ -213,21 +213,23 @@ internal sealed class FarScreen : Room.Running
             }
             await _retro.Shared.Programs(console, _end.Token);
             var discs = Unpacked.Needs(game) ? await _retro.Unpacked.Open(game, null, _end.Token) : null;
+            var (programs, data, system, hdr, sound) = (_retro.Host.Folder, _retro.Host.Data, ConsoleFiles.Folder(_retro, console), _retro.Host.Hdr.On, GameMenu.SoundNow(_retro, _game));
+            var s = _retro.Settings.Of(_game).Settings;
+            var edges = _retro.Settings.Games.GetValueOrDefault(game.Id)?.Edges;
             return await Task.Run<(Session?, string?)>(() =>
             {
-                var file = System.IO.Path.Combine(_retro.Host.Folder, console.Library);
-                var system = ConsoleFiles.Folder(_retro, console);
+                var file = System.IO.Path.Combine(programs, console.Library);
                 if (Netplay.Mark(file, console, system) != net.Mark) return (null, console.Id == "psx" ? "the emulator or the console's starting program is another one here" : "the emulator is another version here");
                 // One's own saves are left alone: what the cartridge remembers comes from whoever runs the game.
-                var folder = System.IO.Path.Combine(_retro.Host.Data, "netplay");
+                var folder = System.IO.Path.Combine(data, "netplay");
                 if (System.IO.Directory.Exists(folder)) foreach (var old in System.IO.Directory.GetFiles(folder)) System.IO.File.Delete(old);
-                var (rom, saves) = new Saves(folder).Prepare(game, _retro.Host.Data, discs);
-                var s = _retro.Settings.Of(_game).Settings;
-                return (new Session(console, null, 0, file, rom, saves, system, Netplay.Options(console, Fit.Options(game, new() { Sharper = s.Sharper })), Fit.First(game, new()), Device.Controller, _retro.Host.Hdr.On, s.Volume ?? 100, GameMenu.SoundNow(_retro, _game), Edges: _retro.Settings.Games.GetValueOrDefault(game.Id)?.Edges, Unswept: Fit.Unswept(game)), null);
+                var (rom, saves) = new Saves(folder).Prepare(game, data, discs);
+                return (new Session(console, null, 0, file, rom, saves, system, Netplay.Options(console, Fit.Options(game, new() { Sharper = s.Sharper })), Fit.First(game, new()), Device.Controller, hdr, s.Volume ?? 100, sound, Edges: edges, Unswept: Fit.Unswept(game)), null);
             });
         }
         catch (OperationCanceledException) { return (null, "the game could not be fetched"); }
         catch (Exception e) when (Shared.IsTrouble(e) || e is System.IO.InvalidDataException) { _retro.Host.Log($"no netplay: {e.Message}"); return (null, "the game could not be fetched"); }
+        catch (Exception e) { _retro.Host.Log($"no netplay: {e}"); return (null, "something went wrong"); }
     }
 
     /// <summary>The party has something else on, or nothing: the game is over.</summary>
