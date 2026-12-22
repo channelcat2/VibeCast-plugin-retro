@@ -22,6 +22,7 @@ internal sealed class AddScreen : ListPage
     public AddScreen(Retro retro) : base(retro, "Add games to the server")
     {
         AllowDrop = true;
+        Shared.Fresh();
         DragOver += (_, e) => { e.Effects = Dropped(e).Count > 0 ? DragDropEffects.Copy : DragDropEffects.None; e.Handled = true; };
         Drop += (_, e) => { if (Dropped(e) is { Count: > 0 } files) Take(files); e.Handled = true; };
         Shared.Changed += OnShared;

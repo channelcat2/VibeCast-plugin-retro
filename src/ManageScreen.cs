@@ -21,6 +21,7 @@ internal sealed class ManageScreen : ListPage
 
     public ManageScreen(Retro retro) : base(retro, "Games on the server")
     {
+        Shared.Fresh();
         Shared.Changed += OnShared;
         _busy = true;
         Look();
@@ -137,9 +138,9 @@ internal sealed class ManageScreen : ListPage
 
     private void Remove(List<Game> games)
     {
-        var (it, beside) = (games.Count == 1 ? "it" : "them", Shared.Beside(games));
-        var more = beside.Count == 0 ? "" : beside.Count == 1 ? $"{beside[0].Title} is in the same archive and goes too. " : $"{beside.Count} more in the same archives go too. ";
-        Sure(games.Count == 1 ? $"Remove {games[0].Title}" : $"Remove {games.Count:N0} games", $"{more}Nobody can play {it} from the server any more, and copies on other PCs go too. All saves stay. You can bring {it} back for {RemovedFiles.Days} days.", () => Shared.Discard(games));
+        var beside = Shared.Beside(games);
+        var more = beside.Count == 0 ? "" : beside.Count == 1 ? $" {beside[0].Title} is in the same archive and goes too." : $" {beside.Count} more in the same archives go too.";
+        Sure(games.Count == 1 ? $"Remove {games[0].Title}" : $"Remove {games.Count:N0} games", $"From the server and every PC that got {(games.Count == 1 ? "it" : "them")} there.{more} All saves stay, and you can undo this for {RemovedFiles.Days} days.", () => Shared.Discard(games));
     }
 
     private void Sure(string what, string help, Func<Task<string?>> how) => Retro.Host.ShowMenu(() =>

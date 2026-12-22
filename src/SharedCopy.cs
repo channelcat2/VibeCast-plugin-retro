@@ -31,6 +31,9 @@ internal sealed partial class Shared
         catch (Exception e) when (IsTrouble(e)) { return (null, e is ServerRefused ? e.Message : "The VibeCast server does not answer. Check that it is on."); }
     }
 
+    /// <summary>What went wrong the last time was read, and is over.</summary>
+    public void Fresh() { if (Working is null) Problem = null; }
+
     // ---- What goes there ----
 
     /// <summary>A game with its discs, tracks and the picture beside it. Lists come last, when all is there that they name.</summary>
@@ -91,13 +94,16 @@ internal sealed partial class Shared
             }
             catch (Skipped e) { skipped.Add((p.Title, e.Message)); _log($"{p.Title} was not copied: {e.Message}"); }
             finally { (before, now) = (before + p.Size, 0); }
-        }, () => away ? "waiting for the server to come back" : $"{SharedScreen.Bytes(Math.Min(total, before + now))} of {SharedScreen.Bytes(total)}");
+        }, () => away ? "waiting for the server to come back" : $"{SharedScreen.Bytes(Math.Min(total, before + now))} of {SharedScreen.Bytes(total)}", async () =>
+        {
+            Working = "Copied. The server looks at them";
+            await Look(); // Before anybody asks what is new.
+        });
         if (skipped.Count > 0 && Problem is null)
         {
             Problem = (skipped.Count == 1 ? $"{skipped[0].Title} was not copied. " : $"{skipped.Count} were not copied: {string.Join(", ", skipped.Take(4).Select(s => s.Title))}{(skipped.Count > 4 ? " and others" : "")}. ") + skipped[0].Why;
             Changed?.Invoke();
         }
-        await Look();
     }
 
     /// <summary>One file, which goes on from where it broke off, also the next day.</summary>

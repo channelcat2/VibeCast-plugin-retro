@@ -400,7 +400,7 @@ internal sealed partial class Shared : IDisposable
     private Task Work(string what, List<Game> games, Func<Game, Action<double>, CancellationToken, Task> one) => Work(what, games, g => g.Title, one, null);
 
     /// <param name="more">Said behind it, instead of how far the one is that it is at.</param>
-    private async Task Work<T>(string what, List<T> all, Func<T, string> title, Func<T, Action<double>, CancellationToken, Task> one, Func<string>? more)
+    private async Task Work<T>(string what, List<T> all, Func<T, string> title, Func<T, Action<double>, CancellationToken, Task> one, Func<string>? more, Func<Task>? last = null)
     {
         if (Working is not null || all.Count == 0) return;
         using var stop = _work = CancellationTokenSource.CreateLinkedTokenSource(_end.Token);
@@ -425,6 +425,7 @@ internal sealed partial class Shared : IDisposable
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
             catch (Exception e) { Problem = e is HttpRequestException ? $"{what} stopped, since the VibeCast server does not answer. Start it again when it does, and it goes on from there." : what == "Copying" && e is not ServerRefused ? "Copying stopped: " + e.Message : Why(e); _log($"{title(all[i])}: {e.Message}"); break; }
         }
+        if (last is not null) await last();
         (Working, _work) = (null, null);
         Changed?.Invoke();
     }
