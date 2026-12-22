@@ -18,6 +18,7 @@ internal sealed record Voice(string Box, string Media, string Way, float Size, s
         ["psx"] = new("jewel", "disc", "lid", 0.95f, "push", "push", "spin"), ["gc"] = new("case", "disc", "lid", 0.9f, "push", "push", "spin"),
         ["ps2"] = new("case", "disc", "tray", 1.1f, "soft", "soft", "spin"), ["xbox"] = new("case", "disc", "tray", 1.4f, "soft", "soft", "spin"), ["ps3"] = new("case", "disc", "pull", 1.4f, "soft", "soft", "spin"),
         ["dos"] = new("carton", "floppy", "drive", 1.7f, "push", "push", "pc"),
+        ["mac"] = new("carton", "floppy", "drive", 1.2f, "push", "push", "pc"),
     };
     /// <summary>A console that nobody thought of here still makes some sound.</summary>
     public static Voice Of(Kit k) => All.GetValueOrDefault(k.Id) ?? new(k.Kind == BoxKind.Case ? "case" : "carton", "cart", "slot", 1, "push", "push");

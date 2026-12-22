@@ -150,10 +150,10 @@ internal sealed class Macintosh : Kit
         yield return new(m);
         // What starts it anew sticks out at the left side.
         yield return new(new Mesh().Block(Vector3.Zero, new(0.0060f, 0.0100f, 0.0180f), 0.0014f, Matter.DmgGrey, 2), a => Move(-W / 2 - 0.0012f + 0.0026f * a.Reset, 0.0300f, 0.0300f));
-        foreach (var part in Wired(DosPc.Keyboard(ink), 0.04f, new(0.150f, 0.0075f, 0.170f), W / 2, new(0.0650f, 0.0290f, Front + 0.002f))) yield return part;
-        yield return new(new Mesh().Block(new(0.0650f, 0.0290f, Front + 0.0040f), new(0.0110f, 0.0090f, 0.0100f), 0.0012f, Matter.DmgGrey, 1));
+        foreach (var part in Wired(DosPc.Keyboard(ink), -0.08f, new(0.262f, 0.0075f, 0.082f), W / 2, new(0.0650f, 0.0290f, Front + 0.002f))) yield return part;
+        yield return new(new Mesh().Block(new(0.0650f, 0.0290f, Front + 0.0010f), new(0.0110f, 0.0090f, 0.0060f), 0.0012f, Matter.DmgGrey, 1));
         // The mouse has one button.
         var mouse = new Mesh().Block(new(0, 0.0095f, 0), new(0.0420f, 0.0190f, 0.0660f), 0.0045f, Matter.Cream, 2).Block(new(0, 0.0186f, -0.0190f), new(0.0300f, 0.0020f, 0.0200f), 0.0008f, Matter.DmgGrey, 1);
-        yield return new(mouse, _ => Matrix4x4.CreateRotationY(-0.10f) * Move(0.330f, 0, 0.190f)) { Pad = true };
+        yield return new(mouse, _ => Matrix4x4.CreateRotationY(-0.12f) * Move(0.432f, 0, 0.098f)) { Pad = true };
     }
 }
