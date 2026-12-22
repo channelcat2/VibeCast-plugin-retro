@@ -1,0 +1,251 @@
+using System.Buffers.Binary;
+using System.IO;
+using System.Net.WebSockets;
+using System.Text.Json;
+using VibeCast.Core;
+
+namespace VibeCast.Retro.Far;
+
+/// <summary>A controller somewhere else, as everybody in the game is told of it.</summary>
+/// <param name="Who">The VibeCast it is connected to.</param>
+/// <param name="Player">From 0, or -1 for one that only looks on.</param>
+internal sealed record Seat(string Who, int Index, string Person, string Title, int Player);
+
+/// <summary>What is played, and who plays.</summary>
+/// <param name="Numbers">What stands for each VibeCast in the pictures.</param>
+internal sealed record Info(string Title, string Console, bool Sticks, bool Paused, List<Seat> Seats, Dictionary<string, byte> Numbers);
+
+/// <summary>What a VibeCast that joins has.</summary>
+internal sealed record Hello(string Who, List<string> Pads);
+
+/// <summary>What a controller holds.</summary>
+internal readonly record struct Held(int Buttons, float X, float Y, float OtherX, float OtherY);
+
+/// <summary>
+/// What goes between who runs a game and those who joined it. The first byte says what it is; the server knows 1, 2 and 255. Whatever comes
+/// from others is looked over here, so that a wrong message is no more than a message that is left out.
+/// </summary>
+internal static class Msg
+{
+    public const byte Whole = 1, Part = 2, Sound = 3, About = 4, Shake = 5, Buttons = 20, Joins = 21, Server = 255, Came = 1, Left = 2, WantsWhole = 3;
+    public const int MostPads = 5;
+    private const int Head = 14;
+
+    /// <param name="answers">Which buttons of each VibeCast the game had heard of when it made this picture.</param>
+    public static byte[] Picture(bool whole, int w, int h, float aspect, IReadOnlyCollection<(byte Number, uint Stamp)> answers, byte[] video)
+    {
+        var m = new byte[Head + answers.Count * 5 + video.Length];
+        m[0] = whole ? Whole : Part;
+        BinaryPrimitives.WriteUInt16LittleEndian(m.AsSpan(1), (ushort)w);
+        BinaryPrimitives.WriteUInt16LittleEndian(m.AsSpan(3), (ushort)h);
+        BinaryPrimitives.WriteSingleLittleEndian(m.AsSpan(5), aspect);
+        m[Head - 1] = (byte)answers.Count;
+        var at = Head;
+        foreach (var (number, stamp) in answers) { m[at] = number; BinaryPrimitives.WriteUInt32LittleEndian(m.AsSpan(at + 1), stamp); at += 5; }
+        video.CopyTo(m, at);
+        return m;
+    }
+
+    /// <param name="number">Of this VibeCast.</param>
+    /// <param name="answer">Its buttons that the picture answers.</param>
+    public static bool TryPicture(byte[] m, byte? number, out VideoSize size, out float aspect, out uint? answer, out int video)
+    {
+        (size, aspect, answer, video) = (default, 0, null, 0);
+        if (m.Length <= Head || m.Length <= Head + m[Head - 1] * 5) return false;
+        var (w, h) = (BinaryPrimitives.ReadUInt16LittleEndian(m.AsSpan(1)), BinaryPrimitives.ReadUInt16LittleEndian(m.AsSpan(3)));
+        aspect = BinaryPrimitives.ReadSingleLittleEndian(m.AsSpan(5));
+        if (w is 0 or > 4096 || h is 0 or > 4096 || !float.IsFinite(aspect) || aspect is < 0 or > 10) return false;
+        size = VideoSize.Of(w, h);
+        video = Head + m[Head - 1] * 5;
+        for (var at = Head; at < video; at += 5) if (m[at] == number) answer = BinaryPrimitives.ReadUInt32LittleEndian(m.AsSpan(at + 1));
+        return true;
+    }
+
+    public static byte[] Heard(ReadOnlySpan<short> sound, int rate)
+    {
+        var packed = Wave.Pack(sound);
+        var m = new byte[7 + packed.Length];
+        m[0] = Sound;
+        BinaryPrimitives.WriteInt32LittleEndian(m.AsSpan(1), rate);
+        BinaryPrimitives.WriteUInt16LittleEndian(m.AsSpan(5), (ushort)(sound.Length / 2));
+        packed.CopyTo(m, 7);
+        return m;
+    }
+
+    public static bool TrySound(byte[] m, out short[] sound, out int rate)
+    {
+        (sound, rate) = ([], 0);
+        if (m.Length < 8) return false;
+        rate = BinaryPrimitives.ReadInt32LittleEndian(m.AsSpan(1));
+        if (rate is < 4000 or > 200_000) return false;
+        sound = new short[BinaryPrimitives.ReadUInt16LittleEndian(m.AsSpan(5)) * 2];
+        return Wave.Unpack(m.AsSpan(7), sound);
+    }
+
+    /// <param name="stamp">When this was, by the clock of whoever sends it.</param>
+    /// <param name="delay">How long the last buttons took until a picture answered them, in milliseconds.</param>
+    public static byte[] Pads(uint stamp, int delay, ReadOnlySpan<Held> pads)
+    {
+        var m = new byte[8 + pads.Length * 8];
+        m[0] = Buttons;
+        BinaryPrimitives.WriteUInt32LittleEndian(m.AsSpan(1), stamp);
+        BinaryPrimitives.WriteUInt16LittleEndian(m.AsSpan(5), (ushort)Math.Clamp(delay, 0, 60_000));
+        m[7] = (byte)pads.Length;
+        for (var i = 0; i < pads.Length; i++)
+        {
+            var (at, p) = (8 + i * 8, pads[i]);
+            BinaryPrimitives.WriteInt32LittleEndian(m.AsSpan(at), p.Buttons);
+            (m[at + 4], m[at + 5], m[at + 6], m[at + 7]) = (Small(p.X), Small(p.Y), Small(p.OtherX), Small(p.OtherY));
+        }
+        return m;
+        static byte Small(float v) => (byte)(sbyte)Math.Round(Math.Clamp(v, -1, 1) * 127);
+    }
+
+    public static bool TryPads(ReadOnlySpan<byte> m, out uint stamp, out int delay, out Held[] pads)
+    {
+        (stamp, delay, pads) = (0, 0, []);
+        if (m.Length < 8 || m[7] > MostPads || m.Length != 8 + m[7] * 8) return false;
+        (stamp, delay) = (BinaryPrimitives.ReadUInt32LittleEndian(m[1..]), BinaryPrimitives.ReadUInt16LittleEndian(m[5..]));
+        pads = new Held[m[7]];
+        for (var i = 0; i < pads.Length; i++)
+        {
+            var p = m[(8 + i * 8)..];
+            pads[i] = new(BinaryPrimitives.ReadInt32LittleEndian(p) & 0xFFFF, Large(p[4]), Large(p[5]), Large(p[6]), Large(p[7]));
+        }
+        return true;
+        static float Large(byte v) => Math.Max(-1, (sbyte)v / 127f);
+    }
+
+    public static byte[] Say<T>(byte kind, T what) => [kind, .. JsonSerializer.SerializeToUtf8Bytes(what)];
+    public static T? Read<T>(ReadOnlySpan<byte> m) where T : class
+    {
+        try { return JsonSerializer.Deserialize<T>(m[1..]); }
+        catch (JsonException) { return null; }
+    }
+}
+
+/// <summary>A connection for these messages. It is opened again when it breaks, until it is disposed of.</summary>
+internal sealed class Wire : IDisposable
+{
+    private const int Most = 1 << 20;
+    private readonly IServer _server;
+    private readonly string _path;
+    private readonly Action<byte[]> _take;
+    private readonly Action<bool> _state;
+    private readonly Action<string> _log;
+    private readonly CancellationTokenSource _stop = new();
+    private readonly SemaphoreSlim _there = new(0);
+    private readonly Queue<byte[]> _out = [];
+    private int _pictures;
+    private volatile bool _open;
+
+    /// <param name="take">A message, one after the other, on any thread.</param>
+    /// <param name="state">It is open, or it is not any more.</param>
+    public Wire(IServer server, string path, Action<byte[]> take, Action<bool> state, Action<string> log)
+    {
+        (_server, _path, _take, _state, _log) = (server, path, take, state, log);
+        _ = Task.Run(Run);
+    }
+
+    public bool Open => _open;
+    /// <summary>Pictures that wait to be sent.</summary>
+    public int Pictures => Volatile.Read(ref _pictures);
+
+    public void Send(byte[] m)
+    {
+        if (!_open) return;
+        lock (_out) { if (_out.Count > 2000) return; _out.Enqueue(m); if (m[0] is Msg.Whole or Msg.Part) _pictures++; }
+        _there.Release();
+    }
+
+    private async Task Run()
+    {
+        for (var tries = 0; !_stop.IsCancellationRequested; tries++)
+        {
+            try
+            {
+                using var socket = await _server.Open(_path, _stop.Token).ConfigureAwait(false);
+                lock (_out) { _out.Clear(); _pictures = 0; }
+                using var over = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+                (tries, _open) = (0, true);
+                _state(true);
+                var sending = Send(socket, over);
+                try { await Receive(socket, over.Token).ConfigureAwait(false); }
+                finally { _open = false; over.Cancel(); await sending.ConfigureAwait(false); }
+            }
+            catch (Exception e) when (e is WebSocketException or IOException or OperationCanceledException or System.Net.Http.HttpRequestException or ServerRefused or ObjectDisposedException or InvalidOperationException)
+            {
+                if (tries == 0 && !_stop.IsCancellationRequested) _log($"the shared game: {e.Message}");
+            }
+            if (_stop.IsCancellationRequested) return;
+            _state(false);
+            try { await Task.Delay(Math.Min(3000, 300 + tries * 300), _stop.Token).ConfigureAwait(false); } catch (OperationCanceledException) { return; }
+        }
+    }
+
+    private async Task Send(WebSocket socket, CancellationTokenSource over)
+    {
+        try
+        {
+            while (true)
+            {
+                await _there.WaitAsync(over.Token).ConfigureAwait(false);
+                byte[]? m;
+                lock (_out) if (!_out.TryDequeue(out m)) continue;
+                await socket.SendAsync(m, WebSocketMessageType.Binary, true, over.Token).ConfigureAwait(false);
+                if (m[0] is Msg.Whole or Msg.Part) Interlocked.Decrement(ref _pictures);
+            }
+        }
+        catch (Exception e) when (e is WebSocketException or IOException or OperationCanceledException or ObjectDisposedException) { over.Cancel(); }
+    }
+
+    private async Task Receive(WebSocket socket, CancellationToken ct)
+    {
+        var (buffer, all) = (new byte[1 << 16], new MemoryStream());
+        while (true)
+        {
+            var got = await socket.ReceiveAsync(buffer.AsMemory(), ct).ConfigureAwait(false);
+            if (got.MessageType == WebSocketMessageType.Close) return;
+            all.Write(buffer, 0, got.Count);
+            if (all.Length > Most) throw new IOException("Too long a message");
+            if (!got.EndOfMessage) continue;
+            if (all.Length > 0) _take(all.ToArray());
+            all.SetLength(0);
+        }
+    }
+
+    public void Dispose() => _stop.Cancel();
+}
+
+/// <summary>How much the video may take, by how the line of those who look on copes. It gives way fast and comes back slowly.</summary>
+internal sealed class Pace(int full)
+{
+    private readonly int _most = full;
+    private readonly Dictionary<byte, int> _best = [];
+    private int _worst;
+    private long _changed, _bad;
+    public int Rate { get; private set; } = full;
+    private int Least => Math.Min(_most, 1_000_000);
+
+    /// <summary>Somebody said how late a picture came. What is always there is the way itself; what is added is a line that is too full.</summary>
+    public void Late(byte who, int ms)
+    {
+        if (ms <= 0) return;
+        _best[who] = _best.TryGetValue(who, out var best) ? Math.Min(best, ms) : ms;
+        _worst = Math.Max(_worst, ms - _best[who]);
+    }
+    public void Gone(byte who) => _best.Remove(who);
+    /// <summary>Pictures had to be left out.</summary>
+    public void Lost() => _worst = Math.Max(_worst, 1000);
+
+    /// <summary>Looks again about once a second.</summary>
+    public int Next(long now)
+    {
+        if (now - _changed < 1000) return Rate;
+        _changed = now;
+        if (_worst > 120) (Rate, _bad) = (Math.Max(Least, Rate * 7 / 10), now);
+        else if (now - _bad > 8000 && Rate < _most) Rate = Math.Min(_most, Rate + _most / 20);
+        _worst = 0;
+        return Rate;
+    }
+}

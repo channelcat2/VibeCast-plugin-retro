@@ -488,6 +488,9 @@
         <member name="P:VibeCast.IServer.Me">
             <summary>Whoever uses this VibeCast.</summary>
         </member>
+        <member name="P:VibeCast.IServer.Party">
+            <summary>The people they watch and play together with. Null without a party, and while the server is away. Since version 8.</summary>
+        </member>
         <member name="E:VibeCast.IServer.Changed">
             <summary>Anything of the above is another one now.</summary>
         </member>
@@ -511,6 +514,9 @@
         </member>
         <member name="M:VibeCast.PluginApp.#ctor(System.String,VibeCast.Look,System.Func{VibeCast.Screen})">
             <summary>An app that a plugin adds. Open makes its first page, each time it is chosen.</summary>
+        </member>
+        <member name="P:VibeCast.PluginApp.Join">
+            <summary>Makes the page for what somebody else in the party runs in this app, when the item of the party has its id. Since version 8.</summary>
         </member>
         <member name="T:VibeCast.IDownloadSource">
             <summary>Finds films and series and downloads them into Plex. VibeCast shows its rows on the home page, and its choices on the page of each title.</summary>
