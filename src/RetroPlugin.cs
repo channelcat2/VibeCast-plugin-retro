@@ -13,6 +13,7 @@ public sealed class RetroPlugin : IPlugin
         pads.Pressed += host.Press;
         var retro = _retro = new Retro(host, settings, new Library(host.Data, host.Log), pads);
         retro.Shared.Pictures += retro.Boxes.Again;
+        retro.Shared.Leaving = retro.Unpacked.Forget;
         host.AddApp(new PluginApp("retro", new Look("Retro games", "Nintendo, Sega and more", Look.Rgb(0x2B1B5A), Look.Rgb(0x7E62C9), Look.Rgb(0xB9A7EE),
             [("M7.5 6H16.5A6.5 6.5 0 1 1 13.2 16.8H10.8A6.5 6.5 0 1 1 7.5 6ZM6.6 9V11.1H4.5V12.9H6.6V15H8.4V12.9H10.5V11.1H8.4V9ZM17 8.6A1.2 1.2 0 1 0 17 11A1.2 1.2 0 1 0 17 8.6M17 13A1.2 1.2 0 1 0 17 15.4A1.2 1.2 0 1 0 17 13M14.8 10.8A1.2 1.2 0 1 0 14.8 13.2A1.2 1.2 0 1 0 14.8 10.8M19.2 10.8A1.2 1.2 0 1 0 19.2 13.2A1.2 1.2 0 1 0 19.2 10.8", 1)]),
             () => new GamesScreen(retro)) { Join = item => new Far.FarScreen(retro, item) });
@@ -39,13 +40,19 @@ public sealed class RetroPlugin : IPlugin
         _retro = null;
     }
 
+    private static readonly int?[] Rooms = [5, 10, 20, 50, 100, null];
+
     private static IEnumerable<Option> Options(Retro r)
     {
         var s = r.Settings;
-        yield return new("Games", MenuIcons.Folder, "Folder with your games", () => (s.Folder is null ? "" : $"{s.Folder}. ") + $"One folder for all consoles. Games are told by the ending of their files, also in .zip files and in folders inside it: {GameSystem.Files}.")
+        yield return new("Games", MenuIcons.Folder, "Folder with your games", () => (s.Folder is null ? "" : $"{s.Folder}. ") + $"One folder for all consoles. Games are told by the ending of their files, also in .zip files and in folders inside it: {GameSystem.Files}. Games of the PlayStation can be in .7z files too.")
             { Value = () => s.Folder is null ? "Choose" : System.IO.Path.GetFileName(s.Folder.TrimEnd('\\')) is { Length: > 0 } n ? n : s.Folder, Do = () => r.Host.Open(new FolderScreen(r)) };
         yield return new("Games", MenuIcons.Wifi, "Games from the VibeCast server", () => "Games that lie on a server, for everybody who is connected to it. They are fetched when you play them. Here you download them ahead, see how much room they take, and copy your own there.")
             { Value = () => !r.Shared.Joined ? "Not connected" : !s.Shared ? "Hidden" : r.Shared.Title, Do = () => r.Host.Open(new SharedScreen(r)) };
+        yield return new("Games", MenuIcons.Save, "Room for unpacked discs", () => $"Games of the PlayStation in .zip and .7z files are unpacked the first time you play them, and start at once from then on. When this is full, those not played for the longest time go first. The archives and your saves stay. {SharedScreen.Bytes(r.Unpacked.Used())} are used now.")
+        {
+            Value = () => s.DiscRoom is { } n ? $"{n} GB" : "No limit", Choices = () => [.. Rooms.Select(n => n is null ? "No limit" : $"{n} GB")], At = () => Math.Max(0, Array.IndexOf(Rooms, s.DiscRoom)), Pick = i => { s.DiscRoom = Rooms[i]; s.Save(); },
+        };
         yield return new("Games", MenuIcons.Rows, "How games are shown", () => GamesScreen.Views.First(v => v.Id == s.View).Help)
         {
             Value = () => GamesScreen.Views.First(v => v.Id == s.View).Name, Choices = () => [.. GamesScreen.Views.Select(v => v.Name)],
@@ -91,6 +98,6 @@ public sealed class RetroPlugin : IPlugin
         int[] nits = [150, 200, 250, 300, 400, 500];
         yield return new("Picture", MenuIcons.Sun, "Brightness in HDR", () => "How bright white is, in nits. A picture tube had about 150, and a bright room wants more.")
             { Value = () => $"{s.White} nits", Choices = () => [.. nits.Select(n => $"{n} nits")], At = () => Array.IndexOf(nits, s.White), Pick = i => { s.White = nits[i]; s.Save(); } };
-        yield return new("About", MenuIcons.About, "Where it all comes from", () => "The emulators are bsnes by Near, Mesen by Sour, BlastEm by Mike Pavone and Gearsystem by Ignacio Sanchez, Mupen64Plus with GLideN64 by Sergey Lipskiy, PCSX ReARMed by notaz, LRPS2 from PCSX2, and Dolphin, under the GPL 2 or 3, and mGBA by Jeffrey Pfau, under the MPL 2, each with its contributors. What is known about games is from libretro-database and Wikipedia, under CC BY-SA 4.0. Boxes and pictures belong to their makers.") { Do = () => { } };
+        yield return new("About", MenuIcons.About, "Where it all comes from", () => "The emulators are bsnes by Near, Mesen by Sour, BlastEm by Mike Pavone and Gearsystem by Ignacio Sanchez, Mupen64Plus with GLideN64 by Sergey Lipskiy, PCSX ReARMed by notaz, LRPS2 from PCSX2, and Dolphin, under the GPL 2 or 3, and mGBA by Jeffrey Pfau, under the MPL 2, each with its contributors. SharpCompress by Adam Hathcock, under the MIT licence, unpacks games. What is known about games is from libretro-database and Wikipedia, under CC BY-SA 4.0. Boxes and pictures belong to their makers.") { Do = () => { } };
     }
 }

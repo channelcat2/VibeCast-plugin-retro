@@ -137,8 +137,13 @@ internal sealed class Shared : IDisposable
             if (!file.EndsWith(".part", StringComparison.Ordinal) && !(_files.TryGetValue(file, out var f) && Has(file, f))) Delete(file);
     }
 
+    /// <summary>Before a file of the server goes from this PC. On any thread.</summary>
+    public Action<string>? Leaving { get; set; }
+
     private void Delete(string file)
     {
+        try { Leaving?.Invoke(file); }
+        catch (Exception e) when (IsTrouble(e)) { _log($"{Path.GetFileName(file)} is still unpacked: {e.Message}"); }
         try { File.Delete(file); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _log($"{Path.GetFileName(file)} can't be removed: {e.Message}"); }
     }
@@ -159,11 +164,18 @@ internal sealed class Shared : IDisposable
                     try { k = Library.Disc(path, f.Size); }
                     catch (Exception e) when (IsTrouble(e) || e is InvalidDataException or NotSupportedException) { _log($"{f.Path} on the server can't be looked at: {e.Message}"); }
             }
-            else if (f.Roms?.FirstOrDefault(r => GameSystem.OfFile(r.Name ?? path) is { Discs: false } s && r.Length <= s.Largest) is { } rom)
+            else if (f.Roms?.FirstOrDefault(r => GameSystem.OfFile(r.Name ?? path) is { Discs: false } s && r.Length <= s.Largest && (r.Sega || !(r.Name ?? path).EndsWith(".bin", StringComparison.OrdinalIgnoreCase))) is { } rom)
             {
                 var name = rom.Name ?? path;
-                if (Path.GetExtension(name).Equals(".bin", StringComparison.OrdinalIgnoreCase) && !rom.Sega) continue;
                 k = new(0, 0, Library.Sum(name, rom.Crc, rom.Bare), rom.Name, rom.Length);
+            }
+            // The server only knows cartridges in there. Discs are looked for from here.
+            else if (Packed.Is(path) && f.Size <= Packed.Largest)
+            {
+                if (known.TryGetValue(path, out var was) && was.Size == f.Size && was.Time == f.Time && was.Packs is not null) k = was;
+                else
+                    try { k = Library.Discs(path); }
+                    catch (Exception e) when (IsTrouble(e) || e is InvalidDataException or NotSupportedException) { _log($"{f.Path} on the server can't be looked at: {e.Message}"); }
             }
             if (k is not null) yield return (path, k with { Size = f.Size, Time = f.Time });
         }
@@ -188,7 +200,7 @@ internal sealed class Shared : IDisposable
             if (path.EndsWith(".cue", StringComparison.OrdinalIgnoreCase)) foreach (var t in DiscFile.Tracks(path)) Add(t);
             else if (IsList(path)) foreach (var d in DiscFile.Listed(path)) Add(d);
         }
-        if (g.Discs.Count > 1) foreach (var d in g.Discs) Add(d); else Add(g.Path);
+        if (g.Discs.Count > 1) foreach (var d in g.Discs) Add(Packed.File(d)); else Add(g.Path);
         return [.. all.Select(p => (p.Key, p.Value))];
     }
 
@@ -418,7 +430,7 @@ internal sealed class Shared : IDisposable
             else if (IsList(path)) foreach (var d in DiscFile.Listed(path)) Add(d);
             all.Add(path);
         }
-        foreach (var d in g.Discs.Count > 1 ? g.Discs : [g.Path]) Add(d);
+        foreach (var d in g.Discs.Count > 1 ? g.Discs : [g.Path]) Add(Packed.File(d));
         if (Art.Endings.Select(e => Path.ChangeExtension(g.Path, e)).FirstOrDefault(File.Exists) is { } picture) all.Add(picture);
         return all;
     }

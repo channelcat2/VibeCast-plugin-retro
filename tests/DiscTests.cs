@@ -12,7 +12,7 @@ public class DiscTests : IDisposable
     private string At(string name) => Path.Combine(_folder, name);
 
     /// <summary>A disc with one file in it, as only what is on it or with everything around each piece.</summary>
-    private static byte[] Disc(string file, string text, bool raw)
+    internal static byte[] Disc(string file, string text, bool raw)
     {
         var plain = new byte[20 * 2048];
         void Entry(int at, int sector, int size, string name)

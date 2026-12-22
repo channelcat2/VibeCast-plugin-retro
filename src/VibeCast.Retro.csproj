@@ -15,6 +15,7 @@
     <Reference Include="VibeCast.Core" HintPath="..\lib\VibeCast.Core.dll" Private="false" />
     <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
     <PackageReference Include="System.IO.Hashing" Version="10.0.0" />
+    <PackageReference Include="SharpCompress" Version="0.50.12" />
     <PackageReference Include="ppy.SDL3-CS" Version="2026.1217.0" />
     <Content Include="..\plugin.json" Link="plugin.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- The picture of its tile. tools/tile.js draws it. -->

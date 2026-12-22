@@ -139,13 +139,14 @@ internal sealed class Saves
 
     /// <summary>
     /// The file to give the emulator, and the folder where it keeps the memory of the cartridge. A game in a .zip is unpacked for as long as it runs.
-    /// A save that lies beside the game, from another emulator, is taken over the first time.
+    /// Discs in an archive were unpacked before that, see <see cref="Unpacked"/>. A save that lies beside the game, from another emulator, is taken over the first time.
     /// </summary>
-    public (string Rom, string Folder) Prepare(Game game, string data)
+    /// <param name="discs">Where its discs are, when they were unpacked.</param>
+    public (string Rom, string Folder) Prepare(Game game, string data, IReadOnlyList<string>? discs = null)
     {
-        var rom = game.Path;
+        var rom = discs?[0] ?? game.Path;
         Directory.CreateDirectory(Folder);
-        if (game.Inside is not null)
+        if (game.Inside is not null && !game.Console.Discs)
         {
             var run = Path.Combine(data, "unpacked");
             if (Directory.Exists(run)) foreach (var old in Directory.GetFiles(run)) try { System.IO.File.Delete(old); } catch (IOException) { }
@@ -155,7 +156,7 @@ internal sealed class Saves
         if (game.Discs.Count > 1)
         {
             rom = Path.Combine(Folder, "discs.m3u");
-            System.IO.File.WriteAllLines(rom, game.Discs);
+            System.IO.File.WriteAllLines(rom, discs ?? game.Discs);
         }
         foreach (var ending in new[] { ".srm", ".rtc" })
         {

@@ -120,7 +120,7 @@ internal sealed class PlayScreen : Screen
         try
         {
             Sounds.Stop();
-            if (!await Fetched()) return;
+            if (!await Fetched() || !await Unpacking()) return;
             var newest = _retro.Saves.Begin(_game);
             // Mostly it is over before anybody could read about it.
             if (await Task.WhenAny(newest, Task.Delay(700)) != newest) { _doing = ($"Getting the newest saves from {_retro.Saves.Title}", null); Waiting?.Invoke(_doing.What); }
@@ -137,7 +137,7 @@ internal sealed class PlayScreen : Screen
             if (_lent is null && _retro.Settings.Hdr && _retro.Host.Hdr is { Supported: true, On: false }) { _hdr = true; await _retro.Host.UseHdr(true); }
             if (await Task.Run(() => ConsoleFiles.Missing(_retro, _game.Console)) is { } missing) { Fail(missing); return; }
             if (_game.Inside is not null) _doing = ("Unpacking the game", null);
-            var (rom, saves) = await Task.Run(() => _saves.Prepare(_game, _retro.Host.Data));
+            var (rom, saves) = await Task.Run(() => _saves.Prepare(_game, _retro.Host.Data, _discs));
             var state = _slot is null ? null : await Task.Run(() => _saves.Read(_slot));
             if (_closed) return;
             if (_lent is null)
@@ -194,6 +194,33 @@ internal sealed class PlayScreen : Screen
         Waiting?.Invoke(null);
         return !_closed && !_leaving;
     }
+
+    /// <summary>Discs in an archive are unpacked the first time. False when they can't be, or nobody waits for them any more.</summary>
+    private async Task<bool> Unpacking()
+    {
+        if (!Unpacked.Needs(_game)) return true;
+        var part = 0.0;
+        var task = _retro.Unpacked.Open(_game, p => part = p, _gone.Token);
+        for (var wait = 300; await Task.WhenAny(task, Task.Delay(wait)) != task; wait = 250)
+        {
+            if (_closed) break;
+            _doing = ($"Unpacking {_game.Title}, only this first time\n{part:P0}", part);
+            Waiting?.Invoke(_doing.What);
+        }
+        try { _discs = await task; }
+        catch (OperationCanceledException) when (_gone.IsCancellationRequested) { return false; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            _retro.Host.Log($"{_game.Title} can't be unpacked: {e.Message}{(e.InnerException is { } from ? $" ({from.GetType().Name}: {from.Message})" : "")}");
+            Fail(e is CantUnpack ? e.Message : "This game can't be unpacked: " + e.Message);
+            return false;
+        }
+        _doing = ("Getting the game ready", null);
+        Waiting?.Invoke(null);
+        return !_closed && !_leaving;
+    }
+    /// <summary>Where they are then.</summary>
+    private IReadOnlyList<string>? _discs;
     private readonly CancellationTokenSource _gone = new();
     /// <summary>What it waits for, or null when that is over. The room says it.</summary>
     public event Action<string?>? Waiting;

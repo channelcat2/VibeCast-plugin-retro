@@ -174,4 +174,32 @@ public sealed class SharedTests : IDisposable
         shared.Remove(game);
         Assert.Equal(0, shared.Used());
     }
+
+    [Fact]
+    public async Task ADiscInAnArchiveIsKnownFromAfarAndUnpackedWhenItIsHere()
+    {
+        var (server, settings, library) = (new Pretend(), new RetroSettings(), new Library(_folder, _ => { }));
+        var packed = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "archives", "tracks.7z"));
+        // The server took one of its tracks for a cartridge, as it does with small ones in a .zip.
+        server.Put("PlayStation/Ball.zip", packed, 1000, [new("Ball/Ball (Track 02).bin", 1000, 5)]);
+        server.Put("photos.zip", [1, 2, 3], 1000);
+        using var shared = new Shared(server, settings, library, _folder, _ => { });
+        var cache = new Unpacked(_folder, () => null, _ => { });
+        shared.Leaving = cache.Forget;
+        await shared.Sync();
+        await library.Look(null);
+        var game = Assert.Single(library.Games);
+        Assert.Equal(Library.Sum("SLUS-00001").ToString("x8"), game.Id);
+        Assert.True(shared.Owns(game));
+        Assert.False(shared.Here(game));
+        Assert.Equal(packed.Length, shared.Size(game));
+        await shared.Fetch(game, null, default);
+        Assert.True(shared.Here(game));
+        var disc = Assert.Single(await cache.Open(game, null, default));
+        Assert.True(File.Exists(disc));
+        shared.Remove(game);
+        Assert.False(File.Exists(disc));
+        Assert.False(shared.Here(game));
+        Assert.Equal(0, cache.Used());
+    }
 }

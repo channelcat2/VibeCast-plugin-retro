@@ -58,6 +58,8 @@ internal sealed class RetroSettings
     public bool Shared { get; set; } = true;
     /// <summary>How many GB of them may stay on this PC. Null for all.</summary>
     public int? SharedRoom { get; set; } = 50;
+    /// <summary>How many GB discs may take that were unpacked from archives. Null for any number.</summary>
+    public int? DiscRoom { get; set; } = 20;
     /// <summary>Those that were downloaded to stay, by <see cref="Game.Id"/>.</summary>
     public HashSet<string> Kept { get; set; } = [];
     /// <summary>What <see cref="GameRecord.Together"/> is for games without a choice.</summary>

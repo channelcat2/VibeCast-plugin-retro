@@ -9,7 +9,7 @@ internal static partial class DiscFile
 {
     /// <summary>Files that are not on this PC, or null for one that is nowhere.</summary>
     public static Func<string, Stream?>? Elsewhere { get; set; }
-    private static Stream Open(string path) => File.Exists(path) ? File.OpenRead(path) : Elsewhere?.Invoke(path) ?? File.OpenRead(path);
+    internal static Stream Open(string path) => File.Exists(path) ? File.OpenRead(path) : Elsewhere?.Invoke(path) ?? File.OpenRead(path);
     private static bool Exists(string path) { if (File.Exists(path)) return true; using var there = Elsewhere?.Invoke(path); return there is not null; }
     private static string Text(string path) { using var r = new StreamReader(Open(path)); return r.ReadToEnd(); }
 
@@ -20,8 +20,7 @@ internal static partial class DiscFile
         {
             case ".m3u": return Listed(path).FirstOrDefault(Exists) is { } first && !first.EndsWith(".m3u", StringComparison.OrdinalIgnoreCase) ? Look(first) : null;
             case ".cue": return Tracks(path).FirstOrDefault() is { } bin && Exists(bin) ? Look(bin) : null;
-            case ".pbp": return ("psx", Packed(path));
-            case ".chd": return Packing(path) switch { "MComprHD" => (Large(path) ? "ps2" : ByName(path, "psx", "ps2"), null), _ => null }; // What is in it is packed. The name has to do.
+            case ".pbp" or ".chd": using (var f = Open(path)) return Look(f, Path.GetExtension(path).ToLowerInvariant(), Path.GetFileNameWithoutExtension(path));
             case ".zso": return Packing(path).StartsWith("ZISO", StringComparison.Ordinal) ? ("ps2", null) : null;
             case ".rvz" or ".gcz" or ".ciso" or ".gcm": return Cube(path);
             // Programs that people made for these consoles, without a disc.
@@ -33,12 +32,24 @@ internal static partial class DiscFile
         if (Cube(path) is { } cube) return cube;
         if (Box(path) is { } box) return box;
         if (Third(path) is { } third) return third;
-        using var disc = new Image(path);
+        using var file = Open(path);
+        return Look(file, "", "");
+    }
+
+    /// <summary>The same for a disc of the PlayStation or PlayStation 2, wherever it is read from.</summary>
+    /// <param name="ending">Of its file, which tells how it is packed.</param>
+    /// <param name="name">What it is called, for a kind of file in which nothing can be told.</param>
+    public static (string System, string? Serial)? Look(Stream file, string ending, string name)
+    {
+        if (ending == ".pbp") return ("psx", Packed(file));
+        // What is in it is packed. The name has to do.
+        if (ending == ".chd") return Head(file, 8).AsSpan().SequenceEqual("MComprHD"u8) ? (Large(file) ? "ps2" : ByName(name, "psx", "ps2"), null) : null;
+        var disc = new Image(file);
         if (disc.Find("SYSTEM.CNF") is { } start && Encoding.ASCII.GetString(start) is var text)
         {
             if (Boots().Match(text) is not { Success: true } m) return null;
-            var name = Name().Match(m.Groups[2].Value.ToUpperInvariant());
-            return (m.Groups[1].Value == "2" ? "ps2" : "psx", name.Success ? $"{name.Groups[1].Value}-{name.Groups[2].Value}{name.Groups[3].Value}" : null);
+            var number = Name().Match(m.Groups[2].Value.ToUpperInvariant());
+            return (m.Groups[1].Value == "2" ? "ps2" : "psx", number.Success ? $"{number.Groups[1].Value}-{number.Groups[2].Value}{number.Groups[3].Value}" : null);
         }
         return disc.Find("PSX.EXE") is not null ? ("psx", null) : null;
     }
@@ -47,15 +58,16 @@ internal static partial class DiscFile
     [GeneratedRegex(@"([A-Z]{4})[_-](\d{3})\.?(\d{2})")] private static partial Regex Name();
     [GeneratedRegex(@"^\s*FILE\s+(?:""([^""]+)""|(\S+))", RegexOptions.IgnoreCase | RegexOptions.Multiline)] private static partial Regex Lines();
 
-    private static byte[] Head(string path, int count, long at = 0) { using var f = Open(path); var b = new byte[count]; if (at < f.Length) { f.Position = at; f.ReadAtLeast(b, count, false); } return b; }
+    private static byte[] Head(string path, int count, long at = 0) { using var f = Open(path); return Head(f, count, at); }
+    private static byte[] Head(Stream f, int count, long at = 0) { var b = new byte[count]; if (at < f.Length) { f.Position = at; f.ReadAtLeast(b, count, false); } return b; }
     private static string Packing(string path) => Encoding.ASCII.GetString(Head(path, 8));
     private static bool Begins(string path, ReadOnlySpan<byte> with) => Head(path, with.Length).AsSpan().SequenceEqual(with);
     /// <summary>Whether a .chd holds more than a CD can.</summary>
-    private static bool Large(string path) => System.Buffers.Binary.BinaryPrimitives.ReadUInt64BigEndian(Head(path, 40).AsSpan(32)) > 1UL << 30;
+    private static bool Large(Stream file) => System.Buffers.Binary.BinaryPrimitives.ReadUInt64BigEndian(Head(file, 40).AsSpan(32)) > 1UL << 30;
 
     /// <summary>The first of these consoles that has a game of this name, or else the first.</summary>
-    private static string ByName(string path, params string[] systems)
-        => systems.FirstOrDefault(s => GameSystem.Of(s) is { } of && Facts.Of(of).Named(Path.GetFileNameWithoutExtension(path)) is not null) ?? systems[0];
+    internal static string ByName(string name, params string[] systems)
+        => systems.FirstOrDefault(s => GameSystem.Of(s) is { } of && Facts.Of(of).Named(name) is not null) ?? systems[0];
 
     /// <summary>A disc of the GameCube, which begins with four letters for the game, two for the maker and a mark. Null when it is another one.</summary>
     private static (string, string?)? Cube(string path)
@@ -149,7 +161,9 @@ internal static partial class DiscFile
     [GeneratedRegex(@"\b([BNMX][CLP][A-Z]{2})-?(\d{5})(?!\d)")] private static partial Regex Numbers();
 
     /// <summary>The files a .cue is made of, in their order.</summary>
-    public static IEnumerable<string> Tracks(string cue) => Lines().Matches(Text(cue)).Select(m => Beside(cue, m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value));
+    public static IEnumerable<string> Tracks(string cue) => Named(Text(cue)).Select(n => Beside(cue, n));
+    /// <summary>The same, as they are written there.</summary>
+    public static IEnumerable<string> Named(string text) => Lines().Matches(text).Select(m => m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value);
 
     /// <summary>The discs in a .m3u.</summary>
     public static IEnumerable<string> Listed(string list) => Text(list).Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0 && l[0] != '#').Select(l => Beside(list, l));
@@ -157,9 +171,8 @@ internal static partial class DiscFile
     // Names in such files come from anywhere, and some hold what no path can.
     private static string Beside(string file, string name) { try { return Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, name)); } catch (ArgumentException) { return ""; } }
 
-    private static string? Packed(string pbp)
+    private static string? Packed(Stream f)
     {
-        using var f = Open(pbp);
         var head = new byte[16];
         if (f.ReadAtLeast(head, 16, false) < 16 || !head.AsSpan().StartsWith("\0PBP"u8)) return null;
         var (from, to) = (BitConverter.ToUInt32(head, 8), BitConverter.ToUInt32(head, 12));
@@ -171,14 +184,15 @@ internal static partial class DiscFile
     }
 
     /// <summary>A CD or DVD as a file, either only what is on it or with everything around each piece of it.</summary>
-    private sealed class Image : IDisposable
+    private sealed class Image
     {
         private readonly Stream _file;
         private readonly int _size = 2048, _skip, _piece, _shift;
 
-        public Image(string path)
+        public Image(Stream file)
         {
-            _file = Open(path);
+            _file = file;
+            _file.Position = 0;
             var head = new byte[24];
             var all = _file.ReadAtLeast(head, 24, false) == 24;
             // Packed in pieces of a sector, mostly: .cso.
@@ -231,8 +245,6 @@ internal static partial class DiscFile
             }
             return null;
         }
-
-        public void Dispose() => _file.Dispose();
     }
 
     /// <summary>"Final Fantasy VII (USA) (Disc 2)" is number 2 of "Final Fantasy VII (USA)".</summary>

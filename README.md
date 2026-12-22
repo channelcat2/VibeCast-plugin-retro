@@ -16,11 +16,13 @@ Add it under **Settings > Plugins**, which also adds the [video filters](https:/
 | Nintendo 64 | `.z64` `.n64` `.v64` | Mupen64Plus with GLideN64 |
 | Genesis (Mega Drive) | `.md` `.gen` `.smd` `.bin` | BlastEm |
 | Master System, Game Gear | `.sms` `.gg` | Gearsystem |
-| PlayStation | `.cue` with its `.bin`, `.chd`, `.pbp`, `.m3u`, not inside `.zip` | PCSX ReARMed |
+| PlayStation | `.cue` with its `.bin`, `.chd`, `.pbp`, `.m3u`, also inside `.zip` and `.7z` | PCSX ReARMed |
 | PlayStation 2 | `.iso` `.chd` `.cso` `.zso` `.cue` `.m3u`, not inside `.zip` | LRPS2, made from PCSX2 |
 | GameCube | `.iso` `.gcm` `.rvz` `.gcz` `.ciso` `.dol` `.m3u`, not inside `.zip` | Dolphin |
 | Xbox | `.iso` `.xiso`, not inside `.zip` | xemu |
 | PlayStation 3 | `.iso`, or a folder with `PS3_DISC.SFB` or `PARAM.SFO` in it, not inside `.zip` | RPCS3 |
+
+Games of the PlayStation can stay in their `.zip` and `.7z` files. Which of the two it is, its first bytes tell, not its name. They are listed without being unpacked. The first start of a game unpacks it, with a screen that says how far it is, and from then on it starts at once. Unpacked discs may take 20 GB, or what you choose under **Room for unpacked discs**: those not played for the longest time go first. Several discs can be in one archive or in one each. Saves go by the game, so they are the same for a packed and an unpacked copy.
 
 The PlayStation 2 needs a file from the console itself: the program it starts with, often called its BIOS, 4 MB large. It belongs to Sony, so it does not come with this. Put the one from your console into the folder with the games, under any name. Without it, a game says that this file is missing. The PlayStation can use the program it starts with, which a few games want: put the file, 512 KB large, into the folder with the games, under any name.
 
@@ -91,6 +93,7 @@ dotnet build src -c Release
 - `core/build-heavy.ps1` builds the emulators of the PlayStation 2 and the GameCube, and `retro_player.exe`, with Visual Studio. Those two, the Xbox and the PlayStation 3 run in that program of their own (`core/player`, and `src/Apart.cs` on this side), since they want a whole process for themselves. Pictures, sound and buttons go through shared memory. `RETRO_PLAYER_LOG=1` writes down all that they say.
 - `core/build-xemu.sh` builds the emulator of the Xbox, inside the image that xemu is built in for Windows.
 - `core/build-rpcs3.sh` builds the emulator of the PlayStation 3, with MSYS2.
+- `src/Packed.cs` looks into archives, `src/Unpacked.cs` keeps what was unpacked. SharpCompress stays at 0.50: its version 1.0.0 starts from the beginning for every file of a `.7z`, which takes minutes for a disc with many tracks. `tools/archives.py` makes the archives for the tests.
 - `tools/facts.py` makes the files in `src/data`, what is known about each game: `python tools/facts.py <libretro-database> <a folder to keep pages in> gba`.
 - `tools/RoomShots` takes pictures of the room without a window: `RoomShots.exe <folder> 1920x1080 snes:1.8 gb:3.82:1` is the SNES 1.8 seconds after OK, and the Game Boy at the end of the zoom, which it also compares with the picture of the game.
 - `src/Room/Era.cs` has the rooms: their walls, their light and which consoles belong to them. It also works out how light goes from wall to wall, once for each room. `Dressing.cs` has the things in them.
@@ -118,6 +121,6 @@ GNU General Public License, version 3 or any later version. See [LICENSE](LICENS
   - [mGBA](https://github.com/libretro/mgba) by Jeffrey Pfau, [MPL-2.0](https://mozilla.org/MPL/2.0/).
 - `core/player/player.cpp`, the program that runs LRPS2, Dolphin, xemu and RPCS3, may also be used under version 2 of the GNU General Public License, which xemu and RPCS3 want.
 - The files in `src/data` are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Names, makers, years, genres and players are from [libretro-database](https://github.com/libretro/libretro-database). The descriptions are the shortened beginnings of articles on [Wikipedia](https://en.wikipedia.org), by its authors. Each game's page names its article.
-- SDL (Zlib), SDL3-CS and Vortice.Windows (MIT).
+- SDL (Zlib), SDL3-CS and Vortice.Windows (MIT), and [SharpCompress](https://github.com/adamhathcock/sharpcompress) by Adam Hathcock (MIT), which reads the archives.
 
 The names of the consoles are trademarks of Nintendo, Sega, Sony and Microsoft, who have nothing to do with this.
