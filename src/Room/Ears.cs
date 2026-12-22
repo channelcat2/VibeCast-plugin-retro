@@ -74,12 +74,15 @@ internal sealed class Ears(World world, Action<Heard> play)
     private static string On(Voice v) => Sized("on." + v.Power, v);
     private static string Off(Voice v) => Sized("off." + v.Power, v);
 
+    /// <summary>These are always needed, for the next console along the shelf may have another kind of box.</summary>
+    private static readonly string[] Shelves = [.. new[] { "carton", "case", "jewel" }.SelectMany(b => new[] { "out." + b, "home." + b, "brush." + b }), "glide"];
+
     /// <summary>All that is needed for a console, so that it can be made before.</summary>
     public static IEnumerable<string> Needed(Kit k, World w)
     {
         var v = Voice.Of(k);
         // First what comes first.
-        return ((string[])["out." + v.Box, "home." + v.Box, "brush." + v.Box, "glide", .. There(k, w).OrderBy(m => m.At).Select(m => m.Name), .. k.Own is null ? new[] { "tube", "dark" } : [],
+        return ((string[])[.. Shelves, .. There(k, w).OrderBy(m => m.At).Select(m => m.Name), .. k.Own is null ? new[] { "tube", "dark" } : [],
             Off(v), Sized("on." + v.Reset, v), Sized("off." + v.Reset, v), .. v.Runs switch { "pc" => new[] { "pcoff" }, "" => [], _ => ["spun"] }, .. Back(k, w).Select(m => m.Name), Sized("stand", v), "blow"]).Distinct().Where(n => n != "blow" || k.Blown);
     }
 

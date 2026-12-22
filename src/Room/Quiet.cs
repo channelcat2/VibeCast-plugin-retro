@@ -84,7 +84,7 @@ internal static class Quiet
         }
 
         // The air of any room.
-        Wind(35, 210, 1.2f, t => 0.8f + 0.2f * Wave(t, 1, 0.3f), 0.6f);
+        Wind(70, 260, 0.45f, t => 0.8f + 0.2f * Wave(t, 1, 0.3f), 0.6f);
         switch (era)
         {
             case "80s": // A warm afternoon: leaves in the wind, and birds.
@@ -110,7 +110,7 @@ internal static class Quiet
         }
         double sum = 0;
         for (var i = 0; i < n; i++) sum += l[i] * l[i] + r[i] * r[i];
-        // Without what is lowest it would be measured far too loud, so the quiet hum counts for little.
+        // All rooms are as quiet as each other.
         var by = MathF.Pow(10, Loud / 20) / (float)Math.Sqrt(sum / (2 * n));
         var both2 = new short[n * 2];
         // Such quiet sound has few steps, so what is lost by rounding is hidden in a little noise.

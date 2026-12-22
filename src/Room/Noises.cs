@@ -101,7 +101,7 @@ internal static class Noises
                 var length = World.BlowTo - World.BlowFrom;
                 float Breath(float t) => Math.Max(0, World.Breath(World.BlowFrom + t));
                 return New(length + 0.10f).Air(t => 420 + 240 * Breath(t), 0.7f, t => 0.9f * Breath(t)).Air(t => 1250 + 500 * Breath(t) + 90 * MathF.Sin(t * 37), 2.2f, t => 0.55f * MathF.Pow(Breath(t), 1.6f) * (0.86f + 0.14f * MathF.Sin(t * 53 + 2 * MathF.Sin(t * 19))))
-                    .Air(5200, 0.8f, t => 0.30f * MathF.Pow(Breath(t), 2.2f)).Dull(8500).At(-19.5f, 0);
+                    .Air(5200, 0.8f, t => 0.30f * MathF.Pow(Breath(t), 2.2f)).Dull(8500).At(-21.5f, 0);
             }
 
             // ---- Into the console, and out ----
