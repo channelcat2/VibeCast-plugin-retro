@@ -76,7 +76,7 @@ internal static class ShareMenu
         var why = sharing.HowOf(p.Who) is { Net: false, Why: { } reason } ? $" It is streamed to them. Their VibeCast says: {reason}." : "";
         // From looking on through every player, and around.
         void Move(int way) => sharing.Seat(p, (p.Player + 1 + way + most + 1) % (most + 1) - 1);
-        return new(Name(server, p.Person), () => Move(1), Then.Stay) { Icon = MenuIcons.Pad, Value = Value, Adjust = Move, Help = $"{p.Title}. Left and Right choose which player they are.{(sharing.DelayOf(p.Who) > 0 && sharing.HowOf(p.Who) is not { Net: true } ? " The time is how long their buttons take to be seen." : "")}{why}" };
+        return new(Name(server, p.Person), () => Move(1), Then.Stay) { Icon = MenuIcons.Pad, Value = Value, Adjust = Move, Help = why.Length > 0 ? $"Left and Right choose which player they are.{why}" : $"{p.Title}. Left and Right choose which player they are.{(sharing.DelayOf(p.Who) > 0 && sharing.HowOf(p.Who) is not { Net: true } ? " The time is how long their buttons take to be seen." : "")}" };
     }
 
     public static async void Ask(Retro r, PartyAsk ask)
