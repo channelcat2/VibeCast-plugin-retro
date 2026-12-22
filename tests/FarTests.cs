@@ -517,6 +517,44 @@ public sealed class FarTests(ITestOutputHelper output)
         thread.Join();
     }
 
+    /// <summary>The controls page has every button of a console, inside of the picture and none over another.</summary>
+    [Fact]
+    public void Every_console_has_its_own_controller_on_the_controls_page()
+    {
+        foreach (var c in GameSystem.All)
+        {
+            var plan = PadPlan.Of(c);
+            Assert.Equal(c.Buttons.Keys.Order(), plan.Parts.Select(p => p.Button).Concat(plan.Sticks.Where(s => s.Button is not null).Select(s => s.Button!.Value)).Order());
+            Assert.Equal(c.Sticks, plan.Sticks.Count > 0);
+            Assert.All(plan.Parts, p => Assert.True(plan.Frame.Contains(p.Shape.Bounds) && plan.Frame.Contains(p.At), $"{c.Name} {p.Button}"));
+            var front = plan.Parts.Where(p => !p.Behind).ToList();
+            foreach (var (a, b) in front.SelectMany((a, i) => front.Skip(i + 1).Select(b => (a, b))))
+                Assert.True(System.Windows.Media.Geometry.Combine(a.Shape, b.Shape, System.Windows.Media.GeometryCombineMode.Intersect, null).GetArea() < 1, $"{c.Name}: {a.Button} over {b.Button}");
+        }
+        if (Environment.GetEnvironmentVariable("VIBECAST_SHOTS") is not { } to) return;
+        var thread = new Thread(() =>
+        {
+            var sheet = new System.Windows.Controls.WrapPanel { Width = 1600, Background = System.Windows.Media.Brushes.Black };
+            foreach (var (c, i) in new GameSystem?[] { null }.Concat(GameSystem.All).Select((c, i) => (c, i)))
+            {
+                var drawing = new PadDrawing(c);
+                if (i % 2 == 1) drawing.Light(1 << (int)(c ?? GameSystem.Snes).Buttons.Keys.ElementAt(4) | 1 << (int)Button.Up, sticks: (1, 0, 0, -1));
+                sheet.Children.Add(new System.Windows.Controls.Viewbox { Width = 380, Height = 260, Margin = new(10), Child = drawing });
+            }
+            sheet.Measure(new(1600, 1200));
+            sheet.Arrange(new(0, 0, 1600, 1200));
+            sheet.UpdateLayout();
+            var picture = new System.Windows.Media.Imaging.RenderTargetBitmap(1600, 1200, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            picture.Render(sheet);
+            using var f = File.Create(Path.Combine(to, "plans.png"));
+            var png = new System.Windows.Media.Imaging.PngBitmapEncoder { Frames = { System.Windows.Media.Imaging.BitmapFrame.Create(picture) } };
+            png.Save(f);
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+    }
+
     /// <summary>A guest sees the same games as the host: with their facts and boxes, but nothing about where they lie.</summary>
     [Fact]
     public void The_games_of_the_host_arrive_as_they_are()
