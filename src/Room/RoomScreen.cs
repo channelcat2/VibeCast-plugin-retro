@@ -233,18 +233,28 @@ internal sealed class RoomScreen : Screen
         var v = new DrawingVisual();
         using var d = v.RenderOpen();
         d.PushTransform(new ScaleTransform(unit, unit));
-        var t = Ink.Text(text, 26, Bright);
-        (t.MaxTextWidth, t.TextAlignment, t.LineHeight) = (800, TextAlignment.Center, 38);
-        d.DrawRoundedRectangle(Pieces.Solid(Color.FromRgb(0x12, 0x13, 0x18), 0.92), null, new Rect(0, 0, 880, t.Height + 60), 26, 26);
-        d.DrawText(t, new Point(40, 30));
+        d.DrawRoundedRectangle(Pieces.Solid(Color.FromRgb(0x12, 0x13, 0x18), 0.92), null, new Rect(new(), NoteSize(text)), 26, 26);
+        d.DrawText(NoteText(text), new Point(40, 30));
         return v;
     }
+    private static FormattedText NoteText(string text)
+    {
+        var t = Ink.Text(text, 26, Bright);
+        (t.MaxTextWidth, t.TextAlignment, t.LineHeight) = (800, TextAlignment.Center, 38);
+        return t;
+    }
+    /// <summary>As high as its words need: what a console is missing takes many lines.</summary>
+    internal static Size NoteSize(string text) => new(880, Math.Ceiling(NoteText(text).Height) + 60);
+    /// <summary>Long enough to read it from the couch.</summary>
+    internal static int NoteTime(string text) => Math.Clamp(text.Count(c => c == ' ') * 330, 7000, 25000);
+    private int _notes;
 
     private async void SayNote(string text)
     {
-        _scene?.Say("note", text, new Size(880, 220), unit => Note(unit, text));
-        await Task.Delay(7000);
-        if (!_closed) _scene?.Say("note", null);
+        var mine = ++_notes;
+        _scene?.Say("note", text, NoteSize(text), unit => Note(unit, text));
+        await Task.Delay(NoteTime(text));
+        if (!_closed && mine == _notes) _scene?.Say("note", null);
     }
 
     /// <summary>The television shows only snow for as long as a console takes. When that is more than a moment, it is said why.</summary>
@@ -256,7 +266,7 @@ internal sealed class RoomScreen : Screen
         while (!_closed && _play == play && !_coming && play.Doing is { } what)
         {
             said = true;
-            _scene?.Say("note", what, new Size(880, 220), unit => Note(unit, what));
+            _scene?.Say("note", what, NoteSize(what), unit => Note(unit, what));
             await Task.Delay(300);
         }
         if (said && !_closed && play.Began) _scene?.Say("note", null);
@@ -343,11 +353,12 @@ internal sealed class RoomScreen : Screen
         var dusty = at.Kit.Blown && Dusty(_retro.Settings.Games.GetValueOrDefault(at.Game.Id)?.Played, DateTime.UtcNow);
         if (scene.Go(PlayScreen.ShowingOf(_retro, at.Game), dusty) is not { } lent) return;
         Sounds.Play(Cue.Select);
+        _notes++;
         scene.Say("note", null);
         (_coming, _arrived) = (false, false);
         var play = _play = new PlayScreen(_retro, at.Game, slot, (_window, lent, Leave, Restart));
         play.Failed += why => { if (_play != play) return; SayNote(why); Leave(); };
-        play.Waiting += what => { if (_play == play) _scene?.Say("note", what, new Size(880, 220), unit => Note(unit, what!)); };
+        play.Waiting += what => { if (_play == play) _scene?.Say("note", what, NoteSize(what ?? ""), unit => Note(unit, what!)); };
         Children.Add(play);
     }
 

@@ -257,6 +257,16 @@ public sealed class RoomTests
     }
 
     [Fact]
+    public void ALongNoteHasRoomForAllItsWords()
+    {
+        var text = string.Join(' ', Enumerable.Repeat("missing", 90));
+        Assert.True(RoomScreen.NoteSize(text).Height > 300);
+        Assert.InRange(RoomScreen.NoteSize("Short").Height, 90, 110);
+        Assert.InRange(RoomScreen.NoteSize("").Height, 60, 110); // Nothing to say takes a note away.
+        Assert.Equal((7000, 25000), (RoomScreen.NoteTime("Short"), RoomScreen.NoteTime(text)));
+    }
+
+    [Fact]
     public void NoCableRunsThroughAnything()
     {
         // Seen from above: how far a point is from what a shape covers.
