@@ -49,6 +49,8 @@ internal sealed class RetroSettings
     public string? Folder { get; set; }
     public bool Covers { get; set; } = true;
     public bool PadsMove { get; set; } = true;
+    /// <summary>One of <see cref="MenuButton.Ways"/>: what opens the menu in a game, besides the button in the middle and Start with Select.</summary>
+    public string MenuWith { get; set; } = MenuButton.Back;
     /// <summary>Switches the screen to HDR for a game, so that the filter has light to spare.</summary>
     public bool Hdr { get; set; }
     /// <summary>How bright white is then, in nits.</summary>

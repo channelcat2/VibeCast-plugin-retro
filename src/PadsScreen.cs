@@ -147,8 +147,9 @@ internal sealed class PadsScreen : Screen
         {
             Icon = MenuIcons.Pad, Value = () => $"Player {p.Player + 1}" + (p.Battery is { } c ? $" · {c} %" : ""),
         }).DefaultIfEmpty(new MenuItem("Connect a controller", () => { }, Then.Stay) { Icon = MenuIcons.Plus, Value = () => "" })
-            .Append(new("Buttons for", () => { }, Then.Stay) { Icon = MenuIcons.Settings, Value = () => _console?.Name ?? "Every console", Adjust = Other }), Math.Min(at, Math.Max(1, all.Count)));
-        _list.Height = Math.Min(560, (Math.Max(1, all.Count) + 1) * 94);
+            .Append(new("Buttons for", () => { }, Then.Stay) { Icon = MenuIcons.Settings, Value = () => _console?.Name ?? "Every console", Adjust = Other })
+            .Append(new("Menu in a game", () => { }, Then.Stay) { Icon = MenuIcons.Play, Value = () => MenuButton.Ways.FirstOrDefault(w => w.Id == _retro.Settings.MenuWith).Name ?? "", Adjust = Way }), Math.Min(at, Math.Max(1, all.Count) + 1));
+        _list.Height = Math.Min(660, (Math.Max(1, all.Count) + 2) * 94);
         About();
     }
 
@@ -160,10 +161,31 @@ internal sealed class PadsScreen : Screen
         Turn(all[(all.IndexOf(_console) + way + all.Count) % all.Count]);
     }
 
+    private void Way(int way)
+    {
+        var at = Array.FindIndex(MenuButton.Ways, w => w.Id == _retro.Settings.MenuWith);
+        _retro.Settings.MenuWith = MenuButton.Ways[(at + way + MenuButton.Ways.Length) % MenuButton.Ways.Length].Id;
+        _retro.Settings.Save();
+        About();
+    }
+
     private void About()
     {
         if (_binding is not null) return;
         _legend.Children.Clear();
+        if (_list.Index == Math.Max(1, _retro.Pads.All.Count) + 1)
+        {
+            _title.Text = "Menu in a game";
+            _hint.Text = _retro.Settings.MenuWith switch
+            {
+                MenuButton.Back => "Hold the small button left of the middle for a moment: View, Create, Share or −. A short press is Select, as always.",
+                MenuButton.Trigger => "Press the left trigger. For consoles that have one themselves, hold Back.",
+                MenuButton.Stick => "Press the right stick in. For consoles that have one themselves, hold Back.",
+                _ => "Hold Start and Select together.",
+            };
+            _keys.Text = "Start and Select together and the Home button always work too, unless Windows opens something of its own with Home. On a keyboard it is Esc.";
+            return;
+        }
         if (_list.Index >= Math.Max(1, _retro.Pads.All.Count))
         {
             _title.Text = _console?.Name ?? "Every console";

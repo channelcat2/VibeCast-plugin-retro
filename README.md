@@ -30,11 +30,11 @@ The boxes and pictures come from [libretro-thumbnails](https://github.com/libret
 | B, A, Y, X | The button in the same place. On a Genesis A, B and C are the left, lower and right one | Z, X, A, S |
 | L, R | Shoulders | Q, W |
 | Start, Select | Start, Back | Enter, Space |
-| Menu | Hold Start and Select, or the Guide button | Esc |
+| Menu | Hold Back (View, Create, Share or −), or Start and Select together, or the Home button | Esc |
 | Fast forward | Right trigger | |
 
 - **Saves**: Save and Load in the menu keep up to 8 moments of a game. It also saves by itself, so that it goes on where you left it. What the game itself saves is kept as well, as a `.srm` file that other emulators read.
-- **Controllers**: up to five. The page at the top shows how many there are and lets you bind each button, for all consoles or for one, and choose who is which player. The adapter for five players is plugged in when a third controller is there and the game knows it.
+- **Controllers**: up to five. The page at the top shows how many there are and lets you bind each button, for all consoles or for one, choose who is which player, and change which button opens the menu in a game. The adapter for five players is plugged in when a third controller is there and the game knows it.
 - **Filters**: games for the television start on a Trinitron picture tube, those for a handheld on its small screen, and each can have another filter. Plain shows its pixels as they are. “Try them while you play” goes through the filters and their presets while the game goes on.
 - **Sound filters**: a television, an arcade cabinet, a tape and more. Off at first. “Match the picture” chooses the one that belongs to the picture filter.
 - **Settings of a game**: shape, volume and less delay, and what its console has besides: edges, finer tilted ground, a faster console, less flicker, the colours of a handheld, and what is plugged in. Games made for the mouse or the Super Scope get those by themselves.

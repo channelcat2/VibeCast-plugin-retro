@@ -75,6 +75,8 @@ internal sealed class PlayScreen : Screen
             runner.Failed += why => _retro.Host.Later(() => Fail(why));
             runner.MenuAsked += () => _retro.Host.Later(OpenMenu);
             runner.Minute += (s, picture) => Task.Run(() => Keep("auto", s, picture));
+            runner.MenuWith = _retro.Settings.MenuWith;
+            runner.Started += () => _retro.Host.Later(() => { if (!_closed && _runner == runner) runner.Say(Drawn(MenuButton.Say(_retro.Settings.MenuWith, _game.Console, _retro.Pads.All.FirstOrDefault()))); });
             if (state is not null) _ = runner.Restore(state).ContinueWith(t => { if (!t.Result) _retro.Host.Log("a saved place could not be read"); }, TaskContinuationOptions.OnlyOnRanToCompletion);
             _view.TakeMouse(UsesMouse(session.Port1, session.Port2));
             _since = DateTime.UtcNow;
@@ -114,6 +116,21 @@ internal sealed class PlayScreen : Screen
     {
         try { _saves.Write(slot, state, picture); return true; }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { _retro.Host.Log($"a save could not be written: {e.Message}"); return false; }
+    }
+
+    /// <summary>A line of text as the game's thread can draw it, in the pixels of this screen.</summary>
+    private Words Drawn(string text)
+    {
+        var scale = PresentationSource.FromVisual(this) is { CompositionTarget: { } t } ? TransformToAncestor((Visual)PresentationSource.FromVisual(this)!.RootVisual).TransformBounds(new Rect(0, 0, 100, 100)).Height / 100 * t.TransformToDevice.M22 : 1;
+        var line = Pieces.OneLine(text, 27, bold: true);
+        var box = new Border { Padding = new Thickness(30, 15, 30, 17), CornerRadius = new CornerRadius(33), Background = Pieces.Solid(Color.FromArgb(0xD8, 0x12, 0x13, 0x18)), Child = line };
+        box.Measure(new Size(1600, 200));
+        box.Arrange(new Rect(box.DesiredSize));
+        var picture = new RenderTargetBitmap((int)Math.Ceiling(box.ActualWidth * scale), (int)Math.Ceiling(box.ActualHeight * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        picture.Render(box);
+        var pixels = new byte[picture.PixelWidth * picture.PixelHeight * 4];
+        picture.CopyPixels(pixels, picture.PixelWidth * 4, 0);
+        return new(pixels, picture.PixelWidth, picture.PixelHeight);
     }
 
     // ---- The menu ----
@@ -229,6 +246,7 @@ internal sealed class PlayScreen : Screen
     {
         if (_runner is null) return;
         _retro.Host.Later(Settle);
+        _runner.MenuWith = _retro.Settings.MenuWith; // The page of the controllers may have changed it.
         if (_return) { _return = false; Pause(false); }
         else _retro.Host.Later(OpenMenu);
     }

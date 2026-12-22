@@ -26,6 +26,9 @@ internal sealed unsafe class Stage : IDisposable
     private long _number;
 
     public (int W, int H) Size => _size;
+    /// <summary>Words over the picture, and how strong they are, from 0 to 1.</summary>
+    public (Words? Words, float Strength) Say { get; set; }
+    private Hint? _hint;
     public bool HasPicture => _picture is not null;
     public bool Hdr => _hdr;
 
@@ -130,6 +133,8 @@ internal sealed unsafe class Stage : IDisposable
             WhiteNits = how.White, PeakNits = _peak, Lines = lines, Columns = columns, Time = time, Number = _number++,
         };
         _filter!.Value.Pass.Draw(frame, how.Values);
+        if (Say.Words != _hint?.Of) { _hint?.Dispose(); _hint = Say.Words is null ? null : new Hint(_device, Say.Words); }
+        _hint?.Draw(_context, _target, _size.W, _size.H, Say.Strength, _hdr, how.White);
         return !_chain.Present((uint)refreshes, PresentFlags.None).Failure;
     }
 
@@ -144,6 +149,7 @@ internal sealed unsafe class Stage : IDisposable
 
     public void Dispose()
     {
+        _hint?.Dispose();
         _filter?.Pass.Dispose();
         _target?.Dispose();
         _view?.Dispose();

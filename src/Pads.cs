@@ -26,6 +26,9 @@ internal abstract class Pad
     public abstract string Kind { get; }
     /// <summary>SDL knows where its buttons are. Otherwise it has to be bound first.</summary>
     public virtual bool Known => true;
+    /// <summary>What is printed beside the two small buttons, for telling somebody to press them.</summary>
+    public virtual string BackName => "Back";
+    public virtual string StartName => "Start";
     /// <summary>In hundredths, or null for a cable or when it does not say.</summary>
     public virtual int? Battery => null;
     /// <summary>0 for player 1.</summary>
@@ -261,6 +264,18 @@ internal sealed unsafe class Pads : IDisposable
             for (var i = 0; i < _rest.Length; i++) { short at; if (SDL_GetJoystickAxisInitialState(stick, i, &at)) _rest[i] = at; }
         }
 
+        private SDL_GamepadType Type => _pad is null ? SDL_GamepadType.SDL_GAMEPAD_TYPE_UNKNOWN : SDL_GetGamepadType(_pad);
+        public override string BackName => Type switch
+        {
+            SDL_GamepadType.SDL_GAMEPAD_TYPE_XBOXONE => "View", SDL_GamepadType.SDL_GAMEPAD_TYPE_PS5 => "Create", SDL_GamepadType.SDL_GAMEPAD_TYPE_PS4 => "Share", SDL_GamepadType.SDL_GAMEPAD_TYPE_PS3 => "Select",
+            SDL_GamepadType.SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO or SDL_GamepadType.SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR => "the − button", _ => "Back",
+        };
+        public override string StartName => Type switch
+        {
+            SDL_GamepadType.SDL_GAMEPAD_TYPE_XBOXONE => "Menu", SDL_GamepadType.SDL_GAMEPAD_TYPE_PS5 or SDL_GamepadType.SDL_GAMEPAD_TYPE_PS4 => "Options",
+            SDL_GamepadType.SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO or SDL_GamepadType.SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR => "the + button", _ => "Start",
+        };
+
         public override int? Battery
         {
             get
@@ -302,6 +317,7 @@ internal sealed unsafe class Pads : IDisposable
         public HashSet<int> Down1 { get; } = [];
         public override string Name => new[] { "Xbox Wireless Controller", "DualSense Wireless Controller", "Nintendo Switch Pro Controller", "SNES Controller", "8BitDo Pro 2" }[number % 5];
         public override string Kind => $"pretended{number}";
+        public override string BackName => number == 0 ? "View" : "Create";
         public override int? Battery => number switch { 0 => 80, 1 => 15, _ => null };
         public override bool Holds(int input) => Down1.Contains(input);
         public override IEnumerable<int> Inputs => Enumerable.Range(0, 15);

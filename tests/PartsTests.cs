@@ -337,4 +337,39 @@ public sealed class PartsTests : IDisposable
         s.Undo();
         Assert.Equal(("a", "two", 3.0), (now.Filter, now.Preset, now.Values["x"]));
     }
+
+    // ---- The menu from a controller ----
+
+    private static List<string> Press(string way, string console, params (int From, int To, int Input)[] presses)
+    {
+        var pad = new Pads.Pretended(0) { For = console };
+        var (menu, said, before) = (new MenuButton(), new List<string>(), 0);
+        for (var t = 1000; t < 4000; t += 16)
+        {
+            foreach (var p in presses) if (t - 1000 >= p.From && t - 1000 < p.To) pad.Down1.Add(p.Input); else pad.Down1.Remove(p.Input);
+            var held = pad.Buttons;
+            if (menu.Look(pad, ref held, way, GameSystem.Of(console)!, t)) said.Add("menu");
+            foreach (var b in new[] { Button.Select, Button.Start, Button.B }) if ((held & ~before & 1 << (int)b) != 0) said.Add(b.ToString());
+            before = held;
+        }
+        return said;
+    }
+
+    [Fact]
+    public void ControllersOpenTheMenu()
+    {
+        Assert.Equal(["menu"], Press(MenuButton.Back, "snes", (100, 1500, Pad.Back)));                          // Held: only the menu, and once.
+        Assert.Equal(["Select"], Press(MenuButton.Back, "snes", (100, 300, Pad.Back)));                         // A short press is still Select.
+        Assert.Equal(["B", "Select"], Press(MenuButton.Back, "snes", (100, 2500, Pad.South), (200, 2000, Pad.Back))); // Together with others it is the game's.
+        Assert.Equal(["Select", "B"], Press(MenuButton.Back, "snes", (100, 2000, Pad.Back), (200, 300, Pad.South)));
+        Assert.Equal(["Select", "Start", "menu"], Press(MenuButton.None, "snes", (100, 1500, Pad.Back), (110, 1500, Pad.Start)));
+        Assert.Contains("menu", Press(MenuButton.Back, "snes", (100, 1500, Pad.Back), (110, 1500, Pad.Start)));
+        Assert.Equal(["menu"], Press(MenuButton.None, "gba", (100, 1500, Pad.Guide)));
+        Assert.Equal(["Select"], Press(MenuButton.None, "snes", (100, 2500, Pad.Back)));
+        Assert.Equal(["menu"], Press(MenuButton.Trigger, "nes", (100, 200, Pad.LeftTrigger)));
+        Assert.Equal(["menu"], Press(MenuButton.Stick, "gb", (100, 200, Pad.OtherIn)));
+        Assert.Contains("menu", Press(MenuButton.Back, "genesis", (100, 1500, Pad.Back)));
+        Assert.Equal("Hold View for the menu", MenuButton.Say(MenuButton.Back, GameSystem.Snes, new Pads.Pretended(0)));
+        Assert.Equal("Press Esc for the menu", MenuButton.Say(MenuButton.Back, GameSystem.Snes, null));
+    }
 }

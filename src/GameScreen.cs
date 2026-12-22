@@ -105,7 +105,7 @@ internal sealed class GameScreen : Screen
         var said = new List<string>();
         if (record?.Played is { } played) said.Add($"Last played {Pieces.Ago(played.ToLocalTime())}" + (Pieces.Played(record.Seconds) is { Length: > 0 } t ? $", {t} in all" : ""));
         said.Add($"Filter: {FilterMenu.Describe(_retro.Filters, GameMenu.FilterOf(_retro, _game)).Replace("Off", "plain")}" + (GameMenu.SoundNow(_retro, _game) is { } sound ? $"  ·  Sound: {sound.Name}" : ""));
-        said.Add("While you play, hold Select and Start for the menu, or press Esc.");
+        said.Add($"{MenuButton.Say(_retro.Settings.MenuWith, _game.Console, _retro.Pads.All.FirstOrDefault())} while you play.");
         _note.Text = string.Join("\n", said);
         _note.LineHeight = 31;
         _pads.Child = Pieces.PadsLine(_retro.Pads, 34);

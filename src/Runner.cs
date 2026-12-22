@@ -257,12 +257,24 @@ internal sealed unsafe class Runner : IDisposable
         core.Restore(_state, size);
     }
 
+    /// <summary>Shows words over the picture for some seconds.</summary>
+    public void Say(Words words) => _ = Do(_ => { _says = (words, 0); return true; });
+    private (Words Words, double From)? _says;
+
     private (int, int) Seen() { GetClientRect(_window, out var r); return (Math.Max(8, r.R), Math.Max(8, r.B)); }
 
     private void Draw(Core core, ref Stage stage, Showing how, double time, int refreshes)
     {
         if (_frameSize.W == 0) return;
         fixed (byte* p = _frame[0]) stage.Take((nint)p, _frameSize.W, _frameSize.H, _frameSize.W * 4);
+        if (_says is { } says)
+        {
+            // It comes and goes softly, and not while the menu says it all.
+            if (says.From == 0) _says = says = (says.Words, time);
+            var at = time - says.From;
+            stage.Say = _paused || at > 6 ? (null, 0) : (says.Words, (float)Math.Clamp(Math.Min(at / 0.3, (6 - at) / 0.7), 0, 1));
+            if (at > 6 || _paused) _says = null;
+        }
         if (stage.Show(how, core.Aspect, time, refreshes)) return;
         _log("the graphics card was lost, starting it again");
         stage.Dispose();
@@ -281,14 +293,16 @@ internal sealed unsafe class Runner : IDisposable
 
     // ---- Buttons ----
 
-    private long _menuSince;
-    private bool _menuDown;
+    private readonly Dictionary<Pad, MenuButton> _menus = [];
+    /// <summary>One of <see cref="MenuButton.Ways"/>.</summary>
+    public volatile string MenuWith = MenuButton.Back;
     private float _restX, _restY;
 
     private void Listen(Core core)
     {
         Span<int> now = stackalloc int[5];
         now[0] = Keys;
+        var tick = Environment.TickCount64;
         var (menu, fast, stick, firing) = (false, false, (X: 0f, Y: 0f), (Fire: false, Cursor: false, Turbo: false, Pause: false));
         fixed (int* n = now)
         {
@@ -299,23 +313,16 @@ internal sealed unsafe class Runner : IDisposable
                 {
                     if (p.Player is < 0 or > 4) continue;
                     var b = p.Buttons;
+                    if (!_menus.TryGetValue(p, out var asks)) _menus[p] = asks = new();
+                    menu |= asks.Look(p, ref b, MenuWith, _session.Console, tick);
                     to[p.Player] |= b;
-                    if (p.Known && p.Holds(Pad.Guide) || (b & Both) == Both) menu = true;
                     if (p.Known && p.Holds(Pad.RightTrigger) && !p.Uses(Pad.RightTrigger) && !_session.Console.Has(Button.R2)) fast = true;
                     if (p.Player != 0) continue;
                     stick = (Dead(p.Axis(0)) + Way(b, Button.Right) - Way(b, Button.Left), Dead(p.Axis(1)) + Way(b, Button.Down) - Way(b, Button.Up));
                 }
             });
         }
-        // Back and Start together for half a second, or the button in the middle at once.
-        var tick = Environment.TickCount64;
-        if (!menu) (_menuSince, _menuDown) = (0, false);
-        else if (_menuSince == 0) _menuSince = tick;
-        if (menu && !_menuDown && (tick - _menuSince > 450 || (now[0] & Both) != Both && (now[1] & Both) != Both && (now[2] & Both) != Both && (now[3] & Both) != Both && (now[4] & Both) != Both))
-        {
-            _menuDown = true;
-            MenuAsked?.Invoke();
-        }
+        if (menu) MenuAsked?.Invoke();
         if (_ignored == 1) { for (var i = 0; i < 5; i++) _held[i] = now[i]; _ignored = 2; }
         for (var i = 0; i < 5; i++)
         {
@@ -346,7 +353,6 @@ internal sealed unsafe class Runner : IDisposable
         }
     }
 
-    private const int Both = 1 << (int)Button.Select | 1 << (int)Button.Start;
     private static float Way(int held, Button b) => (held & (1 << (int)b)) != 0 ? 0.6f : 0;
     private static float Dead(float v) => Math.Abs(v) < 0.18f ? 0 : v;
 
