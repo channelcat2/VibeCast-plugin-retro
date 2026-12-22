@@ -87,6 +87,9 @@ internal sealed class Joining : IDisposable
     /// <summary>Tells whoever runs the game whether it runs here too, and if not, why.</summary>
     public void Say(bool net, string? why) { (_net, _why) = (net, why); _titles = null; }
     public void Send(byte[] m) => _wire.Send(m);
+    /// <summary>Takes the pieces of the game, while that is fetched from whoever runs it. On any thread.</summary>
+    public Action<byte[]>? Lent { get => _pieces; set => _pieces = value; }
+    private volatile Action<byte[]>? _pieces;
     /// <summary>What the controllers here hold just now, for netplay.</summary>
     public Held[] Holding => _holding;
     private volatile Held[] _holding = [];
@@ -126,6 +129,7 @@ internal sealed class Joining : IDisposable
             foreach (var s in Mine) if (s.Player == m[1] && s.Player >= 0) _pads.Shake(Order(s.Index), m[2] / 255f, m[3] / 255f);
         }
         else if (m[0] == Msg.Holds) { if (Msg.TryPads(m, out _, out _, out var held)) _held = held; } // It comes just before the picture it belongs to.
+        else if (m[0] == Msg.Lends) Lent?.Invoke(m);
         else if (m[0] is Msg.Turns or Msg.Places or Msg.Truths) _follow?.Take(m);
         else if (m[0] is Msg.Whole or Msg.Part or Msg.Sound && _follow is null) { _came.Enqueue(m); _wake.Set(); }
     }

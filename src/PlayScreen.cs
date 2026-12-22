@@ -509,8 +509,9 @@ internal sealed class PlayScreen : Room.Running
             {
                 var (program, system) = (Path.Combine(_retro.Host.Folder, _game.Console.Library), ConsoleFiles.Folder(_retro, _game.Console));
                 net = new(_game.Id, await Task.Run(() => Far.Netplay.Mark(program, _game.Console, system)));
+                await Task.Run(s.Lend);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _retro.Host.Log($"no netplay: {e.Message}"); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { _retro.Host.Log($"{(net is null ? "no netplay" : "the game can't be lent")}: {e.Message}"); }
         // It may have been chosen anew meanwhile.
         if (_closed || _sharing != s || _retro.Settings.Netplay != (net is not null) && net is not null || s.Net == net) return;
         s.Net = net;

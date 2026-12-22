@@ -15,6 +15,7 @@ public sealed class RetroPlugin : IPlugin
         var retro = _retro = new Retro(host, settings, new Library(host.Data, host.Log), pads);
         retro.Shared.Pictures += retro.Boxes.Again;
         retro.Shared.Leaving = retro.Unpacked.Forget;
+        _ = retro.Borrowed; // Clears what is left from a party before.
         var copy = retro.Shared.Copy;
         copy.Playing = () => host.Playing;
         // Whoever looks at its page sees it there.
@@ -58,6 +59,7 @@ public sealed class RetroPlugin : IPlugin
         _retro?.Shared.Dispose();
         _retro?.Saves.Dispose();
         _retro?.Theirs.Dispose();
+        _retro?.Borrowed.Dispose();
         _retro = null;
     }
 
