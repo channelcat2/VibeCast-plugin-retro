@@ -41,6 +41,10 @@ internal sealed class LibraryScreen : Screen
     private readonly Border _pads = new() { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
     private readonly Border _message = new() { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
     private ChipRow? _messageChips;
+    private readonly GamesScreen _around;
+    private string? _from;
+    private readonly Chip _swap;
+    private void ShowSwap() => _swap.Label = $"Game room  ({_around.SwapKey})";
     private Chip? _padChip, _consoles;
     private List<Game> _games = []; // Those that are shown: of all consoles or of one.
     private bool _several;
@@ -57,16 +61,20 @@ internal sealed class LibraryScreen : Screen
     private string _filled = "";
     private Game? _shown;
 
-    /// <param name="view">Asks how the games are to be shown.</param>
-    public LibraryScreen(Retro retro, Action? view = null)
+    /// <param name="around">What holds this list, and can show the games in another way.</param>
+    /// <param name="at">The game that was looked at there.</param>
+    public LibraryScreen(Retro retro, GamesScreen around, string? at = null)
     {
+        (_around, _from) = (around, at);
+        around.SwapKeyChanged += ShowSwap;
         _retro = retro;
         Background = Ui.Background;
         Children.Add(_back);
         var name = Ui.Label("Retro games", 34, bold: true);
         name.VerticalAlignment = VerticalAlignment.Center;
         _consoles = _chips.Add("All consoles", Consoles, 21);
-        if (view is not null) _chips.Add("View", view, 21);
+        _swap = _chips.Add("", around.Swap, 21);
+        ShowSwap();
         _chips.Add("Go to a letter", Letters, 21);
         _padChip = _chips.Add("Controllers", () => _retro.Host.Open(new PadsScreen(_retro)), 21);
         _chips.Add("Settings", () => _retro.Host.ShowSettings(_retro.Host.Manifest.Name), 21);
@@ -96,6 +104,7 @@ internal sealed class LibraryScreen : Screen
 
     public override void Close()
     {
+        _around.SwapKeyChanged -= ShowSwap;
         _retro.Library.Changed -= OnLibrary;
         _retro.Pads.Changed -= ShowPads;
         _retro.Boxes.Ready -= OnBox;
@@ -141,7 +150,8 @@ internal sealed class LibraryScreen : Screen
         _message.Child = null;
         _messageChips = null;
         (_hero.Visibility, _view.Visibility) = (Visibility.Visible, Visibility.Visible);
-        var was = Current;
+        var was = Current ?? games.FirstOrDefault(g => g.Id == _from);
+        _from = null;
         var heading = _line < _all.Count ? Section(_line) : null;
 
         var wide = ActualWidth > 0 ? ActualWidth : _retro.Wide;
@@ -245,7 +255,7 @@ internal sealed class LibraryScreen : Screen
             case Nav.Down when _line < _all.Count - 1: Go(_line + 1); break;
             case Nav.PageDown or Nav.PageUp: Leap(key == Nav.PageDown ? 1 : -1); break;
             case Nav.Select: Open(); return true;
-            case Nav.Menu when Current is { } g: _retro.Host.ShowMenu(() => GameMenu.For(_retro, g, () => Fill()), g.Title, CardOf(g)); return true;
+            case Nav.Menu when Current is { } g: _retro.Host.ShowMenu(() => GameMenu.For(_retro, g, () => Fill(), swap: _around.SwapItem), g.Title, CardOf(g)); return true;
             case Nav.PlayPause or Nav.Play when Current is { } g: _retro.Host.Open(new PlayScreen(_retro, g, "auto")); return true;
             case Nav.Left or Nav.Right or Nav.Down: return true;
             default: return false;

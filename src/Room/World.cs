@@ -81,7 +81,9 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
     public float Clock;
     /// <summary>How far the tube has warmed up, and how far it has gone out: first to a line, then to a point.</summary>
     public float Warm, Off;
-    /// <summary>On the way back nobody blows.</summary>
+    /// <summary>Whether somebody blows on it this time. Changes only while nothing is on its way, or after <see cref="OverSlot"/>, where both ways are the same.</summary>
+    public bool Blow;
+    /// <summary>On the way back there is no dust.</summary>
     public bool Back;
     /// <summary>How black everything is, for the beginning.</summary>
     public float Fade;
@@ -179,11 +181,13 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
         var blown = new Pose(0.105f, 0.875f, 0.50f, -64, -6);
         blown = blown with { At = Vector3.Lerp(Mouth, blown.At, Math.Clamp(k.MediaSize.X / 0.120f, 0.52f, 1)) };
         if (t <= TakeOut) return k.Kept.In(box[t]);
-        var way = new Way().Key(TakeOut, k.Kept.In(box[TakeOut]), true).Key(TakeOut + 0.52f, k.Taken.In(box[TakeOut + 0.52f])).Key(BlowFrom, blown, true).Key(BlowTo, blown, true).Key(OverSlot, k.Above.In(table), true);
+        var way = new Way().Key(TakeOut, k.Kept.In(box[TakeOut]), true).Key(TakeOut + 0.52f, k.Taken.In(box[TakeOut + 0.52f]));
+        if (Blow) way.Key(BlowFrom, blown, true).Key(BlowTo, blown, true);
+        way.Key(OverSlot, k.Above.In(table), true);
         if (k.Between is { } between) way.Key(In, between.In(table), true).Key(Pushed, k.Slot.In(table));
         else way.Key(In + 0.12f, k.Slot.In(table));
         var pose = way[t];
-        if (t > BlowFrom && t < BlowTo)
+        if (Blow && t > BlowFrom && t < BlowTo)
         {
             // It is moved along in front of the mouth, there and back, and trembles in the breath.
             var u = Ease.Part(t, BlowFrom, BlowTo);
@@ -248,8 +252,14 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
             var show = (At: new Vector3(0.215f, 0.985f, 1.02f), To: new Vector3(0.115f, 0.745f, -0.05f));
             var blow = (At: Mouth, To: new Vector3(0.095f, 0.815f, 0.10f));
             var back = p.Kit.Ready;
-            var at = new Way().Key(0, P(eye.At)).Key(Arrive + 0.10f, P(show.At), true).Key(BlowFrom + 0.1f, P(blow.At), true).Key(BlowTo - 0.05f, P(Vector3.Lerp(blow.At, blow.To, 0.06f)), true).Key(OverSlot - 0.05f, P(close.At)).Key(Switch, P(Vector3.Lerp(close.At, back.At, 0.35f))).Key(End, P(back.At));
-            var to = new Way().Key(0, P(eye.To)).Key(Arrive + 0.02f, P(show.To), true).Key(BlowFrom, P(blow.To), true).Key(BlowTo - 0.05f, P(blow.To), true).Key(OverSlot - 0.15f, P(close.To)).Key(Switch, P(Vector3.Lerp(close.To, back.To, 0.35f))).Key(End, P(back.To));
+            var at = new Way().Key(0, P(eye.At)).Key(Arrive + 0.10f, P(show.At), true);
+            if (Blow) at.Key(BlowFrom + 0.1f, P(blow.At), true).Key(BlowTo - 0.05f, P(Vector3.Lerp(blow.At, blow.To, 0.06f)), true);
+            else at.Key(TakeOut + 0.5f, P(show.At), true);
+            at.Key(OverSlot - 0.05f, P(close.At)).Key(Switch, P(Vector3.Lerp(close.At, back.At, 0.35f))).Key(End, P(back.At));
+            var to = new Way().Key(0, P(eye.To)).Key(Arrive + 0.02f, P(show.To), true);
+            if (Blow) to.Key(BlowFrom, P(blow.To), true).Key(BlowTo - 0.05f, P(blow.To), true);
+            else to.Key(TakeOut + 0.5f, P(show.To), true);
+            to.Key(OverSlot - 0.15f, P(close.To)).Key(Switch, P(Vector3.Lerp(close.To, back.To, 0.35f))).Key(End, P(back.To));
             (eye.At, eye.To) = (at[T].At, to[T].At);
         }
         if (Z > 0)
@@ -357,7 +367,7 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
     /// <summary>Dust that comes out of the contacts and drifts off in the light. Each speck knows where it is at any time, so that this too can run backwards.</summary>
     private void Dust(List<Mote> motes, Pose media, Kit k)
     {
-        if (Back || T < BlowFrom || T > BlowTo + 1.4f) return;
+        if (Back || !Blow || T < BlowFrom || T > BlowTo + 1.4f) return;
         var chance = new Random(5);
         for (var i = 0; i < 110; i++)
         {

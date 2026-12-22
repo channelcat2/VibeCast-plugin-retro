@@ -7,13 +7,15 @@ internal static class GameMenu
 
     /// <summary>For a game in the list.</summary>
     /// <param name="play">Starts it from a saved place, or from the beginning with null. As a page of its own when this is not said.</param>
-    public static IEnumerable<MenuItem> For(Retro r, Game g, Action changed, Action<string?>? play = null)
+    /// <param name="swap">To the other way of showing the games, with its name.</param>
+    public static IEnumerable<MenuItem> For(Retro r, Game g, Action changed, Action<string?>? play = null, MenuItem? swap = null)
     {
         var then = play is null ? Then.Leave : Then.Close;
         play ??= slot => r.Host.Open(new PlayScreen(r, g, slot));
         var saves = new Saves(r.Host.Data, g);
         if (saves.When("auto") is not null) yield return new("Carry on", () => play("auto"), then) { Icon = MenuIcons.Play, Help = "Where you left it." };
         yield return new(saves.When("auto") is null ? "Play" : "Start from the beginning", () => play(null), then) { Icon = saves.When("auto") is null ? MenuIcons.Play : MenuIcons.Restart, Help = "As if the console was just turned on. What the game itself has saved is there." };
+        if (swap is not null) yield return swap;
         if (Slots(saves).Any()) yield return new("Load a save", () => r.Host.Open(new SavesScreen(r, g, saves, play)), Then.Leave) { Icon = MenuIcons.Update };
         yield return new("Favourite", () => { var rec = r.Settings.Of(g); rec.Favourite = !rec.Favourite; r.Settings.Save(); changed(); }, Then.Stay) { Icon = Star, On = () => r.Settings.Of(g).Favourite };
         yield return Filter(r, g, null);

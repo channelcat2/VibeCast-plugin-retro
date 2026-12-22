@@ -24,6 +24,8 @@ internal sealed class GamesScreen : Screen
         _retro = retro;
         Background = Ui.Background;
         _retro.Library.Changed += OnLibrary;
+        _retro.Pads.Pressed += OnPad;
+        if (_retro.Pads.All.Count > 0) _with = With.Pad;
         if (!_retro.Library.Looked) _ = _retro.Library.Look(_retro.Settings.Folder);
         Pick();
     }
@@ -44,22 +46,53 @@ internal sealed class GamesScreen : Screen
         Children.Clear();
         old?.Close();
         Background = view == Room ? Brushes.Black : Ui.Background;
-        _inner = view == Room ? new Room.RoomScreen(_retro, Ask, () => { _broken = true; Pick(); }) : new LibraryScreen(_retro, Ask);
+        _inner = view == Room ? new Room.RoomScreen(_retro, this, old is not null, () => { _broken = true; Pick(); }) : new LibraryScreen(_retro, this, old is null ? null : _retro.At);
         Children.Add(_inner);
         if (_shown) _inner.OnShown();
     }
 
     private void OnLibrary() => _retro.Host.Later(Pick);
 
-    private void Ask() => _retro.Host.ShowMenu(() => Items(_retro, Turn), "How games are shown");
-    private void Turn(string to) { _broken = false; _retro.Settings.View = to; _retro.Settings.Save(); _retro.Host.Later(Pick); }
+    // ---- From one way to the other ----
 
-    public static IEnumerable<MenuItem> Items(Retro retro, Action<string> turn) =>
-        Views.Select(v => new MenuItem(v.Name, () => turn(v.Id), Current: retro.Settings.View == v.Id) { Icon = v.Icon, Help = v.Help });
+    private (string Id, string Name, string Icon, string Help) Other => Views[(Views.ToList().FindIndex(v => v.Id == _view) + 1) % Views.Length];
+    public string OtherName => Other.Name;
+    /// <summary>What is pressed for that, on what the person has in the hands.</summary>
+    public string SwapKey => _with == With.Keyboard ? "Tab" : _with == With.Pad && _retro.Pads.All.Count > 0 ? _retro.Pads.All[0].WestName : "Play/Pause";
+    /// <summary>Somebody took the remote, a controller or the keyboard.</summary>
+    public event Action? SwapKeyChanged;
+    private enum With { Remote, Pad, Keyboard }
+    private With _with;
+    private void Uses(With what)
+    {
+        if (_with == what) return;
+        _with = what;
+        SwapKeyChanged?.Invoke();
+    }
+
+    public void Swap()
+    {
+        if (_closed || Busy || _retro.Library.Games.Count == 0) return;
+        Sounds.Play(Cue.Select);
+        _broken = false;
+        _retro.Settings.View = Other.Id;
+        _retro.Settings.Save();
+        _retro.Host.Later(Pick);
+    }
+    /// <summary>The same as a line of a menu.</summary>
+    public MenuItem SwapItem => new(_view == Room ? "Show as a list" : "Go to the game room", Swap) { Icon = Other.Icon, Value = () => SwapKey, Help = Other.Help };
 
     // ---- Everything goes on to the one that is there ----
 
-    public override bool OnNav(Nav key) => _inner?.OnNav(key) ?? key != Nav.Back;
+    public override bool OnNav(Nav key)
+    {
+        // Controllers and the keyboard have said so just before.
+        if (Environment.TickCount64 - _told > 150) Uses(With.Remote);
+        if (key == Nav.PlayPause && !Busy && _retro.Library.Games.Count > 0) { Swap(); return true; }
+        return _inner?.OnNav(key) ?? key != Nav.Back;
+    }
+    private long _told;
+    private void OnPad(Nav key) { _told = Environment.TickCount64; Uses(With.Pad); }
     public override void OnShown()
     {
         _shown = true;
@@ -72,7 +105,16 @@ internal sealed class GamesScreen : Screen
     public override void OnHidden() => _inner?.OnHidden();
     public override void SetActive(bool active) => _inner?.SetActive(active);
     public override (Rect Area, ImageSource? Image)? Picture => _inner?.Picture;
-    public override bool OnKey(Key key, bool down, bool repeat) => _inner?.OnKey(key, down, repeat) ?? false;
+    public override bool OnKey(Key key, bool down, bool repeat)
+    {
+        if (_inner?.OnKey(key, down, repeat) == true) return true;
+        if (Busy || !down) return false;
+        // Some remotes type these as well.
+        if (key is not (Key.Up or Key.Down or Key.Left or Key.Right or Key.Enter or Key.Back or Key.MediaPlayPause or Key.BrowserBack or Key.Apps)) { _told = Environment.TickCount64; Uses(With.Keyboard); }
+        if (key != Key.Tab || Keyboard.Modifiers != ModifierKeys.None) return false;
+        if (!repeat) Swap();
+        return true;
+    }
     public override bool OnEscape() => _inner?.OnEscape() ?? false;
     public override bool Busy => _inner?.Busy ?? false;
     public override void OnLeaving() => _inner?.OnLeaving();
@@ -80,6 +122,7 @@ internal sealed class GamesScreen : Screen
     {
         _closed = true;
         _retro.Library.Changed -= OnLibrary;
+        _retro.Pads.Pressed -= OnPad;
         _inner?.Close();
     }
 }

@@ -58,6 +58,7 @@ internal static class Shots
             world.Step(0.001f);
             world.Z = float.Parse(p.ElementAtOrDefault(2) is { Length: > 0 } z ? z : "0");
             world.Wide = float.Parse(p.ElementAtOrDefault(3) is { Length: > 0 } ww ? ww : "0");
+            world.Blow = true;
             world.Warm = world.T >= World.On ? 1 : 0;
             world.Off = float.Parse(p.ElementAtOrDefault(5) is { Length: > 0 } off ? off : "0");
             world.Show(things, motes);

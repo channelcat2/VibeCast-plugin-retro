@@ -49,6 +49,16 @@ public sealed class RoomTests
     }
 
     [Fact]
+    public void OnlyOldGamesAreDusty()
+    {
+        var now = new DateTime(2026, 12, 21, 12, 0, 0, DateTimeKind.Utc);
+        Assert.True(Room.RoomScreen.Dusty(null, now));
+        Assert.True(Room.RoomScreen.Dusty(now.AddDays(-31), now));
+        Assert.False(Room.RoomScreen.Dusty(now.AddDays(-29), now));
+        Assert.False(Room.RoomScreen.Dusty(now, now));
+    }
+
+    [Fact]
     public void ThereIsAlwaysAWayToShowTheGames()
     {
         Assert.Contains(GamesScreen.Views, v => v.Id == new RetroSettings().View);

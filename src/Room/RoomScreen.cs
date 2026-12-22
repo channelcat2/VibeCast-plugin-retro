@@ -12,7 +12,9 @@ namespace VibeCast.Retro.Room;
 internal sealed class RoomScreen : Screen
 {
     private readonly Retro _retro;
-    private readonly Action _view, _broken;
+    private readonly GamesScreen _around;
+    private readonly bool _short;
+    private readonly Action _broken;
     private readonly GameView _window = new();
     private Scene? _scene;
     private Shelf? _shelf;
@@ -23,11 +25,13 @@ internal sealed class RoomScreen : Screen
     private (string? Slot, bool There) _next;
     private int _turn;
 
-    /// <param name="view">Asks for another way to show the games.</param>
+    /// <param name="around">What holds this page, and can show the games in another way.</param>
+    /// <param name="swapped">It comes in the place of the list, and not from outside.</param>
     /// <param name="broken">The room can't be drawn on this computer.</param>
-    public RoomScreen(Retro retro, Action view, Action broken)
+    public RoomScreen(Retro retro, GamesScreen around, bool swapped, Action broken)
     {
-        (_retro, _view, _broken) = (retro, view, broken);
+        (_retro, _around, _short, _broken) = (retro, around, swapped, broken);
+        around.SwapKeyChanged += Tell;
         Background = Brushes.Black;
         _window.Visibility = Visibility.Hidden;
         _window.Clicked += (x, y) => { if (_play is null) _scene?.Pick(x, y, p => _retro.Host.Later(() => Click(p))); };
@@ -53,7 +57,7 @@ internal sealed class RoomScreen : Screen
         Spread();
         UpdateLayout();
         Settle();
-        var scene = _scene = new Scene(_window.Handle, _retro.Host.Hdr.On, _retro.Host.Data, g => _retro.Art.Cover(g, 640), () => _retro.Pads.Taken, _retro.Host.Log);
+        var scene = _scene = new Scene(_window.Handle, _retro.Host.Hdr.On, _retro.Host.Data, g => _retro.Art.Cover(g, 640), () => _retro.Pads.Taken, _retro.Host.Log) { Short = _short };
         scene.Switched += () => _retro.Host.Later(() => _play?.Power());
         scene.Arrived += () => _retro.Host.Later(() => { _arrived = true; _play?.Arrive(); });
         scene.Ended += () => _retro.Host.Later(End);
@@ -121,8 +125,9 @@ internal sealed class RoomScreen : Screen
         var (starred, resumes) = (record?.Favourite == true, HasPlace(g));
         var facts = string.Join("   ·   ", new[] { g.Console.Name, g.Fact?.Year?.ToString(), g.Fact?.Genre, g.Fact?.Developer ?? g.Fact?.Publisher, Pieces.PlayersText(g), record?.Played is { } when ? "Played " + Pieces.Ago(when.ToLocalTime()) : null }.Where(s => !string.IsNullOrEmpty(s)));
         var (title, about) = (starred ? "★  " + g.Title : g.Title, g.About.Text);
-        scene.Say("info", $"{title}|{facts}", new Size(1180, 330), unit => Info(unit, title, facts, about));
-        scene.Say("keys", $"{resumes}", new Size(470, 60), unit => Keys(unit, ("OK", resumes ? "Carry on" : "Play"), ("Menu", "More")));
+        scene.Say("info", $"{title}|{facts}", new Size(1080, 330), unit => Info(unit, title, facts, about));
+        var swap = _around.SwapKey;
+        scene.Say("keys", $"{resumes} {swap}", new Size(660, 60), unit => Keys(unit, ("OK", resumes ? "Carry on" : "Play"), (swap, "List"), ("Menu", "More")));
     }
 
     private static readonly Brush Dim = Pieces.Solid(Color.FromRgb(0xC4, 0xC8, 0xD0)), Bright = Pieces.Solid(Color.FromRgb(0xF4, 0xF5, 0xF7)), Shade = Pieces.Solid(Colors.Black, 0.55);
@@ -136,10 +141,10 @@ internal sealed class RoomScreen : Screen
         void Line(string text, double size, Brush colour, bool bold, int lines, double gap)
         {
             var t = Ink.Text(text, size, colour, bold);
-            (t.MaxTextWidth, t.MaxLineCount, t.Trimming, t.LineHeight) = (1176, lines, TextTrimming.CharacterEllipsis, size * 1.32);
+            (t.MaxTextWidth, t.MaxLineCount, t.Trimming, t.LineHeight) = (1076, lines, TextTrimming.CharacterEllipsis, size * 1.32);
             low -= t.Height;
             var dark = Ink.Text(text, size, Shade, bold);
-            (dark.MaxTextWidth, dark.MaxLineCount, dark.Trimming, dark.LineHeight) = (1176, lines, TextTrimming.CharacterEllipsis, size * 1.32);
+            (dark.MaxTextWidth, dark.MaxLineCount, dark.Trimming, dark.LineHeight) = (1076, lines, TextTrimming.CharacterEllipsis, size * 1.32);
             d.DrawText(dark, new Point(1.5, low + 2));
             d.DrawText(t, new Point(0, low));
             low -= gap;
@@ -155,7 +160,7 @@ internal sealed class RoomScreen : Screen
         var v = new DrawingVisual();
         using var d = v.RenderOpen();
         d.PushTransform(new ScaleTransform(unit, unit));
-        var x = 466.0;
+        var x = 656.0;
         foreach (var (key, does) in all.Reverse())
         {
             var (k, t) = (Ink.Text(key, 19, Bright, true), Ink.Text(does, 21, Bright));
@@ -239,14 +244,13 @@ internal sealed class RoomScreen : Screen
     private IEnumerable<MenuItem> Items()
     {
         if (_focus is not { } at || _shelf is not { } shelf) yield break;
-        foreach (var i in GameMenu.For(_retro, at.Game, Tell, Play)) yield return i;
+        foreach (var i in GameMenu.For(_retro, at.Game, Tell, Play, _around.SwapItem)) yield return i;
         yield return MenuItem.Heading("The room");
         yield return new("Go to a letter", () => { }) { Icon = MenuIcons.Rows, Sub = () => shelf.Places.Where(p => p.Kit == at.Kit).GroupBy(p => p.Game.Letter).Select(l => new MenuItem(l.Key.ToString(), () => To(l.First()), Current: l.Key == at.Game.Letter) { Value = () => l.Count().ToString() }) };
         if (shelf.Places.Select(p => p.Kit).Distinct().Count() > 1)
             yield return new("Go to a console", () => { }) { Icon = MenuIcons.Pad, Value = () => at.Game.Console.Name, Sub = () => shelf.Places.GroupBy(p => p.Kit).Select(k => new MenuItem(k.First().Game.Console.Name, () => To(k.First()), Current: k.Key == at.Kit) { Icon = MenuIcons.Pad, Value = () => k.Count().ToString() }) };
         if (Recent() is { Count: > 0 } recent)
             yield return new("Played lately", () => { }) { Icon = MenuIcons.Clock, Sub = () => recent.Select(p => new MenuItem(p.Game.Title, () => To(p), Current: p == at) { Value = () => p.Game.Console.Name }) };
-        yield return new("How games are shown", _view) { Icon = MenuIcons.Screen, Value = () => "Game room" };
         yield return new("Controllers", () => _retro.Host.Open(new PadsScreen(_retro)), Then.Leave) { Icon = MenuIcons.Pad };
         yield return new("Settings", () => _retro.Host.ShowSettings(_retro.Host.Manifest.Name), Then.Leave) { Icon = MenuIcons.Settings };
 
@@ -259,11 +263,16 @@ internal sealed class RoomScreen : Screen
 
     // ---- Playing ----
 
+    /// <summary>It was never played, or not for a month.</summary>
+    internal static bool Dusty(DateTime? played, DateTime now) => played is not { } when || now - when.ToUniversalTime() > TimeSpan.FromDays(30);
+
     private void Play(string? slot)
     {
         if (_closed || _play is not null || _scene is not { } scene || _focus is not { } at) return;
         if (!IsVisible) { _next = (slot, true); _retro.Host.CloseScreen(); return; } // From the page of the saves.
-        if (scene.Go(PlayScreen.ShowingOf(_retro, at.Game)) is not { } lent) return;
+        // Nobody blows on what was played not long ago.
+        var dusty = Dusty(_retro.Settings.Games.GetValueOrDefault(at.Game.Id)?.Played, DateTime.UtcNow);
+        if (scene.Go(PlayScreen.ShowingOf(_retro, at.Game), dusty) is not { } lent) return;
         Sounds.Play(Cue.Select);
         scene.Say("note", null);
         (_coming, _arrived) = (false, false);
@@ -320,6 +329,7 @@ internal sealed class RoomScreen : Screen
     {
         if (_closed) return;
         _closed = true;
+        _around.SwapKeyChanged -= Tell;
         _retro.Library.Changed -= OnLibrary;
         // The game first, for it may be drawing on what belongs to the room.
         _play?.Close();

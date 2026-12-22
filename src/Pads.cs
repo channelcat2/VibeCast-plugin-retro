@@ -29,6 +29,8 @@ internal abstract class Pad
     /// <summary>What is printed beside the two small buttons, for telling somebody to press them.</summary>
     public virtual string BackName => "Back";
     public virtual string StartName => "Start";
+    /// <summary>What stands on the left one of the four buttons.</summary>
+    public virtual string WestName => "X";
     /// <summary>In hundredths, or null for a cable or when it does not say.</summary>
     public virtual int? Battery => null;
     /// <summary>0 for player 1.</summary>
@@ -288,6 +290,12 @@ internal sealed unsafe class Pads : IDisposable
         {
             SDL_GamepadType.SDL_GAMEPAD_TYPE_XBOXONE => "View", SDL_GamepadType.SDL_GAMEPAD_TYPE_PS5 => "Create", SDL_GamepadType.SDL_GAMEPAD_TYPE_PS4 => "Share", SDL_GamepadType.SDL_GAMEPAD_TYPE_PS3 => "Select",
             SDL_GamepadType.SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO or SDL_GamepadType.SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR => "the − button", _ => "Back",
+        };
+        public override string WestName => Type switch
+        {
+            SDL_GamepadType.SDL_GAMEPAD_TYPE_PS3 or SDL_GamepadType.SDL_GAMEPAD_TYPE_PS4 or SDL_GamepadType.SDL_GAMEPAD_TYPE_PS5 => "Square",
+            SDL_GamepadType.SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO => "Y",
+            _ => "X",
         };
         public override string StartName => Type switch
         {
