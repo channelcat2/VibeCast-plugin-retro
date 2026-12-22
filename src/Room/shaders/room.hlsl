@@ -204,6 +204,7 @@ float Clouds(float3 p) { return Noise(p) * 0.5 + Noise(p * 2.03 + 7) * 0.25 + No
 float Seen(float3 at, float size) { float px = length(fwidth(at)); return saturate(1.5 - px / size * 1.5); }
 
 #define LED 20 // Matter.Led
+#define LED2 102 // Matter.LedGreen
 struct Surface { float3 Colour, Normal; float Rough, Metal, Coat; };
 
 void Bumps(inout Surface s, float3 p, float size, float amount)
@@ -666,9 +667,9 @@ float4 Solid(V v) : SV_Target
     else if (kind == 9) { float4 w = Writing.Sample(Fine, v.Uv); if (w.a < 0.004) discard; s.Colour = w.rgb / max(w.a, 0.01); return float4(Shade(v.At, s, geo, ao, o.Front, o.Extra.z), w.a * o.Extra.y); }
     else if (kind == 8)
     {
-        float light = v.Matter == LED ? o.More.x : o.More.z;
+        float light = (v.Matter == LED || v.Matter == LED2) ? o.More.x : o.More.z;
         float3 look = normalize(Eye.xyz - v.At);
-        if (v.Matter == LED) return float4(s.Colour * (0.04 + light * 5) + Around(v.At, reflect(-look, geo), 0.3) * 0.05, 0);
+        if (v.Matter == LED || v.Matter == LED2) return float4(s.Colour * (0.04 + light * 5) + Around(v.At, reflect(-look, geo), 0.3) * 0.05, 0);
         float up = saturate(v.Uv.y);
         return float4(s.Colour * light * (0.55 + 0.75 * exp(-8 * (up - 0.5) * (up - 0.5))) * (0.75 + 0.25 * abs(dot(look, geo))), 0);
     }

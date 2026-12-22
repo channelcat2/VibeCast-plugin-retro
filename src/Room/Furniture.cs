@@ -70,10 +70,9 @@ internal static class Furniture
     }
     public static readonly Vector3 TvLed = new(-0.142f, -0.0325f - 0.28f + 0.032f, 0.0226f);
 
-    public static Mesh Light(float size)
+    public static Mesh Light(float size, Matter m = Matter.Led)
     {
-        var m = new Mesh();
-        return m.Turned(Matter.Led, true, false, 14, (size, 0), (size, size * 0.4f), (size * 0.7f, size * 0.9f));
+        return new Mesh().Turned(m, true, false, 14, (size, 0), (size, size * 0.4f), (size * 0.7f, size * 0.9f));
     }
 
     /// <summary>Walls, floor and rug.</summary>

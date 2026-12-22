@@ -324,7 +324,7 @@ internal enum Matter
     Led, SnesLight, SnesDark, SnesPurple, SnesPale, CartGrey, NesLight, NesDark, NesRed, NesBlack, GenBlack, GenGloss, GenRed, SmsBlack, SmsRed, CaseBlack, CaseWhite,
     DmgGrey, DmgDark, DmgMagenta, DmgGlass, GbcShell, GbaShell, GbaGlass, GgShell, GgGlass, GbCart, ButtonGrey, ButtonWhite, Decal, LampShade, LampFoot, Cable, Sign, Leaf, Pot, Cardboard, Board, White, LampBulb, GbcCart, Panel, Strip, Star,
     N64Shell, N64Grey, N64Cart, PadYellow, PadBlue, PadGreen, PsxGrey, PsxDark, DiscBack, DiscEdge, Jewel,
-    Cloth, ClothB, Blind, Glass, Wax, GlowRed, GlowGreen, GlowBlue, GlowGold, GlowPink, Red, Orange, Yellow, Lime, Teal, Navy, Violet, Pink, Cream, Paper, Silver, Chrome, Brown, Leather, Ceiling, BallOrange, Guitar,
+    Cloth, ClothB, Blind, Glass, Wax, GlowRed, GlowGreen, GlowBlue, GlowGold, GlowPink, Red, Orange, Yellow, Lime, Teal, Navy, Violet, Pink, Cream, Paper, Silver, Chrome, Brown, Leather, Ceiling, BallOrange, Guitar, LedGreen,
     Count,
 }
 
@@ -360,6 +360,7 @@ internal static class Matters
         Is(Matter.Cream, new(0xCFC4A8, 0.55f)); Is(Matter.Paper, new(0xDCD7CA, 0.80f, Kind: 0)); Is(Matter.Silver, new(0x9EA1A7, 0.32f, 0.6f, 1, 0.1f)); Is(Matter.Chrome, new(0xD8DADF, 0.12f, 1, 0)); Is(Matter.Brown, new(0x5A3A24, 0.5f)); Is(Matter.Leather, new(0x2A211D, 0.45f, Grain: 0.7f)); Is(Matter.Ceiling, new(0xD9D5CB, 0.9f, Kind: 3)); Is(Matter.Guitar, new(0xC98A4A, 0.22f, Kind: 2, Coat: 0.5f)); Is(Matter.BallOrange, new(0xB9551F, 0.6f, Grain: 0.9f));
         Is(Matter.N64Shell, new(0x25262A, 0.42f, Grain: 0.35f)); Is(Matter.N64Grey, new(0x8E8D90, 0.42f)); Is(Matter.N64Cart, new(0x77787C, 0.50f)); Is(Matter.PadYellow, new(0xE3AE1E, 0.32f)); Is(Matter.PadBlue, new(0x2147A6, 0.32f)); Is(Matter.PadGreen, new(0x1F8A4C, 0.32f));
         Is(Matter.PsxGrey, new(0x97979A, 0.50f)); Is(Matter.PsxDark, new(0x5E5E63, 0.50f)); Is(Matter.DiscBack, new(0x0B0B12, 0.10f, 0.35f, 0, Coat: 0.8f)); Is(Matter.DiscEdge, new(0x9A9DA6, 0.18f, 0.8f, 0)); Is(Matter.Jewel, new(0x3A3B40, 0.12f, Kind: 0, Coat: 0.6f));
+        Is(Matter.LedGreen, new(0x28FF60, 0.3f, Kind: 8));
         return all;
     }
 }

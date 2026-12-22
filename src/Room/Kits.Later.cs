@@ -156,10 +156,12 @@ internal sealed class PlayStation : Kit
 
     public override Mesh Media(Ink ink) => new Mesh().Disc(0.0600f, 0.0075f, 0.0012f);
 
-    protected override void Tray(Mesh body)
+    protected override void Tray(Mesh body) => Holder(body, 0.0600f, Box.Z, Matter.Jewel);
+    /// <summary>What holds a disc in its case.</summary>
+    internal static void Holder(Mesh body, float radius, float deep, Matter m)
     {
-        body.Put(new Mesh().Turned(Matter.Jewel, true, false, 48, (0.0615f, 0), (0.0615f, 0.0006f), (0.0600f, 0.0006f), (0.0598f, 0.0002f)), 0, 0, -Box.Z / 2 + 0.0022f);
-        body.Put(Knob(0.0070f, 0.0040f, Matter.Jewel, 0.0006f), 0, 0, -Box.Z / 2 + 0.0022f);
+        body.Put(new Mesh().Turned(m, true, false, 48, (radius + 0.0015f, 0), (radius + 0.0015f, 0.0006f), (radius, 0.0006f), (radius - 0.0002f, 0.0002f)), 0, 0, -deep / 2 + 0.0022f);
+        body.Put(Knob(0.0070f, 0.0040f, m, 0.0006f), 0, 0, -deep / 2 + 0.0022f);
     }
 
     public override IEnumerable<Part> Console(Ink ink)
@@ -230,26 +232,27 @@ internal sealed class PlayStation : Kit
         }, new(0, 0.0041f, far), X, -Z, 0.0400f);
         lid.Put(new Mesh().Turned(Matter.PsxDark, true, false, 30, (0.0150f, 0), (0.0150f, 0.0014f), (0.0130f, 0.0018f)), Matrix4x4.CreateRotationX(MathF.PI / 2) * Move(0, -0.0036f, far));
         yield return new(lid, a => Matrix4x4.CreateRotationX(-1.22f * a.Lid) * Move(0, Roof + 0.0040f, Hinge));
-        foreach (var part in Wired(Pad(ink), -0.22f, new(0.268f, 0.0150f, 0.075f), W / 2, new(0.0420f, 0.0140f, D / 2 + 0.003f))) yield return part;
+        foreach (var part in Wired(Pad(ink, Matter.PsxGrey, Matter.PsxDark, 0x55555B, false), -0.22f, new(0.268f, 0.0150f, 0.075f), W / 2, new(0.0420f, 0.0140f, D / 2 + 0.003f))) yield return part;
         yield return new(new Mesh().Put(new Mesh().Plate(Mesh.Round(0.0400f, 0.0110f, 0.0030f), 0.0200f, 0.0020f, Matter.PsxDark), 0.0420f, 0.0140f, D / 2 + 0.0100f));
     }
 
     /// <summary>Its controller with two handles, and a sign on each of the four buttons.</summary>
-    private static Mesh Pad(Ink ink)
+    /// <param name="sticks">With the two sticks of the later ones.</param>
+    internal static Mesh Pad(Ink ink, Matter shell, Matter dark, uint words, bool sticks)
     {
-        Vector2[] half = [new(0.0220f, -0.0170f), new(0.0400f, -0.0230f), new(0.0560f, -0.0560f), new(0.0700f, -0.0580f), new(0.0760f, -0.0470f), new(0.0700f, 0.0160f), new(0.0560f, 0.0310f), new(0.0300f, 0.0290f), new(0.0200f, 0.0230f)];
+        Vector2[] half = [.. sticks ? new Vector2[] { new(0.0090f, -0.0270f), new(0.0330f, -0.0335f) } : [], .. new Vector2[] { new(sticks ? 0.0450f : 0.0220f, sticks ? -0.0330f : -0.0170f), new(sticks ? 0.0490f : 0.0400f, sticks ? -0.0380f : -0.0230f), new(0.0560f, -0.0560f), new(0.0700f, -0.0580f), new(0.0760f, -0.0470f), new(0.0700f, 0.0160f), new(0.0560f, 0.0310f), new(0.0300f, 0.0290f), new(0.0200f, 0.0230f) }];
         Vector2[] line = [.. half, .. half.Reverse().Select(p => new Vector2(-p.X, p.Y))];
-        var m = new Mesh().Plate(Soften(line, 0.014f, 5), 0.0250f, 0.0085f, Matter.PsxGrey, 5);
+        var m = new Mesh().Plate(Soften(line, 0.014f, 5), 0.0250f, 0.0085f, shell, 5);
         const float top = 0.0124f;
         foreach (var s in new[] { -1, 1 })
         {
-            m.Put(new Mesh().Turned(Matter.PsxGrey, true, false, 40, (0.0230f, 0), (0.0228f, 0.0012f), (0.0215f, 0.0016f)), s * 0.0470f, 0.0040f, top);
-            foreach (var up in new[] { 0, 1 }) m.Block(new(s * 0.0470f, 0.0300f, -0.0045f + up * 0.0085f), new(0.0230f, 0.0080f, 0.0068f), 0.0022f, Matter.PsxDark, 2);
+            m.Put(new Mesh().Turned(shell, true, false, 40, (0.0230f, 0), (0.0228f, 0.0012f), (0.0215f, 0.0016f)), s * 0.0470f, 0.0040f, top);
+            foreach (var up in new[] { 0, 1 }) m.Block(new(s * 0.0470f, 0.0300f, -0.0045f + up * 0.0085f), new(0.0230f, 0.0080f, 0.0068f), 0.0022f, dark, 2);
         }
         // Four keys that point to their middle.
         for (var i = 0; i < 4; i++)
         {
-            var key = new Mesh().Plate(Soften([new(0.0034f, 0), new(0.0074f, 0.0040f), new(0.0074f, 0.0130f), new(-0.0074f, 0.0130f), new(-0.0074f, 0.0040f), new(-0.0034f, 0)], 0.0010f), 0.0044f, 0.0012f, Matter.PsxDark);
+            var key = new Mesh().Plate(Soften([new(0.0034f, 0), new(0.0074f, 0.0040f), new(0.0074f, 0.0130f), new(-0.0074f, 0.0130f), new(-0.0074f, 0.0040f), new(-0.0034f, 0)], 0.0010f), 0.0044f, 0.0012f, dark);
             m.Put(key, Move(0, 0.0036f, 0) * Matrix4x4.CreateRotationZ(i * MathF.PI / 2) * Move(-0.0470f, 0.0040f, top + 0.0028f));
         }
         foreach (var (x, y, t, c) in new[] { (0f, 0.0125f, "△", 0x4FC09Au), (0.0125f, 0f, "○", 0xE06A60u), (0f, -0.0125f, "✕", 0x8FA6E0u), (-0.0125f, 0f, "□", 0xDA9AC4u) })
@@ -257,9 +260,14 @@ internal sealed class PlayStation : Kit
             m.Put(Knob(0.0056f, 0.0045f, Matter.ButtonGrey, 0.0003f), 0.0470f + x, 0.0040f + y, top + 0.0012f);
             ink.Write(m, t, c, new(0.0470f + x, 0.0040f + y, top + 0.0058f), X, Y, 0.0080f, true, "Segoe UI Symbol");
         }
-        foreach (var s in new[] { -1, 1 }) m.Block(new(s * 0.0090f, -0.0020f, top + 0.0006f), new(0.0080f, 0.0036f, 0.0024f), 0.0010f, Matter.PsxDark, 1);
-        ink.Write(m, "SELECT", 0x55555B, new(-0.0090f, 0.0044f, top), X, Y, 0.0034f);
-        ink.Write(m, "START", 0x55555B, new(0.0090f, 0.0044f, top), X, Y, 0.0034f);
+        foreach (var s in new[] { -1, 1 }) m.Block(new(s * 0.0090f, -0.0020f, top + 0.0006f), new(0.0080f, 0.0036f, 0.0024f), 0.0010f, dark, 1);
+        ink.Write(m, "SELECT", words, new(-0.0090f, 0.0044f, top), X, Y, 0.0034f);
+        ink.Write(m, "START", words, new(0.0090f, 0.0044f, top), X, Y, 0.0034f);
+        foreach (var s in sticks ? new[] { -1, 1 } : [])
+        {
+            m.Put(new Mesh().Turned(dark, true, false, 40, (0.0135f, 0), (0.0135f, 0.0012f), (0.0118f, 0.0018f), (0.0100f, 0.0006f)), s * 0.0255f, -0.0190f, top);
+            m.Put(new Mesh().Turned(Matter.Rubber, true, false, 28, (0.0042f, 0), (0.0042f, 0.0085f), (0.0080f, 0.0094f), (0.0084f, 0.0110f), (0.0072f, 0.0119f), (0.0050f, 0.0114f)), s * 0.0255f, -0.0190f, top);
+        }
         return new Mesh().Put(m, Mesh.Lying);
     }
 }

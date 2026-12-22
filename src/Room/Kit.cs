@@ -67,6 +67,8 @@ internal abstract class Kit
     /// <summary>A stop between the two, for those that go in and are then pushed down.</summary>
     public virtual Pose? Between => null;
     public virtual bool HasLid => false;
+    /// <summary>How far a tray comes out. The game lies on it and goes in with it. Nothing for a lid.</summary>
+    public virtual Vector3 Slides => default;
     /// <summary>The glass of a handheld, seen from the console: its middle, and half its size. Null when it needs the television.</summary>
     public virtual (Pose Middle, float HalfW, float HalfH)? Own => null;
     /// <summary>What is pressed to start a game again: the reset button, or the power switch where there is none. Seen from the console.</summary>
@@ -79,7 +81,7 @@ internal abstract class Kit
     /// <summary>Where the camera is and looks when the game goes in.</summary>
     public virtual (Vector3 At, Vector3 To) Close => (new(0.10f, 0.92f, 0.62f), new(0.0f, 0.60f, -0.05f));
 
-    public static IReadOnlyDictionary<string, Kit> All { get; } = new Kit[] { new Kits.Snes(), new Kits.Nes(), new Kits.Genesis(), new Kits.MasterSystem(), new Kits.GameBoy(), new Kits.GameBoyColor(), new Kits.GameBoyAdvance(), new Kits.GameGear(), new Kits.PlayStation(), new Kits.Nintendo64() }.ToDictionary(k => k.Id);
+    public static IReadOnlyDictionary<string, Kit> All { get; } = new Kit[] { new Kits.Snes(), new Kits.Nes(), new Kits.Genesis(), new Kits.MasterSystem(), new Kits.GameBoy(), new Kits.GameBoyColor(), new Kits.GameBoyAdvance(), new Kits.GameGear(), new Kits.PlayStation(), new Kits.Nintendo64(), new Kits.PlayStation2(), new Kits.GameCube() }.ToDictionary(k => k.Id);
 
     // ---- Boxes ----
 

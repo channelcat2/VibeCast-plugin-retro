@@ -361,6 +361,7 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
         if (k.Between is { } between) way.Key(In, between.In(table), true).Key(Pushed, k.Slot.In(table));
         else way.Key(In + 0.08f, k.Slot.In(table));
         var pose = way[t];
+        if (t > In && k.Slides != default) pose = k.Slot.In(table) with { At = k.Slot.In(table).At + k.Slides * Moves(k, t).Lid };
         if (Blow && t > BlowFrom && t < BlowTo)
         {
             // It is moved along in front of the mouth, there and back, and trembles in the breath.
