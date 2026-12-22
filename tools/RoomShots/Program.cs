@@ -49,7 +49,7 @@ internal static class Shots
                     }
                     catch (Exception e) when (e.InnerException is NotSupportedException or FileFormatException) { not.Add(Path.GetFileName(f) + " " + e.InnerException.Message); }
                 Console.WriteLine($"{kind.Key}: {cut.Count} cut out, {not.Count} not: {string.Join(' ', not.Take(12))}");
-                double high = 110, wide = high * Kit.All[kind.Key].Sticker;
+                double high = double.Parse(Environment.GetEnvironmentVariable("ROOM_HIGH") ?? "110"), wide = high * Kit.All[kind.Key].Sticker;
                 var across = (int)(1900 / (wide + 4));
                 var v = new DrawingVisual();
                 RenderOptions.SetBitmapScalingMode(v, BitmapScalingMode.HighQuality);

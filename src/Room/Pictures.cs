@@ -318,7 +318,7 @@ internal sealed class Pictures : ICovers, IDisposable
     private Ready? Sticker(Task_ t, bool again, bool wordsOnly)
     {
         var address = wordsOnly ? null : Stickers.Address(t.Game!);
-        var file = address is null ? null : Kept($"{Version}|{address}|{t.Kit.Id}", ".label");
+        var file = address is null ? null : Kept($"{Version}|{Stickers.Version}|{address}|{t.Kit.Id}", ".label");
         if (file is not null && File.Exists(file) && Read(file, Renderer.CoverSize, Renderer.CoverSize) is { } kept) return new(t.Key, What.Label, kept.Sizes, default);
         if (file is not null)
         {

@@ -16,6 +16,9 @@ namespace VibeCast.Retro.Room;
 /// </summary>
 internal static class Stickers
 {
+    /// <summary>Goes up when something is cut out differently, so that what was kept is made anew.</summary>
+    public const int Version = 2;
+
     private sealed class Scans
     {
         [JsonPropertyName("pictures")] public string[] Pictures { get; init; } = [];
@@ -31,6 +34,9 @@ internal static class Stickers
         return JsonSerializer.Deserialize<Scans>(open)!;
     })).Value;
 
+    /// <summary>The same picture at the other address of the same database. Now and then only one of the two answers.</summary>
+    public static string Other(string address) => address.Replace("https://images.launchbox-app.com/", "https://gamesdb-images.launchbox.gg/");
+
     /// <summary>Where the scan of a game is, or null when there is none.</summary>
     public static string? Address(Game g) => g.Fact is { } f && Of(g.Console.Id) is var all && all.Games.TryGetValue(f.Name, out var n) && n < all.Pictures.Length
         ? "https://images.launchbox-app.com/" + Uri.EscapeDataString(all.Pictures[n]) : null;
@@ -39,14 +45,20 @@ internal static class Stickers
     /// <param name="Loose">These are photographs, which differ a little, so the edges are looked for near by.</param>
     private sealed record Shape(double From, double To, double Left, double Top, double Right, double Bottom, bool Loose = false);
 
+    /// <summary>Cartridges of a Game Boy lie a little differently in every photograph, more to the side and higher or lower.</summary>
+    private static IEnumerable<Shape> Photographs(double top, double bottom) =>
+        from down in new[] { 0, -0.018, 0.018, -0.036 } from more in new[] { 0, 0.036 } select new Shape(0.84, 0.945, 0.135, top + down, 0.867 + more, bottom + down, true);
+
     private static readonly Dictionary<string, Shape[]> Shapes = new()
     {
-        ["snes"] = [new(1.51, 1.63, 0.195, 0.004, 0.808, 0.436), new(1.32, 1.50, 0.066, 0.056, 0.934, 0.466)], // The American one, and that of everywhere else.
+        ["snes"] = [new(1.50, 1.63, 0.195, 0.004, 0.808, 0.436), new(1.32, 1.50, 0.066, 0.056, 0.934, 0.466)], // The American one, and that of everywhere else.
         ["nes"] = [new(0.86, 0.92, 0.404, 0.004, 0.864, 0.672, true)],
-        ["genesis"] = [new(1.47, 1.62, 0.146, 0.004, 0.860, 0.885), new(1.04, 1.12, 0.222, 0.022, 0.905, 0.795)], // The usual one, and the tall one of Electronic Arts.
+        // The usual one, without what is seen of the title on its upper edge, the tall one of Electronic Arts, and the one another cartridge goes on.
+        ["genesis"] = [new(1.47, 1.62, 0.146, 0.038, 0.860, 0.885), new(1.04, 1.12, 0.216, 0.004, 0.920, 0.814), new(1.445, 1.46, 0.015, 0.262, 0.985, 0.447)],
         ["n64"] = [new(1.44, 1.56, 0.256, 0.088, 0.744, 0.910)],
-        ["gb"] = [new(0.905, 0.94, 0.133, 0.307, 0.873, 0.871), new(0.84, 0.905, 0.135, 0.297, 0.865, 0.868, true)],
-        ["gbc"] = [new(0.905, 0.94, 0.133, 0.307, 0.873, 0.871), new(0.84, 0.905, 0.128, 0.320, 0.872, 0.900, true)],
+        ["gb"] = [new(0.9155, 0.9255, 0.133, 0.307, 0.873, 0.871), .. Photographs(0.297, 0.868)],
+        // The last one is long, for the battery of what makes it shake.
+        ["gbc"] = [new(0.9155, 0.9255, 0.133, 0.307, 0.873, 0.871), .. Photographs(0.310, 0.885), new(0.66, 0.70, 0.045, 0.040, 0.935, 0.264)],
         ["gba"] = [new(1.64, 1.72, 0.144, 0.234, 0.858, 0.858), new(1.72, 1.80, 0.135, 0.230, 0.865, 0.874)],
         ["gg"] = [new(0.95, 1.01, 0.113, 0.192, 0.911, 0.769)],
         ["sms"] = [new(1.50, 1.62, 0.010, 0.010, 0.990, 0.215)],
@@ -64,16 +76,21 @@ internal static class Stickers
         double wide = right - left, high = bottom - top, shape = wide / high;
         if (wide < 90 || high < 50) return null;
         if (disc) return shape is < 0.94 or > 1.06 ? null : Print(Whole(p, w, h), new(left, top, wide, high));
-        if (Shapes.GetValueOrDefault(kit.Id)?.FirstOrDefault(s => shape >= s.From && shape < s.To) is not { } s) return null;
-        double x0 = left + s.Left * wide, x1 = left + s.Right * wide, y0 = top + s.Top * high, y1 = top + s.Bottom * high;
-        if (s.Loose)
+        // One that was drawn is known for sure. Of several that may fit a photograph, it is the one with the clearest edges all around.
+        var (most, part) = (-1.0, default(Rect));
+        foreach (var s in (Shapes.GetValueOrDefault(kit.Id) ?? []).Where(s => shape >= s.From && shape < s.To))
         {
+            double x0 = left + s.Left * wide, x1 = left + s.Right * wide, y0 = top + s.Top * high, y1 = top + s.Bottom * high, a, b, c = 0, d;
             var (px, py) = (wide * 0.022, high * 0.022);
-            (x0, x1) = (Edge(p, w, x0, px, y0, y1, true, 1), Edge(p, w, x1, px, y0, y1, true, -1));
-            if (s.Top > 0.01) y0 = Edge(p, w, y0, py, x0, x1, false, 1);
-            y1 = Edge(p, w, y1, py, x0, x1, false, -1);
+            var (u0, u1) = (Edge(p, w, x0, px, y0, y1, true, 1, out a), Edge(p, w, x1, px, y0, y1, true, -1, out b));
+            var v0 = s.Top > 0.01 ? Edge(p, w, y0, py, x0, x1, false, 1, out c) : y0;
+            var v1 = Edge(p, w, y1, py, x0, x1, false, -1, out d);
+            if (s.Loose) (x0, x1, y0, y1) = (u0, u1, v0, v1);
+            var clear = Math.Min(a, 45) + Math.Min(b, 45) + Math.Min(c, 45) + Math.Min(d, 45);
+            if (!s.Loose) clear = 1000;
+            if (clear > most) (most, part) = (clear, new(x0, y0, x1 - x0, y1 - y0));
         }
-        return Paste(Whole(p, w, h), new(x0, y0, x1 - x0, y1 - y0), kit.Sticker);
+        return most < 0 ? null : Paste(Whole(p, w, h), part, kit.Sticker);
     }
 
     private static BitmapSource Whole(byte[] p, int w, int h)
@@ -83,16 +100,15 @@ internal static class Stickers
         return b;
     }
 
-    /// <summary>What is not empty around it. Some scans of discs lie on a white or black ground instead.</summary>
+    /// <summary>What is not empty around it. Some scans lie on a white ground instead, those of discs on a black one too.</summary>
     private static (int Left, int Top, int Right, int Bottom) Seen(byte[] p, int w, int h, bool disc)
     {
         bool Clear(int x, int y) => p[(y * w + x) * 4 + 3] <= 40;
         var ground = 0;
         var plain = false;
-        if (disc)
         {
             var c = new[] { 0, w - 1, (h - 1) * w, h * w - 1 };
-            plain = c.All(i => p[i * 4 + 3] > 200 && Enumerable.Range(0, 3).All(k => Math.Abs(p[i * 4 + k] - p[k]) < 12));
+            plain = c.All(i => p[i * 4 + 3] > 200 && Enumerable.Range(0, 3).All(k => Math.Abs(p[i * 4 + k] - p[k]) < 12) && (disc || p[i * 4] > 240 && p[i * 4 + 1] > 240 && p[i * 4 + 2] > 240));
         }
         bool Empty(int x, int y)
         {
@@ -113,11 +129,12 @@ internal static class Stickers
     }
 
     /// <summary>The strongest straight edge near a place. What is nearer counts more, so that nothing within the picture is taken for it.</summary>
-    private static double Edge(byte[] p, int w, double at, double reach, double from, double to, bool upright, int inwards)
+    private static double Edge(byte[] p, int w, double at, double reach, double from, double to, bool upright, int inwards, out double best)
     {
         var h = p.Length / 4 / w;
         var most = (upright ? w : h) - 2;
-        var (best, place) = (0.0, at);
+        best = 0;
+        var place = at;
         double a = from + (to - from) * 0.12, b = to - (to - from) * 0.12, step = Math.Max(1, (b - a) / 160);
         for (var i = (int)Math.Max(1, at - reach); i <= Math.Min(most, at + reach); i++)
         {
