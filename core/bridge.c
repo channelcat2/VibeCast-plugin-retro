@@ -23,6 +23,16 @@ static retro_environment_t real_environ;
 static retro_hw_get_current_framebuffer_t real_framebuffer;
 static retro_hw_get_proc_address_t real_address;
 
+/* How many lines the console sends to the television just now: 240, or 288 in Europe, and twice as many when they alternate. The picture that is drawn is always equally high. */
+#ifdef _WIN32
+__declspec(dllexport)
+#endif
+int retro_console_lines(void)
+{
+    const uint32_t *vi = g_dev.vi.regs;
+    return ((vi[VI_V_SYNC_REG] & 0x3ff) > 550 ? 288 : 240) << (vi[VI_STATUS_REG] >> 6 & 1);
+}
+
 static void answer(void)
 {
     switch (ask.kind)

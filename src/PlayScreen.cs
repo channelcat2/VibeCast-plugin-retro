@@ -149,7 +149,7 @@ internal sealed class PlayScreen : Screen
             }
             _doing = (state is null ? $"Starting the {_game.Console.Name}" : "Going back to where you were", null);
             var library = Path.Combine(_retro.Host.Folder, _game.Console.Library);
-            var session = new Session(_game.Console, _game.Console.Hands ? Path.Combine(saves, Path.GetFileNameWithoutExtension(rom)) : null, Fit.Ahead(_game, settings), library, rom, saves, ConsoleFiles.Folder(_retro, _game.Console), Fit.Options(_game, settings, _retro.Pads.All.Count), Fit.First(_game, settings), Fit.Second(_game, settings, _retro.Pads.All.Count), _retro.Host.Hdr.On, settings.Volume ?? 100, GameMenu.SoundNow(_retro, _game));
+            var session = new Session(_game.Console, _game.Console.Hands ? Path.Combine(saves, Path.GetFileNameWithoutExtension(rom)) : null, Fit.Ahead(_game, settings), library, rom, saves, ConsoleFiles.Folder(_retro, _game.Console), Fit.Options(_game, settings, _retro.Pads.All.Count), Fit.First(_game, settings), Fit.Second(_game, settings, _retro.Pads.All.Count), _retro.Host.Hdr.On, settings.Volume ?? 100, GameMenu.SoundNow(_retro, _game), Fit.Finer(_game, settings));
             var runner = _runner = new Runner(session, _view.Handle, _retro.Pads, Showing(), _retro.Host.Log, _lent) { Deaf = _lent is not null };
             _ = runner.Mode(GameMenu.ModeOf(_retro, _game));
             runner.Failed += why => _retro.Host.Later(() => Fail(why));
@@ -467,6 +467,7 @@ internal sealed class PlayScreen : Screen
         _mouse = UsesMouse(one, two);
         if (_lent is null || _arrived && !_leaving) _view.TakeMouse(_mouse);
         _retro.Pads.Sticks = r.Sticks = Fit.Sticks(_game, s);
+        if (_game.Console.Id == "gc") r.Finer = Fit.Finer(_game, s); // The others go on as they began.
         if (_sharing is { } far) far.Sticks = r.Sticks;
         _ = r.Change(options, one, two, s.Volume ?? 100, Fit.Ahead(_game, s));
         Refresh();

@@ -18,14 +18,16 @@ internal sealed unsafe class Stills : IDisposable
     private readonly ID3D11DeviceContext _context;
     private readonly Showing _how;
     private readonly bool _handheld;
+    private readonly int _finer;
     private readonly IFilterPass _filter;
     private Room.Sheet? _large;
     private ID3D11Texture2D? _small;
     private long _number;
 
-    public Stills(Showing how, bool handheld)
+    /// <param name="finer">See <see cref="Fit.Finer"/>.</param>
+    public Stills(Showing how, bool handheld, int finer = 0)
     {
-        (_how, _handheld) = (how, handheld);
+        (_how, _handheld, _finer) = (how, handheld, finer);
         D3D11.D3D11CreateDevice(null, DriverType.Hardware, DeviceCreationFlags.BgraSupport, [FeatureLevel.Level_11_1, FeatureLevel.Level_11_0], out _device!, out _context!).CheckError();
         try { _filter = how.Filter.Create(_device.NativePointer); }
         catch { _context.Dispose(); _device.Dispose(); throw; }
@@ -35,7 +37,7 @@ internal sealed unsafe class Stills : IDisposable
     internal static float Shape(int width, int height, string shape, bool handheld)
     {
         var (lines, columns) = Stage.GridOf(width, height);
-        if (lines > 256) lines /= 2;
+        if (lines > 288) lines /= 2;
         if (columns >= 512) columns /= 2;
         return shape == "square" || handheld ? (float)columns / lines : 4f / 3;
     }
@@ -58,7 +60,7 @@ internal sealed unsafe class Stills : IDisposable
         {
             using var source = _device.CreateTexture2D(new Texture2DDescription(Format.B8G8R8X8_UNorm, (uint)w, (uint)h, 1, 1, BindFlags.ShaderResource, ResourceUsage.Immutable), [new SubresourceData((nint)p, (uint)(w * 4))]);
             using var view = _device.CreateShaderResourceView(source);
-            var (lines, columns) = Stage.GridOf(w, h);
+            var (lines, columns) = Stage.GridOf(w, h, Fit.LinesOf(h, _finer));
             _filter.Draw(new()
             {
                 Context = _context.NativePointer, Source = view.NativePointer, SourceWidth = w, SourceHeight = h, SourceW = w, SourceH = h,

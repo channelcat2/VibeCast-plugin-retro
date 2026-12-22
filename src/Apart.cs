@@ -139,6 +139,7 @@ internal sealed unsafe class Apart : Core
 
     public override void Plug(int port, Device device) { }
     public override void Run() => Do(Order.Run);
+    public override int Lines => 0;
     /// <summary>Dolphin goes on after its reset, but what is saved from then on comes back with a purple picture. So its console is turned off and on instead.</summary>
     private bool _whole;
     public override void Reset()

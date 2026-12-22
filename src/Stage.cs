@@ -22,6 +22,7 @@ internal sealed unsafe class Stage : IDisposable
     private ID3D11Texture2D? _picture;
     private ID3D11ShaderResourceView? _view;
     private (int W, int H) _pictureSize, _size;
+    private int _lines;
     /// <summary>Those that were used, for making one takes longer than a picture lasts.</summary>
     private readonly Dictionary<VideoFilter, IFilterPass> _filters = [];
     private long _number;
@@ -114,8 +115,10 @@ internal sealed unsafe class Stage : IDisposable
 
     public void Wait() => WaitForSingleObjectEx(_free, 100, true);
 
-    public void Take(nint data, int width, int height, int pitch)
+    /// <param name="lines">How many the console sent, when that is known. A finer picture does not tell.</param>
+    public void Take(nint data, int width, int height, int pitch, int lines = 0)
     {
+        _lines = lines;
         if (_picture is null || _pictureSize != (width, height))
         {
             _view?.Dispose();
@@ -140,8 +143,8 @@ internal sealed unsafe class Stage : IDisposable
         return (MathF.Round((width - w) / 2), MathF.Round((height - h) / 2), MathF.Round(w), MathF.Round(h));
     }
 
-    /// <summary>The lines a console would have sent for a picture of this height, which may be a finer one.</summary>
-    internal static int LinesOf(int height) => height <= 256 ? height : height is > 400 and <= 480 ? height : height % 239 == 0 ? 239 : height % 240 == 0 ? 240 : 224;
+    /// <summary>The lines a console would have sent for a picture of this height, which may be a finer one. 288 and 576 are those of Europe.</summary>
+    internal static int LinesOf(int height) => height <= 288 ? height : height is > 400 and <= 480 or 576 ? height : height % 239 == 0 ? 239 : height % 240 == 0 ? 240 : 224;
 
     /// <summary>Draws the last picture and shows it at the next refresh, or some refreshes later. False when the graphics card is gone.</summary>
     public bool Show(Showing how, float aspect, double time, int refreshes)
@@ -201,9 +204,10 @@ internal sealed unsafe class Stage : IDisposable
         return true;
     }
 
-    private (int Lines, int Columns) Grid() => GridOf(_pictureSize.W, _pictureSize.H);
-    internal static (int Lines, int Columns) GridOf(int width, int height)
+    private (int Lines, int Columns) Grid() => GridOf(_pictureSize.W, _pictureSize.H, _lines);
+    internal static (int Lines, int Columns) GridOf(int width, int height, int known = 0)
     {
+        if (known > 0 && known != height) return (known, Math.Max(1, (int)MathF.Round((float)width * known / height)));
         var lines = LinesOf(height);
         return (lines, width < 512 ? width : height <= 480 ? 512 : width * lines / height);
     }
@@ -211,7 +215,7 @@ internal sealed unsafe class Stage : IDisposable
     private (float X, float Y, float W, float H) Where(Showing how, float aspect)
     {
         var (lines, columns) = Grid();
-        return Place(_size.W, _size.H, lines > 256 ? lines / 2 : lines, aspect > 0 ? aspect : (float)columns / lines, how.Shape, columns >= 512 ? columns / 2 : columns);
+        return Place(_size.W, _size.H, lines > 288 ? lines / 2 : lines, aspect > 0 ? aspect : (float)columns / lines, how.Shape, columns >= 512 ? columns / 2 : columns);
     }
 
     private void Filter(Showing how, double time, ID3D11RenderTargetView target, int width, int height, (float X, float Y, float W, float H) at, FrameColour to)

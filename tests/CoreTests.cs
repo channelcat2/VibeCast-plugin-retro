@@ -164,6 +164,40 @@ public unsafe class CoreTests(ITestOutputHelper say) : IDisposable
         say.WriteLine("   files: " + string.Join(", ", Directory.GetFiles(_folder).Select(Path.GetFileName)));
     }
 
+    // ---- Lines of the Nintendo 64 ----
+
+    /// <summary>A program that only tells the console how to send its picture, and waits. It stands where the console looks first, in the head of the cartridge.</summary>
+    private static byte[] Sender(bool europe, bool every)
+    {
+        var rom = new byte[0x101000];
+        var at = 0;
+        void Put(uint v) { System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(rom.AsSpan(at), v); at += 4; }
+        Put(0x80371240); Put(0xF); Put(0x80000400); Put(0x1444);
+        rom[0x3E] = (byte)(europe ? 'P' : 'E');
+        at = 0x40;
+        Put(0x3C08A440); // Where the part that sends pictures listens.
+        void Tell(uint where, uint what) { Put(0x3C090000 | what >> 16); Put(0x35290000 | what & 0xFFFF); Put(0xAD090000 | where); }
+        Tell(0, 0x3206u | (every ? 0x40u : 0)); Tell(4, 0x200000); Tell(8, 320); Tell(12, 2); Tell(20, europe ? 0x0404233Au : 0x03E52239); Tell(24, (europe ? 0x271u : 0x20D) - (every ? 1u : 0));
+        Tell(28, europe ? 0x00150C69u : 0xC15); Tell(32, europe ? 0x0C6F0C6Eu : 0x0C150C15); Tell(36, europe ? 0x00800300u : 0x006C02EC); Tell(40, europe ? 0x005F0239u : 0x002501FF); Tell(44, 0x000E0204); Tell(48, 0x200); Tell(52, 0x400);
+        Put(0x1000FFFF); Put(0); // Around and around.
+        return rom;
+    }
+
+    [Theory, InlineData(false, false, 240), InlineData(false, true, 480), InlineData(true, false, 288), InlineData(true, true, 576)]
+    public void The_Nintendo_64_says_how_many_lines_it_sends(bool europe, bool every, int lines)
+    {
+        var rom = Path.Combine(_folder, "Sender.z64");
+        File.WriteAllBytes(rom, Sender(europe, every));
+        var core = Load(rom)!;
+        Assert.NotNull(core);
+        try
+        {
+            for (var i = 0; i < 10; i++) core.Run();
+            Assert.Equal(lines, core.Lines);
+        }
+        finally { core.Close(); }
+    }
+
     // ---- Cartridges with a battery ----
 
     /// <summary>The smallest games there can be: each adds one to the first byte its cartridge remembers, and stops.</summary>

@@ -96,6 +96,7 @@ internal sealed class SavesScreen : Screen
     {
         if (filled.Count == 0) return;
         var how = PlayScreen.ShowingOf(_retro, _game);
+        var finer = Fit.Finer(_game, _retro.Settings.Of(_game).Settings);
         var round = ++_round;
         Task.Run(() =>
         {
@@ -106,7 +107,7 @@ internal sealed class SavesScreen : Screen
                 {
                     if (_closed || round != _round) return;
                     if (_saves.Picture(slot) is not { } p) continue;
-                    try { p = (stills ??= new(how, _game.Console.Handheld)).Draw(p); }
+                    try { p = (stills ??= new(how, _game.Console.Handheld, finer)).Draw(p); }
                     catch (Exception e) { _retro.Host.Log($"The picture of a save is shown without its filter: {e.Message}"); }
                     Dispatcher.BeginInvoke(() => { if (round == _round) ring.Child = LibraryScreen.Frame(p, W - 20, H - 15); });
                 }

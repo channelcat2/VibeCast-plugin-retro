@@ -128,6 +128,23 @@ public sealed class PartsTests : IDisposable
         Assert.InRange(square.H, 944, 946);
     }
 
+    /// <summary>The picture tube draws as many lines as the console sent, however fine the picture is that the emulator makes.</summary>
+    [Fact]
+    public void Lines()
+    {
+        Assert.Equal((224, 256), Stage.GridOf(256, 224));
+        Assert.Equal((224, 256), Stage.GridOf(1024, 896)); // Finer tilted ground.
+        Assert.Equal((288, 320), Stage.GridOf(320, 288));
+        Assert.Equal((240, 320), Stage.GridOf(1280, 960, 240));
+        Assert.Equal((480, 640), Stage.GridOf(1280, 960, 480)); // Nintendo 64, every other line at a time.
+        Assert.Equal((576, 768), Stage.GridOf(1280, 960, 576));
+        Assert.Equal((480, 640), Stage.GridOf(1920, 1440, Fit.LinesOf(1440, 3)));
+        Assert.Equal((448, 640), Stage.GridOf(2560, 1792, Fit.LinesOf(1792, 4)));
+        Assert.Equal((224, 320), Stage.GridOf(1280, 896, Fit.LinesOf(896, 4)));
+        Assert.Equal(480, Fit.LinesOf(1440, 2)); // 720 lines are too many for a television.
+        Assert.Equal(0, Fit.LinesOf(960, 0));
+    }
+
     [Fact]
     public void BindsButtons()
     {

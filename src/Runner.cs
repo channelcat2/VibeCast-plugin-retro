@@ -9,7 +9,7 @@ namespace VibeCast.Retro;
 
 /// <summary>What a game needs to run.</summary>
 /// <param name="Memory">The file for what the cartridge remembers, without its ending. Null when the emulator writes it down itself.</param>
-internal sealed record Session(GameSystem Console, string? Memory, int Ahead, string Library, string Rom, string Saves, string System, IReadOnlyDictionary<string, string> Options, Device Port1, Device Port2, bool Hdr, int Volume, SoundFilter? Sound);
+internal sealed record Session(GameSystem Console, string? Memory, int Ahead, string Library, string Rom, string Saves, string System, IReadOnlyDictionary<string, string> Options, Device Port1, Device Port2, bool Hdr, int Volume, SoundFilter? Sound, int Finer = 0);
 
 /// <summary>
 /// Runs a game on a thread of its own: it reads the controllers, lets the emulator work out a picture, draws that through the filter and shows it.
@@ -68,7 +68,7 @@ internal sealed unsafe class Runner : IDisposable
         (_lent, _paused) = (lent, lent is not null);
         lent?.Bind(() => _wake.Set());
         (_session, _window, _pads, _showing, _log, _port1, _port2) = (session, window, pads, showing, log, session.Port1, session.Port2);
-        _ahead = session.Ahead;
+        (_ahead, _finer) = (session.Ahead, session.Finer);
         _thread = new Thread(Run) { IsBackground = true, Name = "Game", Priority = ThreadPriority.AboveNormal };
         _thread.SetApartmentState(ApartmentState.MTA);
         _thread.Start();
@@ -330,12 +330,18 @@ internal sealed unsafe class Runner : IDisposable
 
     private (int, int) Seen() { GetClientRect(_window, out var r); return (Math.Max(8, r.R), Math.Max(8, r.B)); }
 
-    private void Give(Core core) { if (_frameSize.W > 0) _lent!.Give(_frame[0]!, _frameSize.W, _frameSize.H, core.Aspect); }
+    /// <summary>How many lines the console sent for the last picture. 0 when nobody knows.</summary>
+    private int Lines(Core core) => core.Lines is > 0 and var known ? known : Fit.LinesOf(_frameSize.H, Finer);
+    /// <summary>See <see cref="Fit.Finer"/>.</summary>
+    public int Finer { get => _finer; set => _finer = value; }
+    private volatile int _finer;
+
+    private void Give(Core core) { if (_frameSize.W > 0) _lent!.Give(_frame[0]!, _frameSize.W, _frameSize.H, core.Aspect, Lines(core)); }
 
     private void Draw(Core core, ref Stage stage, Showing how, double time, int refreshes)
     {
         if (_frameSize.W == 0) return;
-        fixed (byte* p = _frame[0]) stage.Take((nint)p, _frameSize.W, _frameSize.H, _frameSize.W * 4);
+        fixed (byte* p = _frame[0]) stage.Take((nint)p, _frameSize.W, _frameSize.H, _frameSize.W * 4, Lines(core));
         if (_says is { } says)
         {
             // It comes and goes softly, and not while the menu says it all.

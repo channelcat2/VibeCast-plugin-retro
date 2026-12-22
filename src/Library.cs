@@ -324,6 +324,19 @@ internal static class Fit
     /// <summary>Pictures worked out ahead by us, for emulators that don't do it themselves.</summary>
     public static int Ahead(Game g, GameSettings s) => g.Console == GameSystem.Snes || g.Console.Solid ? 0 : Math.Clamp(s.Ahead ?? 0, 0, 3);
 
+    /// <summary>How many times finer than the console an emulator draws whose picture grows with that. 0 for the others.</summary>
+    public static int Finer(Game g, GameSettings s) => g.Console.Emulator switch
+    {
+        "pcsx2" => Math.Clamp(s.Sharper ?? 4, 1, 8) switch { 1 => 1, < 4 => 2, < 8 => 4, _ => 8 },
+        "xemu" => Math.Clamp(s.Sharper ?? 3, 1, 10),
+        "rpcs3" => Math.Clamp(s.Sharper ?? 2, 1, 4),
+        "dolphin" => Math.Clamp(s.Sharper ?? 3, 1, 8),
+        _ => 0,
+    };
+
+    /// <summary>The lines of the console in a picture that was drawn finer. What is more than a television of that time could show is sent to it as 480. 0 when it can't be told.</summary>
+    public static int LinesOf(int height, int finer) => finer < 1 ? 0 : (height / finer) switch { < 160 => 0, <= 576 and var lines => lines, _ => 480 };
+
     /// <param name="players">How many controllers there are.</param>
     public static Dictionary<string, string> Options(Game g, GameSettings s, int players = 1) => g.Console.Emulator switch
     {
@@ -341,7 +354,7 @@ internal static class Fit
         "mupen64plus_next" => new()
         {
             ["mupen64plus-rdp-plugin"] = "gliden64", ["mupen64plus-rsp-plugin"] = "hle", ["mupen64plus-ThreadedRenderer"] = "False", ["mupen64plus-cpucore"] = "dynamic_recompiler", ["mupen64plus-alt-map"] = "True",
-            ["mupen64plus-aspect"] = "4:3", ["mupen64plus-43screensize"] = Math.Clamp(s.Sharper ?? 4, 1, 9) switch { 1 => "320x240", 2 => "640x480", 3 => "960x720", 4 or 5 => "1280x960", 6 or 7 => "1920x1440", _ => "2880x2160" },
+            ["mupen64plus-BilinearMode"] = "3point", ["mupen64plus-aspect"] = "4:3", ["mupen64plus-43screensize"] = Math.Clamp(s.Sharper ?? 4, 1, 9) switch { 1 => "320x240", 2 => "640x480", 3 => "960x720", 4 or 5 => "1280x960", 6 or 7 => "1920x1440", _ => "2880x2160" },
             ["mupen64plus-EnableNativeResFactor"] = "0", ["mupen64plus-MultiSampling"] = "0", ["mupen64plus-FrameDuping"] = "False", ["mupen64plus-astick-deadzone"] = "0", ["mupen64plus-pak1"] = s.Pak ?? "memory", ["mupen64plus-pak2"] = s.Pak ?? "memory", ["mupen64plus-pak3"] = s.Pak ?? "memory", ["mupen64plus-pak4"] = s.Pak ?? "memory",
         },
         "pcsx_rearmed" => new()

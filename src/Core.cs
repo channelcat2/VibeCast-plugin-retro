@@ -145,6 +145,8 @@ internal unsafe class Core
     /// <summary>Emulates one picture.</summary>
     public virtual void Run() => ((delegate* unmanaged[Cdecl]<void>)Export("retro_run"))();
     public virtual void Reset() => Plain("retro_reset");
+    /// <summary>How many lines the console sends just now, from the emulators that say so. Else 0.</summary>
+    public virtual int Lines => NativeLibrary.TryGetExport(_library, "retro_console_lines", out var f) ? ((delegate* unmanaged[Cdecl]<int>)f)() : 0;
 
     /// <summary>Changes the settings of the emulator. It reads them before the next picture.</summary>
     public virtual void Options(IReadOnlyDictionary<string, string> options)
