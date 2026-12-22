@@ -22,12 +22,17 @@ internal sealed class GamesScreen : Screen
     /// <summary>Over everything until there is something to see.</summary>
     private Loader? _loader;
 
-    public GamesScreen(Retro retro)
+    /// <summary>What to go on to as soon as the games are there.</summary>
+    private PartyItem? _start;
+
+    public GamesScreen(Retro retro, PartyItem? start = null)
     {
-        _retro = retro;
+        (_retro, _start) = (retro, start);
+        if (start is not null) retro.At = Far.HostGames.IdOf(start) ?? start.Key;
         Background = Ui.Background;
         SizeChanged += (_, _) => Spread();
         _retro.Library.Changed += OnLibrary;
+        _retro.Theirs.Changed += Pick;
         if (!_retro.Library.Looked) _ = _retro.Library.Look(_retro.Settings.Folder);
         Pick();
     }
@@ -37,7 +42,7 @@ internal sealed class GamesScreen : Screen
     {
         if (_closed) return;
         var lib = _retro.Library;
-        var none = lib.Games.Count == 0;
+        var none = _retro.Games.Count == 0;
         // While the games are looked for the first time, nothing is shown that would go away again.
         if (none && (lib.Looking || !lib.Looked)) { if (_inner is null) Load(); return; }
         var view = _retro.Settings.View == Room && !_broken && !none ? Room : List;
@@ -49,11 +54,28 @@ internal sealed class GamesScreen : Screen
         old?.Close();
         if (view == Room) Load();
         if (view == List || _loader is null) Background = view == Room ? Brushes.Black : Ui.Background;
-        _inner = view == Room ? new Room.RoomScreen(_retro, this, old is not null, () => { _broken = true; Pick(); }, Ready) : new LibraryScreen(_retro, this, old is null ? null : _retro.At);
+        _inner = view == Room ? new Room.RoomScreen(_retro, this, old is not null || _start is not null, () => { _broken = true; Pick(); }, Ready) : new LibraryScreen(_retro, this, old is null ? null : _retro.At);
         Children.Insert(0, _inner);
         if (_shown) _inner.OnShown();
         if (view == List) Ready();
+        if (_start is not { } start) return;
+        _start = null;
+        // This page has to be there first.
+        _retro.Host.Later(() => { if (!_closed && !Takes(start) && Far.HostGames.IdOf(start) is not null) _retro.Host.Open(new Far.FarScreen(_retro, start)); });
     }
+
+    /// <summary>Goes on to what somebody else runs, or to a game that somebody asked for. False when that needs a page of its own.</summary>
+    public bool Takes(PartyItem item)
+    {
+        if (_closed || _inner is null) return false;
+        if (_inner is Room.RoomScreen room && room.Want(item)) return true;
+        if (Far.HostGames.IdOf(item) is not null) { _retro.Host.Open(new Far.FarScreen(_retro, item)); return true; }
+        if (_retro.Library.Games.Find(g => g.Id == item.Key) is not { } game) return false;
+        _retro.Host.Open(new PlayScreen(_retro, game, _retro.Saves.Of(game).When("auto") is null ? null : "auto"));
+        return true;
+    }
+    /// <summary>Other games are shown now, or none.</summary>
+    public void Again() => _retro.Host.Later(Pick);
 
     // ---- While it takes a moment ----
 
@@ -61,7 +83,7 @@ internal sealed class GamesScreen : Screen
     {
         if (_loader is not null) return;
         Background = Brushes.Transparent; // VibeCast lets the colour of a page fade in at both its sides, and this one goes on there.
-        Children.Add(_loader = new Loader("Retro games", Doing, _retro.Library.Games.Select(g => g.Crc)));
+        Children.Add(_loader = new Loader("Retro games", Doing, _retro.Games.Select(g => g.Crc)));
         Spread();
     }
 
@@ -103,7 +125,7 @@ internal sealed class GamesScreen : Screen
 
     public void Swap()
     {
-        if (_closed || Busy || _retro.Library.Games.Count == 0) return;
+        if (_closed || Busy || _retro.Games.Count == 0) return;
         Sounds.Play(Cue.Select);
         _broken = false;
         _retro.Settings.View = Other.Id;
@@ -117,7 +139,7 @@ internal sealed class GamesScreen : Screen
 
     public override bool OnNav(Nav key)
     {
-        if (key == Nav.PlayPause && !Busy && _retro.Library.Games.Count > 0) { Swap(); return true; }
+        if (key == Nav.PlayPause && !Busy && _retro.Games.Count > 0) { Swap(); return true; }
         return _inner?.OnNav(key) ?? key != Nav.Back;
     }
     public override void OnShown()
@@ -147,6 +169,7 @@ internal sealed class GamesScreen : Screen
     {
         _closed = true;
         _retro.Library.Changed -= OnLibrary;
+        _retro.Theirs.Changed -= Pick;
         _inner?.Close();
     }
 }

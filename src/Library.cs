@@ -69,6 +69,8 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
     public IReadOnlyList<string> Discs { get; init; } = [];
     public string File => System.IO.Path.GetFileNameWithoutExtension(Inside ?? Path);
     public Fact? Fact { get; init; }
+    /// <summary>The host of the party has it. Here nothing more is known than what it is.</summary>
+    public bool Theirs { get; init; }
     public string Title { get; init; } = "";
     /// <summary>Such as "Europe" or "Beta", when the name says so.</summary>
     public string Tags { get; init; } = "";

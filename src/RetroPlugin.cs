@@ -1,3 +1,4 @@
+using VibeCast.Core;
 namespace VibeCast.Retro;
 
 /// <summary>Games of old consoles and handhelds as an app of VibeCast.</summary>
@@ -24,10 +25,21 @@ public sealed class RetroPlugin : IPlugin
         host.AddMenu(() => CopyScreen.Lines(retro));
         host.AddApp(new PluginApp("retro", new Look("Retro games", "Nintendo, Sega and more", Look.Rgb(0x2B1B5A), Look.Rgb(0x7E62C9), Look.Rgb(0xB9A7EE),
             [("M7.5 6H16.5A6.5 6.5 0 1 1 13.2 16.8H10.8A6.5 6.5 0 1 1 7.5 6ZM6.6 9V11.1H4.5V12.9H6.6V15H8.4V12.9H10.5V11.1H8.4V9ZM17 8.6A1.2 1.2 0 1 0 17 11A1.2 1.2 0 1 0 17 8.6M17 13A1.2 1.2 0 1 0 17 15.4A1.2 1.2 0 1 0 17 13M14.8 10.8A1.2 1.2 0 1 0 14.8 13.2A1.2 1.2 0 1 0 14.8 10.8M19.2 10.8A1.2 1.2 0 1 0 19.2 13.2A1.2 1.2 0 1 0 19.2 10.8", 1)]),
-            () => new GamesScreen(retro)) { Join = item => new Far.FarScreen(retro, item) });
+            () => new GamesScreen(retro)) { Join = item => Join(retro, item), Takes = (page, item) => page is GamesScreen games && games.Takes(item), With = () => retro.With is not null });
         host.AddSettings(() => Options(retro));
         Room.Baker.Folder = System.IO.Path.Combine(host.Data, "light");
         _ = GetReady(retro);
+        retro.Theirs.Changed += () => { if (settings.View == GamesScreen.Room && retro.Theirs.Shown) Room.RoomScreen.Prepare(retro); };
+    }
+
+    /// <summary>What somebody else runs, or a game that somebody asked the host for. In the room it is seen how the game is put into its console, unless it has run for a while.</summary>
+    private static Screen Join(Retro retro, PartyItem item)
+    {
+        if (Far.HostGames.IdOf(item) is { } id)
+            return retro.Settings.View == GamesScreen.Room && retro.Theirs.Fresh(item) && Room.RoomScreen.Knows(retro.Theirs.Games, id) ? new GamesScreen(retro, item) : new Far.FarScreen(retro, item);
+        if (retro.Library.Looked && retro.Library.Games.Any(g => g.Id == item.Key)) return new GamesScreen(retro, item);
+        retro.Host.Tell($"Can't open {item.Title}", "It is not in your games any more.", MenuIcons.About);
+        return new GamesScreen(retro);
     }
 
     /// <summary>Once VibeCast has started and nobody waits for anything, what the first visit needs is made ready.</summary>
@@ -36,7 +48,7 @@ public sealed class RetroPlugin : IPlugin
         await Task.Delay(3500);
         if (retro.Settings.Folder is null && !retro.Shared.Joined) return;
         if (!retro.Library.Looked) await retro.Library.Look(retro.Settings.Folder);
-        if (retro.Settings.View == GamesScreen.Room && retro.Library.Games.Count > 0) retro.Host.Later(() => Room.RoomScreen.Prepare(retro));
+        if (retro.Settings.View == GamesScreen.Room && retro.Games.Count > 0) retro.Host.Later(() => Room.RoomScreen.Prepare(retro));
     }
 
     public void Stop()
@@ -45,6 +57,7 @@ public sealed class RetroPlugin : IPlugin
         _retro?.Boxes.Dispose();
         _retro?.Shared.Dispose();
         _retro?.Saves.Dispose();
+        _retro?.Theirs.Dispose();
         _retro = null;
     }
 

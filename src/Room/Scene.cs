@@ -93,6 +93,10 @@ internal sealed class Scene : IDisposable
     public bool Under { set { if (_under == value) return; _under = value; _touched = Environment.TickCount64; _wake.Set(); } }
     private volatile bool _under;
 
+    /// <summary>VibeCast shows the people of the party at the left below, so the words make room for them.</summary>
+    public bool Faces { set { if (_faces == value) return; _faces = value; Touch(); } }
+    private volatile bool _faces;
+
     /// <summary>Somebody is there.</summary>
     public void Touch() { _touched = Environment.TickCount64; _wake.Set(); }
     public void Pick(float x, float y, Action<Place> found) => Do(() => { if (_way == Way.Shelf && _world?.Pick(x, y) is { } p) found(p); });
@@ -275,7 +279,7 @@ internal sealed class Scene : IDisposable
                 "hint" => (left + (page - w) / 2, Browse.HintTop * unit),
                 "tabs" => (left + rail.Start.Now * unit, (Browse.TabsTop + above) * unit), "letters" => (left + rail.Start.Now * unit, (Browse.LettersTop + above) * unit),
                 "tab" => (left + (rail.Start.Now + rail.At.Now) * unit, (Browse.TabsTop + above) * unit), "letter" => (left + (rail.Start.Now + rail.At.Now) * unit, (Browse.LettersTop + above) * unit),
-                "info" => (left + edge, height - edge * 0.85f - h), "keys" => (left + page - edge - w, height - edge * 0.85f - h), _ => ((width - w) / 2, (height - h) / 2),
+                "info" => (left + edge + (_faces ? 56 * unit : 0), height - edge * 0.85f - h), "keys" => (left + page - edge - w, height - edge * 0.85f - h), _ => ((width - w) / 2, (height - h) / 2),
             };
             if (rail.Rests || name is not ("tab" or "tabs" or "letter" or "letters")) (x, y) = (MathF.Round(x), MathF.Round(y));
             panels.Add(new(s.View, new((x + w / 2) / width * 2 - 1, 1 - (y + h / 2) / height * 2, w / width, h / height), Ease.Soft(s.Seen) * (name == "note" ? 1 : seen)));

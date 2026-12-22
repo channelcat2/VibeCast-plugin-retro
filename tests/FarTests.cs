@@ -459,4 +459,36 @@ public sealed class FarTests(ITestOutputHelper output)
         thread.Start();
         thread.Join();
     }
+
+    /// <summary>A guest sees the same games as the host: with their facts and boxes, but nothing about where they lie.</summary>
+    [Fact]
+    public void The_games_of_the_host_arrive_as_they_are()
+    {
+        var games = GameSystem.All.SelectMany(s => Facts.Of(s).Games.Keys.Take(5).Select(key => Game.Example(s, key))).DistinctBy(g => g.Id).ToList();
+        games.Add(Game.Of(@"C:\Somewhere\Homemade, The (Beta).sfc", null, 0x1234, 77));
+        games.Add(Game.Of(@"C:\Somewhere\Two Discs (USA) (Disc 1).cue", null, 0x1235, 78, null, ["1", "2"]));
+        var packed = HostGames.Pack(games);
+        var there = HostGames.Unpack(new MemoryStream(packed)).ToDictionary(g => g.Id);
+        Assert.Equal(games.Count, there.Count);
+        foreach (var g in games)
+        {
+            var t = there[g.Id];
+            Assert.Equal((g.Console.Id, g.Title, g.Tags, g.Fact?.Name, g.Fact?.Box, g.Discs.Count, true), (t.Console.Id, t.Title, t.Tags, t.Fact?.Name, t.Fact?.Box, t.Discs.Count, t.Theirs));
+        }
+        using var open = new StreamReader(new System.IO.Compression.GZipStream(new MemoryStream(packed), System.IO.Compression.CompressionMode.Decompress));
+        Assert.DoesNotContain("Somewhere", open.ReadToEnd());
+        Assert.Equal("00001234", HostGames.IdOf(new("", "retro", HostGames.KeyOf(there["00001234"]), "x", null, "")));
+        Assert.Null(HostGames.IdOf(new("", "retro", "0123456789abcdef0123456789abcdef", "x", null, ""))); // From an older version.
+    }
+
+    [Theory]
+    [InlineData("[null,{\"C\":\"nothing\",\"X\":1,\"N\":\"a\",\"S\":1},{\"C\":\"snes\",\"X\":1,\"N\":\"\",\"S\":1},{\"C\":\"snes\",\"X\":2,\"N\":\"Good\",\"S\":-5,\"D\":999999}]")]
+    public void Nonsense_in_the_list_of_a_host_is_left_out(string text)
+    {
+        var to = new MemoryStream();
+        using (var zip = new System.IO.Compression.GZipStream(to, System.IO.Compression.CompressionLevel.Fastest, true)) zip.Write(System.Text.Encoding.UTF8.GetBytes(text));
+        to.Position = 0;
+        var g = Assert.Single(HostGames.Unpack(to));
+        Assert.Equal(("Good", 0L), (g.Title, g.Size));
+    }
 }

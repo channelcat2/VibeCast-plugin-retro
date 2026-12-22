@@ -11,12 +11,20 @@ internal static class GameMenu
     /// <param name="swap">To the other way of showing the games, with its name.</param>
     public static IEnumerable<MenuItem> For(Retro r, Game g, Action changed, Action<string?>? play = null, MenuItem? swap = null)
     {
+        if (g.Theirs)
+        {
+            yield return new($"Suggest it to {r.Theirs.Host}", () => r.Theirs.Suggest(g)) { Icon = MenuIcons.Play, Help = $"{r.Theirs.Host} hosts the party and opens the games. Then everybody sees and plays it." };
+            if (swap is not null) yield return swap;
+            if (r.Theirs.Turn is { } own) yield return own;
+            yield break;
+        }
         var then = play is null ? Then.Leave : Then.Close;
         play ??= slot => r.Host.Open(new PlayScreen(r, g, slot));
         var saves = r.Saves.Of(g);
         if (saves.When("auto") is not null) yield return new("Carry on", () => play("auto"), then) { Icon = MenuIcons.Play, Help = "Where you left it." };
         yield return new(saves.When("auto") is null ? "Play" : "Start from the beginning", () => play(null), then) { Icon = saves.When("auto") is null ? MenuIcons.Play : MenuIcons.Restart, Help = "As if the console was just turned on. What the game itself has saved is there." };
         if (swap is not null) yield return swap;
+        if (r.Theirs.Turn is { } theirs) yield return theirs;
         if (Slots(saves).Any()) yield return new("Load a save", () => r.Host.Open(new SavesScreen(r, g, saves, play)), Then.Leave) { Icon = MenuIcons.Update };
         if (Whose(r, g, changed) is { } whose) yield return whose;
         yield return new("Favourite", () => { var rec = r.Settings.Of(g); rec.Favourite = !rec.Favourite; r.Settings.Save(); changed(); }, Then.Stay) { Icon = Star, On = () => r.Settings.Of(g).Favourite };

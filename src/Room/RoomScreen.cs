@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using VibeCast.Core;
+using VibeCast.Retro.Far;
 
 namespace VibeCast.Retro.Room;
 
@@ -21,7 +22,7 @@ internal sealed class RoomScreen : Screen
     private Scene? _scene;
     private Shelf? _shelf;
     private Place? _focus;
-    private PlayScreen? _play;
+    private Running? _play;
     private string _filled = "";
     private bool _closed, _starting, _hdr, _coming, _arrived;
     private (string? Slot, bool There) _next;
@@ -42,6 +43,7 @@ internal sealed class RoomScreen : Screen
         _window.Wheel += by => { if (_play is null) OnNav(by > 0 ? Nav.Left : Nav.Right); };
         Children.Add(_window);
         _retro.Library.Changed += OnLibrary;
+        _retro.Theirs.Changed += OnLibrary;
         Loaded += (_, _) => Start();
         SizeChanged += (_, _) => Spread();
         IsVisibleChanged += (_, _) => { if (_scene is { } s) s.Visible = IsVisible; };
@@ -83,8 +85,8 @@ internal sealed class RoomScreen : Screen
         scene.Arrived += () => _retro.Host.Later(() => { _arrived = true; _play?.Arrive(); Fill(true); });
         scene.Ended += () => _retro.Host.Later(End);
         scene.Home += () => _retro.Host.Later(Back);
-        scene.Broken += () => _retro.Host.Later(() => { if (!_closed) { End(); _play = null; _broken(); } });
-        scene.Warm = [.. _retro.Library.Games.GroupBy(g => GameMenu.FilterOf(_retro, g).Filter).Take(3).Select(g => PlayScreen.ShowingOf(_retro, g.First()))];
+        scene.Broken += () => _retro.Host.Later(() => { if (!_closed) { End(); Over(); var want = _want; _want = null; _broken(); if (want is not null) _around.Takes(want); } });
+        scene.Warm = [.. _retro.Games.GroupBy(g => GameMenu.FilterOf(_retro, g).Filter).Take(3).Select(g => PlayScreen.ShowingOf(_retro, g.First()))];
         scene.Visible = IsVisible;
         Fill();
         _ = _retro.Library.Look(_retro.Settings.Folder);
@@ -102,6 +104,7 @@ internal sealed class RoomScreen : Screen
         UpdateLayout();
         Settle();
         scene.Reveal();
+        Wanted();
     }
 
     /// <summary>Pages are 16:9 in the middle of a wider screen. A room has something to show beside that.</summary>
@@ -128,7 +131,8 @@ internal sealed class RoomScreen : Screen
     /// <summary>What stands on the shelf.</summary>
     private static (List<Game> Games, List<Game> Lately, List<Game> Favourites) Wall(Retro retro)
     {
-        var (games, records) = (retro.Library.Games, retro.Settings.Games);
+        var (games, records) = (retro.Games, retro.Settings.Games);
+        if (retro.Theirs.Shown) return (games, [], []); // What was played here says nothing about them.
         return (games, games.Where(g => Kit.All.ContainsKey(g.Console.Id) && records.GetValueOrDefault(g.Id)?.Played is not null).OrderByDescending(g => records[g.Id].Played).Take(Shelf.Recent).ToList(),
             games.Where(g => records.GetValueOrDefault(g.Id)?.Favourite == true).ToList());
     }
@@ -148,9 +152,9 @@ internal sealed class RoomScreen : Screen
     private void Fill(bool playing = false)
     {
         if (_closed || _scene is not { } scene || _play is not null != playing) return;
-        if (_retro.Library.Games.Count == 0) return; // The page around this one shows the list then.
+        if (_retro.Games.Count == 0) return; // The page around this one shows the list then.
         var (games, lately, favourites) = Wall(_retro);
-        var filled = $"{_retro.Settings.Covers}|{string.Join(',', games.Select(g => g.Id))}|{string.Join(',', lately.Select(g => g.Id))}|{string.Join(',', favourites.Select(g => g.Id))}";
+        var filled = $"{_retro.Settings.Covers}|{_retro.Theirs.Shown}|{string.Join(',', games.Select(g => g.Id))}|{string.Join(',', lately.Select(g => g.Id))}|{string.Join(',', favourites.Select(g => g.Id))}";
         if (filled != _filled)
         {
             var shelf = new Shelf(games, lately, favourites);
@@ -168,7 +172,7 @@ internal sealed class RoomScreen : Screen
 
     // ---- Words ----
 
-    private bool HasPlace(Game g) => _retro.Saves.Of(g).When("auto") is not null;
+    private bool HasPlace(Game g) => !g.Theirs && _retro.Saves.Of(g).When("auto") is not null;
 
     /// <summary>What is known about the game in focus. While somebody runs along the shelf, nothing is said.</summary>
     private async void Tell()
@@ -176,23 +180,24 @@ internal sealed class RoomScreen : Screen
         if (_focus is not { } p || _scene is not { } scene) return;
         var g = p.Game;
         _retro.At = g.Id;
+        scene.Faces = _retro.Host.Server.Party is { Members.Count: > 1 };
         var turn = ++_turn;
         await Task.Delay(110);
         if (turn != _turn || _closed) return;
-        var record = _retro.Settings.Games.GetValueOrDefault(g.Id);
+        var record = g.Theirs ? null : _retro.Settings.Games.GetValueOrDefault(g.Id);
         var (starred, resumes) = (record?.Favourite == true, HasPlace(g));
-        var facts = string.Join("   ·   ", new[] { g.Console.Name, g.Fact?.Year?.ToString(), g.Fact?.Genre, g.Fact?.Developer ?? g.Fact?.Publisher, Pieces.PlayersText(g), record?.Played is { } when ? "Played " + Pieces.Ago(when.ToLocalTime()) : null }.Where(s => !string.IsNullOrEmpty(s)));
+        var facts = string.Join("   ·   ", new[] { g.Theirs ? $"From {_retro.Theirs.Host}'s shelf" : null, g.Console.Name, g.Fact?.Year?.ToString(), g.Fact?.Genre, g.Fact?.Developer ?? g.Fact?.Publisher, Pieces.PlayersText(g), record?.Played is { } when ? "Played " + Pieces.Ago(when.ToLocalTime()) : null }.Where(s => !string.IsNullOrEmpty(s)));
         var (title, about) = (starred ? "★  " + g.Title : g.Title, g.About.Text);
         var hint = _bar is null && (InHand.With == Hand.Mouse || _shelf?.Next(p, Nav.Up) == p);
         scene.Say("hint", hint ? "hint" : null, new Size(Browse.HintWide, Browse.HintHigh), Browse.Hint);
         scene.Say("info", $"{title}|{facts}", new Size(1080, 330), unit => Info(unit, title, facts, about));
-        var play = resumes ? "Carry on" : "Play";
+        var play = g.Theirs ? "Suggest" : resumes ? "Carry on" : "Play";
         // Without a button for the list, the menu has it.
         (Nav Does, string? Key, string Says)[] keys = _bar is not null ? InHand.With == Hand.Mouse ? [] : [(Nav.Select, InHand.Name(Nav.Select), "To the shelf"), (Nav.Back, InHand.Name(Nav.Back), "Return")]
             : InHand.With == Hand.Mouse ? [(Nav.Select, "Click", play), (Nav.Menu, "Right-click", "More")]
             : [(Nav.Select, InHand.Name(Nav.Select), play), (Nav.PlayPause, _around.SwapKey, "List"), (Nav.Menu, InHand.Name(Nav.Menu), "More")];
         PadStyle? pad = InHand.With == Hand.Controller ? InHand.Pad : null;
-        scene.Say("keys", $"{resumes} {_bar is null} {pad} {string.Join(' ', keys.Select(k => k.Key))}", new Size(660, 60), unit => Keys(unit, pad, [.. keys.Where(k => k.Key is not null)]));
+        scene.Say("keys", $"{play} {_bar is null} {pad} {string.Join(' ', keys.Select(k => k.Key))}", new Size(660, 60), unit => Keys(unit, pad, [.. keys.Where(k => k.Key is not null)]));
     }
 
     private static readonly Brush Dim = Pieces.Solid(Color.FromRgb(0xC4, 0xC8, 0xD0)), Bright = Pieces.Solid(Color.FromRgb(0xF4, 0xF5, 0xF7)), Shade = Pieces.Solid(Colors.Black, 0.55);
@@ -313,7 +318,7 @@ internal sealed class RoomScreen : Screen
                 if (_shelf.Next(at, key) is var next && next != at) { Sounds.Play(Cue.Move); To(next); }
                 else if (key == Nav.Up) Open();
                 return true;
-            case Nav.Select or Nav.Play or Nav.PlayPause: Play(HasPlace(at.Game) ? "auto" : null); return true;
+            case Nav.Select or Nav.Play or Nav.PlayPause: if (at.Game.Theirs) _retro.Theirs.Suggest(at.Game); else Play(HasPlace(at.Game) ? "auto" : null); return true;
             case Nav.Menu:
                 _scene.Under = true; // Before it is made, not when it is there.
                 _free = 0;
@@ -454,15 +459,72 @@ internal sealed class RoomScreen : Screen
         if (!IsVisible) { _next = (slot, true); _retro.Host.CloseScreen(); return; } // From the page of the saves.
         // Nobody blows on what was played not long ago.
         var dusty = at.Kit.Blown && Dusty(_retro.Settings.Games.GetValueOrDefault(at.Game.Id)?.Played, DateTime.UtcNow);
-        if (scene.Go(PlayScreen.ShowingOf(_retro, at.Game), dusty) is not { } lent) return;
+        Run(scene, PlayScreen.ShowingOf(_retro, at.Game), dusty, lent =>
+        {
+            var play = new PlayScreen(_retro, at.Game, slot, (_window, lent, Leave, Restart));
+            play.Failed += why => { if (_play != play) return; SayNote(why); Leave(); };
+            play.Waiting += what => { if (_play == play) _scene?.Say("note", what, NoteSize(what ?? ""), unit => Note(unit, what!)); };
+            return play;
+        });
+    }
+
+    /// <summary>The game in focus goes into its console, and what runs it here is made.</summary>
+    private void Run(Scene scene, Showing how, bool dusty, Func<Lent, Running> make)
+    {
+        if (scene.Go(how, dusty) is not { } lent) return;
         Sounds.Play(Cue.Select);
         _notes++;
         scene.Say("note", null);
         (_coming, _arrived) = (false, false);
-        var play = _play = new PlayScreen(_retro, at.Game, slot, (_window, lent, Leave, Restart));
-        play.Failed += why => { if (_play != play) return; SayNote(why); Leave(); };
-        play.Waiting += what => { if (_play == play) _scene?.Say("note", what, NoteSize(what ?? ""), unit => Note(unit, what!)); };
-        Children.Add(play);
+        Children.Add(_play = make(lent));
+    }
+
+    // ---- What others open, or ask for ----
+
+    /// <summary>What to go on to, as soon as nothing else is on its way.</summary>
+    private PartyItem? _want;
+
+    /// <summary>A game with this id can be put into its console.</summary>
+    public static bool Knows(IEnumerable<Game> games, string id) => games.Any(g => g.Id == id && Kit.All.ContainsKey(g.Console.Id));
+
+    /// <summary>Takes the game of an item to its console: one that the host of the party opened, or one here that somebody asked for. False when it is not on the shelf.</summary>
+    public bool Want(PartyItem item)
+    {
+        if (_closed || !(HostGames.IdOf(item) is { } id ? Knows(_retro.Theirs.Games, id) : Knows(_retro.Library.Games, item.Key))) return false;
+        _want = item;
+        if (_play is null) Wanted();
+        else if (_coming) _scene?.Hurry();
+        else Leave();
+        return true;
+    }
+
+    private async void Wanted()
+    {
+        if (_want is not { } item || _play is not null || _scene is not { } scene || !_revealed || !IsVisible) return;
+        var far = HostGames.IdOf(item);
+        bool Over() => far is not null && _retro.Host.Server.Party?.Now?.Item.Id != item.Id;
+        if (Over()) { _want = null; return; }
+        if (far is not null) _retro.Theirs.Show(true);
+        Fill();
+        if (_shelf?.Find(far ?? item.Key) is not { } at) { _want = null; if (far is not null) _retro.Host.Open(new FarScreen(_retro, item)); return; }
+        if (_bar is not null || at != _focus)
+        {
+            // Along the shelf to it first.
+            if (_bar is not null) Shut(at); else To(at);
+            await Task.Delay(420);
+            if (_want != item) return;
+        }
+        _want = null;
+        if (_closed || _play is not null || Over()) return;
+        if (far is null) { Play(HasPlace(at.Game) ? "auto" : null); return; }
+        Run(scene, FarScreen.LookOf(_retro, at.Game.Console), false, lent => new FarScreen(_retro, item, at.Game.Console, (_window, lent, Leave)));
+    }
+
+    /// <summary>Nothing is on any more.</summary>
+    private void Over()
+    {
+        if (_play is FarScreen f && _retro.With == f) _retro.With = null;
+        _play = null;
     }
 
     /// <summary>The console is seen again for a moment, while its button is pressed. Until the game is back the buttons are for the room.</summary>
@@ -476,7 +538,7 @@ internal sealed class RoomScreen : Screen
         if (_arrived) Fill(true);
         _play.Leave();
         if (_scene is not { } scene) return;
-        if (_focus is { } at) scene.Showing = PlayScreen.ShowingOf(_retro, at.Game); // Its filter may be another one by now.
+        scene.Showing = _play.Showing(); // Its filter may be another one by now.
         scene.Come();
     }
 
@@ -490,8 +552,11 @@ internal sealed class RoomScreen : Screen
 
     private void Back()
     {
-        (_play, _coming, _arrived) = (null, false, false);
+        Over();
+        (_coming, _arrived) = (false, false);
         Fill();
+        _around.Again(); // There may be none left, when they were those of the host.
+        if (_want is not null) { _then = null; Wanted(); return; }
         var then = _then;
         _then = null;
         if (then is { } key && IsVisible) OnNav(key);
@@ -504,6 +569,7 @@ internal sealed class RoomScreen : Screen
         if (_scene is { } s) { s.Hdr = _retro.Host.Hdr.On; s.Touch(); }
         if (_next is { There: true } next) { _next = default; Play(next.Slot); return; }
         Fill();
+        Wanted();
         if (_scene is not null) _ = _retro.Library.Look(_retro.Settings.Folder);
     }
 
@@ -529,8 +595,10 @@ internal sealed class RoomScreen : Screen
         _peek.Stop();
         InHand.Changed -= Tell;
         _retro.Library.Changed -= OnLibrary;
+        _retro.Theirs.Changed -= OnLibrary;
         // The game first, for it may be drawing on what belongs to the room.
         _play?.Close();
+        Over();
         _scene?.Dispose();
         _window.Dispose();
         if (_hdr) _ = _retro.Host.UseHdr(false);

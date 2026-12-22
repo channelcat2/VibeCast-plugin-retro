@@ -11,6 +11,7 @@ internal sealed class Joining : IDisposable
 {
     private readonly nint _window;
     private readonly bool _hdr;
+    private readonly Room.Lent? _lent;
     private readonly Pads _pads;
     private readonly Action<string> _log;
     private readonly string _who = Guid.NewGuid().ToString("N");
@@ -32,6 +33,8 @@ internal sealed class Joining : IDisposable
     /// <summary>VibeCast itself asks for something with them just now.</summary>
     public Func<bool>? Taken { get; init; }
     public volatile string MenuWith = MenuButton.Back;
+    /// <summary>Its console is not turned on yet, in the room.</summary>
+    public volatile bool Silent;
     public SoundFilter? Filter { get => _filter; set => _filter = value; }
     private volatile SoundFilter? _filter;
     public SoundChoice Mode { get => _mode; set => _mode = value; }
@@ -43,9 +46,10 @@ internal sealed class Joining : IDisposable
     public event Action? Changed;
     public event Action? MenuAsked;
 
-    public Joining(IServer server, string key, nint window, bool hdr, Pads pads, Showing showing, Action<string> log)
+    public Joining(IServer server, string key, nint window, bool hdr, Pads pads, Showing showing, Action<string> log, Room.Lent? lent = null)
     {
-        (_window, _hdr, _pads, _showing, _log) = (window, hdr, pads, showing, log);
+        (_window, _hdr, _pads, _showing, _log, _lent) = (window, hdr, pads, showing, log, lent);
+        lent?.Bind(() => _wake.Set());
         _wire = new(server, $"v1/game?watch={key}", Take, on => { _ready = on; if (on) _titles = null; else _held = []; Changed?.Invoke(); }, log);
         _screen = new(Draw) { IsBackground = true, Name = "Game from afar", Priority = ThreadPriority.AboveNormal };
         _screen.SetApartmentState(ApartmentState.MTA);
@@ -103,9 +107,16 @@ internal sealed class Joining : IDisposable
         var clock = System.Diagnostics.Stopwatch.StartNew();
         try
         {
-            stage = new Stage(_window, _hdr) { Ahead = 1 };
+            stage = _lent?.Stage ?? new Stage(_window, _hdr) { Ahead = 1 };
+            var away = _lent is not null;
             while (!_end)
             {
+                // The room has the screen: the pictures go onto the glass of the television there.
+                if (_lent is not null && _lent.Look() is var room && room != away)
+                {
+                    away = room;
+                    if (!away) { (stage = _lent.Stage).Ahead = 1; _redraw = true; }
+                }
                 var how = _showing;
                 if (_came.IsEmpty) _wake.WaitOne(how.Filter.Moves ? 12 : 100);
                 var fresh = 0;
@@ -113,7 +124,7 @@ internal sealed class Joining : IDisposable
                 {
                     if (m[0] == Msg.Sound)
                     {
-                        if (!Msg.TrySound(m, out var sound, out var of)) continue;
+                        if (!Msg.TrySound(m, out var sound, out var of) || Silent) continue;
                         if (of != rate)
                         {
                             audio?.Dispose();
@@ -154,6 +165,14 @@ internal sealed class Joining : IDisposable
                 }
                 if (fresh > 1) _behind += fresh - 1;
                 if (!seen || _end) continue;
+                if (away)
+                {
+                    if (fresh == 0) continue;
+                    if (how.NoEdges) unsafe { fixed (byte* p = picture) edges.See(p, size.W, size.H); }
+                    _lent!.Give(picture, size.W, size.H, aspect, 0, edges.Now);
+                    if (!started) { started = true; Started?.Invoke(); }
+                    continue;
+                }
                 Box(out var box);
                 if (fresh == 0 && !how.Filter.Moves && !_redraw && stage.Size == box) continue;
                 _redraw = false;
@@ -173,7 +192,8 @@ internal sealed class Joining : IDisposable
                     stage.Dispose();
                     stage = null;
                     Thread.Sleep(300);
-                    stage = new Stage(_window, _hdr) { Ahead = 1 };
+                    stage = new Stage(_window, _hdr, _lent is not null) { Ahead = 1 };
+                    if (_lent is not null) _lent.Stage = stage;
                     _redraw = true;
                 }
                 if (!started) { started = true; Started?.Invoke(); }
@@ -184,7 +204,8 @@ internal sealed class Joining : IDisposable
         {
             decoder?.Dispose();
             audio?.Dispose();
-            try { stage?.Dispose(); } catch (Exception e) { _log(e.Message); }
+            _lent?.End();
+            if (_lent is null) try { stage?.Dispose(); } catch (Exception e) { _log(e.Message); }
         }
     }
 

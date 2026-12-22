@@ -29,6 +29,12 @@ internal sealed record Retro(IPluginHost Host, RetroSettings Settings, Library L
     public double Wide => Math.Max(1000, Host.ViewSize.Width / Math.Max(0.1, Host.UiScale));
     public double High => Math.Max(700, Host.ViewSize.Height / Math.Max(0.1, Host.UiScale));
     public Action? FiltersOrGamesChanged;
+    /// <summary>The games of whoever hosts the party.</summary>
+    public Far.HostGames Theirs { get; } = new(Host, Library, Settings);
+    /// <summary>The games that are shown: one's own, or those of the host.</summary>
+    public List<Game> Games => Theirs.Shown ? Theirs.Games : Library.Games;
+    /// <summary>The game of somebody else that is on here now.</summary>
+    public Far.FarScreen? With { get; set; }
     /// <summary>The game somebody looked at last, for the other ways to show the games.</summary>
     public string? At { get; set; }
 }

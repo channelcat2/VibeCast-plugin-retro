@@ -46,6 +46,7 @@ internal sealed class LibraryScreen : Screen
     private readonly Chip _swap;
     private void ShowSwap() => _swap.Label = _around.SwapKey is { } key ? $"Game room  ({key})" : "Game room";
     private Chip? _padChip, _consoles;
+    private readonly TextBlock _name;
     private List<Game> _games = []; // Those that are shown: of all consoles or of one.
     private bool _several;
     private List<Line> _all = [];
@@ -70,7 +71,7 @@ internal sealed class LibraryScreen : Screen
         _retro = retro;
         Background = Ui.Background;
         Children.Add(_back);
-        var name = Ui.Label("Retro games", 34, bold: true);
+        var name = _name = Ui.Label("Retro games", 34, bold: true);
         name.VerticalAlignment = VerticalAlignment.Center;
         _consoles = _chips.Add("All consoles", Consoles, 21);
         _swap = _chips.Add("", around.Swap, 21);
@@ -93,6 +94,7 @@ internal sealed class LibraryScreen : Screen
         SizeChanged += (_, e) => { if (e.WidthChanged) Fill(); };
         MouseWheel += (_, e) => OnNav(e.Delta > 0 ? Nav.Up : Nav.Down);
         _retro.Library.Changed += OnLibrary;
+        _retro.Theirs.Changed += Fill;
         _retro.Pads.Changed += ShowPads;
         _retro.Boxes.Ready += OnBox;
         _retro.Boxes.Opened();
@@ -106,6 +108,7 @@ internal sealed class LibraryScreen : Screen
     {
         InHand.Changed -= ShowSwap;
         _retro.Library.Changed -= OnLibrary;
+        _retro.Theirs.Changed -= Fill;
         _retro.Pads.Changed -= ShowPads;
         _retro.Boxes.Ready -= OnBox;
         _turn++;
@@ -131,9 +134,11 @@ internal sealed class LibraryScreen : Screen
     private void Fill()
     {
         var lib = _retro.Library;
-        _several = lib.Games.Select(g => g.Console).Distinct().Skip(1).Any();
-        var of = _several && lib.Games.Any(g => g.Console.Id == _retro.Settings.Shown) ? GameSystem.Of(_retro.Settings.Shown!) : null;
-        var games = _games = of is null ? lib.Games : [.. lib.Games.Where(g => g.Console == of)];
+        var (shown, theirs) = (_retro.Games, _retro.Theirs.Shown);
+        _name.Text = theirs ? $"{_retro.Theirs.Host}'s games" : "Retro games";
+        _several = shown.Select(g => g.Console).Distinct().Skip(1).Any();
+        var of = _several && shown.Any(g => g.Console.Id == _retro.Settings.Shown) ? GameSystem.Of(_retro.Settings.Shown!) : null;
+        var games = _games = of is null ? shown : [.. shown.Where(g => g.Console == of)];
         _consoles!.Label = of?.Name ?? "All consoles";
         if (games.Count == 0)
         {
@@ -157,7 +162,7 @@ internal sealed class LibraryScreen : Screen
         var wide = ActualWidth > 0 ? ActualWidth : _retro.Wide;
         var columns = Math.Max(2, (int)((wide - 2 * Edge + Gap) / (CardW + Gap)));
         var records = _retro.Settings.Games;
-        GameRecord? Of(Game g) => records.GetValueOrDefault(g.Id);
+        GameRecord? Of(Game g) => theirs ? null : records.GetValueOrDefault(g.Id);
         var lines = new List<Line>();
         void Shelf(string name, IEnumerable<Game> of) { if (of.ToList() is { Count: > 0 } l) lines.Add(new(name, l)); }
         Shelf("Carry on", games.Where(g => Of(g)?.Played is not null).OrderByDescending(g => Of(g)!.Played).Take(20));
@@ -171,7 +176,7 @@ internal sealed class LibraryScreen : Screen
         }
         for (var i = 0; i < games.Count; i += columns) lines.Add(new(i == 0 ? $"All {(of is null ? "" : of.Name + " ")}games, {games.Count} in all" : null, games.GetRange(i, Math.Min(columns, games.Count - i))));
         // Mostly nothing has changed, and then everything stays as it is.
-        var filled = $"{ActualWidth}x{ActualHeight} {_retro.Settings.Covers} " + string.Join('|', lines.Select(l => $"{l.Heading}:{string.Join(',', l.Games.Select(g => g.Id + (Of(g)?.Favourite == true ? "*" : "")))}"));
+        var filled = $"{ActualWidth}x{ActualHeight} {_retro.Settings.Covers} {theirs} " + string.Join('|', lines.Select(l => $"{l.Heading}:{string.Join(',', l.Games.Select(g => g.Id + (Of(g)?.Favourite == true ? "*" : "")))}"));
         if (filled == _filled) return;
         _filled = filled;
         _retro.Boxes.All(games);
@@ -256,6 +261,7 @@ internal sealed class LibraryScreen : Screen
             case Nav.PageDown or Nav.PageUp: Leap(key == Nav.PageDown ? 1 : -1); break;
             case Nav.Select: Open(); return true;
             case Nav.Menu when Current is { } g: _retro.Host.ShowMenu(() => GameMenu.For(_retro, g, () => Fill(), swap: _around.SwapItem), g.Title, CardOf(g)); return true;
+            case Nav.PlayPause or Nav.Play when Current is { Theirs: true } g: _retro.Theirs.Suggest(g); return true;
             case Nav.PlayPause or Nav.Play when Current is { } g: _retro.Host.Open(new PlayScreen(_retro, g, "auto")); return true;
             case Nav.Left or Nav.Right or Nav.Down: return true;
             default: return false;
@@ -313,11 +319,11 @@ internal sealed class LibraryScreen : Screen
 
     private void Consoles() => _retro.Host.ShowMenu(() =>
     {
-        var games = _retro.Library.Games;
+        var games = _retro.Games;
         void Turn(string? to) { _retro.Settings.Shown = to; _retro.Settings.Save(); Fill(); ToChips(false); }
         return GameSystem.All.Select(s => (System: s, Count: games.Count(g => g.Console == s))).Where(s => s.Count > 0)
             .Select(s => new MenuItem(s.System.Name, () => Turn(s.System.Id), Current: _several && _retro.Settings.Shown == s.System.Id) { Icon = MenuIcons.Pad, Value = () => s.Count.ToString() })
-            .Prepend(new("All consoles", () => Turn(null), Current: !_several || _retro.Settings.Shown is null) { Icon = MenuIcons.Rows, Value = () => games.Count.ToString() });
+            .Prepend(new("All consoles", () => Turn(null), Current: !_several || _retro.Settings.Shown is null) { Icon = MenuIcons.Rows, Value = () => games.Count.ToString() }).Concat(_retro.Theirs.Turn is { } turn ? [turn] : []);
     }, "Which console");
 
     private void ToChips(bool on)
@@ -442,7 +448,7 @@ internal sealed class LibraryScreen : Screen
                 if (l.Cards.ContainsKey(c)) continue;
                 if (!_spare.TryPop(out var card)) card = Fresh();
                 var g = l.Games[c];
-                card.Show(g, _retro.Boxes.Get(g), _retro.Settings.Games.GetValueOrDefault(g.Id)?.Favourite == true);
+                card.Show(g, _retro.Boxes.Get(g), !g.Theirs && _retro.Settings.Games.GetValueOrDefault(g.Id)?.Favourite == true);
                 (card.Line, card.Index) = (l, c);
                 Canvas.SetLeft(card, c * (CardW + Gap));
                 l.Cards[c] = card;

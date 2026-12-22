@@ -65,7 +65,7 @@ internal sealed class GameScreen : Screen
         _retro.Shared.Changed += Paint;
         _retro.Saves.Changed += Paint;
         Paint();
-        _ = _retro.Saves.Sync(_game);
+        if (!game.Theirs) _ = _retro.Saves.Sync(_game);
         Load(name);
     }
 
@@ -103,6 +103,15 @@ internal sealed class GameScreen : Screen
         _chips.Clear();
         _names.Clear();
         void Chip(string name, string label, Action then) { _names.Add(name); _chips.Add(label, then, 26); }
+        if (_game.Theirs)
+        {
+            Chip("play", $"Suggest it to {_retro.Theirs.Host}", () => _retro.Theirs.Suggest(_game));
+            _chips.Focus(0);
+            _note.Text = $"{_retro.Theirs.Host} hosts the party and opens the games.\nThen everybody sees and plays them.";
+            _note.LineHeight = 31;
+            _pads.Child = Pieces.PadsLine(_retro.Pads, 34);
+            return;
+        }
         var left = _saves.When("auto");
         if (left is not null) Chip("play", "Carry on", () => Play("auto"));
         Chip(left is null ? "play" : "again", left is null ? "Play" : "From the beginning", () => Play(null));
@@ -125,7 +134,8 @@ internal sealed class GameScreen : Screen
         _pads.Child = Pieces.PadsLine(_retro.Pads, 34);
     }
 
-    private void Play(string? slot) => _retro.Host.Open(new PlayScreen(_retro, _game, slot));
+    private void Play(string? slot) { if (_game.Theirs) _retro.Theirs.Suggest(_game); else Open(slot); }
+    private void Open(string? slot) => _retro.Host.Open(new PlayScreen(_retro, _game, slot));
 
     public override bool OnNav(Nav key)
     {

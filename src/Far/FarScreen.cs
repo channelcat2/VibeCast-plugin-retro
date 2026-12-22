@@ -7,26 +7,34 @@ using VibeCast.Core;
 
 namespace VibeCast.Retro.Far;
 
-/// <summary>A game that somebody else in the party runs, over the whole page. Its menu lies over it while the game goes on.</summary>
-internal sealed class FarScreen : Screen
+/// <summary>A game that somebody else in the party runs, over the whole page or on the television of the room. Its menu lies over it while the game goes on.</summary>
+internal sealed class FarScreen : Room.Running
 {
     private readonly Retro _retro;
     private readonly PartyItem _item;
-    private readonly GameView _view = new();
+    private readonly GameView _view;
+    private readonly Room.Lent? _lent;
+    private readonly Action? _leave;
     private readonly TextBlock _note = Ui.Label("", 30, Ui.Dim);
     private readonly DispatcherTimer _watch = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private readonly Crowd _crowd;
     private Joining? _far;
     private Game _game; // Stands for it in the settings, for this PC may not have it. One for each console.
-    private bool _closed, _began, _hdr, _gone;
+    private bool _closed, _began, _hdr, _gone, _powered, _arrived, _leaving;
     private int _keys, _pulses, _player = -2;
     private string? _over;
     private DateTime _since = DateTime.UtcNow;
 
-    public FarScreen(Retro retro, PartyItem item)
+    /// <param name="room">The game room, when it is seen there: its window, the screen that it lends, and the way back. Null for a page of its own.</param>
+    public FarScreen(Retro retro, PartyItem item, GameSystem? console = null, (GameView View, Room.Lent Lent, Action Leave)? room = null)
     {
         (_retro, _item, _crowd) = (retro, item, new(retro));
-        _game = Stand(GameSystem.Snes);
+        (_view, _lent, _leave) = (room?.View ?? new(), room?.Lent, room?.Leave);
+        _game = Stand(console ?? GameSystem.Snes);
+        retro.With = this;
+        _watch.Tick += (_, _) => Watch();
+        Loaded += (_, _) => Start();
+        if (room is not null) return;
         Background = Brushes.Black;
         _note.HorizontalAlignment = HorizontalAlignment.Center;
         _note.VerticalAlignment = VerticalAlignment.Center;
@@ -36,11 +44,11 @@ internal sealed class FarScreen : Screen
         Children.Add(_note);
         Children.Add(_view);
         _view.Visibility = Visibility.Hidden;
-        _watch.Tick += (_, _) => Watch();
-        Loaded += (_, _) => Start();
         Say();
     }
 
+    /// <summary>How the games of others are drawn here, for a console.</summary>
+    public static Showing LookOf(Retro retro, GameSystem console) => PlayScreen.ShowingOf(retro, new($"far/{console.Id}", "", null, 0, 0) { Console = console });
     private Game Stand(GameSystem console) => new($"far/{console.Id}", "", null, 0, 0) { Console = console, Title = _item.Title };
     private string Host => _retro.Host.Server.People.FirstOrDefault(p => p.Id == _item.By)?.Name ?? "Somebody";
     public override bool Busy => !_closed;
@@ -49,18 +57,18 @@ internal sealed class FarScreen : Screen
     {
         if (_far is not null || _closed) return;
         Sounds.Stop();
-        _retro.Pads.Taken = true;
-        if (_retro.Settings.Hdr && _retro.Host.Hdr is { Supported: true, On: false }) { _hdr = true; await _retro.Host.UseHdr(true); }
+        _retro.Pads.Taken = _lent is null;
+        if (_lent is null && _retro.Settings.Hdr && _retro.Host.Hdr is { Supported: true, On: false }) { _hdr = true; await _retro.Host.UseHdr(true); }
         if (_closed) return;
         UpdateLayout();
         Settle();
-        var far = _far = new Joining(_retro.Host.Server, _item.Key, _view.Handle, _retro.Host.Hdr.On, _retro.Pads, PlayScreen.ShowingOf(_retro, _game), _retro.Host.Log) { MenuWith = _retro.Settings.MenuWith, Taken = () => _retro.Host.ButtonsTaken };
+        var far = _far = new Joining(_retro.Host.Server, _item.Key, _view.Handle, _retro.Host.Hdr.On, _retro.Pads, Showing(), _retro.Host.Log, _lent) { Deaf = _lent is not null, Silent = _lent is not null && !_powered, MenuWith = _retro.Settings.MenuWith, Taken = () => _retro.Host.ButtonsTaken };
         Refresh();
         far.Started += () => _retro.Host.Later(Begin);
         far.Changed += () => _retro.Host.Later(OnFar);
         far.MenuAsked += () => _retro.Host.Later(OpenMenu);
         _retro.Host.Server.Changed += OnParty;
-        _watch.Start();
+        if (_lent is null) _watch.Start();
         OnParty();
     }
 
@@ -68,12 +76,41 @@ internal sealed class FarScreen : Screen
     {
         if (_closed || _gone) return;
         _began = true;
+        if (_lent is not null) return;
         _view.Visibility = Visibility.Visible;
         UpdateLayout();
         Settle();
     }
 
-    private void Settle() { RenderTransform = Transform.Identity; _view.UpdateWindowPos(); _view.Measure(); }
+    // ---- In the room ----
+
+    public override string? Doing => _began || _gone ? null : $"Joining {Host}'s game";
+    public override bool Began => _began;
+    public override Showing Showing() => PlayScreen.ShowingOf(_retro, _game);
+    public override void Power() { _powered = true; if (_far is { } f) f.Silent = false; }
+
+    public override void Arrive()
+    {
+        if (_closed || _leaving || _far is not { } f) return;
+        _arrived = true;
+        f.Deaf = _retro.Host.MenuOpen;
+        _retro.Pads.Taken = !f.Deaf;
+        _watch.Start();
+        Beside();
+    }
+
+    public override void Leave()
+    {
+        if (_leaving) return;
+        _leaving = true;
+        _watch.Stop();
+        _crowd.Gone();
+        _retro.Pads.Taken = false;
+        if (_far is not { } f) return;
+        (f.Deaf, f.Keys, _keys, f.Sides, f.Says) = (true, 0, 0, null, null);
+    }
+
+    private void Settle() { if (_lent is not null) return; RenderTransform = Transform.Identity; _view.UpdateWindowPos(); _view.Measure(); }
 
     /// <summary>What is known of the game changed.</summary>
     private void OnFar()
@@ -88,7 +125,7 @@ internal sealed class FarScreen : Screen
         Say();
     }
 
-    private void Beside() { if (_far is { } f && !_gone) f.Sides = _crowd.Of(this, _game.Console, f.Info?.People); }
+    private void Beside() { if (_far is { } f && !_gone && !_leaving && (_lent is null || _arrived)) f.Sides = _crowd.Of(this, _game.Console, f.Info?.People); }
 
     /// <summary>The party has something else on, or nothing: the game is over.</summary>
     private void OnParty()
@@ -97,6 +134,7 @@ internal sealed class FarScreen : Screen
         if (_retro.Host.Server.Party?.Now?.Item.Id == _item.Id) return;
         _gone = true;
         _crowd.Gone();
+        if (_leave is not null) { _leave(); return; } // There it is seen that it is over.
         _far?.Dispose();
         _view.Visibility = Visibility.Collapsed;
         _retro.Pads.Taken = false;
@@ -129,13 +167,14 @@ internal sealed class FarScreen : Screen
     private void Refresh()
     {
         if (_far is not { } f) return;
-        f.Showing = PlayScreen.ShowingOf(_retro, _game);
+        f.Showing = Showing();
         (f.Filter, f.Mode) = (GameMenu.SoundNow(_retro, _game), GameMenu.ModeOf(_retro, _game));
     }
 
     // ---- The menu ----
 
-    private bool OnTop => !_closed && IsVisible;
+    private bool OnTop => !_closed && !_leaving && (_lent is null || _arrived) && IsVisible;
+    private void Out() { if (_leave is null) _retro.Host.CloseScreen(); else _leave(); }
 
     private void OpenMenu()
     {
@@ -153,8 +192,8 @@ internal sealed class FarScreen : Screen
     private IEnumerable<MenuItem> Items()
     {
         yield return new("Go on", () => { }) { Icon = MenuIcons.Play, Help = $"The game runs at {Host}'s and goes on while this menu is open." };
-        yield return new("Leave the game", _retro.Host.CloseScreen, Then.Leave) { Icon = MenuIcons.Leave, Help = "The others go on. You stay in the party, and can come back through Party." };
-        yield return new("Leave the party", () => { ShareMenu.Ask(_retro, new(PartyDo.Leave)); _retro.Host.CloseScreen(); }, Then.Leave) { Icon = MenuIcons.Leave, Help = "Leaves the game too. The others go on without you." };
+        yield return new("Leave the game", Out, _leave is null ? Then.Leave : Then.Close) { Icon = MenuIcons.Leave, Help = "The others go on. You stay in the party, and can come back through Party." };
+        yield return new("Leave the party", () => { ShareMenu.Ask(_retro, new(PartyDo.Leave)); Out(); }, _leave is null ? Then.Leave : Then.Close) { Icon = MenuIcons.Leave, Help = "Leaves the game too. The others go on without you." };
         if (_far is { } f)
         {
             yield return new("You play as", () => { }, Then.Stay) { Icon = MenuIcons.Pad, Value = () => Mine(f), Help = $"{Host} chooses who plays with which controller." };
@@ -179,7 +218,7 @@ internal sealed class FarScreen : Screen
 
     public override void OnShown()
     {
-        if (_far is not { } f || _closed || _gone) return;
+        if (_far is not { } f || _closed || _gone || _leaving) return;
         _retro.Host.Later(Settle);
         _retro.Pads.For = _game.Console.Id;
         _retro.Pads.Sticks = f.Info?.Sticks ?? false;
@@ -188,7 +227,7 @@ internal sealed class FarScreen : Screen
 
     private void Watch()
     {
-        if (IsVisible && _began && !_gone) { _view.UpdateWindowPos(); SetThreadExecutionState(3); Beside(); }
+        if (IsVisible && _began && !_gone) { if (_lent is null) _view.UpdateWindowPos(); SetThreadExecutionState(3); Beside(); }
     }
 
     public override void Close()
@@ -204,7 +243,11 @@ internal sealed class FarScreen : Screen
             _retro.Host.Log($"{_item.Title}: {f.Describe()}, {(DateTime.UtcNow - _since).TotalMinutes:0} minutes");
         }
         (_retro.Pads.Taken, _retro.Pads.For) = (false, null);
-        _view.Dispose();
+        if (_lent is null)
+        {
+            _view.Dispose();
+            if (_retro.With == this) _retro.With = null; // In the room it is over when the box is back.
+        }
         if (_hdr) _ = _retro.Host.UseHdr(false);
     }
 
@@ -222,6 +265,7 @@ internal sealed class FarScreen : Screen
 
     public override bool OnNav(Nav key)
     {
+        if (_lent is not null && !_arrived) return false;
         if (_gone) return key != Nav.Back && key != Nav.Menu;
         if (_far is null) return key != Nav.Back;
         if (key is Nav.Back or Nav.Menu or Nav.Pause or Nav.Stop) { OpenMenu(); return true; }

@@ -11,7 +11,7 @@ using System.Windows.Threading;
 namespace VibeCast.Retro;
 
 /// <summary>A game that runs, over the whole page. The menu lies over it, with the picture of the game standing still behind it.</summary>
-internal sealed class PlayScreen : Screen
+internal sealed class PlayScreen : Room.Running
 {
     private readonly Retro _retro;
     private readonly Game _game;
@@ -65,23 +65,22 @@ internal sealed class PlayScreen : Screen
     /// <summary>What is being done until the first picture is there, and how much of it is done when that is known. It can be said from any thread.</summary>
     private (string What, double? Share) _doing = ("Getting the game ready", null);
     /// <summary>The same, for the room. Null when the game runs, or can't.</summary>
-    public string? Doing => _began || _over ? null : Telling().Item1;
+    public override string? Doing => _began || _over ? null : Telling().Item1;
     private (string, double?) Telling()
     {
         if (_runner is null || _game.Console.Patience <= 60) return _doing;
         var minutes = (int)(DateTime.UtcNow - _since).TotalMinutes;
         return ($"{_doing.What}{(minutes > 0 ? $", for {minutes} {(minutes == 1 ? "minute" : "minutes")} now" : "")}\nThe first time, the whole game is made ready for this computer. That can take many minutes. {InHand.Say("Press Back to leave.")}", _doing.Share);
     }
-    public bool Began => _began;
+    public override bool Began => _began;
     private volatile bool _began;
 
     /// <summary>The first picture is there.</summary>
     private void Begin()
     {
         _began = true;
-        _retro.Host.Server.Changed -= ForAll;
-        _retro.Host.Server.Changed += ForAll;
-        ForAll();
+        if (_game.Console.Patience > 60) Offer();
+        Tell();
         if (_loader is not { } l || _closed || _over) return;
         if (_wait) _retro.Pads.Taken = _runner?.Paused == false;
         _wait = false;
@@ -105,7 +104,7 @@ internal sealed class PlayScreen : Screen
         _loader.Margin = new Thickness(-side, 0, -side, 0);
     }
 
-    private Showing Showing() => ShowingOf(_retro, _game);
+    public override Showing Showing() => ShowingOf(_retro, _game);
 
     /// <summary>How the picture of a game is drawn, as it is chosen now.</summary>
     internal static Showing ShowingOf(Retro retro, Game game)
@@ -141,6 +140,8 @@ internal sealed class PlayScreen : Screen
             if (_lent is null && _retro.Settings.Hdr && _retro.Host.Hdr is { Supported: true, On: false }) { _hdr = true; await _retro.Host.UseHdr(true); }
             await _retro.Shared.Programs(_game.Console, _gone.Token);
             if (await Task.Run(() => ConsoleFiles.Missing(_retro, _game.Console)) is { } missing) { Fail(missing); return; }
+            // The others see at the same time how it is put into its console. Only what takes minutes to start is first waited for.
+            if (_game.Console.Patience <= 60) Offer();
             if (_game.Inside is not null) _doing = ("Unpacking the game", null);
             var (rom, saves) = await Task.Run(() => _saves.Prepare(_game, _retro.Host.Data, _discs));
             var state = _slot is null ? null : await Task.Run(() => _saves.Read(_slot));
@@ -159,6 +160,7 @@ internal sealed class PlayScreen : Screen
             var session = new Session(_game.Console, _game.Console.Hands ? Path.Combine(saves, Path.GetFileNameWithoutExtension(rom)) : null, Fit.Ahead(_game, settings), library, rom, saves, system, Fit.Options(_game, settings, _retro.Pads.All.Count, intro), Fit.First(_game, settings), Fit.Second(_game, settings, _retro.Pads.All.Count), _retro.Host.Hdr.On, settings.Volume ?? 100, GameMenu.SoundNow(_retro, _game), Fit.Finer(_game, settings), _retro.Settings.Of(_game).Edges);
             var runner = _runner = new Runner(session, _view.Handle, _retro.Pads, Showing(), _retro.Host.Log, _lent) { Deaf = _lent is not null, Taken = () => _retro.Host.ButtonsTaken };
             _ = runner.Mode(GameMenu.ModeOf(_retro, _game));
+            runner.Shares = _sharing;
             runner.Failed += why => _retro.Host.Later(() => Fail(why));
             runner.MenuAsked += () => _retro.Host.Later(OpenMenu);
             runner.Minute += (s, picture) => Task.Run(() => Keep("auto", s, picture));
@@ -241,7 +243,7 @@ internal sealed class PlayScreen : Screen
     /// <summary>It did not start, or it stopped: the room says so. With the reason.</summary>
     public event Action<string>? Failed;
     /// <summary>Its console was turned on.</summary>
-    public void Power() { _powered = true; if (_runner is { } r) r.Paused = false; }
+    public override void Power() { _powered = true; if (_runner is { } r) r.Paused = false; }
 
     private void StartAgain()
     {
@@ -260,7 +262,7 @@ internal sealed class PlayScreen : Screen
     private bool Intro => ConsoleFiles.Intro(_retro.Host.Data, _retro.Settings, _game);
 
     /// <summary>The button is down. In the room the console stands still until it is up again.</summary>
-    public void Reset()
+    public override void Reset()
     {
         if (_closed || _leaving || _runner is not { } r) return;
         if (_restart is not null) r.Paused = true;
@@ -270,7 +272,7 @@ internal sealed class PlayScreen : Screen
     }
 
     /// <summary>It fills the screen, so from now on the buttons are for it. It is the one that was played last, which gives it another place on the wall: now, while nobody sees that.</summary>
-    public void Arrive()
+    public override void Arrive()
     {
         if (_closed || _leaving || _runner is not { } r) return;
         _retro.Settings.Of(_game).Played = DateTime.UtcNow;
@@ -287,7 +289,7 @@ internal sealed class PlayScreen : Screen
     }
 
     /// <summary>The camera goes back into the room. The game is still seen there for a moment, but this is where it goes on next time.</summary>
-    public void Leave()
+    public override void Leave()
     {
         if (_leaving) return;
         _leaving = true;
@@ -421,10 +423,30 @@ internal sealed class PlayScreen : Screen
     /// <summary>How many play, with those who joined from elsewhere.</summary>
     private int Playing => Math.Max(_retro.Pads.All.Count, _sharing?.Pads.Select(p => p.Player + 1).DefaultIfEmpty(0).Max() ?? 0);
 
+    /// <summary>From now on it can be shared.</summary>
+    private void Offer()
+    {
+        if (_closed || _offered) return;
+        _offered = true;
+        _retro.Host.Server.Changed += ForAll;
+        ForAll();
+    }
+    private bool _offered;
+    /// <summary>What is to be said over the picture, once there is one.</summary>
+    private string? _news;
+    private async void Tell()
+    {
+        await Task.Delay(300); // After how the menu opens, which is said at the same moment.
+        if (_news is not { } text || _closed) return;
+        _news = null;
+        Say(text);
+    }
+    private void Say(string text) { if (_began && _runner is { } r) r.Say(Drawn(text)); else _news = text; }
+
     /// <summary>What the host of a party plays is on for everybody, as films are. Also when the others come while it runs.</summary>
     private void ForAll()
     {
-        if (_closed || _over || _asking || _sharing is not null || _retro.Host.Server is not { Online: true, Me: { } me, Party: { Members.Count: > 1 } party } || party.Host != me.Id || party.Id == _alone) return;
+        if (_closed || _over || _leaving || _asking || _sharing is not null || _retro.Host.Server is not { Online: true, Me: { } me, Party: { Members.Count: > 1 } party } || party.Host != me.Id || party.Id == _alone) return;
         Share($"On for everybody in the party: {_game.Title}");
     }
     /// <summary>The party for which this game was taken off again, or that went on to something else.</summary>
@@ -434,26 +456,28 @@ internal sealed class PlayScreen : Screen
     /// <summary>Puts this game on for the party, or starts a party with it.</summary>
     private async void Share(string say)
     {
-        if (_sharing is not null || _asking || _runner is not { } r) return;
+        if (_sharing is not null || _asking) return;
         _asking = true;
-        try { await Share(r, say); }
+        try { await Put(say); }
         finally { _asking = false; }
     }
 
-    private async Task Share(Runner r, string say)
+    private async Task Put(string say)
     {
         var server = _retro.Host.Server;
-        var key = Guid.NewGuid().ToString("N");
+        var key = Far.HostGames.KeyOf(_game);
         try { await server.Ask<ServerState>(System.Net.Http.HttpMethod.Post, "v1/party", new PartyAsk(PartyDo.Play, Item: new("", PartyItem.Game, key, _game.Title, null, ""))); }
-        catch (Exception e) when (Shared.IsTrouble(e)) { _alone = server.Party?.Id; r.Say(Drawn(e is ServerRefused ? e.Message : "The VibeCast server does not answer")); return; }
-        if (_closed || _over || _sharing is not null) { Far.ShareMenu.Ask(_retro, new(PartyDo.Stop)); return; }
-        var sharing = _sharing = new(server, _game, key, r.Sticks, id => server.People.FirstOrDefault(p => p.Id == id)?.Name ?? "Somebody", () => _retro.Pads.All.Select(p => p.Player), _retro.Host.Log) { Paused = r.Paused };
+        catch (Exception e) when (Shared.IsTrouble(e)) { _alone = server.Party?.Id; Say(e is ServerRefused ? e.Message : "The VibeCast server does not answer"); return; }
+        if (_closed || _over || _leaving || _sharing is not null) { Far.ShareMenu.Ask(_retro, new(PartyDo.Stop)); return; }
+        var sharing = _sharing = new(server, _game, key, _runner?.Sticks ?? Fit.Sticks(_game, _retro.Settings.Of(_game).Settings), id => server.People.FirstOrDefault(p => p.Id == id)?.Name ?? "Somebody", () => _retro.Pads.All.Select(p => p.Player), _retro.Host.Log) { Paused = _began && _runner is { Paused: true } };
         sharing.Changed += () => _retro.Host.Later(() => { if (!_closed && _sharing == sharing) OnShared(); });
         _known = false;
         server.Changed += OnParty;
         OnParty();
-        r.Shares = sharing;
-        r.Say(Drawn(say));
+        if (_runner is { } r) r.Shares = sharing;
+        Say(say);
+        // Somebody may have asked for it.
+        foreach (var wish in server.Party?.Queue.Where(i => i.App == PartyItem.Game && i.Key == _game.Id) ?? []) Far.ShareMenu.Ask(_retro, new(PartyDo.Drop, wish.Id));
     }
 
     private int _playing;
