@@ -1,7 +1,7 @@
-# Builds the emulators that run in a program of their own, and that program: .\core\build-heavy.ps1 [dolphin] [pcsx2] [player] [dosbox]
+# Builds the emulators that run in a program of their own, and that program: .\core\build-heavy.ps1 [dolphin] [pcsx2] [player] [dosbox] [mac]
 # They need Visual Studio with C++ (the newest for dolphin, 2022 for the others), CMake and Ninja, which come with it.
 # The sources go into core\build, each at a fixed version. All that is changed in them is in core\patches.
-param([string[]]$Which = @('dolphin', 'pcsx2', 'player', 'dosbox'))
+param([string[]]$Which = @('dolphin', 'pcsx2', 'player', 'dosbox', 'mac'))
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $build = Join-Path $here 'build'
@@ -60,4 +60,20 @@ if ($Which -contains 'dosbox') { # DOS. GPL 2 or later. Runs inside of VibeCast,
     $from = Get-Source 'dosbox-pure' 'https://codeberg.org/schelling/dosbox-pure.git' '9f829672c0260b2cf0171a2fd2a297ae85a7dc51'
     Invoke-Compiler '[17.0,18.0)' @("msbuild `"$from\dosbox_pure_libretro.vcxproj`" /m /nologo /v:minimal /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143")
     Copy-Item (Get-ChildItem $from -Recurse -Filter dosbox_pure_libretro.dll | Select-Object -First 1).FullName $here
+}
+
+if ($Which -contains 'mac') { # Macintosh. GPL 2 only, so it runs in the program for those of their own. Once as a Mac Plus and once as a Mac II.
+    $from = Get-Source 'minivmac' 'https://github.com/ryandesign/minivmac.git' 'cee5685'
+    # libretro.h is the one of DOSBox Pure.
+    $dos = Get-Source 'dosbox-pure' 'https://codeberg.org/schelling/dosbox-pure.git' '9f829672c0260b2cf0171a2fd2a297ae85a7dc51'
+    $both = 'GLOBGLUE', 'M68KITAB', 'MINEM68K', 'VIAEMDEV', 'IWMEMDEV', 'SCCEMDEV', 'RTCEMDEV', 'ROMEMDEV', 'SCSIEMDV', 'SONYEMDV', 'SCRNEMDV', 'MOUSEMDV'
+    $own = @{ plus = 'KBRDEMDV', 'SNDEMDEV'; ii = 'VIA2EMDV', 'VIDEMDEV', 'ADBEMDEV', 'ASCEMDEV' }
+    $lines = foreach ($model in 'plus', 'ii') {
+        New-Item -ItemType Directory -Force "$build\mac\$model" | Out-Null
+        $include = "/I `"$here\mac\$model`" /I `"$here\mac`" /I `"$from\src`""
+        $files = (($both + $own[$model] | ForEach-Object { "`"$from\src\$_.c`"" }) + "`"$here\mac\mac.c`"" + "`"$here\mac\turn.c`"") -join ' '
+        "cl /nologo /c /O2 /MT /W1 /utf-8 /FI own.h $include /Fo:`"$build\mac\$model\\`" $files"
+        "cl /nologo /std:c++20 /O2 /MT /EHsc /W3 /utf-8 /LD /DMODEL=$model /I `"$here\mac`" /I `"$dos\libretro-common\include`" /Fo:`"$build\mac\$model\\`" /Fe:`"$here\minivmac_${model}_libretro.dll`" `"$here\mac\libretro.cpp`" `"$build\mac\$model\*.obj`" /link /DYNAMICBASE:NO /BASE:0x200000000 /IMPLIB:`"$build\mac\$model.lib`""
+    }
+    Invoke-Compiler '[17.0,18.0)' $lines
 }

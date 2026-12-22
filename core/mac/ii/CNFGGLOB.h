@@ -98,5 +98,5 @@ typedef unsigned long long ui6b;
 #define IncludeHostTextClipExchange 0
 #define EnableAutoSlow 0
 #define EmLocalTalk 0
-#define AutoLocation 0
-#define AutoTimeZone 0
+#define AutoLocation 1
+#define AutoTimeZone 1
