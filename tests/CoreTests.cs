@@ -11,6 +11,7 @@ namespace VibeCast.Retro.Tests;
 /// Runs the real emulators with games that may be shared freely, such as the 240p Test Suites: RETRO_ROMS names a folder with them.
 /// Without one, these only check what needs no game.
 /// </summary>
+[Collection("One emulator at a time")]
 public unsafe class CoreTests(ITestOutputHelper say) : IDisposable
 {
     private readonly string _folder = Directory.CreateTempSubdirectory("retro ü ").FullName;

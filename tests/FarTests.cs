@@ -10,6 +10,7 @@ using Xunit.Abstractions;
 
 namespace VibeCast.Retro.Tests;
 
+[Collection("One emulator at a time")]
 public sealed class FarTests(ITestOutputHelper output)
 {
     /// <summary>Something like a game: blocks of plain colours, and one that moves.</summary>

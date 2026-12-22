@@ -199,6 +199,61 @@ public sealed class PartsTests : IDisposable
     }
 
     [Fact]
+    public void KnowsWhichGamesLeaveARim()
+    {
+        float[]? Of(string file) => Fit.Unswept(Game.Of(file, null, 1, 1));
+        foreach (var n in new[] { "Super Smash Bros. (USA).z64", "Super Smash Bros. (Europe) (En,Fr,De).z64", "Nintendo All-Star! Dairantou Smash Brothers (Japan).z64" })
+            Assert.Equal([10f / 320, 10f / 240, 10f / 320, 10f / 240], Of(n)!);
+        Assert.Equal(8f / 320, Of("Lylat Wars (Europe) (En,Fr,De).z64")![0]);
+        Assert.Null(Of("Super Mario 64 (USA).z64"));
+    }
+
+    /// <summary>A picture whose outermost points are rubbish, or not, and a memory with the limits a game set.</summary>
+    private static unsafe Rim Rimmed(int rubbish, int pictures, Rim? rim = null, params (int L, int T, int R, int B)[] limits)
+    {
+        var (w, h) = (1280, 960);
+        var memory = new uint[0x200000];
+        for (var i = 0; i < limits.Length; i++)
+            (memory[0x40000 * i + 0x1234], memory[0x40000 * i + 0x1235]) = (0xED000000 | (uint)limits[i].L << 14 | (uint)limits[i].T << 2, (uint)limits[i].R << 14 | (uint)limits[i].B << 2);
+        var p = new byte[w * h * 4];
+        rim ??= new();
+        for (var n = 0; n < pictures; n++)
+        {
+            for (var y = 0; y < h; y++)
+                for (var x = 0; x < w; x++)
+                {
+                    var outside = x < rubbish * 4 || y < rubbish * 4 || x >= w - rubbish * 4 || y >= h - rubbish * 4;
+                    p.AsSpan((y * w + x) * 4, 4).Fill((byte)(outside ? (x / 4 * 7 + y / 4 * 13 + n % 3 * 90) % 256 : 60 + x / 16 + y / 16));
+                }
+            fixed (byte* b = p) rim.See(memory, b, w, h);
+        }
+        return rim;
+    }
+
+    [Fact]
+    public void FindsARimByItself()
+    {
+        var rim = Rimmed(10, 70, null, (10, 10, 310, 230), (10, 160, 310, 230));
+        Assert.Equal([10f / 320, 10f / 240, 10f / 320, 10f / 240], rim.Found!);
+        Assert.NotNull(Rimmed(10, 16, rim).Found); // Nothing while it loads.
+        Assert.NotNull(Rimmed(10, 16, rim, (10, 10, 160, 230)).Found);
+        // It draws everywhere after all.
+        Assert.Null(Rimmed(0, 16, rim, (10, 10, 310, 230), (0, 0, 320, 240)).Found);
+        Assert.Equal([20f / 640, 20f / 480, 20f / 640, 20f / 480], Rimmed(10, 70, null, (20, 20, 620, 460)).Found!);
+    }
+
+    [Fact]
+    public void LeavesAFullPictureAlone()
+    {
+        Assert.Null(Rimmed(0, 70, null, (10, 10, 310, 230)).Found); // The picture goes on beyond the limit.
+        Assert.Null(Rimmed(10, 70, null, (0, 0, 320, 240), (10, 10, 310, 230)).Found); // It may draw there.
+        Assert.Null(Rimmed(10, 70, null, (0, 0, 320, 240)).Found);
+        Assert.Null(Rimmed(10, 70).Found);
+        Assert.Null(Rimmed(10, 70, null, (10, 10, 160, 230)).Found); // Half of a divided picture.
+        Assert.Null(Rimmed(10, 70, null, (40, 40, 280, 200)).Found); // Too wide to be a rim.
+    }
+
+    [Fact]
     public void ConsolesBeginInALivingRoom()
     {
         FilterChoice Of(string text)

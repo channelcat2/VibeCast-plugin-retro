@@ -7,6 +7,7 @@ using Xunit;
 
 namespace VibeCast.Retro.Tests;
 
+[Collection("One emulator at a time")]
 public sealed class SharedTests : IDisposable
 {
     /// <summary>A server that is only a list and some files in memory.</summary>
