@@ -2,6 +2,10 @@
 
 A plugin for [VibeCast](https://github.com/channelcat2/VibeCast) that plays your old console games from the couch: NES, Super Nintendo, Game Boy, Game Boy Color, Game Boy Advance, Genesis, Master System and Game Gear.
 
+![A cartridge on its way into the console](https://channelcat2.github.io/VibeCast/pictures/room.webp)
+
+**[How to use it](https://channelcat2.github.io/VibeCast/retro-games.html)** · [Get VibeCast](https://channelcat2.github.io/VibeCast/)
+
 Add it under **Settings > Plugins**, which also adds the [video filters](https://github.com/channelcat2/VibeCast-plugin-filters) it needs. Open **Retro games** on the home page and choose the folder with your games. It looks in the folders inside it as well, and knows the console by the file. No games come with it.
 
 | Console | Files, also inside `.zip` | Emulator |
@@ -63,7 +67,7 @@ dotnet build src -c Release
 - `src/Room/Kits.*.cs` has the consoles. A new one is a `Kit`: its box, its cartridge or disc, the console, and how the one goes into the other.
 - For checks, `VIBECAST_RETRO_PADS=2` pretends two controllers and leaves real ones alone, and `VIBECAST_RETRO_QUIET=1` plays no sound.
 
-`lib` holds the two libraries of VibeCast that it is built against. [How plugins work](https://github.com/channelcat2/VibeCast/blob/main/docs/plugins.md) says how to try a build in VibeCast, and how a version is published.
+`lib` holds the two libraries of VibeCast that it is built against. [How plugins work](https://channelcat2.github.io/VibeCast/make-a-plugin.html) says how to try a build in VibeCast, and how a version is published.
 
 ## Licence
 
