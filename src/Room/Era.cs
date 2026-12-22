@@ -1,3 +1,4 @@
+using System.IO;
 using System.Numerics;
 
 namespace VibeCast.Retro.Room;
@@ -137,9 +138,84 @@ internal static class Baker
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<(Era, float), Task<Grid>> Known = [];
 
     /// <param name="early">Nobody waits for it yet, so it leaves more of the computer to others.</param>
-    public static Task<Grid> For(Era e, float end, bool early = false) => Known.GetOrAdd((e, MathF.Round(end, 2)), k => Task.Run(() => Make(k.Item1, k.Item2, Math.Max(1, Environment.ProcessorCount / (early ? 4 : 2)))));
+    public static Task<Grid> For(Era e, float end, bool early = false)
+    {
+        var which = (e, MathF.Round(end, 2));
+        if (!early) _awaited = which;
+        return Known.GetOrAdd(which, k => Task.Run(() => Make(k.Item1, k.Item2, early)));
+    }
+    /// <summary>The one somebody waits for.</summary>
+    private static (Era, float)? _awaited;
+    /// <summary>Where it is kept from one start of VibeCast to the next. Null keeps nothing.</summary>
+    public static string? Folder { get; set; }
 
-    private static Grid Make(Era era, float end, int threads)
+    private static Grid Make(Era era, float end, bool early)
+    {
+        // Another build may have another room, so each has its own.
+        var build = typeof(Baker).Module.ModuleVersionId.ToString("N")[..12];
+        var file = Folder is { } f ? Path.Combine(f, $"{build}-{era.Id}-{end.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)}.light") : null;
+        if (Read(file) is { } kept) return kept;
+        var grid = Work(era, end, Math.Max(1, early ? Environment.ProcessorCount / 2 : Environment.ProcessorCount));
+        if (file is not null)
+            try
+            {
+                Directory.CreateDirectory(Folder!);
+                foreach (var old in Directory.GetFiles(Folder!, "*.light")) if (!Path.GetFileName(old).StartsWith(build)) File.Delete(old);
+                Write(file, grid);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return grid;
+    }
+
+    internal static void Write(string file, Grid g)
+    {
+        var body = new MemoryStream();
+        using (var w = new BinaryWriter(body, System.Text.Encoding.UTF8, true))
+        {
+            foreach (var n in new[] { g.X, g.Y, g.Z }) w.Write(n);
+            foreach (var v in new[] { g.Min, g.Size }) { w.Write(v.X); w.Write(v.Y); w.Write(v.Z); }
+            foreach (var c in g.Light) w.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(c.AsSpan()));
+        }
+        var part = $"{file}.{Guid.NewGuid():N}";
+        using (var o = File.Create(part)) { o.Write(BitConverter.GetBytes(System.IO.Hashing.XxHash64.HashToUInt64(body.ToArray()))); o.Write(body.ToArray()); }
+        File.Move(part, file, true);
+    }
+
+    /// <summary>Null when there is none, or when it is damaged.</summary>
+    internal static Grid? Read(string? file)
+    {
+        if (file is null || !File.Exists(file)) return null;
+        try
+        {
+            var all = File.ReadAllBytes(file);
+            if (all.Length < 44 || BitConverter.ToUInt64(all) != System.IO.Hashing.XxHash64.HashToUInt64(all.AsSpan(8))) return null;
+            using var r = new BinaryReader(new MemoryStream(all, 8, all.Length - 8));
+            var (x, y, z) = (r.ReadInt32(), r.ReadInt32(), r.ReadInt32());
+            var (min, size) = (new Vector3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle()), new Vector3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle()));
+            var light = new Vector4[3][];
+            for (var c = 0; c < 3; c++) { light[c] = new Vector4[x * y * z]; r.BaseStream.ReadExactly(System.Runtime.InteropServices.MemoryMarshal.AsBytes(light[c].AsSpan())); }
+            return new(light, x, y, z, min, size);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or OverflowException) { return null; }
+    }
+
+    /// <summary>On several threads that give way to everything else: pictures and sound go on beside it. While somebody waits for it, one of them does not, for it has to come to an end.</summary>
+    private static void Share(int count, int threads, Func<bool> awaited, Action<int> each)
+    {
+        var next = -1;
+        var all = Enumerable.Range(0, threads).Select(k => new Thread(() =>
+        {
+            while (Interlocked.Increment(ref next) is var i && i < count)
+            {
+                if (k == 0) Thread.CurrentThread.Priority = awaited() ? ThreadPriority.Normal : ThreadPriority.BelowNormal;
+                each(i);
+            }
+        }) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "Room light" }).ToList();
+        foreach (var t in all) t.Start();
+        foreach (var t in all) t.Join();
+    }
+
+    private static Grid Work(Era era, float end, int threads)
     {
         var right = end + Era.Beyond;
         var (low, high) = (new Vector3(Era.Left, 0, Plan.WallZ), new Vector3(right, Era.High, Era.Front));
@@ -249,7 +325,7 @@ internal static class Baker
         for (var round = 0; round < 3; round++)
         {
             var next = new[] { new Vector4[nx * ny * nz], new Vector4[nx * ny * nz], new Vector4[nx * ny * nz] };
-            Parallel.For(0, ny * nz, new ParallelOptions { MaxDegreeOfParallelism = threads }, line =>
+            Share(ny * nz, threads, () => _awaited == (era, MathF.Round(end, 2)), line =>
             {
                 for (var x = 0; x < nx; x++)
                 {

@@ -34,7 +34,7 @@ internal sealed class Scene : IDisposable
     private float _rate = 1;
     private long _touched = Environment.TickCount64;
     private Models? _models;
-    private static float _scale = 1;
+    private static readonly Sharpness Sharp = new();
 
     /// <summary>The console was turned on, the game fills the screen, the console was turned off, and the box is back. On the room's thread.</summary>
     public event Action? Switched, Arrived, Ended, Home;
@@ -275,7 +275,7 @@ internal sealed class Scene : IDisposable
         double Now() => timer.Elapsed.TotalSeconds;
         var (things, motes, panels) = (new List<Thing>(), new List<Mote>(), new List<Panel>());
         var (last, looked, hz) = (Now(), -10.0, 60.0);
-        var (opened, heavy, still) = (false, 0, 0);
+        var (opened, still) = (false, 0);
         var there = 0.0;
         long pictures = 0, late = 0;
         var worst = 0.0;
@@ -294,11 +294,21 @@ internal sealed class Scene : IDisposable
             var stage = _stage!;
             _world.Aspect = (float)stage.Size.W / stage.Size.H; // How long the room is depends on it.
             // The light of this room first, then that of the others.
-            if (Renderer.Known(_world.Room)) foreach (var e in Era.All) if (!Baker.For(e, _world.Room.End).IsCompleted) break;
+            if (Renderer.Known(_world.Room)) foreach (var e in Era.All) if (!Baker.For(e, _world.Room.End, true).IsCompleted) break;
             if (Now() - looked > 3) { looked = Now(); hz = Stage.RefreshOf(_window); }
             // Nobody is there: everything stands still, and the graphics card rests.
             var idle = Environment.TickCount64 - _touched > 9000 && _way == Way.Shelf;
             if (idle && still > 30) { _wake.WaitOne(250); last = Now(); if (Environment.TickCount64 - _touched > 9000 && _orders.IsEmpty && _painted.IsEmpty && _pictures!.Settled) continue; still = 0; }
+            // Without its light there is nothing to draw, and the computer has enough to do.
+            if (!opened && !Renderer.Known(_world.Room))
+            {
+                if (there == 0) there = Now();
+                _world.Step(0.02f);
+                _pictures!.Take(r, 1, 10);
+                _wake.WaitOne(15);
+                last = Now();
+                continue;
+            }
             stage.Ahead = 2;
             stage.Wait();
             var now = Now();
@@ -317,7 +327,7 @@ internal sealed class Scene : IDisposable
                 _pictures!.Take(r, 1, 40);
                 // The nearest boxes have their covers. All others get theirs while somebody looks, and come in softly.
                 _pictures.AllIn();
-                if (!opened && Renderer.Known(_world.Room) && (_pictures.First >= 1 || now - there > 0.4)) { opened = true; _log($"the room is ready after {timer.ElapsedMilliseconds} ms"); Opened?.Invoke(); }
+                if (!opened && Renderer.Known(_world.Room) && (_pictures.First >= 1 || now - there > 0.4) && (Sharp.Fits || pictures > 30)) { opened = true; _log($"the room is ready after {timer.ElapsedMilliseconds} ms"); Opened?.Invoke(); }
             }
             else
             {
@@ -354,20 +364,21 @@ internal sealed class Scene : IDisposable
             var seen = (1 - Ease.Soft(_world.T, 0, 0.30f)) * (1 - Ease.Soft(_world.Wide, 0.05f, 0.45f)) * (1 - _world.Fade);
             if (seen > 0) panels.Add(new(null, new(0, -0.62f, 1, 0.38f), 0.94f * seen, true));
             Words(r, panels, seconds, seen, w, h);
-            var scale = Math.Min(_scale, MathF.Sqrt(8.3e6f / ((float)w * h)));
+            var most = Math.Min(1, MathF.Sqrt(8.3e6f / ((float)w * h)));
+            if (pictures == 0) Sharp.Begin(stage.Spare, (float)w * h);
+            var scale = Math.Min(Sharp.Scale, most);
             r.Draw(stage.Target!, w, h, scale, _world.Camera(), _world.Screen(), _world.Dark, things, motes, panels, game, stage.Hdr, white, now, _world.Room, seconds);
             if (!stage.Present(1)) { Lost(); continue; }
             pictures++;
             still = _world.Life <= 0 && _world.Still && _pictures!.Settled && _slots.Values.All(s => s.Seen is 0 or 1 && s.Shown == s.Wanted) ? still + 1 : 0;
 
             // A graphics card that can't keep up draws fewer points.
-            heavy = r.Took > 880 / hz ? Math.Max(heavy, 0) + 1 : r.Took < 330 / hz ? Math.Min(heavy, 0) - 1 : 0;
-            if (heavy < -400 && _scale < 1) { _scale = Math.Min(1, _scale / 0.84f); heavy = 0; }
-            if (heavy > 12 && scale > 0.45f) { _scale = scale * 0.84f; heavy = 0; _log($"the room takes {r.Took:0.0} ms, so it is drawn at {_scale:0.00} of the size"); }
+            var before = Sharp.Scale;
+            if (Sharp.Seen(r.Took * hz / 1000, scale)) _log($"the room takes {r.Took:0.0} ms, so it is drawn at {Sharp.Scale:0.00} of the size, not {before:0.00}. It waited {r.Waited:0.0} ms");
 
             if ((_way == Way.Going || _way == Way.Again && _world.R >= World.Done) && _world.Z >= 1 && _lent is { Number: > 0 } to) { (_world.R, _world.Reach) = (0, 0); _way = Way.Playing; to.ToGame(); Arrived?.Invoke(); }
         }
-        _log($"the room: {pictures} pictures at {hz:0} Hz, {late} late, the worst {worst * 1000:0} ms, the last took {_renderer?.Took:0.0} ms at {Math.Min(_scale, 1):0.00} of the size");
+        _log($"the room: {pictures} pictures at {hz:0} Hz, {late} late, the worst {worst * 1000:0} ms, the last took {_renderer?.Took:0.0} ms and waited {_renderer?.Waited:0.0} ms at {Sharp.Scale:0.00} of the size");
     }
     private float _aspect;
 

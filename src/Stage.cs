@@ -98,6 +98,20 @@ internal sealed unsafe class Stage : IDisposable
     }
 
     /// <summary>Waits until the screen has taken the last picture, so that the next one is made as late as it can be.</summary>
+    /// <summary>How much memory of the graphics card is left for more, as Windows gives it out among all programs. Null when it does not say.</summary>
+    public long? Spare
+    {
+        get
+        {
+            using var dxgi = _device.QueryInterface<IDXGIDevice1>();
+            using var adapter = dxgi.GetAdapter();
+            using var three = adapter.QueryInterfaceOrNull<IDXGIAdapter3>();
+            if (three is null) return null;
+            var m = three.QueryVideoMemoryInfo(0, MemorySegmentGroup.Local);
+            return m.Budget == 0 ? null : (long)m.Budget - (long)m.CurrentUsage;
+        }
+    }
+
     public void Wait() => WaitForSingleObjectEx(_free, 100, true);
 
     public void Take(nint data, int width, int height, int pitch)

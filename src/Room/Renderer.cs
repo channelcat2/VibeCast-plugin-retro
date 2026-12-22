@@ -142,10 +142,12 @@ internal sealed unsafe class Renderer : IDisposable
     private long _number;
 
     // How long the graphics card takes, to draw fewer points when it can't keep up.
-    private readonly (ID3D11Query Frame, ID3D11Query From, ID3D11Query To, bool Asked)[] _clocks = new (ID3D11Query, ID3D11Query, ID3D11Query, bool)[4];
+    private readonly (ID3D11Query Frame, ID3D11Query From, ID3D11Query To, ID3D11Query Again, ID3D11Query End, bool Asked)[] _clocks = new (ID3D11Query, ID3D11Query, ID3D11Query, ID3D11Query, ID3D11Query, bool)[4];
     private int _clock;
-    /// <summary>Milliseconds of the graphics card for one picture, some pictures ago.</summary>
+    /// <summary>Milliseconds of the graphics card for one picture, some pictures ago, without its wait for the screen.</summary>
     public double Took { get; private set; }
+    /// <summary>How long it waited for the screen, or for another program, before the last step.</summary>
+    public double Waited { get; private set; }
 
     public Renderer(ID3D11Device device, ID3D11DeviceContext context)
     {
@@ -195,7 +197,7 @@ internal sealed unsafe class Renderer : IDisposable
         _spines = device.CreateTexture2D(new Texture2DDescription(Format.BC1_UNorm_SRgb, SpineW, SpineH, SpineSlots, 0, BindFlags.ShaderResource));
         _fronts = device.CreateTexture2D(new Texture2DDescription(Format.BC1_UNorm_SRgb, CoverSize, CoverSize, FrontSlots, 0, BindFlags.ShaderResource));
         (_coversView, _spinesView, _frontsView) = (device.CreateShaderResourceView(_covers), device.CreateShaderResourceView(_spines), device.CreateShaderResourceView(_fronts));
-        for (var i = 0; i < _clocks.Length; i++) _clocks[i] = (device.CreateQuery(QueryType.TimestampDisjoint), device.CreateQuery(QueryType.Timestamp), device.CreateQuery(QueryType.Timestamp), false);
+        for (var i = 0; i < _clocks.Length; i++) _clocks[i] = (device.CreateQuery(QueryType.TimestampDisjoint), device.CreateQuery(QueryType.Timestamp), device.CreateQuery(QueryType.Timestamp), device.CreateQuery(QueryType.Timestamp), device.CreateQuery(QueryType.Timestamp), false);
         _mirrors = [new(device), new(device)];
         using (var t = device.CreateTexture2D(new Texture2DDescription(Format.D32_Float, Mirror.Size, Mirror.Size, 1, 1, BindFlags.DepthStencil))) _mirrorDepth = device.CreateDepthStencilView(t);
         var full = 0xFFFFFFFFu;
@@ -558,6 +560,8 @@ internal sealed unsafe class Renderer : IDisposable
         _context.OMSetBlendState(null);
 
         _f.Size = new(width, height, 1f / width, 1f / height);
+        // The graphics card may have to wait here until the screen lets go of an earlier picture. What is sent off before that does not wait with it.
+        if (!clock.Asked) { _context.End(clock.To); _context.Flush(); _context.End(clock.Again); }
         Step("Final", target, width, height, _flatScene.View!, _shine.Count > 0 ? _shine[0].View : null, default);
         _context.OMSetBlendState(_panelOver);
         _context.VSSetShader(_panelPlace);
@@ -572,7 +576,7 @@ internal sealed unsafe class Renderer : IDisposable
             _context.Draw(6, 0);
         }
         _context.ClearState();
-        if (!clock.Asked) { _context.End(clock.To); _context.End(clock.Frame); clock.Asked = true; _clock = (_clock + 1) % _clocks.Length; }
+        if (!clock.Asked) { _context.End(clock.End); _context.End(clock.Frame); clock.Asked = true; _clock = (_clock + 1) % _clocks.Length; }
     }
 
     private int Give(List<Thing> things)
@@ -643,9 +647,10 @@ internal sealed unsafe class Renderer : IDisposable
         for (var i = 0; i < _clocks.Length; i++)
         {
             ref var c = ref _clocks[i];
-            if (!c.Asked || !_context.GetData(c.Frame, AsyncGetDataFlags.DoNotFlush, out QueryDataTimestampDisjoint d) || !_context.GetData(c.From, AsyncGetDataFlags.DoNotFlush, out ulong from) || !_context.GetData(c.To, AsyncGetDataFlags.DoNotFlush, out ulong to)) continue;
+            if (!c.Asked || !_context.GetData(c.Frame, AsyncGetDataFlags.DoNotFlush, out QueryDataTimestampDisjoint d) || !_context.GetData(c.From, AsyncGetDataFlags.DoNotFlush, out ulong from) || !_context.GetData(c.To, AsyncGetDataFlags.DoNotFlush, out ulong to)
+                || !_context.GetData(c.Again, AsyncGetDataFlags.DoNotFlush, out ulong again) || !_context.GetData(c.End, AsyncGetDataFlags.DoNotFlush, out ulong end)) continue;
             c.Asked = false;
-            if (!d.Disjoint && d.Frequency > 0) Took = (to - from) * 1000.0 / d.Frequency;
+            if (!d.Disjoint && d.Frequency > 0) (Took, Waited) = ((to - from + (end - again)) * 1000.0 / d.Frequency, (again - to) * 1000.0 / d.Frequency);
         }
     }
 
@@ -719,7 +724,7 @@ internal sealed unsafe class Renderer : IDisposable
         foreach (var p in _pixel.Values) p.Dispose();
         foreach (var m in _mirrors) m.Dispose();
         for (var i = 0; i < 3; i++) { _gridViews[i]?.Dispose(); _grids[i]?.Dispose(); }
-        foreach (var c in _clocks) { c.Frame.Dispose(); c.From.Dispose(); c.To.Dispose(); }
+        foreach (var c in _clocks) { c.Frame.Dispose(); c.From.Dispose(); c.To.Dispose(); c.Again.Dispose(); c.End.Dispose(); }
         foreach (var d in new IDisposable?[] { _place, _castPlace, _whole, _motePlace, _panelPlace, _layout, _frame, _draw, _finishes, _panel, _thingsView, _things, _motesView, _motes, _smooth, _fine, _border, _solid, _cast, _flat,
             _deep, _see, _no, _over, _add, _panelOver, _shadow, _shadowWay, _castDepthView, _castDepth, _coversView, _covers, _spinesView, _spines, _frontsView, _fronts, _writing, _points, _corners, _mirrorDepth, _bright, _rooms, _repeat, _grains }) d?.Dispose();
     }

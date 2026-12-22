@@ -10,6 +10,9 @@ internal sealed record Part(Mesh Shape, Func<Act, Matrix4x4>? Moves = null)
 {
     /// <summary>Its small lamp shines when the console is on.</summary>
     public bool Led { get; init; }
+    /// <summary>It is a controller, or its cable.</summary>
+    public bool Pad { get; init; }
+    public bool Cable { get; init; }
     /// <summary>It is the screen of a handheld.</summary>
     public bool Screen { get; init; }
     public uint Tint { get; init; } = 0x808080;
@@ -164,9 +167,39 @@ internal abstract class Kit
     protected static Mesh Knob(float radius, float high, Matter m, float hollow = 0) =>
         new Mesh().Turned(m, true, false, 28, (radius, 0), (radius, high * 0.75f), (radius * 0.93f, high * 0.95f), (radius * 0.8f, high), (radius * 0.3f, high - hollow));
 
-    /// <summary>The cable of a controller: from its top edge to the front of the console.</summary>
-    protected static Mesh Lead(Vector3 from, Vector3 to, float slack = 0.05f) =>
-        new Mesh().Cord(Mesh.Curve(14, from, from + new Vector3(slack * 0.4f, 0.001f, -0.03f), new Vector3((from.X * 0.45f + to.X * 0.55f) + slack, 0.0025f, Math.Max(to.Z + 0.045f, from.Z * 0.5f + to.Z * 0.5f)), to + new Vector3(0, -to.Y + 0.004f, 0.045f), to + new Vector3(0, 0, 0.016f), to), 0.0022f, Matter.Cable);
+    /// <summary>
+    /// A controller on the table, and its cable: out of its back, around its left end, between it and the console, and to its plug from the front.
+    /// The way follows from the outline of the controller, so that it never lies under one.
+    /// </summary>
+    /// <param name="pad">Lying, its back to the television.</param>
+    /// <param name="side">The right side of the console.</param>
+    protected static IEnumerable<Part> Wired(Mesh pad, float turn, Vector3 at, float side, Vector3 plug)
+    {
+        const float thick = 0.0022f, floor = 0.0025f;
+        var where = Matrix4x4.CreateRotationY(turn) * Matrix4x4.CreateTranslation(at);
+        // Where its middle ends at the back.
+        var back = 0f;
+        for (var i = 0; i < pad.Indices.Count; i += 3)
+            for (var k = 0; k < 3; k++)
+            {
+                var (a, b) = (pad.Vertices[(int)pad.Indices[i + k]].At, pad.Vertices[(int)pad.Indices[i + (k + 1) % 3]].At);
+                if (a.X < 0 != b.X < 0) back = Math.Min(back, a.Z + (b.Z - a.Z) * (0 - a.X) / (b.X - a.X));
+            }
+        var (from, out1) = (Vector3.Transform(new(0, 0, back + 0.004f), where), Vector3.TransformNormal(-Z, where));
+        var lying = pad.Vertices.Select(v => Vector3.Transform(v.At, where)).ToList();
+        var left = lying.Min(v => v.X);
+        var far = lying.Where(v => v.X <= from.X + 0.02f).Min(v => v.Z);
+        var gap = Math.Max(side + thick + 0.003f, left - 0.013f);
+        Vector3 Flat(float x, float z) => new(x, floor, z);
+        Vector3[] way =
+        [
+            from, from + out1 * 0.012f, (from + out1 * 0.026f) with { Y = floor + 0.002f }, Flat(from.X * 0.62f + left * 0.38f, far - 0.030f), Flat(left + 0.012f, far - 0.019f),
+            Flat(gap, far + 0.012f), Flat(gap - 0.001f, (far + plug.Z) / 2), Flat(gap - 0.004f, plug.Z + 0.006f), Flat(gap * 0.7f + plug.X * 0.3f, plug.Z + 0.034f), Flat(gap * 0.2f + plug.X * 0.8f, plug.Z + 0.044f),
+            plug + new Vector3(0, (floor - plug.Y) * 0.35f, 0.028f), plug + new Vector3(0, 0, 0.012f), plug,
+        ];
+        yield return new(pad, _ => where) { Pad = true };
+        yield return new(new Mesh().Cord([.. Mesh.Curve(10, way).Select(v => v with { Y = Math.Max(v.Y, thick) })], thick, Matter.Cable)) { Cable = true };
+    }
 
     /// <summary>The bottom of a cartridge: an opening with the edge of the board and its contacts.</summary>
     protected static void Contacts(Mesh m, float wide, float thick, float bottom, int count)
