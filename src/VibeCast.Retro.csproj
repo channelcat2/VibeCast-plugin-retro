@@ -26,6 +26,8 @@
     <Content Include="..\core\dolphin-emu\**\*" Link="dolphin-emu\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="data\*.json.gz" LogicalName="%(Filename)%(Extension)" />
     <EmbeddedResource Include="data\media\*.json.gz" LogicalName="media.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="data\boxes\*.json.gz" LogicalName="boxes.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="data\manuals\*.json.gz" LogicalName="manuals.%(Filename)%(Extension)" />
     <Shader Include="Place;Whole;CastPlace;MotePlace;PanelPlace" Kind="vs_5_0" />
     <Shader Include="Cast;CastBlur;Near;Dark;DarkBlur;Solid;MoteLight;Down;Up;Final;PanelShow" Kind="ps_5_0" />
     <EmbeddedResource Include="@(Shader->'Room\shaders\compiled\%(Identity).cso')" LogicalName="Room.%(Filename)" />
@@ -42,5 +44,9 @@
   <Target Name="Shaders" BeforeTargets="BeforeBuild" Condition="'$(Fxc)' != ''" Inputs="Room\shaders\room.hlsl" Outputs="Room\shaders\compiled\%(Shader.Identity).cso">
     <MakeDir Directories="Room\shaders\compiled" />
     <Exec Command="&quot;$(Fxc)&quot; /nologo /O3 /WX /T %(Shader.Kind) /E %(Shader.Identity) /Fo Room\shaders\compiled\%(Shader.Identity).cso Room\shaders\room.hlsl" StandardOutputImportance="low" />
+  </Target>
+  <!-- VibeCast has these itself, for the Windows APIs that read a manual. -->
+  <Target Name="Theirs" AfterTargets="Build">
+    <Delete Files="$(OutDir)Microsoft.Windows.SDK.NET.dll;$(OutDir)WinRT.Runtime.dll" />
   </Target>
 </Project>

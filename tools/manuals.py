@@ -49,7 +49,7 @@ def packs(system, cache):
     for n, item in enumerate(PACKS.get(system, [])):
         for f in ask(f'https://archive.org/metadata/{item}', f'{cache}/{item}.json').get('files', []):
             name, end = os.path.splitext(f['name'])
-            if end.lower() != '.pdf' or f.get('source') != 'original' or int(f.get('size', 0)) > 80 << 20 or 'map' in name.lower().split() or name.endswith('_text'): continue
+            if end.lower() != '.pdf' or f.get('source') != 'original' or not 40 << 10 < int(f.get('size', 0)) < 80 << 20 or 'map' in name.lower().split() or name.endswith('_text'): continue
             called = re.sub(r'\s*[\(\[].*', '', name)
             keys = {plain(turned(called))}
             if '(' not in name:

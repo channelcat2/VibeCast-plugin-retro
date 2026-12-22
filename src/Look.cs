@@ -70,9 +70,20 @@ internal sealed class Art(IPluginHost host, RetroSettings settings)
     private volatile bool _second;
 
     /// <summary>A scan of its cartridge or its disc, as large as it is. Null when there is none. An <see cref="IOException"/> says that it may be there later.</summary>
-    public async Task<BitmapSource?> Scan(Game g)
+    public Task<BitmapSource?> Scan(Game g) => Scan(g, Room.Stickers.Address(g));
+
+    /// <summary>A scan of the front, the back or the spine of its box, as large as it is. It is kept, so that it is asked for only once.</summary>
+    public async Task<BitmapSource?> Side(Game g, BoxSide side)
     {
-        if (!settings.Covers || Room.Stickers.Address(g) is not { } url) return null;
+        if (Papers.Side(g, side) is not { } url) return null;
+        var file = System.IO.Path.Combine(host.Data, "scans", Uri.UnescapeDataString(url[(url.LastIndexOf('/') + 1)..]));
+        if (await Task.Run(() => Papers.Used(file)).ConfigureAwait(false)) return await Task.Run(() => Open(file, 0)).ConfigureAwait(false);
+        return await Scan(g, url, bytes => Papers.Keep(file, bytes, 300L << 20)).ConfigureAwait(false);
+    }
+
+    private async Task<BitmapSource?> Scan(Game g, string? url, Action<byte[]>? came = null)
+    {
+        if (!settings.Covers || url is null) return null;
         await _three.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -109,6 +120,7 @@ internal sealed class Art(IPluginHost host, RetroSettings settings)
             (b.CacheOption, b.CreateOptions, b.StreamSource) = (BitmapCacheOption.OnLoad, BitmapCreateOptions.IgnoreColorProfile, new MemoryStream(bytes, false));
             b.EndInit();
             b.Freeze();
+            came?.Invoke(bytes);
             return b;
         }
         catch (Exception e) when (e is NotSupportedException or FileFormatException or ArgumentException or System.Runtime.InteropServices.COMException) { host.Log($"the scan of {g.Title} can't be read: {e.Message}"); return null; }

@@ -2,6 +2,7 @@
 //   dotnet run --project tools/RoomShots -- <a folder for the pictures> <1920x1080> <shot> <shot> ...
 // With "bar" instead of a shot: the bar with the consoles, as it is on a 4K screen, for each part of it.
 // "stickers <folder>" shows what is cut out of the scans in it.
+// "pages <folder>" shows how the manuals in it are cut into pages.
 // A shot is console:time[:zoom[:wide]], such as snes:3.2, gb:6.35:1 or nes:0. With "look=x,y,z,x,y,z" instead of the time, the camera is there.
 using System.IO;
 using System.Net.Http;
@@ -62,6 +63,30 @@ internal static class Shots
                 png.Frames.Add(BitmapFrame.Create(BitmapSource.Create(1900, tall, 96, 96, PixelFormats.Bgr32, null, Ink.Pixels(v, 1900, tall), 7600)));
                 png.Save(o);
             }
+            return;
+        }
+        if (args.Length > 3 && args[2] == "pages")
+        {
+            // The first pages of every manual in a folder, and the last one, as they are bound.
+            foreach (var f in Directory.GetFiles(args[3], "*.pdf").Order())
+                try
+                {
+                    var time = System.Diagnostics.Stopwatch.StartNew();
+                    var book = Booklet.Open(f).Result;
+                    var opened = time.ElapsedMilliseconds;
+                    var (high, wide) = (300, (int)(300 * book.Shape));
+                    var numbers = Enumerable.Range(0, Math.Min(6, book.Count)).Append(book.Count - 1).Distinct().ToList();
+                    var v = new DrawingVisual();
+                    using (var d = v.RenderOpen()) for (var i = 0; i < numbers.Count; i++) d.DrawImage(book.Page(numbers[i], wide, high).Result, new(i * (wide + 6), 0, wide, high));
+                    time.Restart();
+                    _ = book.Page(Math.Min(3, book.Count - 1), (int)(2048 * Math.Min(1, book.Shape)), (int)(2048 / Math.Max(1, book.Shape))).Result;
+                    Console.WriteLine($"{Path.GetFileName(f)}: {book.Count} pages, shape {book.Shape:0.00} {book.Said}, opened in {opened} ms, a large page in {time.ElapsedMilliseconds} ms");
+                    using var o = File.Create(Path.Combine(folder, $"pages_{Path.GetFileNameWithoutExtension(f)}.png"));
+                    var (across, png) = (numbers.Count * (wide + 6), new PngBitmapEncoder());
+                    png.Frames.Add(BitmapFrame.Create(BitmapSource.Create(across, high, 96, 96, PixelFormats.Bgr32, null, Ink.Pixels(v, across, high), across * 4)));
+                    png.Save(o);
+                }
+                catch (AggregateException e) { Console.WriteLine($"{Path.GetFileName(f)}: {e.InnerException!.Message} {e.InnerException.InnerException?.Message}"); }
             return;
         }
         if (args.Length > 2 && args[2] == "bar")
