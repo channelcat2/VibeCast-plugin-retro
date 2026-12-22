@@ -393,6 +393,19 @@ public sealed class PartsTests : IDisposable
     }
 
     [Fact]
+    public void OnlyTheFirstGameSaysHowTheMenuOpens()
+    {
+        var s = new RetroSettings();
+        Assert.True(s.Hints());
+        Assert.False(s.Hints());
+        Assert.True(new RetroSettings().Hints()); // VibeCast was opened again.
+        var off = new RetroSettings { MenuHint = false };
+        Assert.False(off.Hints());
+        off.MenuHint = true;
+        Assert.True(off.Hints()); // Turned on again, the next game says it.
+    }
+
+    [Fact]
     public void ControllersOpenTheMenu()
     {
         Assert.Equal(["menu"], Press(MenuButton.Back, "snes", (100, 1500, Pad.Back)));                          // Held: only the menu, and once.

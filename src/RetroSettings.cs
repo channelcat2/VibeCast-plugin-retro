@@ -74,6 +74,11 @@ internal sealed class RetroSettings
     public bool Shakes { get; set; } = true;
     /// <summary>One of <see cref="MenuButton.Ways"/>: what opens the menu in a game, besides the button in the middle and Start with Select.</summary>
     public string MenuWith { get; set; } = MenuButton.Back;
+    /// <summary>The first game since VibeCast was opened says how its menu opens.</summary>
+    public bool MenuHint { get; set; } = true;
+    private bool _hinted;
+    /// <summary>True for the game that says it now, so once. On the interface thread.</summary>
+    public bool Hints() => MenuHint && !_hinted && (_hinted = true);
     /// <summary>Switches the screen to HDR for a game, so that the filter has light to spare.</summary>
     public bool Hdr { get; set; }
     /// <summary>How bright white is then, in nits.</summary>

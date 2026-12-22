@@ -157,7 +157,7 @@ internal sealed class PlayScreen : Screen
             runner.Minute += (s, picture) => Task.Run(() => Keep("auto", s, picture));
             runner.Sticks = Fit.Sticks(_game, settings);
             runner.MenuWith = _retro.Settings.MenuWith;
-            _tell = () => _retro.Host.Later(() => { if (!_closed && _runner == runner) runner.Say(Drawn(MenuButton.Say(_retro.Settings.MenuWith, _game.Console, _retro.Pads.Used))); });
+            _tell = () => _retro.Host.Later(() => { if (!_closed && _runner == runner && _retro.Settings.Hints()) runner.Say(Drawn(MenuButton.Say(_retro.Settings.MenuWith, _game.Console, _retro.Pads.Used))); });
             runner.Started += () => _retro.Host.Later(() => { if (_runner == runner) Begin(); });
             if (_lent is null) runner.Started += _tell;
             else if (_powered) runner.Paused = false;
@@ -226,7 +226,6 @@ internal sealed class PlayScreen : Screen
     public event Action<string?>? Waiting;
 
     private Action? _tell;
-    private bool _told;
     private bool _mouse, _powered, _arrived, _leaving;
     private void OnMouse(int x, int y, bool left, bool right) => _runner?.MoveMouse(x, y, left, right);
 
@@ -272,8 +271,7 @@ internal sealed class PlayScreen : Screen
         _since = DateTime.UtcNow;
         _front = true;
         _watch.Start();
-        if (!_told) _tell?.Invoke();
-        _told = true;
+        _tell?.Invoke();
         if (!_retro.Host.InFront && _wasFront) { Pause(true); Autosave(); }
     }
 
