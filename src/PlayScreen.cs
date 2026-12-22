@@ -1,3 +1,4 @@
+using VibeCast.Core;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -184,7 +185,11 @@ internal sealed class PlayScreen : Screen
     {
         var scale = PresentationSource.FromVisual(this) is { CompositionTarget: { } t } ? TransformToAncestor((Visual)PresentationSource.FromVisual(this)!.RootVisual).TransformBounds(new Rect(0, 0, 100, 100)).Height / 100 * t.TransformToDevice.M22 : 1;
         var line = Pieces.OneLine(text, 27, bold: true);
-        var box = new Border { Padding = new Thickness(30, 15, 30, 17), CornerRadius = new CornerRadius(33), Background = Pieces.Solid(Color.FromArgb(0xD8, 0x12, 0x13, 0x18)), Child = line };
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        if (_retro.Pads.All.FirstOrDefault() is { Known: true, Style: not PadStyle.Other } pad) row.Children.Add(new PadPicture(pad.Style) { Height = 58, Margin = new Thickness(0, -6, 20, -6) });
+        line.VerticalAlignment = VerticalAlignment.Center;
+        row.Children.Add(line);
+        var box = new Border { Padding = new Thickness(30, 15, 30, 17), CornerRadius = new CornerRadius(33), Background = Pieces.Solid(Color.FromArgb(0xD8, 0x12, 0x13, 0x18)), Child = row };
         box.Measure(new Size(1600, 200));
         box.Arrange(new Rect(box.DesiredSize));
         var picture = new RenderTargetBitmap((int)Math.Ceiling(box.ActualWidth * scale), (int)Math.Ceiling(box.ActualHeight * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);

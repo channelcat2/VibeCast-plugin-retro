@@ -1,3 +1,4 @@
+using VibeCast.Core;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -144,10 +145,10 @@ internal static class Pieces
         var all = pads.All;
         foreach (var p in all.Take(5))
         {
-            var icon = MenuIcons.Draw(MenuIcons.Pad, size, Solid(PlayerColour(p.Player)), 1.8);
-            icon.Margin = new Thickness(0, 0, 4, 0);
+            FrameworkElement icon = p.Style == PadStyle.Other ? MenuIcons.Draw(MenuIcons.Pad, size, Solid(PlayerColour(p.Player)), 1.8) : new PadPicture(p.Style) { Height = size * 1.25, VerticalAlignment = VerticalAlignment.Center };
+            icon.Margin = new Thickness(0, 0, p.Style == PadStyle.Other ? 4 : 10, 0);
             line.Children.Add(icon);
-            var n = OneLine((p.Player + 1).ToString(), size * 0.5, bold: true).Margin(0, 0, 16, 0);
+            var n = OneLine((p.Player + 1).ToString(), size * 0.5, Solid(PlayerColour(p.Player)), true).Margin(0, 0, 16, 0);
             n.VerticalAlignment = VerticalAlignment.Center;
             line.Children.Add(n);
         }
@@ -157,7 +158,7 @@ internal static class Pieces
             icon.Margin = new Thickness(0, 0, 12, 0);
             line.Children.Add(icon);
         }
-        var words = OneLine(Count(pads), 20, Ui.Dim);
+        var words = OneLine(all.Count == 1 && all[0].Style != PadStyle.Other ? PadPicture.NameOf(all[0].Style) : Count(pads), 20, Ui.Dim);
         words.VerticalAlignment = VerticalAlignment.Center;
         line.Children.Add(words);
         return line;

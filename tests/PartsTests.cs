@@ -373,3 +373,28 @@ public sealed class PartsTests : IDisposable
         Assert.Equal("Press Esc for the menu", MenuButton.Say(MenuButton.Back, GameSystem.Snes, null));
     }
 }
+
+public class PadNameTests
+{
+    [Fact]
+    public void Buttons_have_the_names_that_are_printed_on_the_controller()
+    {
+        var ps5 = new Pads.Pretended(1);
+        Assert.Equal("✕", ps5.Say(Button.B));
+        Assert.Equal("○", ps5.Say(Button.A));
+        Assert.Equal("L1", ps5.Say(Button.L));
+        Assert.Equal("Create", ps5.BackName);
+        Assert.Equal("Options", ps5.StartName);
+        Assert.Equal("Hold the − button for the menu", MenuButton.Say(MenuButton.Back, GameSystem.Snes, new Pads.Pretended(2)));
+        Assert.Equal("Lower button", new Pads.Pretended(3).Say(Button.B)); // Nobody knows what is printed on this one.
+    }
+
+    [Fact]
+    public void A_picture_lights_what_is_held()
+    {
+        var pad = new Pads.Pretended(1);
+        pad.Down1.Add(Pad.South);
+        pad.Down1.Add(Pad.LeftTrigger);
+        Assert.Equal(1u | 1u << 15, pad.Lit);
+    }
+}

@@ -1,3 +1,4 @@
+using VibeCast.Core;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -96,6 +97,9 @@ internal sealed class PadsScreen : Screen
     private readonly TextBlock _keys = Ui.Label("", 20, Ui.Dim, maxWidth: 760);
     private readonly WrapPanel _legend = new() { Width = 760, Margin = new Thickness(0, 20, 0, 0) };
     private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromMilliseconds(25) };
+    private readonly Border _own = new() { Width = 210, Margin = new Thickness(0, 0, 30, 0), VerticalAlignment = VerticalAlignment.Top };
+    private PadPicture? _ownPicture;
+    private PadStyle _ownStyle;
     private Binding? _binding;
     private long _since;
 
@@ -109,7 +113,9 @@ internal sealed class PadsScreen : Screen
         left.Margin = new Thickness(90, 80, 0, 0);
         left.HorizontalAlignment = HorizontalAlignment.Left;
         Children.Add(left);
-        var right = Ui.Stack(_picture, _title.Margin(0, 34, 0, 0), _hint.Margin(0, 10, 0, 0), _keys.Margin(0, 20, 0, 0), _legend);
+        DockPanel.SetDock(_own, Dock.Left);
+        var about = new DockPanel { Margin = new Thickness(0, 34, 0, 0), Children = { _own, Ui.Stack(_title, _hint.Margin(0, 10, 0, 0)) } };
+        var right = Ui.Stack(_picture, about, _keys.Margin(0, 20, 0, 0), _legend);
         (right.VerticalAlignment, right.HorizontalAlignment, right.Margin) = (VerticalAlignment.Center, HorizontalAlignment.Right, new Thickness(0, 0, 100, 0));
         right.Width = 760;
         Children.Add(right);
@@ -147,7 +153,7 @@ internal sealed class PadsScreen : Screen
         if (_binding is { } b && !all.Contains(b.Pad)) End("The controller was disconnected.");
         _count.Text = all.Count switch { 0 => "None is connected", 1 => "1 is connected", var n => $"{n} are connected" } + (_console is { } c ? c.Players == 1 ? $". The {c.Name} is for one." : $". {c.Name} games take up to {c.Players}." : ".");
         var at = _list.Index;
-        _list.Fill(all.Select(p => new MenuItem(p.Name, () => Menu(p))
+        _list.Fill(all.Select(p => new MenuItem(p.Title, () => Menu(p))
         {
             Icon = MenuIcons.Pad, Value = () => $"Player {p.Player + 1}" + (p.Battery is { } c ? $" · {c} %" : ""),
         }).DefaultIfEmpty(new MenuItem("Connect a controller", () => { }, Then.Stay) { Icon = MenuIcons.Plus, Value = () => "" })
@@ -176,6 +182,7 @@ internal sealed class PadsScreen : Screen
     private void About()
     {
         if (_binding is not null) return;
+        ShowOwn(null);
         _legend.Children.Clear();
         if (_list.Index == Math.Max(1, _retro.Pads.All.Count) + 1)
         {
@@ -207,10 +214,19 @@ internal sealed class PadsScreen : Screen
                 "On a keyboard: arrows, Z is B, X is A, A is Y, S is X, Q and W are L and R, Enter is Start and Space is Select.");
             return;
         }
-        _title.Text = p.Name;
+        ShowOwn(p);
+        _title.Text = p.Title;
         _hint.Text = !p.Known && p.Bound.Count == 0 ? "This one is not known yet. Press OK and bind its buttons." : $"Press its buttons to try them. OK opens what can be changed.{(p.Battery is < 20 and var c ? $" Its battery is at {c} %." : "")}";
         _keys.Text = "";
         Legend(p);
+    }
+
+    /// <summary>The controller itself, beside what is said about it.</summary>
+    private void ShowOwn(Pad? p)
+    {
+        _own.Visibility = p is { Known: true, Style: not PadStyle.Other } ? Visibility.Visible : Visibility.Collapsed;
+        if (_own.Visibility != Visibility.Visible || _ownPicture is not null && _ownStyle == p!.Style) return;
+        _own.Child = _ownPicture = new PadPicture(_ownStyle = p!.Style);
     }
 
     /// <summary>What each button is on this controller.</summary>
@@ -233,7 +249,8 @@ internal sealed class PadsScreen : Screen
         new("Bind all buttons", () => Begin(p, _order.Select(o => o.Button))) { Icon = MenuIcons.Restart, Help = "Press each button once, as the drawing asks for it. " + (_console is null ? "For every console." : $"Only for the {_console.Name}.") },
         new("Bind one button", () => { }) { Icon = MenuIcons.Settings, Sub = () => _order.Select(o => new MenuItem(o.Name, () => Begin(p, [o.Button])) { Value = () => p.Say(o.Button) }) },
         new("Back to the usual", () => { _retro.Pads.Bind(p, null); About(); }) { Icon = MenuIcons.Check, Help = _console is null ? "Every button where it lies on the controller. For all controllers of this kind." : $"The {_console.Name} then has the same buttons as every console." },
-    ], p.Name, new MenuCard(p.Name, $"Player {p.Player + 1}", Mark: s => MenuIcons.Draw(MenuIcons.Pad, s, Brushes.White), Fill: Pieces.Solid(Pieces.PlayerColour(p.Player))));
+        new("Another controller?", () => _retro.Host.ShowSettings("Controllers"), Then.Leave) { Icon = MenuIcons.Pad, Value = () => PadPicture.NameOf(p.Style), Help = "An 8BitDo adapter doesn't say what is paired with it. Say which one it is, and its picture and button names are shown." },
+    ], p.Title, new MenuCard(p.Title, $"Player {p.Player + 1}", Mark: s => MenuIcons.Draw(MenuIcons.Pad, s, Brushes.White), Fill: Pieces.Solid(Pieces.PlayerColour(p.Player))));
 
     // ---- Binding ----
 
@@ -267,8 +284,10 @@ internal sealed class PadsScreen : Screen
         if (_binding is not { } b)
         {
             var held = 0;
-            if (Chosen is { } p) _retro.Pads.Read(_ => held = p.Buttons);
+            var lit = 0u;
+            if (Chosen is { } p) _retro.Pads.Read(_ => (held, lit) = (p.Buttons, p.Lit));
             _drawing.Light(held);
+            _ownPicture?.Light(lit);
             return;
         }
         var went = false;

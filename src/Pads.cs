@@ -1,3 +1,4 @@
+using VibeCast.Core;
 using System.Runtime.InteropServices;
 using SDL;
 using static SDL.SDL3;
@@ -27,10 +28,28 @@ internal abstract class Pad
     /// <summary>SDL knows where its buttons are. Otherwise it has to be bound first.</summary>
     public virtual bool Known => true;
     /// <summary>What is printed beside the two small buttons, for telling somebody to press them.</summary>
-    public virtual string BackName => "Back";
-    public virtual string StartName => "Start";
-    /// <summary>What stands on the left one of the four buttons.</summary>
-    public virtual string WestName => "X";
+    public string BackName => Style == PadStyle.Switch ? "the − button" : PadNames.Of(Style, PadButton.View);
+    public string StartName => Style == PadStyle.Switch ? "the + button" : PadNames.Of(Style, PadButton.Menu);
+    /// <summary>What stands on the left one of the four buttons, as a word.</summary>
+    public string WestName => Style is PadStyle.PlayStation5 or PadStyle.PlayStation4 or PadStyle.PlayStation3 ? "Square" : PadNames.Of(Style, PadButton.West);
+    protected virtual PadStyle Says => PadStyle.Other;
+    /// <summary>Which controller it is. Somebody may have said so in the settings, for what is behind an adapter.</summary>
+    public PadStyle Style => PadLooks.Of(Kind, Says);
+    /// <summary>What it is called, which for an adapter is the controller behind it.</summary>
+    public string Title => PadLooks.Chosen(Kind) && Style != PadStyle.Other ? PadPicture.NameOf(Style) : Name;
+    /// <summary>What it holds, a bit for each <see cref="PadButton"/>, for a picture of it.</summary>
+    public uint Lit
+    {
+        get
+        {
+            var all = 0u;
+            if (!Known) return all;
+            for (var i = 0; i <= (int)PadButton.Right; i++) if (Holds(i)) all |= 1u << i;
+            if (Holds(LeftTrigger)) all |= 1u << (int)PadButton.LeftTrigger;
+            if (Holds(RightTrigger)) all |= 1u << (int)PadButton.RightTrigger;
+            return all;
+        }
+    }
     /// <summary>In hundredths, or null for a cable or when it does not say.</summary>
     public virtual int? Battery => null;
     /// <summary>0 for player 1.</summary>
@@ -76,7 +95,8 @@ internal abstract class Pad
     }
 
     public string Say(Button b) => InputsOf(b) is { Length: > 0 } f ? string.Join(" or ", f.Select(Say)) : "not bound";
-    public virtual string Say(int input) => input switch
+    public virtual string Say(int input) => Style != PadStyle.Other && Known && input is (>= South and <= North) or Back or Start or LeftShoulder or RightShoulder or LeftTrigger or RightTrigger
+        ? PadNames.Of(Style, input switch { LeftTrigger => PadButton.LeftTrigger, RightTrigger => PadButton.RightTrigger, _ => (PadButton)input }) : input switch
     {
         South => "Lower button", East => "Right button", West => "Left button", North => "Upper button", Back => "Back", Guide => "Home", Start => "Start", StickIn => "Left stick in", OtherIn => "Right stick in",
         LeftShoulder => "Left shoulder", RightShoulder => "Right shoulder", Up => "Cross up", Down => "Cross down", Left => "Cross left", Right => "Cross right",
@@ -110,6 +130,7 @@ internal sealed unsafe class Pads : IDisposable
     public Pads(RetroSettings settings, Func<bool> front, Action<Action> later, Action<string> log)
     {
         (_settings, _front, _later, _log) = (settings, front, later, log);
+        PadLooks.Changed += Looks;
         // For checks: controllers that are only pretended, so that nobody's real ones are touched.
         if (int.TryParse(Environment.GetEnvironmentVariable("VIBECAST_RETRO_PADS"), out var fake))
         {
@@ -119,6 +140,9 @@ internal sealed unsafe class Pads : IDisposable
         _thread = new Thread(Watch) { IsBackground = true, Name = "Controllers" };
         _thread.Start();
     }
+
+    /// <summary>Somebody said which controller it is.</summary>
+    private void Looks() => Changed?.Invoke();
 
     /// <summary>In the order of the players.</summary>
     public List<Pad> All { get { lock (_lock) return [.. _pads.OrderBy(p => p.Player)]; } }
@@ -249,6 +273,7 @@ internal sealed unsafe class Pads : IDisposable
 
     public void Dispose()
     {
+        PadLooks.Changed -= Looks;
         _stop.Set();
         _thread?.Join(2000);
     }
@@ -286,21 +311,12 @@ internal sealed unsafe class Pads : IDisposable
         }
 
         private SDL_GamepadType Type => _pad is null ? SDL_GamepadType.SDL_GAMEPAD_TYPE_UNKNOWN : SDL_GetGamepadType(_pad);
-        public override string BackName => Type switch
+        /// <summary>What it says it is. An adapter says it is one of its own.</summary>
+        protected override PadStyle Says => Type switch
         {
-            SDL_GamepadType.SDL_GAMEPAD_TYPE_XBOXONE => "View", SDL_GamepadType.SDL_GAMEPAD_TYPE_PS5 => "Create", SDL_GamepadType.SDL_GAMEPAD_TYPE_PS4 => "Share", SDL_GamepadType.SDL_GAMEPAD_TYPE_PS3 => "Select",
-            SDL_GamepadType.SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO or SDL_GamepadType.SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR => "the − button", _ => "Back",
-        };
-        public override string WestName => Type switch
-        {
-            SDL_GamepadType.SDL_GAMEPAD_TYPE_PS3 or SDL_GamepadType.SDL_GAMEPAD_TYPE_PS4 or SDL_GamepadType.SDL_GAMEPAD_TYPE_PS5 => "Square",
-            SDL_GamepadType.SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO => "Y",
-            _ => "X",
-        };
-        public override string StartName => Type switch
-        {
-            SDL_GamepadType.SDL_GAMEPAD_TYPE_XBOXONE => "Menu", SDL_GamepadType.SDL_GAMEPAD_TYPE_PS5 or SDL_GamepadType.SDL_GAMEPAD_TYPE_PS4 => "Options",
-            SDL_GamepadType.SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO or SDL_GamepadType.SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR => "the + button", _ => "Start",
+            SDL_GamepadType.SDL_GAMEPAD_TYPE_XBOX360 => PadStyle.Xbox360, SDL_GamepadType.SDL_GAMEPAD_TYPE_XBOXONE => PadStyle.Xbox,
+            SDL_GamepadType.SDL_GAMEPAD_TYPE_PS3 => PadStyle.PlayStation3, SDL_GamepadType.SDL_GAMEPAD_TYPE_PS4 => PadStyle.PlayStation4, SDL_GamepadType.SDL_GAMEPAD_TYPE_PS5 => PadStyle.PlayStation5,
+            SDL_GamepadType.SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO or SDL_GamepadType.SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR => PadStyle.Switch, _ => PadStyle.Other,
         };
 
         public override int? Battery
@@ -352,7 +368,7 @@ internal sealed unsafe class Pads : IDisposable
         public HashSet<int> Down1 { get; } = [];
         public override string Name => new[] { "Xbox Wireless Controller", "DualSense Wireless Controller", "Nintendo Switch Pro Controller", "SNES Controller", "8BitDo Pro 2" }[number % 5];
         public override string Kind => $"pretended{number}";
-        public override string BackName => number == 0 ? "View" : "Create";
+        protected override PadStyle Says => (number % 5) switch { 0 => PadStyle.Xbox, 1 => PadStyle.PlayStation5, 2 => PadStyle.Switch, _ => PadStyle.Other };
         public override int? Battery => number switch { 0 => 80, 1 => 15, _ => null };
         public override bool Holds(int input) => Down1.Contains(input);
         public override IEnumerable<int> Inputs => Enumerable.Range(0, 15);

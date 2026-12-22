@@ -258,6 +258,49 @@
         <member name="M:VibeCast.OverlayWindow.Raise">
             <summary>In front of the program's other windows, without taking the keyboard.</summary>
         </member>
+        <member name="T:VibeCast.PadInHand">
+            <summary>The game controller that was used last, as long as nothing else was used after it. Since version 4.</summary>
+        </member>
+        <member name="P:VibeCast.PadInHand.Style">
+            <summary>Null while a remote, a keyboard or a mouse is used.</summary>
+        </member>
+        <member name="M:VibeCast.PadInHand.Say(System.String)">
+            <summary>A sentence written for a remote, such as "Press OK", with the buttons of the controller in hand.</summary>
+        </member>
+        <member name="T:VibeCast.PadGlyph">
+            <summary>Draws the buttons of controllers as they look on them. Since version 4.</summary>
+        </member>
+        <member name="M:VibeCast.PadGlyph.Draw(VibeCast.Core.PadStyle,System.Double,VibeCast.Core.PadButton[])">
+            <summary>One button. Several directions together make one cross.</summary>
+        </member>
+        <member name="M:VibeCast.PadGlyph.Sign(VibeCast.Core.PadStyle,VibeCast.Core.PadButton,System.Double,System.Windows.Media.Brush)">
+            <summary>Only what is printed on it, for a button that is drawn already. Without a colour, in its own.</summary>
+        </member>
+        <member name="M:VibeCast.PadGlyph.Row(VibeCast.Core.PadStyle,System.Double,System.ValueTuple{VibeCast.Core.PadButton[],System.String}[])">
+            <summary>Several buttons beside each other, each with what it does.</summary>
+        </member>
+        <member name="T:VibeCast.PadLooks">
+            <summary>
+            Which controller it really is, where somebody said so in the settings. An adapter pretends to be a controller of its own, whatever is paired with it.
+            Since version 5.
+            </summary>
+        </member>
+        <member name="E:VibeCast.PadLooks.Changed">
+            <summary>On the interface thread.</summary>
+        </member>
+        <member name="M:VibeCast.PadLooks.Of(System.String,VibeCast.Core.PadStyle)">
+            <param name="kind">SDL's GUID of it, in capital hex digits.</param>
+            <param name="own">What it says it is.</param>
+        </member>
+        <member name="T:VibeCast.PadPicture">
+            <summary>A drawing of a controller, by its kind. Its buttons light up. Since version 5.</summary>
+        </member>
+        <member name="M:VibeCast.PadPicture.NameOf(VibeCast.Core.PadStyle)">
+            <summary>What a kind of controller is called.</summary>
+        </member>
+        <member name="M:VibeCast.PadPicture.Light(System.UInt32)">
+            <summary>Lights the buttons that are held: a bit for each <see cref="T:VibeCast.Core.PadButton"/>.</summary>
+        </member>
         <member name="T:VibeCast.Option">
             <summary>One setting. It is a switch, a choice from a list, or a button.</summary>
         </member>
@@ -355,7 +398,10 @@
             </summary>
         </member>
         <member name="M:VibeCast.IPluginHost.Press(VibeCast.Nav)">
-            <summary>Does what a button of the remote does. For devices that a plugin reads itself, such as a game controller.</summary>
+            <summary>
+            Does what a button of the remote does. For devices that a plugin reads itself, such as a game controller. VibeCast reads controllers too: a
+            plugin that has called this has them for itself on its own pages, and on all others VibeCast takes them and ignores this.
+            </summary>
         </member>
         <member name="P:VibeCast.IPluginHost.InFront">
             <summary>VibeCast is in front, so that a device it reads itself is meant for it.</summary>
@@ -492,7 +538,7 @@
             <summary>Keys of a real keyboard, before they become a <see cref="T:VibeCast.Nav"/>. True when the page used it. For games.</summary>
         </member>
         <member name="M:VibeCast.Screen.OnEscape">
-            <summary>Esc was pressed, or the button that opens VibeCast's menu. True when the page shows a menu of its own instead.</summary>
+            <summary>Esc was pressed, or the button that opens VibeCast's menu. True when the page did something of its own with it, such as a game that shows its menu. Otherwise Esc goes back.</summary>
         </member>
         <member name="P:VibeCast.Screen.Busy">
             <summary>Something runs that must not be disturbed, such as a game: nothing is downloaded, and no notice comes up.</summary>
