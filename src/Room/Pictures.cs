@@ -37,8 +37,9 @@ internal sealed class Pictures : ICovers, IDisposable
     private readonly ConcurrentQueue<Ready> _ready = new();
     private readonly object _lock = new();
     private List<Task_> _wanted = [];
-    private readonly HashSet<(string, bool)> _done = [], _doing = [];
-    private readonly Queue<int> _freeCovers = new(Enumerable.Range(0, Renderer.CoverSlots)), _freeSpines = new(Enumerable.Range(0, Renderer.SpineSlots));
+    /// <summary>What was painted, what is being painted, and what has only words so far because its cover is not here yet.</summary>
+    private readonly HashSet<(string, bool)> _done = [], _doing = [], _plain = [];
+    private Queue<int> _freeCovers = new(Enumerable.Range(0, Renderer.CoverSlots)), _freeSpines = new(Enumerable.Range(0, Renderer.SpineSlots));
     private volatile bool _end;
     private long _clock;
     private Place? _around;
@@ -48,9 +49,12 @@ internal sealed class Pictures : ICovers, IDisposable
     public Pictures(string data, Func<Game, Task<BitmapSource?>> load, Func<bool> wait, Action<string> log)
     {
         (_folder, _load, _wait, _log) = (Directory.CreateDirectory(Path.Combine(data, "room")).FullName, load, wait, log);
-        for (var i = 0; i < Math.Clamp(Environment.ProcessorCount / 4, 2, 4); i++)
+        // The first ones never wait for the internet. The others mostly do nothing else.
+        var painters = Math.Clamp(Environment.ProcessorCount / 4, 2, 4);
+        for (var i = 0; i < painters + 4; i++)
         {
-            var t = new Thread(Work) { IsBackground = true, Name = "Room pictures", Priority = ThreadPriority.BelowNormal };
+            var fetches = i >= painters;
+            var t = new Thread(() => Work(fetches)) { IsBackground = true, Name = "Room pictures", Priority = ThreadPriority.BelowNormal };
             t.SetApartmentState(ApartmentState.STA);
             t.Start();
         }
@@ -109,8 +113,14 @@ internal sealed class Pictures : ICovers, IDisposable
     private HashSet<string> _keep = [];
     private readonly HashSet<(string, bool)> _gone = [];
 
+    /// <summary>How many of the nearest have to be there before the room is shown.</summary>
+    public int Now = 170;
+
     /// <summary>Everything around the focus is there, as far as it can be.</summary>
-    public bool Settled { get { lock (_lock) return _ready.IsEmpty && _wanted.All(t => _done.Contains((t.Key, t.Cover))); } }
+    public bool Settled { get { lock (_lock) return _ready.IsEmpty && _wanted.Take(Now).All(t => _done.Contains((t.Key, t.Cover))); } }
+
+    /// <summary>The nearest have their real covers too.</summary>
+    public bool Real { get { lock (_lock) return Settled && !_wanted.Take(60).Any(t => _plain.Contains((t.Key, t.Cover))); } }
 
     /// <summary>Takes a few finished pictures and lets the others come in softly.</summary>
     public void Take(Renderer r, float seconds, int most = 3)
@@ -123,12 +133,14 @@ internal sealed class Pictures : ICovers, IDisposable
             if (n.Sizes is null) continue;
             if (n.Cover)
             {
-                if (e.Cover < 0) { e.Cover = Free(_freeCovers, true); e.CoverIn = 0; }
+                if (e.Cover < 0) e.Cover = Free(_freeCovers, true);
+                e.CoverIn = 0;
                 if (e.Cover >= 0) r.Cover(e.Cover, n.Sizes);
             }
             else
             {
-                if (e.Spine < 0) { e.Spine = Free(_freeSpines, false); e.SpineIn = 0; }
+                if (e.Spine < 0) e.Spine = Free(_freeSpines, false);
+                e.SpineIn = 0;
                 if (e.Spine >= 0) r.Spine(e.Spine, n.Sizes);
             }
         }
@@ -136,6 +148,21 @@ internal sealed class Pictures : ICovers, IDisposable
         {
             if (e.Cover >= 0 && e.CoverIn < 1) e.CoverIn = Math.Min(1, e.CoverIn + seconds * 5);
             if (e.Spine >= 0 && e.SpineIn < 1) e.SpineIn = Math.Min(1, e.SpineIn + seconds * 5);
+        }
+    }
+
+    /// <summary>The graphics card has none of them any more.</summary>
+    public void Forget()
+    {
+        lock (_lock)
+        {
+            _entries.Clear();
+            _ready.Clear();
+            _done.Clear();
+            _gone.Clear();
+            _plain.Clear();
+            (_freeCovers, _freeSpines) = (new(Enumerable.Range(0, Renderer.CoverSlots)), new(Enumerable.Range(0, Renderer.SpineSlots)));
+            Monitor.PulseAll(_lock);
         }
     }
 
@@ -155,14 +182,16 @@ internal sealed class Pictures : ICovers, IDisposable
 
     // ---- Painting ----
 
-    private void Work()
+    private void Work(bool fetches)
     {
         while (!_end)
         {
             Task_? t = null;
+            var again = false;
             lock (_lock)
             {
                 foreach (var w in _wanted) if (!_done.Contains((w.Key, w.Cover)) && _doing.Add((w.Key, w.Cover))) { t = w; break; }
+                if (t is null && fetches) foreach (var w in _wanted) if (_plain.Contains((w.Key, w.Cover)) && _doing.Add((w.Key, w.Cover))) { (t, again) = (w, true); break; }
                 if (t is null) { Monitor.Wait(_lock, 500); continue; }
             }
             try
@@ -171,34 +200,47 @@ internal sealed class Pictures : ICovers, IDisposable
                 if (t.Game is null) _ready.Enqueue(new(t.Key, false, Sizes(PaintSign(t.Name)), default));
                 else if (t.Cover)
                 {
-                    var c = Cover(t.Game);
+                    var c = Cover(t, again);
+                    if (c is null && again) continue;
                     _ready.Enqueue(new(t.Key, true, Shrink(c is null ? PaintPlain(t.Game, t.Kit) : Fitted(c, t.Kit), Renderer.CoverSize, Renderer.CoverSize), default));
                 }
-                else Spine(t);
+                else Spine(t, again);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException or FileFormatException or ArgumentException or InvalidOperationException or System.Runtime.InteropServices.COMException or OverflowException or AggregateException)
             {
                 _log($"the box of {t.Name} can't be painted: {(e.InnerException ?? e).Message}");
             }
-            finally { lock (_lock) { _doing.Remove((t.Key, t.Cover)); _done.Add((t.Key, t.Cover)); } }
+            finally
+            {
+                lock (_lock)
+                {
+                    _doing.Remove((t.Key, t.Cover));
+                    _done.Add((t.Key, t.Cover));
+                    if (again) _plain.Remove((t.Key, t.Cover)); else if (_plain.Contains((t.Key, t.Cover))) Monitor.PulseAll(_lock);
+                }
+            }
         }
     }
 
-    private BitmapSource? Cover(Game g)
+    /// <summary>
+    /// The cover of a game. It may have to come over the internet, which must not hold up the others: at first it is only waited for as long as
+    /// the disk takes, and <paramref name="again"/> another thread waits for it.
+    /// </summary>
+    private BitmapSource? Cover(Task_ t, bool again)
     {
-        // Loading may go over the internet, which must not hold up those that are on the disk.
-        var c = _load(g);
-        return c.Wait(12000) ? c.Result : null;
+        var c = _load(t.Game!);
+        if (c.Wait(again ? 20000 : 150)) return c.Result;
+        if (!again) lock (_lock) _plain.Add((t.Key, t.Cover));
+        return null;
     }
 
-    private void Spine(Task_ t)
+    private void Spine(Task_ t, bool again)
     {
         var file = Path.Combine(_folder, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{Version}|{t.Key}|{t.Kit.Id}|{t.Name}")), 0, 12) + ".spine");
         if (File.Exists(file) && Read(file) is { } kept) { _ready.Enqueue(new(t.Key, false, kept.Sizes, kept.Colour)); return; }
-        var loading = _load(t.Game!);
+        var cover = Cover(t, again);
         // Until it is here there is a plain one, with the same words.
-        if (!loading.Wait(60)) _ready.Enqueue(new(t.Key, false, Sizes(PaintSpine(t.Game!, t.Kit, null, Plain(t.Game!.Crc), false)), default));
-        var cover = loading.Wait(12000) ? loading.Result : null;
+        if (cover is null && again) return;
         var (colour, light) = cover is null ? (Plain(t.Game!.Crc), false) : Main(cover);
         var sizes = Sizes(PaintSpine(t.Game!, t.Kit, cover, colour, light));
         _ready.Enqueue(new(t.Key, false, sizes, colour));

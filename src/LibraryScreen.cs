@@ -57,7 +57,8 @@ internal sealed class LibraryScreen : Screen
     private string _filled = "";
     private Game? _shown;
 
-    public LibraryScreen(Retro retro)
+    /// <param name="view">Asks how the games are to be shown.</param>
+    public LibraryScreen(Retro retro, Action? view = null)
     {
         _retro = retro;
         Background = Ui.Background;
@@ -65,6 +66,7 @@ internal sealed class LibraryScreen : Screen
         var name = Ui.Label("Retro games", 34, bold: true);
         name.VerticalAlignment = VerticalAlignment.Center;
         _consoles = _chips.Add("All consoles", Consoles, 21);
+        if (view is not null) _chips.Add("View", view, 21);
         _chips.Add("Go to a letter", Letters, 21);
         _padChip = _chips.Add("Controllers", () => _retro.Host.Open(new PadsScreen(_retro)), 21);
         _chips.Add("Settings", () => _retro.Host.ShowSettings(_retro.Host.Manifest.Name), 21);
@@ -515,6 +517,7 @@ internal sealed class LibraryScreen : Screen
     private async Task Tell(Game g, bool moving)
     {
         _shown = g;
+        _retro.At = g.Id;
         var turn = ++_turn;
         var quick = moving && Environment.TickCount64 - _pressed < 170;
         _pressed = Environment.TickCount64;

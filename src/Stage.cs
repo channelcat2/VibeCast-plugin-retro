@@ -22,17 +22,23 @@ internal sealed unsafe class Stage : IDisposable
     private ID3D11Texture2D? _picture;
     private ID3D11ShaderResourceView? _view;
     private (int W, int H) _pictureSize, _size;
-    private (VideoFilter Of, IFilterPass Pass)? _filter;
+    /// <summary>Those that were used, for making one takes longer than a picture lasts.</summary>
+    private readonly Dictionary<VideoFilter, IFilterPass> _filters = [];
     private long _number;
 
     public (int W, int H) Size => _size;
     /// <summary>Words over the picture, and how strong they are, from 0 to 1.</summary>
     public (Words? Words, float Strength) Say { get; set; }
     private Hint? _hint;
+    public ID3D11Device Device => _device;
+    public ID3D11DeviceContext Context => _context;
+    public ID3D11RenderTargetView? Target => _target;
+    private Room.Sheet? _tube;
     public bool HasPicture => _picture is not null;
     public bool Hdr => _hdr;
 
-    public Stage(nint window, bool hdr)
+    /// <param name="room">For the game room: one more picture may wait there, which hides small delays. See <see cref="Ahead"/>.</param>
+    public Stage(nint window, bool hdr, bool room = false)
     {
         (_window, _hdr) = (window, hdr);
         D3D11.D3D11CreateDevice(null, DriverType.Hardware, DeviceCreationFlags.BgraSupport, [FeatureLevel.Level_11_1, FeatureLevel.Level_11_0], out _device!, out _context!).CheckError();
@@ -42,13 +48,13 @@ internal sealed unsafe class Stage : IDisposable
         _size = Client();
         var d = new SwapChainDescription1
         {
-            Width = (uint)_size.W, Height = (uint)_size.H, Format = hdr ? Format.R10G10B10A2_UNorm : Format.B8G8R8A8_UNorm, BufferCount = 2, BufferUsage = Usage.RenderTargetOutput, SampleDescription = new(1, 0),
+            Width = (uint)_size.W, Height = (uint)_size.H, Format = hdr ? Format.R10G10B10A2_UNorm : Format.B8G8R8A8_UNorm, BufferCount = room ? 3u : 2u, BufferUsage = Usage.RenderTargetOutput, SampleDescription = new(1, 0),
             SwapEffect = SwapEffect.FlipDiscard, Scaling = Scaling.Stretch, AlphaMode = AlphaMode.Ignore, Flags = SwapChainFlags.FrameLatencyWaitableObject,
         };
         using var chain = factory.CreateSwapChainForHwnd(_device, window, d);
         factory.MakeWindowAssociation(window, WindowAssociationFlags.IgnoreAll);
         _chain = chain.QueryInterface<IDXGISwapChain3>();
-        _chain.MaximumFrameLatency = 1;
+        _chain.MaximumFrameLatency = (uint)(_ahead = room ? 2 : 1);
         _free = _chain.FrameLatencyWaitableObject;
         if (!hdr) return;
         _chain.SetColorSpace1(ColorSpaceType.RgbFullG2084NoneP2020);
@@ -59,6 +65,30 @@ internal sealed unsafe class Stage : IDisposable
             if (six is not null && six.Description1.MaxLuminance is > 100 and var most) _peak = most;
         }
         catch (SharpGen.Runtime.SharpGenException) { } // The window is on no screen just now.
+    }
+
+    private int _ahead;
+    /// <summary>How many pictures may wait for the screen. For a game it is 1, so that it answers at once.</summary>
+    public int Ahead
+    {
+        set
+        {
+            if (_ahead == value) return;
+            _chain.MaximumFrameLatency = (uint)value;
+            for (; _ahead > value; _ahead--) Wait(); // The place that is gone has to be used up.
+            _ahead = value;
+        }
+    }
+
+    /// <summary>Makes a filter ready, so that it can start in the middle of a movement.</summary>
+    public unsafe void Warm(Showing how)
+    {
+        if (_picture is null)
+        {
+            var black = new byte[256 * 224 * 4];
+            fixed (byte* p = black) Take((nint)p, 256, 224, 256 * 4);
+        }
+        Tube(how, 4f / 3, 0, true);
     }
 
     private (int W, int H) Client()
@@ -103,6 +133,42 @@ internal sealed unsafe class Stage : IDisposable
     public bool Show(Showing how, float aspect, double time, int refreshes)
     {
         if (_picture is null || _view is null) return true;
+        if (!Fit()) return false;
+        var (x, y, w, h) = Where(how, aspect);
+        Filter(how, time, _target!, _size.W, _size.H, (x, y, w, h), _hdr ? FrameColour.Pq : FrameColour.Sdr);
+        if (Say.Words != _hint?.Of) { _hint?.Dispose(); _hint = Say.Words is null ? null : new Hint(_device, Say.Words); }
+        _hint?.Draw(_context, _target!, _size.W, _size.H, Say.Strength, _hdr, how.White);
+        return Present(refreshes);
+    }
+
+    public bool Present(int refreshes) => !_chain.Present((uint)refreshes, PresentFlags.None).Failure;
+
+    /// <summary>
+    /// The last picture through the filter as light, where 1 is 80 nits, exactly as large as it is on the screen: for the glass of a television
+    /// that comes nearer until it is the screen. With where it goes there.
+    /// </summary>
+    public (ID3D11ShaderResourceView View, float X, float Y, float W, float H)? Tube(Showing how, float aspect, double time, bool draw)
+    {
+        if (_picture is null || _view is null || !Fit()) return null;
+        var (x, y, w, h) = Where(how, aspect);
+        var fresh = _tube is null || (_tube.Width, _tube.Height) != ((int)w, (int)h);
+        if (fresh)
+        {
+            _tube?.Dispose();
+            _tube = new(_device, Math.Max(1, (int)w), Math.Max(1, (int)h), Format.R16G16B16A16_Float, mips: true);
+        }
+        if (draw || fresh)
+        {
+            Filter(_hdr ? how : how with { White = 80 }, time, _tube!.Target, _tube.Width, _tube.Height, (0, 0, w, h), FrameColour.Linear);
+            _context.ClearState();
+            _context.GenerateMips(_tube.View!);
+        }
+        return (_tube!.View!, x, y, w, h);
+    }
+
+    /// <summary>Makes the pictures of the chain as large as the window. False when the graphics card is gone.</summary>
+    public bool Fit()
+    {
         var size = Client();
         if (_target is null || size != _size)
         {
@@ -118,24 +184,37 @@ internal sealed unsafe class Stage : IDisposable
             using var back = _chain.GetBuffer<ID3D11Texture2D>(0);
             _target = _device.CreateRenderTargetView(back);
         }
-        if (_filter?.Of != how.Filter)
-        {
-            _filter?.Pass.Dispose();
-            _filter = (how.Filter, how.Filter.Create(_device.NativePointer));
-        }
+        return true;
+    }
+
+    private (int Lines, int Columns) Grid()
+    {
         var lines = LinesOf(_pictureSize.H);
-        var columns = _pictureSize.W < 512 ? _pictureSize.W : _pictureSize.H <= 480 ? 512 : 256;
-        var (x, y, w, h) = Place(_size.W, _size.H, lines > 256 ? lines / 2 : lines, aspect > 0 ? aspect : (float)columns / lines, how.Shape, columns >= 512 ? columns / 2 : columns);
+        return (lines, _pictureSize.W < 512 ? _pictureSize.W : _pictureSize.H <= 480 ? 512 : 256);
+    }
+
+    private (float X, float Y, float W, float H) Where(Showing how, float aspect)
+    {
+        var (lines, columns) = Grid();
+        return Place(_size.W, _size.H, lines > 256 ? lines / 2 : lines, aspect > 0 ? aspect : (float)columns / lines, how.Shape, columns >= 512 ? columns / 2 : columns);
+    }
+
+    private void Filter(Showing how, double time, ID3D11RenderTargetView target, int width, int height, (float X, float Y, float W, float H) at, FrameColour to)
+    {
+        if (!_filters.TryGetValue(how.Filter, out var filter))
+        {
+            // Somebody tries them all.
+            if (_filters.Count > 3) { foreach (var f in _filters.Values) f.Dispose(); _filters.Clear(); }
+            filter = _filters[how.Filter] = how.Filter.Create(_device.NativePointer);
+        }
+        var (lines, columns) = Grid();
         var frame = new FilterFrame
         {
-            Context = _context.NativePointer, Source = _view.NativePointer, SourceWidth = _pictureSize.W, SourceHeight = _pictureSize.H, SourceW = _pictureSize.W, SourceH = _pictureSize.H,
-            Target = _target.NativePointer, TargetWidth = _size.W, TargetHeight = _size.H, X = x, Y = y, W = w, H = h, From = FrameColour.Sdr, To = _hdr ? FrameColour.Pq : FrameColour.Sdr,
-            WhiteNits = how.White, PeakNits = _peak, Lines = lines, Columns = columns, Time = time, Number = _number++,
+            Context = _context.NativePointer, Source = _view!.NativePointer, SourceWidth = _pictureSize.W, SourceHeight = _pictureSize.H, SourceW = _pictureSize.W, SourceH = _pictureSize.H,
+            Target = target.NativePointer, TargetWidth = width, TargetHeight = height, X = at.X, Y = at.Y, W = at.W, H = at.H, From = FrameColour.Sdr, To = to,
+            WhiteNits = how.White, PeakNits = _hdr ? _peak : to == FrameColour.Linear ? how.White : _peak, Lines = lines, Columns = columns, Time = time, Number = _number++,
         };
-        _filter!.Value.Pass.Draw(frame, how.Values);
-        if (Say.Words != _hint?.Of) { _hint?.Dispose(); _hint = Say.Words is null ? null : new Hint(_device, Say.Words); }
-        _hint?.Draw(_context, _target, _size.W, _size.H, Say.Strength, _hdr, how.White);
-        return !_chain.Present((uint)refreshes, PresentFlags.None).Failure;
+        filter.Draw(frame, how.Values);
     }
 
     /// <summary>How often the screen under the window is drawn each second.</summary>
@@ -150,7 +229,8 @@ internal sealed unsafe class Stage : IDisposable
     public void Dispose()
     {
         _hint?.Dispose();
-        _filter?.Pass.Dispose();
+        _tube?.Dispose();
+        foreach (var f in _filters.Values) f.Dispose();
         _target?.Dispose();
         _view?.Dispose();
         _picture?.Dispose();

@@ -72,13 +72,23 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
     public Kit? Station { get; private set; }
 
     // What the engine says about the picture.
-    public float Bright, Flash, Snow, High = 1, Across = 1;
+    public float Bright = 1;
     /// <summary>The width of the picture against its height.</summary>
     public float Shape = 4f / 3;
     /// <summary>How much of the height of the screen the picture has at the end.</summary>
     public float Fill = 1;
     public float Aspect = 16f / 9;
     public float Clock;
+    /// <summary>How far the tube has warmed up, and how far it has gone out: first to a line, then to a point.</summary>
+    public float Warm, Off;
+    /// <summary>On the way back nobody blows.</summary>
+    public bool Back;
+    /// <summary>How black everything is, for the beginning.</summary>
+    public float Fade;
+    /// <summary>The camera moves a little by itself, as long as somebody is there.</summary>
+    public float Life = 1;
+    /// <summary>How far the middle of the picture is from that of the screen, in halves of its height: half a point, when its size is odd.</summary>
+    public Vector2 Shift;
 
     /// <summary>Another set of games. The same game stays in focus when it is still there.</summary>
     public void Change(Shelf shelf)
@@ -103,7 +113,7 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
 
     private float WantX => Focus!.At.X;
     /// <summary>The camera follows only part of the way up and down.</summary>
-    private float WantY => Math.Clamp(Focus!.At.Y, 0.42f, 1.12f) - 0.035f;
+    private float WantY => Math.Clamp(Focus!.At.Y, 0.42f, 1.18f) - 0.075f;
 
     public void Step(float seconds)
     {
@@ -121,12 +131,20 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
             s.Step(to, p == Focus ? 0.085f : 0.065f, seconds);
             if (p != Focus && s.Now < 0.002f) _out.Remove(p); else _out[p] = s;
         }
-        // The console is exchanged while the table is out of sight.
-        if (Station != Focus.Kit && Wide <= 0 && (T > 0 || _x.Now - (Lens * Aspect * 1.25f) > 0.55f)) Station = Focus.Kit;
+        // The console is exchanged while the table is out of sight. When it is in sight, it is lifted away and the next one is put down.
+        if (Station != Focus.Kit)
+        {
+            _wait += seconds;
+            if (_x.Now - Lens * Aspect * 1.3f > 0.65f && T <= 0) (Station, _lift) = (Focus.Kit, 0);
+            else if (T > 0 || _wait > 0.25f) { _lift += seconds / 0.32f; if (_lift >= 1) (Station, _lift) = (Focus.Kit, 1); }
+        }
+        else { _wait = 0; _lift = Math.Max(0, _lift - seconds / 0.36f); }
     }
 
+    private float _lift, _wait;
+
     /// <summary>Nothing moves by itself just now.</summary>
-    public bool Still => Focus is null || _x.Rests(WantX) && _y.Rests(WantY) && _out.All(o => o.Value.Rests(o.Key == Focus ? 1 : 0));
+    public bool Still => Focus is null || _lift == 0 && Station == Focus.Kit && _x.Rests(WantX) && _y.Rests(WantY) && _out.All(o => o.Value.Rests(o.Key == Focus ? 1 : 0));
 
     // ---- The box ----
 
@@ -243,9 +261,11 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
             eye.To = Vector3.Lerp(eye.To, g.At, Ease.Soft(Z, 0, 0.75f));
             eye.At = Vector3.Lerp(eye.At, g.At + g.Z * far, z);
             if (Z >= 1) (eye.At, eye.To) = (g.At + g.Z * far, g.At);
+            var aside = (g.X * -Shift.X + g.Y * -Shift.Y) * (Lens * far) * z;
+            (eye.At, eye.To) = (eye.At + aside, eye.To + aside);
         }
         // Never quite still, as if somebody stood there.
-        var life = (1 - Ease.Soft(Z)) * 0.0022f;
+        var life = (1 - Ease.Soft(Z)) * 0.0022f * Life;
         eye.At += new Vector3(MathF.Sin(Clock * 0.53f) + 0.5f * MathF.Sin(Clock * 0.91f), MathF.Sin(Clock * 0.71f + 1), 0) * life;
         eye.Lens = Lens;
         return eye;
@@ -258,11 +278,13 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
         return new()
         {
             At = g.At, X = g.X * g.HalfW, Y = g.Y * g.HalfH, Z = g.Z, Bulge = Station?.Own is null ? Plan.TvBulge * (1 - Ease.Soft(Z, 0.15f, 0.92f)) : 0,
-            Bright = Bright, Wide = w * Across, High = h * High, Flash = Flash, Snow = Snow,
+            Bright = Bright * Warm * Ease.Soft(1 - Off, 0, 0.35f), Wide = w * Ease.Mix(1, 0.004f, Ease.Soft(Off, 0.40f, 0.85f)), High = h * Ease.Mix(1, 0.004f, Ease.Soft(Off, 0, 0.42f)),
+            Flash = Off > 0 ? 1.6f * Ease.Soft(Off, 0.05f, 0.42f) * (1 - Ease.Soft(Off, 0.62f, 1)) : 0.05f * Warm * (1 - Warm) * 4,
+            Snow = Off > 0 || Station?.Own is not null ? 0 : 0.010f * Ease.Soft(T, Switch, Switch + 0.25f) * (1 - Warm),
         };
     }
     /// <summary>Around the picture it gets dark at the very end.</summary>
-    public float Dark => Ease.Soft(Z, 0.80f, 1);
+    public float Dark => Math.Max(Fade, Ease.Soft(Z, 0.80f, 1));
 
     // ---- Everything that is there ----
 
@@ -286,16 +308,17 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
             things.Add(new(models.Tv, tv));
             var own = Station?.Own is not null;
             things.Add(new(models.TvGlass, At(Plan.TvScreen.X, Plan.TvScreen.Y, Plan.TvScreen.Z)) { Screen = !own });
-            things.Add(new(models.TvLed, Matrix4x4.CreateTranslation(Furniture.TvLed) * tv) { Led = own ? 0 : Math.Min(1, Snow * 40 + Bright + Flash) });
+            things.Add(new(models.TvLed, Matrix4x4.CreateTranslation(Furniture.TvLed) * tv) { Led = own ? 0 : Ease.Soft(T, Switch + 0.05f, On) });
             things.Add(new(models.Lamp, At(-0.80f, Plan.TableY, -0.47f)) { Bulb = 1.5f, NoShadow = true });
             things.Add(new(models.Plant, At(-1.42f, 0, -0.38f)));
             things.Add(new(models.Prints[0], At(-0.66f, 1.42f, Plan.WallZ)));
             things.Add(new(models.Prints[1], At(0.52f, 1.46f, Plan.WallZ)));
             if (Station is { } k)
             {
+                var lifted = Matrix4x4.CreateTranslation(0, 1.3f * _lift * _lift, 0);
                 var act = k == Focus?.Kit ? Moves(k, T) : default;
                 foreach (var (part, shape) in models.Kits[k.Id].Console)
-                    things.Add(new(shape, (part.Moves?.Invoke(act) ?? one) * k.At.Matrix) { Led = part.Led ? act.On : 0, Screen = part.Screen });
+                    things.Add(new(shape, (part.Moves?.Invoke(act) ?? one) * k.At.Matrix * lifted) { Led = part.Led ? act.On : 0, Screen = part.Screen });
             }
         }
         foreach (var bay in Shelf.Bays)
@@ -334,7 +357,7 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
     /// <summary>Dust that comes out of the contacts and drifts off in the light. Each speck knows where it is at any time, so that this too can run backwards.</summary>
     private void Dust(List<Mote> motes, Pose media, Kit k)
     {
-        if (T < BlowFrom || T > BlowTo + 1.4f) return;
+        if (Back || T < BlowFrom || T > BlowTo + 1.4f) return;
         var chance = new Random(5);
         for (var i = 0; i < 110; i++)
         {
@@ -351,5 +374,22 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
             var u = age / life;
             motes.Add(new() { At = at, Size = 0.0007f + 0.0016f * r4 * r4, Colour = new(1.0f, 0.88f, 0.70f), Strength = 0.75f * (1 - u) * Ease.Clamp(age * 14) });
         }
+    }
+
+    /// <summary>The game at a place of the window, from -1 to 1 in both directions.</summary>
+    public Place? Pick(float x, float y)
+    {
+        if (T > 0 || Focus is null) return null;
+        var eye = Camera();
+        var z = Vector3.Normalize(eye.To - eye.At);
+        var right = Vector3.Normalize(Vector3.Cross(z, Vector3.UnitY));
+        var ray = z + right * (x * Lens * Aspect) + Vector3.Cross(right, z) * (y * Lens);
+        Vector3 On(float depth) => eye.At + ray * ((depth - eye.At.Z) / ray.Z);
+        // The one that is out is in front of the others.
+        var shown = Leaned(Focus, 1);
+        var hit = On(shown.At.Z) - shown.At;
+        if (Math.Abs(hit.X) < Focus.Kit.Box.X / 2 && Math.Abs(hit.Y) < Focus.Kit.Box.Y / 2) return Focus;
+        var at = On(Plan.ShelfFront);
+        return Shelf.Places.FirstOrDefault(p => Math.Abs(p.At.X - at.X) < p.Kit.Box.Z / 2 + 0.001f && Math.Abs(p.At.Y - at.Y) < p.Kit.Box.Y / 2);
     }
 }

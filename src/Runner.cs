@@ -24,6 +24,7 @@ internal sealed unsafe class Runner : IDisposable
     private readonly ConcurrentQueue<Action<Core>> _orders = new();
     private readonly AutoResetEvent _wake = new(false);
     private readonly Thread _thread;
+    private readonly Room.Lent? _lent;
     private readonly byte[]?[] _frame = new byte[1][];
     private (int W, int H) _frameSize;
     private volatile bool _end, _gone, _paused, _redraw;
@@ -55,8 +56,11 @@ internal sealed unsafe class Runner : IDisposable
     /// <summary>A minute has passed, so it is time to save.</summary>
     public event Action<byte[], BitmapSource?>? Minute;
 
-    public Runner(Session session, nint window, Pads pads, Showing showing, Action<string> log)
+    /// <param name="lent">The screen when it belongs to the room, which shows the game at first. The game then stands still until its console is turned on.</param>
+    public Runner(Session session, nint window, Pads pads, Showing showing, Action<string> log, Room.Lent? lent = null)
     {
+        (_lent, _paused) = (lent, lent is not null);
+        lent?.Bind(() => _wake.Set());
         (_session, _window, _pads, _showing, _log, _port1, _port2) = (session, window, pads, showing, log, session.Port1, session.Port2);
         _ahead = session.Ahead;
         _thread = new Thread(Run) { IsBackground = true, Name = "Game", Priority = ThreadPriority.AboveNormal };
@@ -154,7 +158,7 @@ internal sealed unsafe class Runner : IDisposable
                 _frameSize = (w, h);
                 fixed (byte* to = _frame[0]) for (var y = 0; y < h; y++) Buffer.MemoryCopy((byte*)data + y * pitch, to + y * w * 4, w * 4, w * 4);
             };
-            stage = new Stage(_window, _session.Hdr);
+            stage = _lent?.Stage ?? new Stage(_window, _session.Hdr);
             Loop(core, ref stage, timer);
         }
         catch (Exception e)
@@ -166,7 +170,8 @@ internal sealed unsafe class Runner : IDisposable
         {
             _end = true;
             while (_orders.TryDequeue(out var o)) o(core!);
-            try { stage?.Dispose(); } catch (Exception e) { _log($"{e.Message}"); }
+            _lent?.End();
+            if (_lent is null) try { stage?.Dispose(); } catch (Exception e) { _log($"{e.Message}"); }
             _audio?.Dispose();
             if (core is not null) _battery?.Keep(core);
             core?.Close();
@@ -186,11 +191,14 @@ internal sealed unsafe class Runner : IDisposable
         while (!_end)
         {
             while (_orders.TryDequeue(out var o)) o(core);
+            // The room has the screen: the game goes by the clock, and its pictures go onto the glass of the television there.
+            var away = _lent?.Look() == true;
             if (_paused)
             {
                 if (sounding) { _audio!.Play(sounding = false); _battery?.Keep(core); }
                 var how = _showing;
-                if (_redraw || how.Filter.Moves || stage.Size != Seen())
+                if (away) { if (_redraw) { _redraw = false; Give(core); } _wake.WaitOne(100); }
+                else if (_redraw || how.Filter.Moves || stage.Size != Seen())
                 {
                     _redraw = false;
                     Draw(core, ref stage, how, Now(), 1);
@@ -201,13 +209,14 @@ internal sealed unsafe class Runner : IDisposable
                 due = Now();
                 continue;
             }
+            if (_lent is not null) stage = _lent.Stage;
             if (Now() - looked > 3) { looked = Now(); hz = Stage.RefreshOf(_window); }
             // A 60 Hz screen shows each picture once, a 120 Hz one twice. When the rates are further apart than sound can follow unheard, a clock sets the pace.
             var times = Math.Round(hz / core.Fps);
-            var locked = times is >= 1 and <= 4 && Math.Abs(hz / times / core.Fps - 1) < 0.005 && !core.FastForward;
+            var locked = times is >= 1 and <= 4 && Math.Abs(hz / times / core.Fps - 1) < 0.005 && !core.FastForward && !away;
             var period = locked ? times / hz : 1 / core.Fps;
             _way = locked ? $"with the screen, {hz:0} Hz" : $"by the clock, screen {hz:0} Hz";
-            stage.Wait();
+            if (!away) stage.Wait();
             var now = Now();
             if (core.FastForward) due = now;
             // The clock's pace; and with the screen a guard, for a window that isn't on it is never waited for.
@@ -228,7 +237,9 @@ internal sealed unsafe class Runner : IDisposable
                 _audio.Filter(_sound);
                 sounding = false;
             }
-            Draw(core, ref stage, _showing, now, locked ? (int)times : core.FastForward ? 1 : 0);
+            if (_lent is not null && !away) stage.Ahead = 1;
+            if (away) Give(core);
+            else Draw(core, ref stage, _showing, now, locked ? (int)times : core.FastForward ? 1 : 0);
             _worked += (long)Stopwatch.GetElapsedTime(began).TotalMicroseconds;
             if (!sounding) { _audio!.Play(sounding = true); }
             _audio!.Steer(locked ? hz / times / core.Fps : 1);
@@ -263,6 +274,8 @@ internal sealed unsafe class Runner : IDisposable
 
     private (int, int) Seen() { GetClientRect(_window, out var r); return (Math.Max(8, r.R), Math.Max(8, r.B)); }
 
+    private void Give(Core core) { if (_frameSize.W > 0) _lent!.Give(_frame[0]!, _frameSize.W, _frameSize.H, core.Aspect); }
+
     private void Draw(Core core, ref Stage stage, Showing how, double time, int refreshes)
     {
         if (_frameSize.W == 0) return;
@@ -279,7 +292,8 @@ internal sealed unsafe class Runner : IDisposable
         _log("the graphics card was lost, starting it again");
         stage.Dispose();
         Thread.Sleep(300);
-        stage = new Stage(_window, _session.Hdr);
+        stage = new Stage(_window, _session.Hdr, _lent is not null) { Ahead = 1 };
+        if (_lent is not null) _lent.Stage = stage;
         _redraw = true;
     }
 

@@ -1,0 +1,419 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Numerics;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Vortice.Direct3D11;
+
+namespace VibeCast.Retro.Room;
+
+/// <summary>
+/// The room on the screen, on a thread of its own, so that nothing the interface does can make it stumble. It moves with the refreshes of the
+/// screen. When a game has come so near that it fills the screen, the game draws on by itself, until it is left again.
+/// </summary>
+internal sealed class Scene : IDisposable
+{
+    private enum Way { Shelf, Going, Playing, Coming }
+
+    private readonly nint _window;
+    private readonly string _data;
+    private readonly Func<Game, Task<BitmapSource?>> _cover;
+    private readonly Func<bool> _busy;
+    private readonly Action<string> _log;
+    private readonly ConcurrentQueue<Action> _orders = new();
+    private readonly AutoResetEvent _wake = new(false);
+    private readonly Thread _thread;
+    private volatile bool _end, _visible, _hdr, _again;
+    private volatile Showing? _showing;
+    private volatile Lent? _lent;
+    private volatile Stage? _stage;
+    private World? _world;
+    private Way _way;
+    private bool _hurry, _dark;
+    private float _rate = 1;
+    private long _touched = Environment.TickCount64;
+    private static Models? _models;
+    private static float _scale = 1;
+
+    /// <summary>The console was turned on, the game fills the screen, the console was turned off, and the box is back. On the room's thread.</summary>
+    public event Action? Switched, Arrived, Ended, Home;
+
+    public Scene(nint window, bool hdr, string data, Func<Game, Task<BitmapSource?>> cover, Func<bool> busy, Action<string> log)
+    {
+        (_window, _hdr, _data, _cover, _busy, _log) = (window, hdr, data, cover, busy, log);
+        _thread = new Thread(Run) { IsBackground = true, Name = "Room", Priority = ThreadPriority.Highest };
+        // For painting the words on things.
+        _thread.SetApartmentState(ApartmentState.STA);
+        _thread.Start();
+    }
+
+    // ---- For the interface ----
+
+    private void Do(Action order) { _orders.Enqueue(order); _wake.Set(); }
+
+    public bool Visible { set { _visible = value; _touched = Environment.TickCount64; _wake.Set(); } }
+    /// <summary>The screen went to HDR or back.</summary>
+    public bool Hdr { get => _hdr; set { if (_hdr == value) return; _hdr = value; _again = true; _wake.Set(); } }
+
+    public void Fill(Shelf shelf, Place focus) => Do(() =>
+    {
+        _shelf = shelf;
+        _focus = focus;
+        if (_world is null) return;
+        _world.Change(shelf);
+        _world.Look(focus);
+        _pictures!.Around(shelf, focus);
+    });
+    private Shelf? _shelf;
+    private Place? _focus;
+
+    public void Look(Place at) => Do(() => { _focus = at; _touched = Environment.TickCount64; if (_way == Way.Shelf) _world?.Look(at); _pictures?.Around(_shelf!, at); });
+    /// <summary>The filters that will be used, so that they are ready when a game starts.</summary>
+    public Showing[] Warm { set => _warm = value; }
+    private volatile Showing[] _warm = [];
+
+    /// <summary>Somebody is there.</summary>
+    public void Touch() { _touched = Environment.TickCount64; _wake.Set(); }
+    public void Pick(float x, float y, Action<Place> found) => Do(() => { if (_way == Way.Shelf && _world?.Pick(x, y) is { } p) found(p); });
+
+    /// <summary>Takes the game in focus to its console. The answer is the screen, which the game gets when it fills it.</summary>
+    public Lent? Go(Showing how)
+    {
+        if (_stage is not { } stage) return null;
+        (_showing, var lent) = (how, new Lent(stage));
+        _lent = lent;
+        Do(() => (_way, _hurry, _dark, _world!.Back, _world.Warm, _world.Off) = (Way.Going, false, false, false, 0, 0));
+        return lent;
+    }
+    public Showing Showing { set => _showing = value; }
+    public void Hurry() => Do(() => _hurry = true);
+    /// <summary>Everything back to where it was.</summary>
+    public void Come() => Do(() =>
+    {
+        if (_way is Way.Shelf or Way.Coming) return;
+        if (_way == Way.Playing) _lent?.Ask();
+        (_way, _hurry, _world!.Back) = (Way.Coming, false, true);
+        if (_world.T < World.Switch) Dark();
+    });
+
+    // ---- Words over the room ----
+
+    private sealed record Sign(string Key, byte[] Pixels, int Width, int Height);
+    private readonly object _painting = new();
+    private readonly Dictionary<string, (string Key, Func<double, Visual> Draw, Size Size)> _wanted = [];
+    private readonly ConcurrentQueue<(string Slot, Sign Sign)> _painted = new();
+    private volatile float _unit = 1;
+    private volatile int _turn;
+
+    private sealed class Slot
+    {
+        public string? Shown, Wanted;
+        public float Seen;
+        public ID3D11ShaderResourceView? View;
+        public (int W, int H) Size;
+        public Sign? Next;
+    }
+    private readonly Dictionary<string, Slot> _slots = new() { ["info"] = new(), ["keys"] = new(), ["note"] = new() };
+
+    /// <summary>Puts words into one of the places for them: "info" at the left below, "keys" at the right below, "note" in the middle. Null for none.</summary>
+    /// <param name="draw">Paints them, on another thread.</param>
+    /// <param name="size">In units of a screen that is 1080 high.</param>
+    public void Say(string slot, string? key, Size size = default, Func<double, Visual>? draw = null)
+    {
+        lock (_painting)
+        {
+            if (key is null) _wanted.Remove(slot); else _wanted[slot] = (key, draw!, size);
+            Monitor.PulseAll(_painting);
+        }
+        Do(() => _slots[slot].Wanted = key);
+    }
+
+    private void Paint()
+    {
+        var done = new Dictionary<string, (string, float, int)>();
+        while (!_end)
+        {
+            (string Slot, string Key, Func<double, Visual> Draw, Size Size)? job = null;
+            var (unit, turn) = (_unit, _turn);
+            lock (_painting)
+            {
+                foreach (var (slot, w) in _wanted) if (!done.TryGetValue(slot, out var d) || d != (w.Key, unit, turn)) { job = (slot, w.Key, w.Draw, w.Size); break; }
+                if (job is null) { Monitor.Wait(_painting, 200); continue; }
+            }
+            var (at, key, draw, size) = job.Value;
+            var (width, height) = ((int)Math.Ceiling(size.Width * unit), (int)Math.Ceiling(size.Height * unit));
+            _painted.Enqueue((at, new(key, Ink.Pixels(draw(unit), Math.Max(1, width), Math.Max(1, height)), Math.Max(1, width), Math.Max(1, height))));
+            done[at] = (key, unit, turn);
+            _wake.Set();
+        }
+    }
+
+    private void Words(Renderer r, List<Panel> panels, float seconds, float seen, int width, int height)
+    {
+        while (_painted.TryDequeue(out var p)) _slots[p.Slot].Next = p.Sign;
+        // On a very wide screen they stay where they can be read.
+        var page = Math.Min(width, height * 16f / 9);
+        var (left, edge) = ((width - page) / 2, height * 0.075f);
+        foreach (var (name, s) in _slots)
+        {
+            if (s.Next is { } next && next.Key != s.Wanted) s.Next = null;
+            var right = s.Shown == s.Wanted && s.Next is null && s.Shown is not null;
+            s.Seen = Math.Clamp(s.Seen + seconds * (right ? 7 : -11), 0, 1);
+            if (!right && s.Seen <= 0)
+            {
+                s.Shown = null;
+                if (s.Next is { } n)
+                {
+                    s.View?.Dispose();
+                    s.View = r.Words(n.Pixels, n.Width, n.Height);
+                    (s.Shown, s.Size, s.Next) = (n.Key, (n.Width, n.Height), null);
+                }
+            }
+            if (s.View is null || s.Seen <= 0) continue;
+            float w = s.Size.W, h = s.Size.H;
+            var (x, y) = name switch { "info" => (left + edge, height - edge * 0.85f - h), "keys" => (left + page - edge - w, height - edge * 0.85f - h), _ => ((width - w) / 2, (height - h) / 2) };
+            (x, y) = (MathF.Round(x), MathF.Round(y));
+            panels.Add(new(s.View, new((x + w / 2) / width * 2 - 1, 1 - (y + h / 2) / height * 2, w / width, h / height), Ease.Soft(s.Seen) * (name == "note" ? 1 : seen)));
+        }
+    }
+
+    // ---- The thread ----
+
+    private Pictures? _pictures;
+    private Renderer? _renderer;
+    private Stage? _drawnOn;
+    private Foley? _foley;
+
+    private void Run()
+    {
+        var timer = Stopwatch.StartNew();
+        try
+        {
+            var painter = new Thread(Paint) { IsBackground = true, Name = "Room words", Priority = ThreadPriority.BelowNormal };
+            painter.SetApartmentState(ApartmentState.STA);
+            painter.Start();
+            _models ??= new Models();
+            _foley = new Foley(_log);
+            _pictures = new Pictures(_data, _cover, _busy, _log);
+            Loop(timer);
+        }
+        catch (Exception e) when (!Debugger.IsAttached)
+        {
+            _log($"the room stopped: {e}");
+            Broken?.Invoke();
+        }
+        finally
+        {
+            // The game has ended by now, see RoomScreen.
+            foreach (var s in _slots.Values) s.View?.Dispose();
+            _pictures?.Dispose();
+            _renderer?.Dispose();
+            _stage?.Dispose();
+            _foley?.Dispose();
+        }
+    }
+    /// <summary>It can't go on.</summary>
+    public event Action? Broken;
+
+    /// <summary>The stage and what draws on it. Made anew when the graphics card was gone, or for another kind of picture.</summary>
+    private Renderer Ready()
+    {
+        if (_lent is { } lent && lent.Stage != _stage) _stage = lent.Stage; // The game had to make a new one.
+        if (_again && _way == Way.Shelf) { Drop(); _stage?.Dispose(); _stage = null; }
+        _again = false;
+        _stage ??= new Stage(_window, _hdr, true);
+        if (_renderer is not null && _drawnOn == _stage) return _renderer;
+        Drop();
+        _renderer = new Renderer(_stage.Device, _stage.Context);
+        _models!.Give(_renderer);
+        _drawnOn = _stage;
+        foreach (var how in _warm) _stage.Warm(how);
+        return _renderer;
+
+        void Drop()
+        {
+            try { _renderer?.Dispose(); } catch (SharpGen.Runtime.SharpGenException) { }
+            _renderer = null;
+            _pictures!.Forget();
+            foreach (var s in _slots.Values) { s.View = null; s.Shown = null; s.Seen = 0; }
+            _turn++; // So that all is painted again.
+        }
+    }
+
+    private void Loop(Stopwatch timer)
+    {
+        double Now() => timer.Elapsed.TotalSeconds;
+        var (things, motes, panels) = (new List<Thing>(), new List<Mote>(), new List<Panel>());
+        var (last, looked, hz) = (Now(), -10.0, 60.0);
+        var (opened, waited, heavy, still) = (false, 0f, 0, 0);
+        long pictures = 0, late = 0;
+        var worst = 0.0;
+        while (!_end)
+        {
+            while (_orders.TryDequeue(out var o)) o();
+            var mine = _lent?.Room != false;
+            if (!_visible || _shelf is null || _focus is null || !mine) { _wake.WaitOne(mine ? 100 : 4); last = Now(); still = 0; continue; }
+            if (_world is null)
+            {
+                _world = new World(_models!, _shelf, _pictures!) { Fade = 1 };
+                _world.Look(_focus);
+                _pictures!.Around(_shelf, _focus);
+            }
+            var r = Ready();
+            var stage = _stage!;
+            if (Now() - looked > 3) { looked = Now(); hz = Stage.RefreshOf(_window); }
+            // Nobody is there: everything stands still, and the graphics card rests.
+            var idle = Environment.TickCount64 - _touched > 9000 && _way == Way.Shelf;
+            if (idle && still > 30) { _wake.WaitOne(250); last = Now(); if (Environment.TickCount64 - _touched > 9000 && _orders.IsEmpty && _painted.IsEmpty && _pictures!.Settled) continue; still = 0; }
+            stage.Ahead = 2;
+            stage.Wait();
+            var now = Now();
+            // Whole refreshes, so that small differences of the clock don't show.
+            var passed = now - last;
+            last = now;
+            var steps = Math.Max(1, Math.Round(passed * hz));
+            if (steps > 1 && pictures > 30) { late++; worst = Math.Max(worst, passed); }
+            var seconds = (float)Math.Min(steps / hz, 0.05);
+
+            // The first pictures of the shelf come in while it is dark.
+            if (!opened)
+            {
+                waited += seconds;
+                _world.Step(seconds);
+                _pictures!.Take(r, 1, 40);
+                if (waited > 0.15f && (_pictures.Real || waited > 2.2f)) { opened = true; _pictures.AllIn(); }
+            }
+            else
+            {
+                _pictures!.Take(r, seconds, _way == Way.Shelf ? 4 : 1);
+                _world.Fade = Math.Max(0, _world.Fade - seconds / 0.6f);
+                _world.Wide = Math.Max(0, _world.Wide - seconds / 2.1f);
+                Direct(seconds);
+                _world.Life = Math.Clamp(_world.Life + (idle ? -seconds : seconds) / 1.5f, 0, 1);
+                _world.Step(seconds);
+            }
+
+            if (!stage.Fit()) { Lost(); continue; }
+            var (w, h) = stage.Size;
+            _world.Aspect = (float)w / h;
+            var unit = h / 1080f;
+            if (_unit != unit) { _unit = unit; lock (_painting) Monitor.PulseAll(_painting); }
+            ID3D11ShaderResourceView? game = null;
+            if (_lent is { } lent && _showing is { } how && lent.Number > 0)
+            {
+                var fresh = lent.Take(out _aspect);
+                if (stage.Tube(how, _aspect, now, fresh) is { } t)
+                {
+                    game = t.View;
+                    (_world.Shape, _world.Fill) = (t.W / t.H, t.H / h);
+                    _world.Shift = new((t.X + t.W / 2 - w / 2f) / (h / 2f), (h / 2f - t.Y - t.H / 2) / (h / 2f));
+                }
+            }
+            var white = _showing?.White ?? 200;
+            _world.Bright = _hdr ? 80f / white : 1;
+            _world.Show(things, motes);
+            panels.Clear();
+            var seen = (1 - Ease.Soft(_world.T, 0, 0.30f)) * (1 - Ease.Soft(_world.Wide, 0.05f, 0.45f)) * (1 - _world.Fade);
+            if (seen > 0) panels.Add(new(null, new(0, -0.62f, 1, 0.38f), 0.94f * seen, true));
+            Words(r, panels, seconds, seen, w, h);
+            var scale = Math.Min(_scale, MathF.Sqrt(8.3e6f / ((float)w * h)));
+            r.Draw(stage.Target!, w, h, scale, _world.Camera(), _world.Screen(), _world.Dark, things, motes, panels, game, stage.Hdr, white, now, 1);
+            if (!stage.Present(1)) { Lost(); continue; }
+            pictures++;
+            still = _world.Life <= 0 && _world.Still && _pictures!.Settled && _slots.Values.All(s => s.Seen is 0 or 1 && s.Shown == s.Wanted) ? still + 1 : 0;
+
+            // A graphics card that can't keep up draws fewer points.
+            heavy = r.Took > 880 / hz ? Math.Max(heavy, 0) + 1 : r.Took < 330 / hz ? Math.Min(heavy, 0) - 1 : 0;
+            if (heavy < -400 && _scale < 1) { _scale = Math.Min(1, _scale / 0.84f); heavy = 0; }
+            if (heavy > 12 && scale > 0.45f) { _scale = scale * 0.84f; heavy = 0; _log($"the room takes {r.Took:0.0} ms, so it is drawn at {_scale:0.00} of the size"); }
+
+            if (_way == Way.Going && _world.Z >= 1 && _lent is { } to) { _way = Way.Playing; to.ToGame(); Arrived?.Invoke(); }
+        }
+        _log($"the room: {pictures} pictures at {hz:0} Hz, {late} late, the worst {worst * 1000:0} ms, the last took {_renderer?.Took:0.0} ms at {Math.Min(_scale, 1):0.00} of the size");
+    }
+    private float _aspect;
+
+    private void Lost()
+    {
+        _log("the graphics card was lost, starting the room again");
+        try { _renderer?.Dispose(); } catch (SharpGen.Runtime.SharpGenException) { }
+        _renderer = null;
+        try { _stage?.Dispose(); } catch (SharpGen.Runtime.SharpGenException) { }
+        Thread.Sleep(300);
+        _stage = new Stage(_window, _hdr, true);
+        if (_lent is { } l) l.Stage = _stage;
+    }
+
+    /// <summary>Moves the play on, or back.</summary>
+    private void Direct(float seconds)
+    {
+        var w = _world!;
+        var before = w.T;
+        switch (_way)
+        {
+            case Way.Going:
+                // From the far end of the shelf it takes a little longer.
+                var far = Math.Clamp(0.95f + 0.13f * Vector3.Distance(_focus!.At, Vector3.Zero), World.Arrive, 2.2f);
+                var to = (w.T < World.Arrive ? World.Arrive / far : 1) * (_hurry ? 2.4f : 1);
+                _rate += (to - _rate) * Math.Min(1, seconds * 9);
+                w.T = Math.Min(World.End, w.T + seconds * _rate);
+                Heard(before, w.T);
+                // Its first picture may take a moment to come.
+                if (w.T >= World.On && _lent is { Number: > 0 })
+                {
+                    if (w.Warm == 0 && w.Station?.Own is null) _foley!.Play(Noise.TubeOn, 0.7f);
+                    w.Warm = Math.Min(1, w.Warm + seconds / 0.55f);
+                }
+                if (w.T >= World.End - 0.05f && w.Warm > 0.6f) w.Z = Math.Min(1, w.Z + seconds / (World.Zoom / (_hurry ? 1.5f : 1)));
+                break;
+            case Way.Coming:
+                if (w.Z > 0) { w.Z = Math.Max(0, w.Z - seconds / (_hurry ? 0.8f : 1.35f)); _rate = 0.3f; break; }
+                if (w.Warm > 0 && w.Off < 1)
+                {
+                    if (w.Off == 0) { _foley!.Play(Noise.Switch, 0.8f); if (w.Station?.Own is null) _foley.Play(Noise.TubeOff, 0.7f); Dark(); }
+                    w.Off = Math.Min(1, w.Off + seconds / 0.42f);
+                    break;
+                }
+                Dark();
+                w.Warm = 0;
+                var back = (w.T is > World.BlowFrom and < World.BlowTo ? 3.0f : 1.65f) * (_hurry ? 1.8f : 1);
+                _rate += (back - _rate) * Math.Min(1, seconds * 7);
+                w.T = Math.Max(0, w.T - seconds * _rate);
+                Heard(before, w.T);
+                if (w.T > 0) break;
+                (_way, _lent, _showing, w.Off, w.Back, _rate) = (Way.Shelf, null, null, 0, false, 1);
+                _touched = Environment.TickCount64;
+                if (_focus != w.Focus && _focus is not null) w.Look(_focus);
+                Home?.Invoke();
+                break;
+        }
+    }
+
+    /// <summary>The game ends when its console is off.</summary>
+    private void Dark() { if (_dark) return; _dark = true; Ended?.Invoke(); }
+
+    /// <summary>What makes a sound at its time, on the way there and on the way back.</summary>
+    private void Heard(float from, float to)
+    {
+        var k = _focus!.Kit;
+        bool Past(float at) => from < at && to >= at || to < at && from >= at;
+        var there = to > from;
+        if (Past(there ? 0.0001f : 0.45f)) _foley!.Play(Noise.Slide, 0.7f);
+        if (Past(World.OpenBox + (there ? 0 : 0.42f))) _foley!.Play(Noise.Open, 0.7f);
+        if (Past(World.TakeOut + (there ? 0.02f : 0.5f))) _foley!.Play(Noise.Lift, 0.7f);
+        if (there && Past(World.BlowFrom)) _foley!.Play(Noise.Blow, 0.9f);
+        if (Past(World.BlowFrom + 0.83f)) _foley!.Play(Noise.Down, 0.45f);
+        if (Past(there ? World.In - 0.16f : World.In)) _foley!.Play(Noise.Insert, there ? 1 : 0.7f);
+        if ((k.HasLid || k.Between is not null) && Past(World.Pushed - 0.06f)) _foley!.Play(Noise.Push, 0.8f);
+        if (there && Past(World.Switch)) { _foley!.Play(Noise.Switch); Switched?.Invoke(); }
+    }
+
+    public void Dispose()
+    {
+        _end = true;
+        _wake.Set();
+        lock (_painting) Monitor.PulseAll(_painting);
+        _thread.Join(4000);
+    }
+}

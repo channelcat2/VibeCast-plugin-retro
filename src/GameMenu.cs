@@ -6,12 +6,15 @@ internal static class GameMenu
     public const string Star = "M12 2.5L15 9L22 9.8L16.8 14.6L18.2 21.5L12 18L5.8 21.5L7.2 14.6L2 9.8L9 9Z";
 
     /// <summary>For a game in the list.</summary>
-    public static IEnumerable<MenuItem> For(Retro r, Game g, Action changed)
+    /// <param name="play">Starts it from a saved place, or from the beginning with null. As a page of its own when this is not said.</param>
+    public static IEnumerable<MenuItem> For(Retro r, Game g, Action changed, Action<string?>? play = null)
     {
+        var then = play is null ? Then.Leave : Then.Close;
+        play ??= slot => r.Host.Open(new PlayScreen(r, g, slot));
         var saves = new Saves(r.Host.Data, g);
-        if (saves.When("auto") is not null) yield return new("Carry on", () => r.Host.Open(new PlayScreen(r, g, "auto")), Then.Leave) { Icon = MenuIcons.Play, Help = "Where you left it." };
-        yield return new(saves.When("auto") is null ? "Play" : "Start from the beginning", () => r.Host.Open(new PlayScreen(r, g, null)), Then.Leave) { Icon = saves.When("auto") is null ? MenuIcons.Play : MenuIcons.Restart, Help = "As if the console was just turned on. What the game itself has saved is there." };
-        if (Slots(saves).Any()) yield return new("Load a save", () => r.Host.Open(new SavesScreen(r, g, saves, slot => r.Host.Open(new PlayScreen(r, g, slot)))), Then.Leave) { Icon = MenuIcons.Update };
+        if (saves.When("auto") is not null) yield return new("Carry on", () => play("auto"), then) { Icon = MenuIcons.Play, Help = "Where you left it." };
+        yield return new(saves.When("auto") is null ? "Play" : "Start from the beginning", () => play(null), then) { Icon = saves.When("auto") is null ? MenuIcons.Play : MenuIcons.Restart, Help = "As if the console was just turned on. What the game itself has saved is there." };
+        if (Slots(saves).Any()) yield return new("Load a save", () => r.Host.Open(new SavesScreen(r, g, saves, play)), Then.Leave) { Icon = MenuIcons.Update };
         yield return new("Favourite", () => { var rec = r.Settings.Of(g); rec.Favourite = !rec.Favourite; r.Settings.Save(); changed(); }, Then.Stay) { Icon = Star, On = () => r.Settings.Of(g).Favourite };
         yield return Filter(r, g, null);
         yield return Sound(r, g, null);

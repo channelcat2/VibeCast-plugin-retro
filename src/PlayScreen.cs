@@ -15,7 +15,10 @@ internal sealed class PlayScreen : Screen
     private readonly Retro _retro;
     private readonly Game _game;
     private readonly Saves _saves;
-    private readonly GameView _view = new();
+    private readonly GameView _view;
+    private readonly Room.Lent? _lent;
+    private readonly Action? _leave;
+    private Task<(byte[] State, BitmapSource? Picture)>? _last;
     private readonly TextBlock _note = Ui.Label("", 26, Ui.Dim);
     private readonly DispatcherTimer _watch = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private string? _slot;
@@ -25,16 +28,21 @@ internal sealed class PlayScreen : Screen
     private DateTime _since = DateTime.UtcNow;
 
     /// <param name="slot">The saved place to go to, or null for the beginning.</param>
-    public PlayScreen(Retro retro, Game game, string? slot)
+    /// <param name="room">The game room, when the game starts there: its window, the screen that it lends, and the way back. Null for a page of its own.</param>
+    public PlayScreen(Retro retro, Game game, string? slot, (GameView View, Room.Lent Lent, Action Leave)? room = null)
     {
+        (_view, _lent, _leave) = (room?.View ?? new(), room?.Lent, room?.Leave);
         (_retro, _game, _slot, _saves) = (retro, game, slot, new Saves(retro.Host.Data, game));
-        Background = Brushes.Black;
+        if (room is null) Background = Brushes.Black;
         _note.HorizontalAlignment = HorizontalAlignment.Center;
         _note.VerticalAlignment = VerticalAlignment.Center;
         Children.Add(_note);
-        Children.Add(_view);
-        _view.Visibility = Visibility.Hidden;
-        _view.Mouse += (x, y, left, right) => _runner?.MoveMouse(x, y, left, right);
+        if (room is null)
+        {
+            Children.Add(_view);
+            _view.Visibility = Visibility.Hidden;
+        }
+        _view.Mouse += OnMouse;
         _watch.Tick += (_, _) => Watch();
         _count = retro.Pads.All.Count;
         retro.Pads.Changed += OnPads;
@@ -43,13 +51,16 @@ internal sealed class PlayScreen : Screen
 
     public override bool Busy => !_closed;
 
-    private Showing Showing()
+    private Showing Showing() => ShowingOf(_retro, _game);
+
+    /// <summary>How the picture of a game is drawn, as it is chosen now.</summary>
+    internal static Showing ShowingOf(Retro retro, Game game)
     {
-        var choice = GameMenu.FilterOf(_retro, _game);
-        var all = _retro.Host.Filters;
+        var choice = GameMenu.FilterOf(retro, game);
+        var all = retro.Host.Filters;
         // Without a filter the pixels are still drawn cleanly, which stretching alone does not.
         var filter = all.FirstOrDefault(f => f.Id == choice.Filter) ?? all.First(f => f.Id == Retro.Plain);
-        return new(filter, filter.Values(filter.Id == choice.Filter ? choice : new()), _retro.Settings.Of(_game).Settings.Shape ?? "tv", _retro.Settings.White);
+        return new(filter, filter.Values(filter.Id == choice.Filter ? choice : new()), retro.Settings.Of(game).Settings.Shape ?? "tv", retro.Settings.White);
     }
 
     private async void Start()
@@ -59,28 +70,34 @@ internal sealed class PlayScreen : Screen
         try
         {
             Sounds.Stop();
-            _retro.Pads.Taken = true;
+            _retro.Pads.Taken = _lent is null;
             _retro.Pads.For = _game.Console.Id;
             var settings = _retro.Settings.Of(_game).Settings;
-            if (_retro.Settings.Hdr && _retro.Host.Hdr is { Supported: true, On: false }) { _hdr = true; await _retro.Host.UseHdr(true); }
+            if (_lent is null && _retro.Settings.Hdr && _retro.Host.Hdr is { Supported: true, On: false }) { _hdr = true; await _retro.Host.UseHdr(true); }
             var (rom, saves) = await Task.Run(() => _saves.Prepare(_game, _retro.Host.Data));
             var state = _slot is null ? null : await Task.Run(() => _saves.Read(_slot));
             if (_closed) return;
-            _view.Visibility = Visibility.Visible;
-            UpdateLayout();
-            Settle();
+            if (_lent is null)
+            {
+                _view.Visibility = Visibility.Visible;
+                UpdateLayout();
+                Settle();
+            }
             var library = Path.Combine(_retro.Host.Folder, _game.Console.Library);
             var session = new Session(_game.Console, _game.Console.Hands ? Path.Combine(saves, Path.GetFileNameWithoutExtension(rom)) : null, Fit.Ahead(_game, settings), library, rom, saves, _retro.Host.Data, Fit.Options(_game, settings), Fit.First(_game, settings), Fit.Second(_game, settings, _retro.Pads.All.Count), _retro.Host.Hdr.On, settings.Volume ?? 100, GameMenu.SoundNow(_retro, _game));
-            var runner = _runner = new Runner(session, _view.Handle, _retro.Pads, Showing(), _retro.Host.Log);
+            var runner = _runner = new Runner(session, _view.Handle, _retro.Pads, Showing(), _retro.Host.Log, _lent) { Deaf = _lent is not null };
             runner.Failed += why => _retro.Host.Later(() => Fail(why));
             runner.MenuAsked += () => _retro.Host.Later(OpenMenu);
             runner.Minute += (s, picture) => Task.Run(() => Keep("auto", s, picture));
             runner.MenuWith = _retro.Settings.MenuWith;
-            runner.Started += () => _retro.Host.Later(() => { if (!_closed && _runner == runner) runner.Say(Drawn(MenuButton.Say(_retro.Settings.MenuWith, _game.Console, _retro.Pads.All.FirstOrDefault()))); });
+            _tell = () => _retro.Host.Later(() => { if (!_closed && _runner == runner) runner.Say(Drawn(MenuButton.Say(_retro.Settings.MenuWith, _game.Console, _retro.Pads.All.FirstOrDefault()))); });
+            if (_lent is null) runner.Started += _tell;
+            else if (_powered) runner.Paused = false;
             if (state is not null) _ = runner.Restore(state).ContinueWith(t => { if (!t.Result) _retro.Host.Log("a saved place could not be read"); }, TaskContinuationOptions.OnlyOnRanToCompletion);
-            _view.TakeMouse(UsesMouse(session.Port1, session.Port2));
+            _mouse = UsesMouse(session.Port1, session.Port2);
+            if (_lent is null) _view.TakeMouse(_mouse);
             _since = DateTime.UtcNow;
-            _watch.Start();
+            if (_lent is null) _watch.Start();
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
         {
@@ -89,13 +106,53 @@ internal sealed class PlayScreen : Screen
         }
     }
 
+    private Action? _tell;
+    private bool _mouse, _powered, _arrived, _leaving;
+    private void OnMouse(int x, int y, bool left, bool right) => _runner?.MoveMouse(x, y, left, right);
+
+    // ---- In the room ----
+
+    /// <summary>It did not start, or it stopped: the room says so. With the reason.</summary>
+    public event Action<string>? Failed;
+    /// <summary>Its console was turned on.</summary>
+    public void Power() { _powered = true; if (_runner is { } r) r.Paused = false; }
+
+    /// <summary>It fills the screen, so from now on the buttons are for it.</summary>
+    public void Arrive()
+    {
+        if (_closed || _leaving || _runner is not { } r) return;
+        _arrived = true;
+        r.Deaf = false;
+        _retro.Pads.Taken = true;
+        _view.TakeMouse(_mouse);
+        _since = DateTime.UtcNow;
+        _front = true;
+        _watch.Start();
+        _tell?.Invoke();
+        if (!_retro.Host.InFront && _wasFront) { Pause(true); Autosave(); }
+    }
+
+    /// <summary>The camera goes back into the room. The game is still seen there for a moment, but this is where it goes on next time.</summary>
+    public void Leave()
+    {
+        if (_leaving) return;
+        _leaving = true;
+        _watch.Stop();
+        _retro.Pads.Taken = false;
+        _view.TakeMouse(false);
+        if (_runner is not { } r) return;
+        if (_arrived && !r.Paused) Count();
+        _last = r.Save();
+        (r.Keys, _keys, r.Deaf, r.Paused) = (0, 0, true, false);
+    }
+
     /// <summary>
     /// Gives the window of the game its place and size now. WPF does that only when something is laid out again, which can be never, and by where
     /// the page is at that moment: so the page doesn't grow into view as others do.
     /// </summary>
     private void Settle()
     {
-        if (_closed) return;
+        if (_closed || _lent is not null) return;
         RenderTransform = Transform.Identity;
         _view.UpdateWindowPos();
     }
@@ -107,6 +164,7 @@ internal sealed class PlayScreen : Screen
         if (_closed) return;
         _retro.Pads.Taken = false;
         _over = true;
+        if (_lent is not null) { Failed?.Invoke(why); return; }
         _view.Visibility = Visibility.Collapsed;
         _note.Text = why + "\n\nPress Back.";
         _note.TextAlignment = TextAlignment.Center;
@@ -135,7 +193,7 @@ internal sealed class PlayScreen : Screen
 
     // ---- The menu ----
 
-    private bool OnTop => !_closed && IsVisible;
+    private bool OnTop => !_closed && !_leaving && (_lent is null || _arrived) && IsVisible;
 
     private void Pause(bool on)
     {
@@ -173,7 +231,7 @@ internal sealed class PlayScreen : Screen
         yield return new("Settings of this game", () => { }) { Icon = MenuIcons.Settings, Sub = () => GameMenu.Settings(_retro, _game, Apply) };
         yield return new("Controllers", () => { }) { Icon = MenuIcons.Pad, Value = () => _retro.Pads.All.Count.ToString(), Sub = () => GameMenu.Controllers(_retro, _game.Console) };
         yield return new("Start again", () => { }) { Icon = MenuIcons.Restart, Sub = () => [new("Yes, press Reset", () => _ = _runner?.Do(c => { c.Reset(); return true; })) { Icon = MenuIcons.Restart, Help = "Like the Reset button of the console. What the game itself has saved stays." }] };
-        yield return new("Leave the game", () => _retro.Host.CloseScreen(), Then.Leave) { Icon = MenuIcons.Leave, Help = "You can carry on from here next time." };
+        yield return new("Leave the game", () => { if (_leave is null) _retro.Host.CloseScreen(); else _leave(); }, _leave is null ? Then.Leave : Then.Close) { Icon = MenuIcons.Leave, Help = "You can carry on from here next time." };
     }
 
     /// <summary>The game goes on while the buttons change its filter.</summary>
@@ -214,7 +272,8 @@ internal sealed class PlayScreen : Screen
         if (_runner is not { } r) return;
         var s = _retro.Settings.Of(_game).Settings;
         var (options, one, two) = (Fit.Options(_game, s), Fit.First(_game, s), Fit.Second(_game, s, _retro.Pads.All.Count));
-        _view.TakeMouse(UsesMouse(one, two));
+        _mouse = UsesMouse(one, two);
+        if (_lent is null || _arrived && !_leaving) _view.TakeMouse(_mouse);
         _ = r.Change(options, one, two, s.Volume ?? 100, Fit.Ahead(_game, s));
         Refresh();
     }
@@ -255,7 +314,7 @@ internal sealed class PlayScreen : Screen
 
     private void Watch()
     {
-        if (IsVisible && !_over) _view.UpdateWindowPos(); // Costs nothing when it is right already.
+        if (IsVisible && !_over && _lent is null) _view.UpdateWindowPos(); // Costs nothing when it is right already.
         // In a check VibeCast is never in front.
         var front = _retro.Host.InFront;
         if (_front && !front && _wasFront) { if (OnTop && _runner is { Paused: false }) { Pause(true); Autosave(); } }
@@ -284,10 +343,10 @@ internal sealed class PlayScreen : Screen
         _retro.Pads.Changed -= OnPads;
         if (_runner is { } r)
         {
-            if (!r.Paused) Count();
+            if (!r.Paused && !_leaving) Count();
             try
             {
-                if (r.Save() is var last && last.Wait(2000) && last.Result.State is { Length: > 0 } state) Keep("auto", state, last.Result.Picture);
+                if ((_last ?? (_lent is null || _powered ? r.Save() : Task.FromResult<(byte[], BitmapSource?)>(([], null)))) is var last && last.Wait(2000) && last.Result.State is { Length: > 0 } state) Keep("auto", state, last.Result.Picture);
             }
             catch (AggregateException e) { _retro.Host.Log($"the place could not be kept: {e.InnerException?.Message}"); }
             r.Dispose();
@@ -296,7 +355,8 @@ internal sealed class PlayScreen : Screen
         _retro.Pads.Taken = false;
         _retro.Pads.For = null;
         _view.TakeMouse(false);
-        _view.Dispose();
+        _view.Mouse -= OnMouse;
+        if (_lent is null) _view.Dispose();
         if (_hdr) _ = _retro.Host.UseHdr(false);
     }
 
@@ -321,6 +381,7 @@ internal sealed class PlayScreen : Screen
     /// <summary>A remote can only tell that a button was pressed, so the game sees a short press.</summary>
     public override bool OnNav(Nav key)
     {
+        if (_lent is not null && !_arrived) return false;
         if (_over) return key != Nav.Back && key != Nav.Menu;
         if (_runner is null) return key != Nav.Back;
         if (key is Nav.Back or Nav.Menu or Nav.Pause or Nav.Stop) { OpenMenu(); return true; }

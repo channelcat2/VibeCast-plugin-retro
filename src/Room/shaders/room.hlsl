@@ -487,7 +487,7 @@ float4 Final(W v) : SV_Target
     float2 g = v.Uv * 2 - 1;
     float3 room = Tone(c.rgb) * (1 - 0.30 * dot(g, g) * 0.5) * (1 - Glass.z);
     float3 light = room + B.SampleLevel(Smooth, v.Uv, 0).rgb * 0.16 * (1 - Glass.z);
-    if (Picture.x + Picture.w + Glass.w > 0) light += OnTube(v.Pos.xy) * c.a;
+    if (Picture.x + Picture.w + Glass.w > 0) light += OnTube(v.Pos.xy) * max(c.a, Glass.z); // The frame around the glass gives way at the very end.
     float n = Hash(float3(v.Pos.xy, Output.w % 64)) - Hash(float3(v.Pos.xy + 71.7, Output.w % 64 + 3));
     return float4(Out(light) + n / (Output.x > 0.5 ? 1023 : 255), 1);
 }

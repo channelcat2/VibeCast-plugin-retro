@@ -23,6 +23,8 @@ internal sealed record Retro(IPluginHost Host, RetroSettings Settings, Library L
     public double Wide => Math.Max(1000, Host.ViewSize.Width / Math.Max(0.1, Host.UiScale));
     public double High => Math.Max(700, Host.ViewSize.Height / Math.Max(0.1, Host.UiScale));
     public Action? FiltersOrGamesChanged;
+    /// <summary>The game somebody looked at last, for the other ways to show the games.</summary>
+    public string? At { get; set; }
 }
 
 /// <summary>The boxes of games and pictures out of them. From a picture that lies beside the game, or from the collection of libretro.</summary>

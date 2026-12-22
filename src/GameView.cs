@@ -13,6 +13,9 @@ internal sealed class GameView : HwndHost
     /// <summary>The mouse went this far, and holds these buttons.</summary>
     public event Action<int, int, bool, bool>? Mouse;
     private bool _left, _right;
+    /// <summary>A click at a place, from -1 to 1 from the left and from below, and a turn of the wheel. For the room.</summary>
+    public event Action<float, float>? Clicked;
+    public event Action<int>? Wheel;
 
     protected override unsafe HandleRef BuildWindowCore(HandleRef parent)
     {
@@ -65,6 +68,8 @@ internal sealed class GameView : HwndHost
             return 1;
         }
         else if (msg == 0x200) Pointer.Moved();
+        else if (msg == 0x201 && Clicked is { } clicked && GetClientRect(hwnd, out var r)) clicked((short)l * 2f / Math.Max(1, r.R) - 1, 1 - (short)(l >> 16) * 2f / Math.Max(1, r.B));
+        else if (msg == 0x20A && Wheel is { } wheel) { wheel((short)(w >> 16)); handled = true; }
         return 0;
     }
 
@@ -73,6 +78,8 @@ internal sealed class GameView : HwndHost
     [StructLayout(LayoutKind.Sequential)] private struct RawMouse { public uint Type, Size; public nint Device, Param; public ushort Flags; public uint Buttons, Raw; public int X, Y; public uint Extra; }
     [DllImport("user32")] private static extern bool RegisterRawInputDevices(RawDevice[] devices, uint count, uint size);
     [DllImport("user32")] private static extern unsafe uint GetRawInputData(nint input, uint what, void* data, ref uint size, uint header);
+    private struct Box { public int L, T, R, B; }
+    [DllImport("user32")] private static extern bool GetClientRect(nint hwnd, out Box r);
     [DllImport("user32")] private static extern nint SetCursor(nint cursor);
     [DllImport("user32")] private static extern nint LoadCursorW(nint instance, nint name);
     [DllImport("user32")] private static extern unsafe ushort RegisterClassW(WndClass* wc);

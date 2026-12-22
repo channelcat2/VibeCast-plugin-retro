@@ -62,6 +62,8 @@ internal sealed class RetroSettings
     public FilterChoice FilterFor(GameSystem s) => s.Handheld ? Handheld : Filter;
     /// <summary>The console whose games are shown, or null for all.</summary>
     public string? Shown { get; set; }
+    /// <summary>How the games are shown: one of <see cref="GamesScreen.Views"/>.</summary>
+    public string View { get; set; } = GamesScreen.List;
     public string Sound { get; set; } = SoundFilter.Off;
     /// <summary>By the kind of controller. For one console only, its id follows after a slash.</summary>
     public Dictionary<string, Dictionary<Button, int[]>> Bindings { get; set; } = [];

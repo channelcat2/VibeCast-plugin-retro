@@ -32,8 +32,9 @@ internal static class Shots
         var many = int.Parse(Environment.GetEnvironmentVariable("ROOM_GAMES") ?? "230");
         var games = GameSystem.All.Where(s => Kit.All.ContainsKey(s.Id)).SelectMany(s => Facts.Of(s).Games.Where(f => f.Value.Box is not null && f.Value.Name.Contains("(USA") && f.Value.Text is not null).Take(many)
             .Select(f => Game.Of($"C:\\none\\x{s.Endings[0]}", null, Convert.ToUInt32(f.Key, 16), 1)).DistinctBy(g => g.Title).OrderBy(g => g.Sort)).ToList();
+        if (args.Length > 2 && args[2] == "list") { foreach (var g in games) Console.WriteLine($"{g.Console.Id} {g.Crc:X8} {g.Console.Endings[0]}"); return; }
         var shelf = new Shelf(games);
-        using var pictures = new Pictures(folder, g => Fetch(g, kept), () => false, Console.WriteLine);
+        using var pictures = new Pictures(folder, g => Fetch(g, kept), () => false, Console.WriteLine) { Now = 2000 };
         var world = new World(models, shelf, pictures) { Aspect = (float)w / h, Wide = 0 };
         using var target = new Sheet(device!, w, h, Format.B8G8R8A8_UNorm);
         using var read = device!.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm, (uint)w, (uint)h, 1, 1, BindFlags.None, ResourceUsage.Staging, CpuAccessFlags.Read));
@@ -57,8 +58,8 @@ internal static class Shots
             world.Step(0.001f);
             world.Z = float.Parse(p.ElementAtOrDefault(2) is { Length: > 0 } z ? z : "0");
             world.Wide = float.Parse(p.ElementAtOrDefault(3) is { Length: > 0 } ww ? ww : "0");
-            world.Bright = world.T >= World.On ? 1 : 0;
-            world.Snow = world.T is > 4 and < World.On ? 0.012f : 0;
+            world.Warm = world.T >= World.On ? 1 : 0;
+            world.Off = float.Parse(p.ElementAtOrDefault(5) is { Length: > 0 } off ? off : "0");
             world.Show(things, motes);
             var eye = look is null ? world.Camera() : new Eye { At = new(look[0], look[1], look[2]), To = new(look[3], look[4], look[5]), Lens = World.Lens };
             for (var i = 0; i < 6; i++) r.Draw(target.Target, w, h, 1, eye, world.Screen(), world.Dark, things, motes, panels, game, false, 80, 1.5, 1);

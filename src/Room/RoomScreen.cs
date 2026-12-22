@@ -1,0 +1,330 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+
+namespace VibeCast.Retro.Room;
+
+/// <summary>
+/// The game room as a page: a shelf with all games, and the console of each. This part knows what was pressed and what is to be said. What is seen
+/// is drawn by <see cref="Scene"/>.
+/// </summary>
+internal sealed class RoomScreen : Screen
+{
+    private readonly Retro _retro;
+    private readonly Action _view, _broken;
+    private readonly GameView _window = new();
+    private Scene? _scene;
+    private Shelf? _shelf;
+    private Place? _focus;
+    private PlayScreen? _play;
+    private string _filled = "";
+    private bool _closed, _starting, _hdr, _coming, _arrived;
+    private (string? Slot, bool There) _next;
+    private int _turn;
+
+    /// <param name="view">Asks for another way to show the games.</param>
+    /// <param name="broken">The room can't be drawn on this computer.</param>
+    public RoomScreen(Retro retro, Action view, Action broken)
+    {
+        (_retro, _view, _broken) = (retro, view, broken);
+        Background = Brushes.Black;
+        _window.Visibility = Visibility.Hidden;
+        _window.Clicked += (x, y) => { if (_play is null) _scene?.Pick(x, y, p => _retro.Host.Later(() => Click(p))); };
+        _window.Wheel += by => { if (_play is null) OnNav(by > 0 ? Nav.Left : Nav.Right); };
+        Children.Add(_window);
+        _retro.Library.Changed += OnLibrary;
+        Loaded += (_, _) => Start();
+        SizeChanged += (_, _) => Spread();
+        IsVisibleChanged += (_, _) => { if (_scene is { } s) s.Visible = IsVisible; };
+    }
+
+    /// <summary>From taking the box to putting it back.</summary>
+    public override bool Busy => _play is not null;
+
+    private async void Start()
+    {
+        if (_starting || _closed) return;
+        _starting = true;
+        // Once at the beginning, for the screen goes dark for a moment.
+        if (_retro.Settings.Hdr && _retro.Host.Hdr is { Supported: true, On: false }) { _hdr = true; await _retro.Host.UseHdr(true); }
+        if (_closed) return;
+        _window.Visibility = Visibility.Visible;
+        Spread();
+        UpdateLayout();
+        Settle();
+        var scene = _scene = new Scene(_window.Handle, _retro.Host.Hdr.On, _retro.Host.Data, g => _retro.Art.Cover(g, 640), () => _retro.Pads.Taken, _retro.Host.Log);
+        scene.Switched += () => _retro.Host.Later(() => _play?.Power());
+        scene.Arrived += () => _retro.Host.Later(() => { _arrived = true; _play?.Arrive(); });
+        scene.Ended += () => _retro.Host.Later(End);
+        scene.Home += () => _retro.Host.Later(Back);
+        scene.Broken += () => _retro.Host.Later(() => { if (!_closed) { End(); _play = null; _broken(); } });
+        scene.Warm = [.. _retro.Library.Games.GroupBy(g => GameMenu.FilterOf(_retro, g).Filter).Take(3).Select(g => PlayScreen.ShowingOf(_retro, g.First()))];
+        scene.Visible = IsVisible;
+        Fill();
+        _ = _retro.Library.Look(_retro.Settings.Folder);
+    }
+
+    /// <summary>Pages are 16:9 in the middle of a wider screen. A room has something to show beside that.</summary>
+    private void Spread()
+    {
+        var host = _retro.Host;
+        if (ActualWidth <= 0 || host.UiScale <= 0 || host.Window is not { ActualWidth: > 0 } w) return;
+        var side = Math.Max(0, (w.ActualWidth / host.UiScale - ActualWidth) / 2);
+        _window.Margin = new Thickness(-side, 0, -side, 0);
+        host.Later(Settle);
+    }
+
+    /// <summary>The window has its place at once, and does not grow with the page.</summary>
+    private void Settle()
+    {
+        if (_closed) return;
+        for (DependencyObject? e = this; e is FrameworkElement f && f is Screen; e = VisualTreeHelper.GetParent(e)) f.RenderTransform = Transform.Identity;
+        _window.UpdateWindowPos();
+    }
+
+    private void OnLibrary() => _retro.Host.Later(Fill);
+
+    private void Fill()
+    {
+        if (_closed || _scene is not { } scene || _play is not null) return;
+        var games = _retro.Library.Games;
+        if (games.Count == 0) return; // The page around this one shows the list then.
+        var filled = $"{_retro.Settings.Covers}|{string.Join(',', games.Select(g => g.Id))}";
+        if (filled != _filled)
+        {
+            _filled = filled;
+            _shelf = new Shelf(games);
+            if (_shelf.Places.Count == 0) { _broken(); return; }
+            var records = _retro.Settings.Games;
+            var last = _shelf.Places.Where(p => records.GetValueOrDefault(p.Game.Id)?.Played is not null).MaxBy(p => records[p.Game.Id].Played);
+            _focus = _shelf.Places.FirstOrDefault(p => p.Game.Id == (_focus?.Game.Id ?? _retro.At)) ?? last ?? _shelf.Places[0];
+            scene.Fill(_shelf, _focus);
+        }
+        Tell();
+    }
+
+    // ---- Words ----
+
+    private bool HasPlace(Game g) => new Saves(_retro.Host.Data, g).When("auto") is not null;
+
+    /// <summary>What is known about the game in focus. While somebody runs along the shelf, nothing is said.</summary>
+    private async void Tell()
+    {
+        if (_focus is not { } p || _scene is not { } scene) return;
+        var g = p.Game;
+        _retro.At = g.Id;
+        var turn = ++_turn;
+        await Task.Delay(110);
+        if (turn != _turn || _closed) return;
+        var record = _retro.Settings.Games.GetValueOrDefault(g.Id);
+        var (starred, resumes) = (record?.Favourite == true, HasPlace(g));
+        var facts = string.Join("   ·   ", new[] { g.Console.Name, g.Fact?.Year?.ToString(), g.Fact?.Genre, g.Fact?.Developer ?? g.Fact?.Publisher, Pieces.PlayersText(g), record?.Played is { } when ? "Played " + Pieces.Ago(when.ToLocalTime()) : null }.Where(s => !string.IsNullOrEmpty(s)));
+        var (title, about) = (starred ? "★  " + g.Title : g.Title, g.About.Text);
+        scene.Say("info", $"{title}|{facts}", new Size(1180, 330), unit => Info(unit, title, facts, about));
+        scene.Say("keys", $"{resumes}", new Size(470, 60), unit => Keys(unit, ("OK", resumes ? "Carry on" : "Play"), ("Menu", "More")));
+    }
+
+    private static readonly Brush Dim = Pieces.Solid(Color.FromRgb(0xC4, 0xC8, 0xD0)), Bright = Pieces.Solid(Color.FromRgb(0xF4, 0xF5, 0xF7)), Shade = Pieces.Solid(Colors.Black, 0.55);
+
+    private static DrawingVisual Info(double unit, string title, string facts, string? about)
+    {
+        var v = new DrawingVisual();
+        using var d = v.RenderOpen();
+        d.PushTransform(new ScaleTransform(unit, unit));
+        var low = 326.0;
+        void Line(string text, double size, Brush colour, bool bold, int lines, double gap)
+        {
+            var t = Ink.Text(text, size, colour, bold);
+            (t.MaxTextWidth, t.MaxLineCount, t.Trimming, t.LineHeight) = (1176, lines, TextTrimming.CharacterEllipsis, size * 1.32);
+            low -= t.Height;
+            var dark = Ink.Text(text, size, Shade, bold);
+            (dark.MaxTextWidth, dark.MaxLineCount, dark.Trimming, dark.LineHeight) = (1176, lines, TextTrimming.CharacterEllipsis, size * 1.32);
+            d.DrawText(dark, new Point(1.5, low + 2));
+            d.DrawText(t, new Point(0, low));
+            low -= gap;
+        }
+        if (!string.IsNullOrEmpty(about)) Line(about, 22, Dim, false, 3, 10);
+        Line(facts, 21, Bright, false, 1, 4);
+        Line(title, title.Length > 40 ? 42 : 54, Bright, true, 1, 0);
+        return v;
+    }
+
+    private static DrawingVisual Keys(double unit, params (string Key, string Does)[] all)
+    {
+        var v = new DrawingVisual();
+        using var d = v.RenderOpen();
+        d.PushTransform(new ScaleTransform(unit, unit));
+        var x = 466.0;
+        foreach (var (key, does) in all.Reverse())
+        {
+            var (k, t) = (Ink.Text(key, 19, Bright, true), Ink.Text(does, 21, Bright));
+            x -= t.Width;
+            d.DrawText(t, new Point(x, 30 - t.Height / 2));
+            x -= k.Width + 40;
+            d.DrawRoundedRectangle(Pieces.Solid(Colors.Black, 0.45), new Pen(Pieces.Solid(Colors.White, 0.6), 1.5), new Rect(x, 12, k.Width + 26, 36), 10, 10);
+            d.DrawText(k, new Point(x + 13, 30 - k.Height / 2));
+            x -= 34;
+        }
+        return v;
+    }
+
+    private static DrawingVisual Note(double unit, string text)
+    {
+        var v = new DrawingVisual();
+        using var d = v.RenderOpen();
+        d.PushTransform(new ScaleTransform(unit, unit));
+        var t = Ink.Text(text, 26, Bright);
+        (t.MaxTextWidth, t.TextAlignment, t.LineHeight) = (800, TextAlignment.Center, 38);
+        d.DrawRoundedRectangle(Pieces.Solid(Color.FromRgb(0x12, 0x13, 0x18), 0.92), null, new Rect(0, 0, 880, t.Height + 60), 26, 26);
+        d.DrawText(t, new Point(40, 30));
+        return v;
+    }
+
+    private async void SayNote(string text)
+    {
+        _scene?.Say("note", text, new Size(880, 220), unit => Note(unit, text));
+        await Task.Delay(7000);
+        if (!_closed) _scene?.Say("note", null);
+    }
+
+    // ---- Moving ----
+
+    public override bool OnNav(Nav key)
+    {
+        if (_play is { } play)
+        {
+            if (_coming) { _scene?.Hurry(); return true; }
+            if (_arrived) return play.OnNav(key);
+            if (key is Nav.Back or Nav.Stop or Nav.Menu) Leave();
+            else if (key is Nav.Select or Nav.Play or Nav.PlayPause) _scene?.Hurry();
+            return true;
+        }
+        if (_scene is null || _shelf is null || _focus is not { } at) return key != Nav.Back;
+        _scene.Touch();
+        switch (key)
+        {
+            case Nav.Left or Nav.Right or Nav.Up or Nav.Down or Nav.PageUp or Nav.PageDown:
+                if (_shelf.Next(at, key) is var next && next != at) { Sounds.Play(Cue.Move); To(next); }
+                return true;
+            case Nav.Select or Nav.Play or Nav.PlayPause: Play(HasPlace(at.Game) ? "auto" : null); return true;
+            case Nav.Menu: _retro.Host.ShowMenu(Items, at.Game.Title, LibraryScreen.CardOf(_retro, at.Game)); return true;
+            default: return false;
+        }
+    }
+
+    private void To(Place p)
+    {
+        _focus = p;
+        _scene?.Look(p);
+        Tell();
+    }
+
+    private void Click(Place p)
+    {
+        if (_play is not null || _shelf?.Places.Contains(p) != true) return;
+        if (p == _focus) OnNav(Nav.Select);
+        else { Sounds.Play(Cue.Move); To(p); }
+    }
+
+    public override void OnLetter(char c)
+    {
+        if (_play is not null || _focus is not { } at || _shelf is null) return;
+        c = char.ToUpperInvariant(c);
+        // On the shelf of this console, or else the next one that has it.
+        if (_shelf.Places.FirstOrDefault(p => p.Kit == at.Kit && p.Game.Letter == c) is { } here) To(here);
+        else if (_shelf.Places.FirstOrDefault(p => p.Game.Letter == c) is { } there) To(there);
+    }
+
+    private IEnumerable<MenuItem> Items()
+    {
+        if (_focus is not { } at || _shelf is not { } shelf) yield break;
+        foreach (var i in GameMenu.For(_retro, at.Game, Tell, Play)) yield return i;
+        yield return MenuItem.Heading("The room");
+        yield return new("Go to a letter", () => { }) { Icon = MenuIcons.Rows, Sub = () => shelf.Places.Where(p => p.Kit == at.Kit).GroupBy(p => p.Game.Letter).Select(l => new MenuItem(l.Key.ToString(), () => To(l.First()), Current: l.Key == at.Game.Letter) { Value = () => l.Count().ToString() }) };
+        if (shelf.Places.Select(p => p.Kit).Distinct().Count() > 1)
+            yield return new("Go to a console", () => { }) { Icon = MenuIcons.Pad, Value = () => at.Game.Console.Name, Sub = () => shelf.Places.GroupBy(p => p.Kit).Select(k => new MenuItem(k.First().Game.Console.Name, () => To(k.First()), Current: k.Key == at.Kit) { Icon = MenuIcons.Pad, Value = () => k.Count().ToString() }) };
+        if (Recent() is { Count: > 0 } recent)
+            yield return new("Played lately", () => { }) { Icon = MenuIcons.Clock, Sub = () => recent.Select(p => new MenuItem(p.Game.Title, () => To(p), Current: p == at) { Value = () => p.Game.Console.Name }) };
+        yield return new("How games are shown", _view) { Icon = MenuIcons.Screen, Value = () => "Game room" };
+        yield return new("Controllers", () => _retro.Host.Open(new PadsScreen(_retro)), Then.Leave) { Icon = MenuIcons.Pad };
+        yield return new("Settings", () => _retro.Host.ShowSettings(_retro.Host.Manifest.Name), Then.Leave) { Icon = MenuIcons.Settings };
+
+        List<Place> Recent()
+        {
+            var records = _retro.Settings.Games;
+            return [.. shelf.Places.Where(p => records.GetValueOrDefault(p.Game.Id)?.Played is not null).OrderByDescending(p => records[p.Game.Id].Played).Take(12)];
+        }
+    }
+
+    // ---- Playing ----
+
+    private void Play(string? slot)
+    {
+        if (_closed || _play is not null || _scene is not { } scene || _focus is not { } at) return;
+        if (!IsVisible) { _next = (slot, true); _retro.Host.CloseScreen(); return; } // From the page of the saves.
+        if (scene.Go(PlayScreen.ShowingOf(_retro, at.Game)) is not { } lent) return;
+        Sounds.Play(Cue.Select);
+        scene.Say("note", null);
+        (_coming, _arrived) = (false, false);
+        var play = _play = new PlayScreen(_retro, at.Game, slot, (_window, lent, Leave));
+        play.Failed += why => { if (_play != play) return; SayNote(why); Leave(); };
+        Children.Add(play);
+    }
+
+    private void Leave()
+    {
+        if (_play is null || _coming) return;
+        _coming = true;
+        _play.Leave();
+        if (_scene is not { } scene) return;
+        if (_focus is { } at) scene.Showing = PlayScreen.ShowingOf(_retro, at.Game); // Its filter may be another one by now.
+        scene.Come();
+    }
+
+    /// <summary>The console is off.</summary>
+    private void End()
+    {
+        if (_play is not { } play) return;
+        play.Close();
+        Children.Remove(play);
+    }
+
+    private void Back()
+    {
+        (_play, _coming, _arrived) = (null, false, false);
+        Fill();
+    }
+
+    public override void OnShown()
+    {
+        _retro.Host.Later(Settle);
+        if (_play is { } play && _arrived) { play.OnShown(); return; }
+        if (_scene is { } s) { s.Hdr = _retro.Host.Hdr.On; s.Touch(); }
+        if (_next is { There: true } next) { _next = default; Play(next.Slot); return; }
+        Fill();
+        if (_scene is not null) _ = _retro.Library.Look(_retro.Settings.Folder);
+    }
+
+    public override bool OnKey(Key key, bool down, bool repeat) => _arrived && !_coming && _play?.OnKey(key, down, repeat) == true;
+    public override bool OnEscape()
+    {
+        if (_play is null) return false;
+        if (_arrived && !_coming) return _play.OnEscape();
+        Leave();
+        return true;
+    }
+    public override void OnLeaving() { if (_arrived && !_coming) _play?.OnLeaving(); }
+
+    public override void Close()
+    {
+        if (_closed) return;
+        _closed = true;
+        _retro.Library.Changed -= OnLibrary;
+        // The game first, for it may be drawing on what belongs to the room.
+        _play?.Close();
+        _scene?.Dispose();
+        _window.Dispose();
+        if (_hdr) _ = _retro.Host.UseHdr(false);
+    }
+}
