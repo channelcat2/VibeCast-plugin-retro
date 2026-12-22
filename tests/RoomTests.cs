@@ -199,6 +199,45 @@ public sealed class RoomTests
     }
 
     [Fact]
+    public void NoCableRunsThroughAnything()
+    {
+        // Seen from above: how far a point is from what a shape covers.
+        static float Away(Vector2 p, Vector2 a, Vector2 b, Vector2 c)
+        {
+            static float Edge(Vector2 p, Vector2 a, Vector2 b) { var d = b - a; return Vector2.Distance(p, a + d * Math.Clamp(Vector2.Dot(p - a, d) / Math.Max(1e-12f, d.LengthSquared()), 0, 1)); }
+            static float Turn(Vector2 a, Vector2 b, Vector2 c) => (b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X);
+            var (x, y, z) = (Turn(a, b, p), Turn(b, c, p), Turn(c, a, p));
+            return x > 0 && y > 0 && z > 0 || x < 0 && y < 0 && z < 0 ? 0 : Math.Min(Edge(p, a, b), Math.Min(Edge(p, b, c), Edge(p, c, a)));
+        }
+        var (ink, bad, seen) = (new Ink(), new List<string>(), 0);
+        foreach (var kit in Kit.All.Values)
+        {
+            var parts = kit.Console(ink).ToList();
+            if (parts.Find(p => p.Cable) is not { } cable) continue;
+            seen++;
+            // The middle of every ring of it, and how long it is up to there.
+            var way = cable.Shape.Vertices.Select(v => v.At).Chunk(10).Select(r => r.Aggregate(Vector3.Zero, (a, b) => a + b) / r.Length).ToList();
+            var gone = way.Select((p, i) => i == 0 ? 0 : Vector3.Distance(p, way[i - 1])).Aggregate(new List<float>(), (all, d) => { all.Add(d + all.LastOrDefault()); return all; });
+            foreach (var part in parts.Where(p => !p.Cable))
+            {
+                var m = part.Moves?.Invoke(default) ?? Matrix4x4.Identity;
+                var at = part.Shape.Vertices.Select(v => Vector3.Transform(v.At, m)).Select(v => new Vector2(v.X, v.Z)).ToList();
+                for (var i = 0; i < way.Count; i++)
+                {
+                    if (part.Pad ? gone[i] < 0.009f : gone[^1] - gone[i] < 0.030f) continue;
+                    var (p, near) = (new Vector2(way[i].X, way[i].Z), float.MaxValue);
+                    for (var t = 0; t < part.Shape.Indices.Count; t += 3) near = Math.Min(near, Away(p, at[(int)part.Shape.Indices[t]], at[(int)part.Shape.Indices[t + 1]], at[(int)part.Shape.Indices[t + 2]]));
+                    if (near < 0.0024f) { bad.Add($"{kit.Id}: {(part.Pad ? "its controller" : "the console")} after {gone[i] * 100:0.0} cm of {gone[^1] * 100:0.0}, at {way[i].X:0.000} {way[i].Z:0.000}"); break; }
+                }
+            }
+            if (way.Any(p => p.Y < 0.0021f)) bad.Add($"{kit.Id}: the table, {way.Min(p => p.Y):0.0000}");
+            if (way.Any(p => p.Z + kit.At.At.Z > Plan.TableFront - 0.004f)) bad.Add($"{kit.Id}: over the edge of the table, {way.Max(p => p.Z) + kit.At.At.Z:0.000}");
+        }
+        Assert.True(bad.Count == 0, string.Join("\n", bad));
+        Assert.True(seen >= 6);
+    }
+
+    [Fact]
     public void StartingAgainShowsTheButtonAndNeverJumps()
     {
         var shelf = new Shelf(Games(3));

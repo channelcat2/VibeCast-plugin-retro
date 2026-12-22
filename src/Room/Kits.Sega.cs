@@ -82,8 +82,7 @@ internal sealed class Genesis : Kit
         }
         pad.Put(new Mesh().Plate(Mesh.Round(0.0130f, 0.0050f, 0.0024f), 0.0030f, 0.0010f, Matter.ButtonGrey), 0.0330f, 0.0190f, 0.0120f);
         ink.Write(pad, "START", 0xD8D8DC, new(0.0140f, 0.0190f, 0.0117f), X, Y, 0.0042f);
-        yield return new(new Mesh().Put(pad, Mesh.Lying), _ => Matrix4x4.CreateRotationY(-0.20f) * Move(0.262f, 0.0118f, 0.085f));
-        yield return new(Lead(new(0.255f, 0.012f, 0.052f), new(0.0420f, 0.0165f, d / 2 + 0.002f), 0.012f));
+        foreach (var part in Wired(new Mesh().Put(pad, Mesh.Lying), -0.20f, new(0.262f, 0.0118f, 0.085f), w / 2, new(0.0420f, 0.0165f, d / 2 + 0.002f))) yield return part;
         yield return new(new Mesh().Block(new(0.0420f, 0.0165f, d / 2 + 0.010f), new(0.0300f, 0.0135f, 0.020f), 0.003f, Matter.Rubber, 2));
     }
 }
@@ -148,8 +147,7 @@ internal sealed class MasterSystem : Kit
         pad.Put(new Mesh().Plate(Mesh.Round(0.0220f, 0.0220f, 0.0060f), 0.0040f, 0.0016f, Matter.SmsBlack), -0.0320f, 0, 0.0098f);
         foreach (var (x, n) in new[] { (0.0210f, "1"), (0.0400f, "2") }) { pad.Put(Knob(0.0066f, 0.0040f, Matter.GenGloss, 0.0008f), x, -0.0040f, 0.0078f); ink.Write(pad, n, 0xE8E8EA, new(x, 0.0085f, 0.0082f), X, Y, 0.0055f); }
         pad.Block(new(0.0300f, 0.0170f, 0.0081f), new(0.040f, 0.0012f, 0.0003f), 0, Matter.SmsRed);
-        yield return new(new Mesh().Put(pad, Mesh.Lying), _ => Matrix4x4.CreateRotationY(-0.22f) * Move(0.292f, 0.0082f, 0.082f));
-        yield return new(Lead(new(0.285f, 0.009f, 0.056f), new(0.0500f, 0.0180f, d / 2 + 0.002f), 0.012f));
+        foreach (var part in Wired(new Mesh().Put(pad, Mesh.Lying), -0.22f, new(0.292f, 0.0082f, 0.082f), w / 2, new(0.0500f, 0.0180f, d / 2 + 0.002f))) yield return part;
         yield return new(new Mesh().Block(new(0.0500f, 0.0180f, d / 2 + 0.010f), new(0.0280f, 0.0125f, 0.020f), 0.003f, Matter.Rubber, 2));
     }
 }

@@ -105,8 +105,7 @@ internal sealed class Nintendo64 : Kit
         yield return new(Switch_(), a => On(-0.0540f, 0.0520f - 0.0120f * a.On));
         yield return new(Knob(0.0085f, 0.0060f, Matter.N64Grey, 0.0010f), a => Mesh.Lying * On(0.0540f, 0.0480f, -0.0028f * a.Reset));
         yield return new(Furniture.Light(0.0019f), _ => Matrix4x4.CreateRotationX(-MathF.PI / 2) * On(-0.0540f, 0.0265f, 0.0008f)) { Led = true };
-        yield return new(Pad(ink), _ => Matrix4x4.CreateRotationY(-0.24f) * Move(0.262f, 0.0170f, 0.078f));
-        yield return new(Lead(new(0.274f, 0.016f, 0.030f), new(0.0660f, 0.0215f, Bow(0.066f, D / 2) + 0.004f), 0.010f));
+        foreach (var part in Wired(Pad(ink), -0.24f, new(0.262f, 0.0170f, 0.078f), W / 2, new(0.0660f, 0.0215f, Bow(0.066f, D / 2) + 0.004f))) yield return part;
         yield return new(new Mesh().Put(new Mesh().Plate(Mesh.Round(0.0225f, 0.0135f, 0.0062f), 0.0220f, 0.0020f, Matter.N64Grey), 0.0660f, 0.0215f, Bow(0.066f, D / 2) + 0.010f));
     }
 
@@ -231,8 +230,7 @@ internal sealed class PlayStation : Kit
         }, new(0, 0.0041f, far), X, -Z, 0.0400f);
         lid.Put(new Mesh().Turned(Matter.PsxDark, true, false, 30, (0.0150f, 0), (0.0150f, 0.0014f), (0.0130f, 0.0018f)), Matrix4x4.CreateRotationX(MathF.PI / 2) * Move(0, -0.0036f, far));
         yield return new(lid, a => Matrix4x4.CreateRotationX(-1.22f * a.Lid) * Move(0, Roof + 0.0040f, Hinge));
-        yield return new(Pad(ink), _ => Matrix4x4.CreateRotationY(-0.22f) * Move(0.268f, 0.0150f, 0.075f));
-        yield return new(Lead(new(0.277f, 0.014f, 0.038f), new(0.0420f, 0.0140f, D / 2 + 0.003f), 0.010f));
+        foreach (var part in Wired(Pad(ink), -0.22f, new(0.268f, 0.0150f, 0.075f), W / 2, new(0.0420f, 0.0140f, D / 2 + 0.003f))) yield return part;
         yield return new(new Mesh().Put(new Mesh().Plate(Mesh.Round(0.0400f, 0.0110f, 0.0030f), 0.0200f, 0.0020f, Matter.PsxDark), 0.0420f, 0.0140f, D / 2 + 0.0100f));
     }
 

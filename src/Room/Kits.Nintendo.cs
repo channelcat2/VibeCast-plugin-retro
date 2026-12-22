@@ -79,8 +79,7 @@ internal sealed class Snes : Kit
         yield return new(Slider(Matter.SnesPurple), a => Move(0.052f, 0.0705f, 0.0445f - 0.008f * a.Reset));
         yield return new(Furniture.Light(0.0022f), _ => Move(0, 0.0445f, 0.1200f)) { Led = true };
         var pad = Pad(ink);
-        yield return new(pad, _ => Matrix4x4.CreateRotationY(-0.22f) * Move(0.225f, 0.0135f, 0.078f));
-        yield return new(Lead(new(0.236f, 0.014f, 0.045f), new(-0.041f, 0.020f, 0.124f), 0.0f));
+        foreach (var part in Wired(pad, -0.22f, new(0.225f, 0.0135f, 0.078f), 0.100f, new(-0.041f, 0.020f, 0.124f))) yield return part;
         yield return new(new Mesh().Put(new Mesh().Plate(Mesh.Round(0.046f, 0.0125f, 0.006f), 0.024f, 0.002f, Matter.SnesDark), -0.041f, 0.020f, 0.135f));
     }
 
@@ -205,8 +204,7 @@ internal sealed class Nes : Kit
         }
         ink.Write(pad, "SELECT", 0xC0342C, new(-0.0115f, -0.0035f, 0.0096f), X, Y, 0.0035f);
         ink.Write(pad, "START", 0xC0342C, new(0.0055f, -0.0035f, 0.0096f), X, Y, 0.0035f);
-        yield return new(new Mesh().Put(pad, Mesh.Lying), _ => Matrix4x4.CreateRotationY(-0.16f) * Move(0.262f, 0.0084f, 0.075f));
-        yield return new(Lead(new(0.255f, 0.010f, 0.048f), new(0.065f, 0.020f, d / 2 + 0.002f), 0.01f));
+        foreach (var part in Wired(new Mesh().Put(pad, Mesh.Lying), -0.16f, new(0.262f, 0.0084f, 0.075f), w / 2, new(0.065f, 0.020f, d / 2 + 0.002f))) yield return part;
         yield return new(new Mesh().Block(new(0.065f, 0.0205f, d / 2 + 0.008f), new(0.0175f, 0.0225f, 0.022f), 0.002f, Matter.Rubber, 2));
     }
 }

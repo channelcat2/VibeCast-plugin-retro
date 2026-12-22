@@ -646,6 +646,9 @@ internal static class Dressing
             m.Put(new Mesh().Turned(Matter.Silver, true, true, 34, (0.028f, -0.004f), (0.031f, 0), (0.028f, 0.004f)), Matrix4x4.CreateRotationY(MathF.PI / 2) * Matrix4x4.CreateTranslation(s * 0.089f, 0.036f, 0.012f));
         }
         m.Put(new Mesh().Cord(Mesh.Curve(10, new(-0.074f, 0.010f, 0.045f), new(-0.050f, 0.003f, 0.085f), new(0.020f, 0.003f, 0.070f), new(0.080f, 0.003f, 0.095f), new(0.130f, 0.003f, 0.055f)), 0.0016f, Matter.Cable, 8));
+        // Its plug lies at the end of it.
+        m.Put(new Mesh().Cord([new(0.129f, 0.0034f, 0.056f), new(0.137f, 0.0034f, 0.039f)], 0.0032f, Matter.Rubber, 12));
+        m.Put(new Mesh().Cord([new(0.1365f, 0.0034f, 0.040f), new(0.1420f, 0.0034f, 0.0283f)], 0.0017f, Matter.Gold, 10));
         return m;
     }
 
