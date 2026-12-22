@@ -52,6 +52,13 @@ internal sealed class Art(IPluginHost host, RetroSettings settings)
         if (await Task.Run(() => Endings.Select(e => System.IO.Path.ChangeExtension(g.Path, e)).FirstOrDefault(File.Exists)) is { } own) return await Task.Run(() => Open(own, width));
         return await Find(g, "Named_Boxarts", g.Fact?.Box, width);
     }
+    /// <summary>A scan of its cartridge or its disc, as large as it is.</summary>
+    public async Task<BitmapSource?> Scan(Game g)
+    {
+        if (!settings.Covers || Room.Stickers.Address(g) is not { } url) return null;
+        try { return await host.Picture(url, 0); }
+        catch (Exception e) when (e is IOException or System.Net.Http.HttpRequestException or OperationCanceledException) { return null; }
+    }
     public Task<BitmapSource?> Scene(Game g) => Find(g, "Named_Snaps", g.Fact?.Scene, 512);
     public Task<BitmapSource?> Opening(Game g) => Find(g, "Named_Titles", g.Fact?.Opening, 512);
     public Task<BitmapSource?> Logo(Game g) => Find(g, "Named_Logos", g.Fact?.Logo, 900);
