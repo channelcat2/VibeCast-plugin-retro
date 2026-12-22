@@ -57,7 +57,7 @@ internal sealed class Era
         // A bedroom after school: bright shapes, a purple carpet, daylight.
         new()
         {
-            Id = "early90s", Systems = ["snes", "genesis", "gb", "gg"],
+            Id = "early90s", Systems = ["snes", "genesis", "gb", "gg", "dos"],
             Wall = new(2, 0x7FA9A6, 0xDAD6C8, 1.52f), Floor = new(2, 0x8078A0, 0x3FB5AC), Rug = new(2, 0x25223A, 0xD9467A),
             Sun = V(-0.70f, 0.43f, 0.57f), SunColour = V(2.05f, 1.75f, 1.42f), Through = 0.92f, Soft = 0.012f, Sky = V(2.0f, 2.3f, 2.8f), Lamp = V(0.42f, 0.27f, 0.13f), Exposure = 1.18f, Ceiling = V(0.9f, 0.82f, 0.72f), Track = V(1.80f, 1.60f, 1.36f),
             Small = [(V(0.60f, 0.72f, -0.56f), V(0.030f, 0.008f, 0.016f))],

@@ -1,0 +1,110 @@
+using System.Numerics;
+
+namespace VibeCast.Retro.Room.Kits;
+
+/// <summary>A small beige PC that lies on the table, with a keyboard. A game comes on a floppy disk.</summary>
+internal sealed class DosPc : Kit
+{
+    public override string Id => "dos";
+    public override Vector3 Box => new(0.146f, 0.184f, 0.034f);
+    public override uint Band => 0x2B2E36;
+    public override Vector3 MediaSize => new(0.090f, 0.094f, 0.0034f);
+    public override bool Blown => false;
+
+    private const float W = 0.300f, H = 0.0860f, D = 0.200f, Foot = 0.0050f, Front = D / 2, DriveX = 0.0620f, DriveY = 0.0640f;
+    /// <summary>It goes in flat, with the metal first and its sticker up.</summary>
+    public override Pose Above => new(DriveX, DriveY, Front + 0.0900f, -90, 180);
+    public override Pose Slot => new(DriveX, DriveY, Front - MediaSize.Y / 2 - 0.0015f, -90, 180);
+    public override (Vector3 At, Vector3 To) Close => (new(0.18f, 0.86f, 0.62f), new(0.045f, 0.580f, 0.0f));
+    public override Vector3 Button => new(-0.0620f, 0.0300f, Front);
+    public override (Vector3 At, Vector3 To) Again => (At.At + Button + new Vector3(0.05f, 0.085f, 0.235f), At.At + Button + new Vector3(0.018f, 0.014f, 0));
+
+    public override Mesh Media(Ink ink) => Floppy(Matter.NesBlack, Matter.Metal);
+
+    /// <summary>A disk of three and a half inches: standing, its sticker above and the metal slide below.</summary>
+    internal static Mesh Floppy(Matter shell, Matter slide)
+    {
+        const float w = 0.090f, h = 0.094f, t = 0.0033f;
+        // One corner is cut off, so that it only goes in one way.
+        var m = new Mesh().Plate(Soften([new(w / 2 - 0.0045f, -h / 2), new(w / 2, -h / 2 + 0.0045f), new(w / 2, h / 2), new(-w / 2, h / 2), new(-w / 2, -h / 2)], 0.0014f), t, 0.0005f, shell, 2);
+        m.Quad(new(0, 0.0155f, t / 2 + 0.0002f), X * 0.0720f, Y * 0.0560f, Matter.Label, 0.02f, 0.04f, 0.98f, 0.96f);
+        foreach (var s in new[] { -1, 1 })
+        {
+            m.Block(new(-0.0040f, -h / 2 + 0.0155f, s * (t / 2 + 0.0001f)), new(0.0500f, 0.0305f, 0.0003f), 0.0001f, slide, 1);
+            m.Block(new(0.0060f, -h / 2 + 0.0155f, s * (t / 2 + 0.0003f)), new(0.0100f, 0.0230f, 0.0002f), 0, Matter.Hole);
+        }
+        // The hub at the back, and the two holes at the corners.
+        m.Put(new Mesh().Turned(Matter.Metal, true, false, 28, (0.0130f, 0), (0.0130f, 0.0003f)), Matrix4x4.CreateRotationY(MathF.PI) * Move(0, 0.0030f, -t / 2));
+        foreach (var x in new[] { -1, 1 }) m.Block(new(x * 0.0400f, h / 2 - 0.0065f, 0), new(0.0038f, 0.0038f, t + 0.0003f), 0, Matter.Hole);
+        return m;
+    }
+
+    public override IEnumerable<Part> Console(Ink ink)
+    {
+        var m = new Mesh();
+        void Fill(float x0, float x1, float y0, float y1, float z0, float z1, Matter c, float r = 0.0014f) => m.Block(new((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), new(x1 - x0, y1 - y0, z1 - z0), r, c, 2);
+        const float left = -W / 2, right = W / 2;
+        foreach (var (x, z) in new[] { (-1, -1), (-1, 1), (1, -1), (1, 1) }) m.Block(new(x * (W / 2 - 0.025f), 0.0030f, z * (D / 2 - 0.025f)), new(0.022f, 0.006f, 0.022f), 0.001f, Matter.Rubber, 1);
+        // The metal hood, and the front of plastic before it with a small gap.
+        Fill(left, right, Foot, H, -D / 2, Front - 0.0130f, Matter.Cream, 0.0018f);
+        Fill(left + 0.002f, right - 0.002f, Foot + 0.002f, H - 0.002f, Front - 0.0140f, Front - 0.0110f, Matter.Hole, 0);
+        Fill(left - 0.0010f, right + 0.0010f, Foot - 0.0005f, H + 0.0010f, Front - 0.0120f, Front, Matter.DmgGrey, 0.0026f);
+        // A long groove, and slits for the air at the left.
+        Fill(left + 0.004f, right - 0.004f, 0.0438f, 0.0446f, Front - 0.0004f, Front + 0.0003f, Matter.Hole, 0);
+        for (var i = 0; i < 12; i++) Fill(left + 0.0130f + i * 0.0052f, left + 0.0154f + i * 0.0052f, 0.0530f, 0.0760f, Front - 0.0004f, Front + 0.0003f, Matter.Hole, 0);
+        // The drive: a dark slit with a hollow for the fingers in its middle.
+        Fill(DriveX - 0.0530f, DriveX + 0.0530f, 0.0500f, 0.0785f, Front - 0.0030f, Front + 0.0010f, Matter.Cream, 0.0010f);
+        Fill(DriveX - 0.0465f, DriveX + 0.0465f, DriveY - 0.0024f, DriveY + 0.0024f, Front + 0.0004f, Front + 0.0013f, Matter.Hole, 0);
+        Fill(DriveX - 0.0130f, DriveX + 0.0130f, DriveY - 0.0062f, DriveY + 0.0062f, Front + 0.0004f, Front + 0.0012f, Matter.DmgDark, 0.0004f);
+        Fill(DriveX - 0.0465f, DriveX + 0.0465f, DriveY - 0.0021f, DriveY + 0.0021f, Front + 0.0006f, Front + 0.0014f, Matter.Hole, 0);
+        // A second place for a drive, closed.
+        Fill(DriveX - 0.0530f, DriveX + 0.0530f, 0.0140f, 0.0400f, Front - 0.0030f, Front + 0.0007f, Matter.Cream, 0.0010f);
+        // How fast it is, in green numbers.
+        Fill(left + 0.0140f, left + 0.0460f, 0.0185f, 0.0365f, Front - 0.0020f, Front + 0.0006f, Matter.GenGloss, 0.0008f);
+        ink.Write(m, "66", 0x46F07A, new(left + 0.0300f, 0.0275f, Front + 0.0008f), X, Y, 0.0150f, true, "Consolas");
+        ink.Write(m, "TURBO", 0x55524A, new(-0.0850f, 0.0390f, Front + 0.0002f), X, Y, 0.0036f);
+        ink.Write(m, "RESET", 0x55524A, new(-0.0620f, 0.0390f, Front + 0.0002f), X, Y, 0.0036f);
+        ink.Write(m, "POWER", 0x55524A, new(-0.0300f, 0.0390f, Front + 0.0002f), X, Y, 0.0036f);
+        // Where the keyboard goes in.
+        m.Put(new Mesh().Turned(Matter.Hole, true, false, 20, (0.0062f, 0), (0.0062f, 0.0003f)), 0.1300f, 0.0100f, Front + 0.0001f);
+        yield return new(m);
+        Mesh Key(float w, float h) => new Mesh().Block(Vector3.Zero, new(w, h, 0.0060f), 0.0014f, Matter.ButtonWhite, 2);
+        yield return new(Key(0.0130f, 0.0080f), _ => Move(-0.0850f, 0.0300f, Front + 0.0004f));
+        yield return new(Key(0.0130f, 0.0080f), a => Move(-0.0620f, 0.0300f, Front + 0.0012f - 0.0026f * a.Reset));
+        yield return new(Key(0.0220f, 0.0130f), a => Move(-0.0300f, 0.0285f, Front + 0.0018f - 0.0026f * a.On));
+        yield return new(Key(0.0110f, 0.0050f), a => Move(DriveX + 0.0400f, 0.0545f, Front - 0.0014f + 0.0036f * a.In));
+        yield return new(Furniture.Light(0.0014f, Matter.LedGreen), _ => Move(-0.0850f, 0.0200f, Front + 0.0002f)) { Led = true };
+        foreach (var part in Wired(Keyboard(ink), -0.10f, new(0.330f, 0.0075f, 0.045f), W / 2, new(0.1300f, 0.0100f, Front + 0.002f))) yield return part;
+        yield return new(new Mesh().Put(new Mesh().Turned(Matter.Rubber, true, true, 20, (0.0055f, 0), (0.0055f, 0.0120f), (0.0032f, 0.0170f)), 0.1300f, 0.0100f, Front + 0.0010f));
+    }
+
+    /// <summary>A keyboard that lies, its back to the television. Smaller than a real one, so that it has room beside the PC.</summary>
+    internal static Mesh Keyboard(Ink ink)
+    {
+        const float w = 0.260f, d = 0.092f, step = 0.0112f, key = 0.0100f;
+        var m = new Mesh();
+        m.Block(new(0, 0, 0), new(w, 0.0130f, d), 0.0030f, Matter.Cream, 2);
+        void Cap(float x, float row, float wide, Matter c) => m.Block(new(x, 0.0085f, -d / 2 + 0.0210f + row * step), new(wide, 0.0070f, key), 0.0016f, c, 1);
+        // The row of F keys, then four rows of letters, and the last with the space bar.
+        float Column(float n) => -w / 2 + 0.0120f + n * step;
+        Cap(Column(0), -0.6f, key, Matter.DmgGrey);
+        for (var i = 0; i < 12; i++) Cap(Column(1.6f + i + i / 4 * 0.45f), -0.6f, key, i / 4 == 1 ? Matter.DmgGrey : Matter.White);
+        foreach (var (row, first, count, last) in new[] { (0.8f, 1f, 13, 2f), (1.8f, 1.5f, 12, 1.5f), (2.8f, 1.8f, 11, 2.2f), (3.8f, 2.3f, 10, 2.7f) })
+        {
+            Cap(Column((first - 1) / 2), row, key + (first - 1) * step, row < 1 ? Matter.White : Matter.DmgGrey);
+            for (var i = 0; i < count; i++) Cap(Column(first + i), row, key, Matter.White);
+            Cap(Column(first + count + (last - 1) / 2), row, key + (last - 1) * step, Matter.DmgGrey);
+        }
+        Cap(Column(0.25f), 4.8f, key * 1.5f, Matter.DmgGrey); Cap(Column(2.6f), 4.8f, key * 1.5f, Matter.DmgGrey);
+        Cap(Column(7.2f), 4.8f, step * 6.6f, Matter.White);
+        Cap(Column(11.9f), 4.8f, key * 1.5f, Matter.DmgGrey); Cap(Column(14.2f), 4.8f, key * 1.5f, Matter.DmgGrey);
+        // Arrows and the block above them.
+        for (var i = 0; i < 3; i++)
+        {
+            Cap(Column(16f + i), 0.8f, key, Matter.DmgGrey); Cap(Column(16f + i), 1.8f, key, Matter.DmgGrey); Cap(Column(16f + i), 4.8f, key, Matter.DmgGrey);
+        }
+        Cap(Column(17), 3.8f, key, Matter.DmgGrey);
+        for (var r = 0; r < 5; r++) for (var i = 0; i < 2; i++) Cap(Column(19.4f + i), 0.8f + r, key, Matter.White);
+        return m;
+    }
+}

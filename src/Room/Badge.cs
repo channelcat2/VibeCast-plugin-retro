@@ -42,6 +42,14 @@ internal sealed record Badge(double Wide, Action<Badge.Pen> Draw)
 
     private static readonly Dictionary<string, Badge> All = new()
     {
+        // A beige PC under its screen.
+        ["dos"] = new(48, p =>
+        {
+            p.Body(10, 2, 28, 22, 2, 0xD6CCB0); p.Box(13.5, 5.500, 21, 15, 1.5, 0x101218);
+            p.Stroke("M17 9.500L20.5 13 17 16.500", 0x5BE08A, 2); p.Box(23, 15.5, 7, 2, 0, 0x5BE08A);
+            p.Body(2, 25, 44, 14, 2, 0xD6CCB0);
+            p.Box(25, 29, 17, 2.5, 0.5, 0x3A3830); p.Box(6, 29, 9, 2, 0, 0x8C8570); p.Box(6, 33, 9, 2, 0, 0x8C8570); p.Dot(20, 34, 1.7, 0x3FC46B);
+        }),
         // From the front: light above, dark below, with the flap and the two plugs.
         ["nes"] = new(60, p =>
         {
