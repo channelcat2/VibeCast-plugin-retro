@@ -1,0 +1,172 @@
+using System.Diagnostics;
+using System.IO;
+using System.IO.MemoryMappedFiles;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace VibeCast.Retro;
+
+/// <summary>
+/// An emulator in a program of its own, core/player/player.cpp, which has the same head as here. The later consoles need emulators that write machine
+/// code and catch their own faults, which goes badly together with .NET. When one crashes, only the game is gone.
+/// </summary>
+internal sealed unsafe class Apart : Core
+{
+    private enum Order { Load = 1, Run, Save, Restore, Reset, Disc, Options, Close }
+    private const int Players = 5, SoundRoom = 1 << 17, LogRoom = 1 << 14, TextRoom = 1 << 15, DataAt = 1 << 20;
+    private const long Size = 384L << 20; // Windows only takes what is used of it.
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Head
+    {
+        public int Order, Argument;
+        public fixed int Held[Players];
+        public fixed float Sticks[Players * 4];
+        public int Fast, Blind;
+        public fixed int Devices[Players];
+        public ulong StateSize;
+        public fixed byte Text[TextRoom];
+        public int Good, Ended, Pictures, Width, Height, Discs, Disc, Rate;
+        public double Fps;
+        public float Aspect;
+        public fixed float Shakes[Players * 2];
+        public int Sounds;
+        public fixed short Sound[SoundRoom];
+        public fixed byte Log[LogRoom];
+    }
+
+    private readonly MemoryMappedFile _memory;
+    private readonly MemoryMappedViewAccessor _view;
+    private readonly EventWaitHandle _go, _done;
+    private readonly Head* _head;
+    private readonly byte* _data;
+    private readonly Process _process;
+    private readonly WaitHandle[] _wait;
+    private readonly (float, float)[] _shaken = new (float, float)[Players];
+
+    /// <summary>The program that runs them, beside the emulators.</summary>
+    private const string Player = "retro_player.exe";
+    public static bool Wants(string library) => Path.GetFileName(library) is "dolphin_libretro.dll" or "pcsx2_libretro.dll";
+
+    private Apart(string player)
+    {
+        var name = $"VibeCastRetro{Environment.ProcessId}-{Guid.NewGuid():N}";
+        _memory = MemoryMappedFile.CreateNew(name, Size);
+        _view = _memory.CreateViewAccessor();
+        byte* at = null;
+        _view.SafeMemoryMappedViewHandle.AcquirePointer(ref at);
+        _head = (Head*)at;
+        _data = at + DataAt;
+        (_go, _done) = (new(false, EventResetMode.AutoReset, name + "go"), new(false, EventResetMode.AutoReset, name + "done"));
+        _process = Process.Start(new ProcessStartInfo(player, $"{name} {Environment.ProcessId}") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(player) })!;
+        _wait = [_done, new Ending(_process)];
+    }
+
+    private sealed class Ending : WaitHandle { public Ending(Process p) => SafeWaitHandle = new(p.Handle, false); }
+
+    /// <summary>Null when the file is not a game that works.</summary>
+    public static Core? Start(string library, string rom, string saves, string system, IReadOnlyDictionary<string, string> options, Device one, Device two)
+    {
+        var a = new Apart(Path.Combine(Path.GetDirectoryName(library)!, Player));
+        for (var i = 0; i < Players; i++) a._head->Devices[i] = (int)(i == 0 ? one : two);
+        a.Write(string.Join('\0', library, rom, saves, system) + "\0" + Listed(options));
+        if (a.Do(Order.Load, 60_000)) return a;
+        a.Free();
+        return null;
+    }
+
+    private static string Listed(IReadOnlyDictionary<string, string> options) => string.Concat(options.Select(o => $"{o.Key}\0{o.Value}\0")) + "\0";
+
+    private void Write(string text)
+    {
+        var all = Encoding.UTF8.GetBytes(text);
+        if (all.Length > TextRoom) throw new ArgumentException("Too much text for the emulator.");
+        all.CopyTo(new Span<byte>(_head->Text, TextRoom));
+    }
+
+    /// <summary>Has it done and waits. False when that didn't work, or when the program is gone.</summary>
+    private bool Do(Order order, int patience = 20_000)
+    {
+        if (Ended) return false;
+        (_head->Order, _head->Sounds, _head->Fast, _head->Blind) = ((int)order, 0, FastForward ? 1 : 0, OnPicture is null ? 1 : 0);
+        for (var i = 0; i < Players; i++)
+        {
+            _head->Held[i] = Held[i];
+            var s = Sticks[i];
+            (_head->Sticks[i * 4], _head->Sticks[i * 4 + 1], _head->Sticks[i * 4 + 2], _head->Sticks[i * 4 + 3]) = (s.X, s.Y, s.OtherX, s.OtherY);
+        }
+        var pictures = _head->Pictures;
+        _go.Set();
+        var which = WaitHandle.WaitAny(_wait, patience);
+        if (_head->Log[0] != 0)
+        {
+            foreach (var line in Marshal.PtrToStringUTF8((nint)_head->Log)!.Split('\n', StringSplitOptions.RemoveEmptyEntries)) OnTrouble?.Invoke(line);
+            _head->Log[0] = 0;
+        }
+        if (which != 0)
+        {
+            if (order != Order.Close) OnTrouble?.Invoke(which == 1 ? $"The emulator's program ended ({_process.ExitCode:X8})." : $"The emulator does not answer ({order}).");
+            Ended = true;
+            return false;
+        }
+        (Fps, SampleRate, Aspect) = (_head->Fps, _head->Rate, _head->Aspect);
+        if (_head->Pictures != pictures) OnPicture?.Invoke((nint)_data, _head->Width, _head->Height, _head->Width * 4);
+        if (_head->Sounds > 0) OnSound?.Invoke(_head->Sound, _head->Sounds);
+        for (var i = 0; i < Players; i++)
+            if ((_head->Shakes[i * 2], _head->Shakes[i * 2 + 1]) is var now && now != _shaken[i]) { _shaken[i] = now; OnShake?.Invoke(i, now.Item1, now.Item2); }
+        if (_head->Ended != 0) Ended = true;
+        return _head->Good != 0;
+    }
+
+    public override void Plug(int port, Device device) { }
+    public override void Run() => Do(Order.Run);
+    public override void Reset() => Do(Order.Reset);
+    public override void Options(IReadOnlyDictionary<string, string> options) { Write(Listed(options)); Do(Order.Options); }
+
+    public override int Disc { get => _head->Disc; set { if (value != Disc && value >= 0 && value < Discs) { _head->Argument = value; Do(Order.Disc); } } }
+    public override int Discs => _head->Discs;
+
+    public override int StateSize => (int)_head->StateSize;
+    /// <summary>How large it was, and then all of it without the empty rest: they ask for much more than they use.</summary>
+    public override byte[] Save()
+    {
+        if (!Do(Order.Save)) return [];
+        var all = new Span<byte>(_data, (int)_head->StateSize);
+        var used = all[..(all.LastIndexOfAnyExcept((byte)0) + 1)];
+        var kept = new byte[8 + used.Length];
+        BitConverter.TryWriteBytes(kept, (long)all.Length);
+        used.CopyTo(kept.AsSpan(8));
+        return kept;
+    }
+
+    public override bool Restore(byte[] data)
+    {
+        if (data.Length <= 8 || BitConverter.ToInt64(data) is var size && (size < data.Length - 8 || size > Size - DataAt)) return false;
+        // It is written over what the last one left, so the rest has to be emptied again.
+        var all = new Span<byte>(_data, (int)size);
+        data.AsSpan(8).CopyTo(all);
+        all[(data.Length - 8)..].Clear();
+        _head->StateSize = (ulong)size;
+        return Do(Order.Restore);
+    }
+
+    public override int Save(ref byte[] into) { into = Save(); return into.Length; }
+    public override void Restore(byte[] data, int size) => Restore(data.AsSpan(0, size).ToArray());
+    /// <summary>These emulators write down by themselves what the memory cards have.</summary>
+    public override Span<byte> Memory(uint which) => default;
+
+    public override void Close()
+    {
+        Do(Order.Close, 10_000);
+        Ended = true;
+        Free();
+    }
+
+    private void Free()
+    {
+        try { if (!_process.WaitForExit(2000)) _process.Kill(); }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        _view.SafeMemoryMappedViewHandle.ReleasePointer();
+        foreach (var d in new IDisposable[] { _view, _memory, _go, _done, _process }) d.Dispose();
+    }
+}

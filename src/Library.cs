@@ -80,9 +80,10 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
 
     /// <param name="serial">The number of a disc.</param>
     /// <param name="discs">All its discs, when there are several.</param>
-    public static Game Of(string path, string? inside, uint crc, long size, string? serial = null, IReadOnlyList<string>? discs = null)
+    /// <param name="of">The console, when more than the ending of the file is known.</param>
+    public static Game Of(string path, string? inside, uint crc, long size, string? serial = null, IReadOnlyList<string>? discs = null, GameSystem? of = null)
     {
-        var system = GameSystem.OfFile(inside ?? path) ?? GameSystem.Snes;
+        var system = of ?? GameSystem.OfFile(inside ?? path) ?? GameSystem.Snes;
         var facts = Facts.Of(system);
         var fact = !system.Discs ? facts.Games.GetValueOrDefault(crc.ToString("X8")) : (serial is null ? null : facts.Games.GetValueOrDefault(serial)) ?? facts.Named(System.IO.Path.GetFileNameWithoutExtension(path));
         // Games for both handhelds go by either ending.
@@ -97,7 +98,7 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
 
     /// <summary>One of the known games, without a file: for tests and for looking at the room.</summary>
     internal static Game Example(GameSystem system, string key) => system.Discs
-        ? Of("x" + system.Endings[0], null, Crc32.HashToUInt32(System.Text.Encoding.UTF8.GetBytes(key)), 1, key) : Of("x" + system.Endings[0], null, Convert.ToUInt32(key, 16), 1);
+        ? Of("x" + system.Endings[0], null, Crc32.HashToUInt32(System.Text.Encoding.UTF8.GetBytes(key)), 1, key, null, system) : Of("x" + system.Endings[0], null, Convert.ToUInt32(key, 16), 1);
 
     /// <summary>"Legend of Zelda, The - A Link to the Past (USA) (Rev 1)" is The Legend of Zelda: A Link to the Past, with "USA, Rev 1".</summary>
     internal static (string Title, string Tags) Split(string name)
@@ -138,10 +139,10 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
 /// <summary>Finds the games in the folder that was chosen, also in folders inside it and in .zip files.</summary>
 internal sealed class Library(string data, Action<string> log)
 {
-    private readonly string _known = Path.Combine(data, "library2.json"); // The one without a number knew only one console.
+    private readonly string _known = Path.Combine(data, "library3.json"); // The ones before knew fewer consoles.
     private Dictionary<string, Known> _files = [];
 
-    internal sealed record Known(long Size, long Time, uint Crc, string? Inside, long Length, string? Serial = null);
+    internal sealed record Known(long Size, long Time, uint Crc, string? Inside, long Length, string? Serial = null, string? System = null);
 
     public List<Game> Games { get; private set; } = [];
     /// <summary>Starting programs of consoles that lie among the games, by the console.</summary>
@@ -188,7 +189,7 @@ internal sealed class Library(string data, Action<string> log)
                 if (listed.Contains(file.FullName)) continue;
                 if (ConsoleFiles.Of(file) is { } console) { (programs.TryGetValue(console, out var p) ? p : programs[console] = []).Add(file.FullName); continue; }
                 var zip = file.Extension.Equals(".zip", StringComparison.OrdinalIgnoreCase);
-                if (file.Length > (zip ? 128 << 20 : GameSystem.OfFile(file.Name)?.Largest ?? -1)) continue;
+                if (file.Length > (zip ? 128 << 20 : GameSystem.Room(file.Name))) continue;
                 try
                 {
                     var time = file.LastWriteTimeUtc.Ticks;
@@ -203,11 +204,11 @@ internal sealed class Library(string data, Action<string> log)
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ([], $"The folder can't be read: {e.Message}"); }
         // Several discs are one game, which goes by its first.
-        foreach (var g in discs.GroupBy(d => DiscFile.Part(Path.GetFileNameWithoutExtension(d.Path)) is { Number: > 0 } p ? p.Name : d.Path, StringComparer.OrdinalIgnoreCase))
+        foreach (var g in discs.GroupBy(d => DiscFile.Part(Path.GetFileNameWithoutExtension(d.Path)) is { Number: > 0 } p ? $"{d.Known.System} {p.Name}" : d.Path, StringComparer.OrdinalIgnoreCase))
         {
             var all = g.OrderBy(d => DiscFile.Part(Path.GetFileNameWithoutExtension(d.Path)).Number).DistinctBy(d => DiscFile.Part(Path.GetFileNameWithoutExtension(d.Path)).Number).ToList();
             var (path, k) = all[0];
-            games.TryAdd(k.Crc, Game.Of(path, null, k.Crc, k.Length, k.Serial, all.Count > 1 ? [.. all.Select(d => d.Path)] : null));
+            games.TryAdd(k.Crc, Game.Of(path, null, k.Crc, k.Length, k.Serial, all.Count > 1 ? [.. all.Select(d => d.Path)] : null, k.System is { } s ? GameSystem.Of(s) : null));
         }
         (_files, Programs) = (now, programs);
         try { File.WriteAllText(_known, JsonSerializer.Serialize(now)); }
@@ -218,8 +219,8 @@ internal sealed class Library(string data, Action<string> log)
     /// <summary>A disc goes by its number, so that it is the same game in any kind of file. Without one it goes by its name.</summary>
     private static Known Disc(FileInfo file)
     {
-        if (DiscFile.Look(file.FullName) is not { System: "psx", Serial: var serial }) return new(0, 0, 0, null, 0);
-        return new(0, 0, Crc32.HashToUInt32(System.Text.Encoding.UTF8.GetBytes(serial ?? Path.GetFileNameWithoutExtension(file.Name).ToLowerInvariant())), null, Math.Max(1, file.Length), serial);
+        if (DiscFile.Look(file.FullName) is not ({ } system, var serial)) return new(0, 0, 0, null, 0);
+        return new(0, 0, Crc32.HashToUInt32(System.Text.Encoding.UTF8.GetBytes(serial ?? Path.GetFileNameWithoutExtension(file.Name).ToLowerInvariant())), null, Math.Max(1, file.Length), serial, system);
     }
 
     private static Known Examine(FileInfo file, bool zip)
@@ -304,6 +305,16 @@ internal static class Fit
         {
             ["pcsx_rearmed_bios"] = "auto", ["pcsx_rearmed_show_bios_bootlogo"] = "disabled", ["pcsx_rearmed_region"] = "auto", ["pcsx_rearmed_vibration"] = "enabled",
             ["pcsx_rearmed_multitap"] = players > 2 && g.Players > 2 ? "port 1" : "disabled", ["pcsx_rearmed_neon_enhancement_enable"] = s.Sharper is > 1 ? "enabled" : "disabled", ["pcsx_rearmed_rgb32_output"] = "enabled",
+        },
+        "pcsx2" => new()
+        {
+            ["pcsx2_upscale_multiplier"] = Math.Clamp(s.Sharper ?? 4, 1, 8) switch { 1 => "1x (Native)", < 4 => "2x", < 8 => "4x", _ => "8x" }, ["pcsx2_shared_memory_cards"] = "disabled", ["pcsx2_fastboot"] = "enabled",
+            ["pcsx2_analog_mode1"] = "enabled", ["pcsx2_analog_mode2"] = "enabled", ["pcsx2_multitap"] = players > 2 && g.Players > 2 ? "port 1" : "disabled",
+        },
+        "dolphin" => new()
+        {
+            ["dolphin_efb_scale"] = Math.Clamp(s.Sharper ?? 3, 1, 8).ToString(), ["dolphin_osd_enabled"] = "disabled", ["dolphin_log_level"] = "3", ["dolphin_cheats_import"] = "disabled", ["dolphin_shader_compilation_mode"] = "2",
+            ["dolphin_max_anisotropy"] = s.Sharper == 1 ? "0" : "4", ["dolphin_aspect_ratio"] = "0", ["dolphin_crop_overscan"] = "enabled", ["dolphin_libretro_vfs_enabled"] = "disabled",
         },
         "gearsystem" => new() { ["gearsystem_aspect_ratio"] = "4:3 DAR", ["gearsystem_no_sprite_limit"] = s.NoFlicker == true ? "Enabled" : "Disabled", ["gearsystem_hide_left_bar"] = "Auto" },
         "blastem" => new() { ["blastem_m68k_divider"] = s.Faster switch { null or <= 100 => "7", <= 150 => "5", <= 200 => "4", <= 300 => "3", _ => "2" } },

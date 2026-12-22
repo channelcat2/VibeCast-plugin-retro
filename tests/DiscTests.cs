@@ -74,7 +74,8 @@ public class DiscTests : IDisposable
         File.WriteAllText(At("broken.cue"), "FILE \"gone.bin\" BINARY");
         var library = new Library(At("."), _ => { });
         await library.Look(_folder);
-        Assert.Equal(3, library.Games.Count);
+        Assert.Equal(4, library.Games.Count);
+        Assert.Equal("ps2", library.Games.Single(g => g.Path.EndsWith("this one.cue")).Console.Id);
         var seven = library.Games.Single(g => g.Discs.Count > 0);
         Assert.Equal(("Final Fantasy VII", "USA", 2), (seven.Title, seven.Tags, seven.Discs.Count));
         Assert.EndsWith("(Disc 1).cue", seven.Path);
@@ -104,6 +105,76 @@ public class DiscTests : IDisposable
         await library.Look(_folder);
         Assert.Single(library.Games);
         Assert.Equal([At("whatever.bin")], library.Programs["psx"]);
+    }
+
+    private static byte[] Cube(string id)
+    {
+        var disc = new byte[0x20000];
+        Encoding.ASCII.GetBytes(id + "01").CopyTo(disc, 0);
+        Convert.FromHexString("C2339F3D").CopyTo(disc, 0x1C);
+        return disc;
+    }
+
+    [Fact]
+    public async Task The_same_ending_can_be_of_several_consoles()
+    {
+        var cube = Cube("GALE");
+        File.WriteAllBytes(At("melee.iso"), cube);
+        File.WriteAllBytes(At("colossus.iso"), Disc("SYSTEM.CNF", "BOOT2 = cdrom0:\\SCUS_974.72;1", false));
+        File.WriteAllBytes(At("other.iso"), Disc("README.TXT", "", false));
+        // In the ways discs of the GameCube are packed.
+        File.WriteAllBytes(At("a.ciso"), [.. "CISO"u8, .. new byte[0x8000 - 4], .. cube]);
+        File.WriteAllBytes(At("b.rvz"), [.. "RVZ\x1"u8, .. new byte[0x44], 0, 0, 0, 1, .. new byte[12], .. cube.AsSpan(0, 0x80), .. new byte[100]]);
+        File.WriteAllBytes(At("wii.rvz"), [.. "RVZ\x1"u8, .. new byte[0x44], 0, 0, 0, 2, .. new byte[12], .. cube.AsSpan(0, 0x80), .. new byte[100]]);
+        using (var f = File.Create(At("c.gcz")))
+        {
+            f.Write([0x01, 0xC0, 0x0B, 0xB1, .. new byte[20], 0, 0x40, 0, 0, 2, 0, 0, 0, .. new byte[24]]);
+            using var z = new System.IO.Compression.ZLibStream(f, System.IO.Compression.CompressionLevel.Fastest);
+            z.Write(cube.AsSpan(0, 0x4000));
+        }
+        foreach (var name in new[] { "melee.iso", "a.ciso", "b.rvz", "c.gcz" }) Assert.Equal(("gc", "GALE"), DiscFile.Look(At(name)));
+        Assert.Null(DiscFile.Look(At("wii.rvz")));
+        Assert.Null(DiscFile.Look(At("other.iso")));
+        // And one of the PlayStation 2, every sector packed for itself.
+        var plain = Disc("SYSTEM.CNF", "BOOT2 = cdrom0:\\SCUS_974.72;1", false);
+        using (var f = File.Create(At("d.cso")))
+        {
+            var pieces = plain.Chunk(2048).Select((c, i) =>
+            {
+                if (i % 2 == 1) return (c, true);
+                using var m = new MemoryStream();
+                using (var z = new System.IO.Compression.DeflateStream(m, System.IO.Compression.CompressionLevel.Fastest)) z.Write(c);
+                return (m.ToArray(), false);
+            }).ToList();
+            f.Write([.. "CISO"u8, .. BitConverter.GetBytes(24), .. BitConverter.GetBytes((long)plain.Length), .. BitConverter.GetBytes(2048), 1, 0, 0, 0]);
+            var at = 24 + 4 * (pieces.Count + 1);
+            foreach (var (c, whole) in pieces) { f.Write(BitConverter.GetBytes((uint)at | (whole ? 0x80000000 : 0))); at += c.Length; }
+            f.Write(BitConverter.GetBytes(at));
+            foreach (var (c, _) in pieces) f.Write(c);
+        }
+        Assert.Equal(("ps2", "SCUS-97472"), DiscFile.Look(At("d.cso")));
+        var library = new Library(At("."), _ => { });
+        await library.Look(_folder);
+        // The packed ones are the same games.
+        Assert.Equal([("gc", "Super Smash Bros. Melee"), ("ps2", "Shadow of the Colossus")], library.Games.Select(g => (g.Console.Id, g.Title)).Order());
+        var again = new Library(At("."), _ => { });
+        await again.Look(_folder);
+        Assert.Equal(library.Games.Select(g => (g.Console.Id, g.Title)), again.Games.Select(g => (g.Console.Id, g.Title)));
+    }
+
+    [Fact]
+    public async Task The_starting_program_of_the_PlayStation_2_is_known()
+    {
+        var program = new byte[4 << 20];
+        "RESET"u8.CopyTo(program.AsSpan(0x2700));
+        "ROMDIR"u8.CopyTo(program.AsSpan(0x2710));
+        File.WriteAllBytes(At("scph.bin"), program);
+        File.WriteAllBytes(At("scph.rom0"), program);
+        File.WriteAllBytes(At("nothing.bin"), new byte[4 << 20]);
+        var library = new Library(At("."), _ => { });
+        await library.Look(_folder);
+        Assert.Equal(2, library.Programs["ps2"].Count);
+        Assert.Empty(library.Games);
     }
 
     [Fact]

@@ -1,0 +1,30 @@
+diff --git a/Source/Core/Core/HW/CPU.cpp b/Source/Core/Core/HW/CPU.cpp
+index c84e082e30..2bb81a663d 100644
+--- a/Source/Core/Core/HW/CPU.cpp
++++ b/Source/Core/Core/HW/CPU.cpp
+@@ -368,6 +368,12 @@ void CPUManager::Break()
+   // We'll deadlock if we synchronize, the CPU may block waiting for our caller to
+   // finish resulting in the CPU loop never terminating.
+   SetStateLocked(State::Stepping);
++#ifdef __LIBRETRO__
++  // A program that stops in the middle of a frame (it ended or crashed) never reaches the end
++  // of a field, for which retro_run() would wait forever.
++  if (Core::s_frame_step && m_system.IsDualCoreMode())
++    m_system.GetFifo().StopGpuLoop();
++#endif
+   RunAdjacentSystems(false);
+ }
+ 
+diff --git a/Source/Core/Core/HW/SI/SI_DeviceGCController.cpp b/Source/Core/Core/HW/SI/SI_DeviceGCController.cpp
+index 1f7a7b631b..4f808b2ea3 100644
+--- a/Source/Core/Core/HW/SI/SI_DeviceGCController.cpp
++++ b/Source/Core/Core/HW/SI/SI_DeviceGCController.cpp
+@@ -100,7 +100,7 @@ int CSIDevice_GCController::RunBuffer(u8* buffer, int request_length)
+   // adapter, while licensed accessories ignore this command.
+   case EBufferCommands::CMD_SET_GAME_ID:
+   {
+-    return 0;
++    return -1;  // 0 would ask again at once, and forever
+   }
+ 
+   // DEFAULT

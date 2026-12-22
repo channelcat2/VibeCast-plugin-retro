@@ -1,0 +1,54 @@
+# Builds the emulators that run in a program of their own, and that program: .\core\build-heavy.ps1 [dolphin] [pcsx2] [player]
+# They need Visual Studio with C++ (the newest for dolphin, 2022 for the other two), CMake and Ninja, which come with it.
+# The sources go into core\build, each at a fixed version. All that is changed in them is in core\patches.
+param([string[]]$Which = @('dolphin', 'pcsx2', 'player'))
+$ErrorActionPreference = 'Stop'
+$here = $PSScriptRoot
+$build = Join-Path $here 'build'
+New-Item -ItemType Directory -Force $build | Out-Null
+
+function Get-Source($name, $from, $commit) {
+    $folder = Join-Path $build $name
+    if (-not (Test-Path $folder)) {
+        git clone --filter=blob:none --no-checkout $from $folder
+        git -C $folder checkout $commit
+        git -C $folder submodule update --init --recursive --depth 1
+        git -C $folder apply --ignore-whitespace (Join-Path $here "patches\$name.patch")
+        if ($LASTEXITCODE) { throw "The change to $name does not fit" }
+    }
+    $folder
+}
+
+# Runs lines in the console of Visual Studio.
+function Invoke-Compiler($version, [string[]]$lines) {
+    $where = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+    $studio = & $where -version $version -latest -products * -property installationPath
+    if (-not $studio) { throw "Visual Studio $version is not installed" }
+    $file = Join-Path $build 'run.bat'
+    @('@echo off', "call `"$studio\VC\Auxiliary\Build\vcvars64.bat`" >nul") + ($lines | ForEach-Object { "$_ || exit /b 1" }) | Set-Content $file -Encoding ascii
+    cmd /c $file
+    if ($LASTEXITCODE) { throw 'It did not build' }
+}
+
+if ($Which -contains 'dolphin') { # GameCube. GPL 2 or later.
+    $from = Get-Source 'dolphin' 'https://github.com/libretro/dolphin.git' 'e322f66d9cca0396cdfa540878f6bac3beb0d1c5'
+    Invoke-Compiler '[18.0,19.0)' @(
+        "cmake -S `"$from`" -B `"$from\out`" -G Ninja -DCMAKE_BUILD_TYPE=Release -DLIBRETRO=ON -DENABLE_QT=OFF -DENABLE_TESTS=OFF -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded",
+        "cmake --build `"$from\out`"")
+    Copy-Item "$from\out\Binaries\dolphin_libretro.dll" $here
+    # core\dolphin-emu\Sys is Data\Sys of the same source, without what only its own windows and the Wii need.
+}
+
+if ($Which -contains 'pcsx2') { # PlayStation 2. GPL 3 or later.
+    $from = Get-Source 'pcsx2' 'https://github.com/libretro/ps2.git' 'c2bee450175649a117eeae0435bb87a852a94ca4'
+    Invoke-Compiler '[17.0,18.0)' @(
+        "cmake -S `"$from`" -B `"$from\out`" -G Ninja -DCMAKE_BUILD_TYPE=Release -DLIBRETRO=ON",
+        "cmake --build `"$from\out`"")
+    Copy-Item "$from\out\libretro\pcsx2_libretro.dll" $here
+}
+
+if ($Which -contains 'player') { # The program they run in. It takes libretro.h from the source of the PlayStation 2.
+    $from = Get-Source 'pcsx2' 'https://github.com/libretro/ps2.git' 'c2bee450175649a117eeae0435bb87a852a94ca4'
+    Invoke-Compiler '[17.0,18.0)' @(
+        "cl /nologo /std:c++20 /O2 /MT /EHsc /W3 /utf-8 /I `"$from\libretro\libretro-common\include`" /Fo:`"$build\player.obj`" /Fe:`"$here\retro_player.exe`" `"$here\player\player.cpp`" user32.lib avrt.lib d3d11.lib d3dcompiler.lib ole32.lib /link /SUBSYSTEM:WINDOWS")
+}

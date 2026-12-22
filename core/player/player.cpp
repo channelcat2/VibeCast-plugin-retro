@@ -1,0 +1,388 @@
+// Runs one emulator in a program of its own, for the plugin.
+//
+// The emulators of the later consoles write machine code while they run, catch their own faults and start threads that they don't always end. In here
+// that can't disturb VibeCast, and when one crashes only the game is gone. There is no window: pictures, sound and buttons go through shared memory.
+//
+//   player <name of the memory> <number of the program that wants it>
+//
+// The plugin fills in the head, sets "go" and waits for "done". src/Apart.cs is the other side, and has the same head.
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#define HAVE_D3D11
+#include <windows.h>
+#include <avrt.h>
+#include <d3d11.h>
+#include <d3dcompiler.h>
+#include <wrl/client.h>
+#include <algorithm>
+#include <cstdarg>
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <mutex>
+#include <string>
+#include <vector>
+#include <libretro.h>
+#include <libretro_d3d.h>
+using Microsoft::WRL::ComPtr;
+
+enum Order { Load = 1, Run, Save, Restore, Reset, Disc, Options, Close };
+constexpr int Players = 5, SoundRoom = 1 << 17, LogRoom = 1 << 14, TextRoom = 1 << 15;
+struct Head
+{
+    // From the plugin.
+    int32_t order, argument;
+    int32_t held[Players];
+    float sticks[Players][4];
+    int32_t fast, blind; // Nobody looks at this picture.
+    int32_t devices[Players];
+    uint64_t stateSize;
+    char text[TextRoom]; // For Load: library, game, saves, system. Then, as for Options, names and values. A 0 after each, and one more at the end.
+    // From here.
+    int32_t good, ended, pictures, width, height, discs, disc, rate;
+    double fps;
+    float aspect;
+    float shakes[Players][2];
+    int32_t sounds; // In pairs.
+    int16_t sound[SoundRoom];
+    char log[LogRoom];
+};
+constexpr size_t DataAt = 1 << 20;
+static_assert(sizeof(Head) <= DataAt);
+static Head* head;
+static uint8_t* data_; // Pictures, from the uppermost line on with blue first, and states.
+static size_t room;
+
+static std::mutex lock_; // Some of the emulators call from other threads.
+static std::string said;
+static std::vector<int16_t> heard;
+static std::map<std::string, std::string> options;
+static std::string saves, systems;
+static bool optionsNew;
+static int format; // 0 has 15 bits for a point, 1 has 32 and 2 has 16.
+static retro_hw_render_callback drawing;
+static bool draws, plainCard;
+static retro_disk_control_callback changer;
+static HMODULE library;
+static ComPtr<ID3D11Device> device;
+static ComPtr<ID3D11DeviceContext> context;
+static ComPtr<ID3D11Texture2D> reading;
+static D3D11_TEXTURE2D_DESC readingIs;
+static retro_hw_render_interface_d3d11 shown;
+
+static void Tell(const std::string& what)
+{
+    std::lock_guard g(lock_);
+    if (said.size() + what.size() + 2 < LogRoom) said += what + "\n";
+}
+
+static void Log(retro_log_level level, const char* text, ...)
+{
+    static const bool everything = GetEnvironmentVariableA("RETRO_PLAYER_LOG", nullptr, 0) > 0; // To look for mistakes.
+    if (level < RETRO_LOG_ERROR && !everything) return;
+    char all[2048];
+    va_list a;
+    va_start(a, text);
+    vsnprintf(all, sizeof all, text, a);
+    va_end(a);
+    std::string s = all;
+    while (!s.empty() && (s.back() == '\n' || s.back() == '\r')) s.pop_back();
+    if (!s.empty()) Tell(s);
+}
+
+static bool Shake(unsigned port, retro_rumble_effect which, uint16_t strength)
+{
+    if (port < Players) head->shakes[port][which == RETRO_RUMBLE_STRONG ? 0 : 1] = strength / 65535.0f;
+    return port < Players;
+}
+
+static void Measure(const retro_system_av_info& i) { head->fps = i.timing.fps; head->rate = (int)(i.timing.sample_rate + 0.5); head->aspect = i.geometry.aspect_ratio; }
+
+static bool Card()
+{
+    if (device) return true;
+    const D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0 };
+    // Another thread may make shaders and textures meanwhile.
+    return SUCCEEDED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels + plainCard, 2 - plainCard, D3D11_SDK_VERSION, &device, nullptr, &context));
+}
+
+static bool Environment(unsigned what, void* data)
+{
+    switch (what)
+    {
+        case RETRO_ENVIRONMENT_GET_CAN_DUPE: *(bool*)data = true; return true;
+        case RETRO_ENVIRONMENT_SHUTDOWN: head->ended = 1; return true;
+        case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY: *(const char**)data = systems.c_str(); return true;
+        case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY: *(const char**)data = saves.c_str(); return true;
+        case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT: format = *(int*)data; return format == 1 || format == 2;
+        case RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE:
+        case RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE: changer = *(retro_disk_control_callback*)data; return true; // The second is the same with more after it.
+        case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER: *(retro_hw_context_type*)data = RETRO_HW_CONTEXT_D3D11; return true;
+        case RETRO_ENVIRONMENT_SET_HW_RENDER:
+        {
+            auto d = (retro_hw_render_callback*)data;
+            if (d->context_type != RETRO_HW_CONTEXT_D3D11 || !Card()) return false;
+            drawing = *d;
+            return draws = true;
+        }
+        case RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE:
+            if (!device) return false;
+            shown = {};
+            shown.interface_type = RETRO_HW_RENDER_INTERFACE_D3D11;
+            shown.interface_version = RETRO_HW_RENDER_INTERFACE_D3D11_VERSION;
+            shown.handle = &shown;
+            shown.device = device.Get();
+            shown.context = context.Get();
+            shown.featureLevel = device->GetFeatureLevel();
+            shown.D3DCompile = D3DCompile;
+            *(void**)data = &shown;
+            return true;
+        case RETRO_ENVIRONMENT_GET_VARIABLE:
+        {
+            auto v = (retro_variable*)data;
+            auto found = v->key ? options.find(v->key) : options.end();
+            v->value = found == options.end() ? nullptr : found->second.c_str();
+            return v->value != nullptr;
+        }
+        case RETRO_ENVIRONMENT_SET_VARIABLES:
+            // What can be set, as "What it is; the usual|another". Whatever nobody chose is as usual.
+            for (auto v = (const retro_variable*)data; v->key; v++)
+                if (v->value && !options.count(v->key))
+                    if (auto at = strstr(v->value, "; ")) options[v->key] = std::string(at + 2, strcspn(at + 2, "|"));
+            return true;
+        case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE: *(bool*)data = optionsNew; optionsNew = false; return true;
+        case RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE: ((retro_rumble_interface*)data)->set_rumble_state = Shake; return true;
+        case RETRO_ENVIRONMENT_GET_LOG_INTERFACE: ((retro_log_callback*)data)->log = Log; return true;
+        case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO: Measure(*(retro_system_av_info*)data); return true;
+        case RETRO_ENVIRONMENT_SET_GEOMETRY: head->aspect = ((retro_game_geometry*)data)->aspect_ratio; return true;
+        case RETRO_ENVIRONMENT_GET_FASTFORWARDING: *(bool*)data = head->fast != 0; return true;
+        default: return false;
+    }
+}
+
+/// Copies lines of points with red first, or with blue first, to where the plugin looks.
+static void Lines(const uint8_t* from, size_t pitch, unsigned w, unsigned h, bool red)
+{
+    for (unsigned y = 0; y < h; y++, from += pitch)
+    {
+        auto to = (uint32_t*)data_ + (size_t)y * w;
+        if (!red) { memcpy(to, from, (size_t)w * 4); continue; }
+        auto p = (const uint32_t*)from;
+        for (unsigned x = 0; x < w; x++) to[x] = (p[x] & 0xFF00FF00) | (p[x] & 0xFF) << 16 | (p[x] >> 16 & 0xFF);
+    }
+}
+
+static bool FromCard(unsigned& w, unsigned& h)
+{
+    // The emulator leaves the picture as what a shader would read first.
+    ComPtr<ID3D11ShaderResourceView> view;
+    context->PSGetShaderResources(0, 1, &view);
+    if (!view) return false;
+    ComPtr<ID3D11Resource> resource;
+    ComPtr<ID3D11Texture2D> texture;
+    view->GetResource(&resource);
+    if (FAILED(resource.As(&texture))) return false;
+    D3D11_TEXTURE2D_DESC is;
+    texture->GetDesc(&is);
+    bool red = is.Format == DXGI_FORMAT_R8G8B8A8_UNORM || is.Format == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB || is.Format == DXGI_FORMAT_R8G8B8A8_TYPELESS;
+    if (!red && is.Format != DXGI_FORMAT_B8G8R8A8_UNORM && is.Format != DXGI_FORMAT_B8G8R8X8_UNORM) { Tell("A picture of the unknown kind " + std::to_string(is.Format)); return false; }
+    if (!reading || readingIs.Width != is.Width || readingIs.Height != is.Height || readingIs.Format != is.Format)
+    {
+        readingIs = is;
+        auto d = is;
+        d.MipLevels = d.ArraySize = 1; d.SampleDesc = { 1, 0 };
+        d.Usage = D3D11_USAGE_STAGING; d.BindFlags = d.MiscFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        if (FAILED(device->CreateTexture2D(&d, nullptr, reading.ReleaseAndGetAddressOf()))) return false;
+    }
+    w = std::min(w, is.Width);
+    h = std::min(h, is.Height);
+    context->CopySubresourceRegion(reading.Get(), 0, 0, 0, 0, texture.Get(), 0, nullptr);
+    D3D11_MAPPED_SUBRESOURCE m;
+    if (FAILED(context->Map(reading.Get(), 0, D3D11_MAP_READ, 0, &m))) return false;
+    Lines((const uint8_t*)m.pData, m.RowPitch, w, h, red);
+    context->Unmap(reading.Get(), 0);
+    return true;
+}
+
+static void Video(const void* data, unsigned w, unsigned h, size_t pitch)
+{
+    if (!data || !w || !h || head->blind || (size_t)w * h * 4 > room) return;
+    if (data == RETRO_HW_FRAME_BUFFER_VALID) { if (!device || !FromCard(w, h)) return; }
+    else if (format == 1) Lines((const uint8_t*)data, pitch, w, h, false);
+    else
+        for (unsigned y = 0; y < h; y++)
+        {
+            auto from = (const uint16_t*)((const uint8_t*)data + y * pitch);
+            auto to = (uint32_t*)data_ + (size_t)y * w;
+            for (unsigned x = 0; x < w; x++)
+            {
+                // The highest bits again as the lowest, so that white is white.
+                uint32_t p = from[x], r = format == 2 ? p >> 11 : p >> 10 & 31, g = format == 2 ? p >> 5 & 63 : p >> 5 & 31, b = p & 31;
+                to[x] = (r << 3 | r >> 2) << 16 | (format == 2 ? g << 2 | g >> 4 : g << 3 | g >> 2) << 8 | (b << 3 | b >> 2);
+            }
+        }
+    head->width = w; head->height = h; head->pictures++;
+}
+
+static size_t Audio(const int16_t* data, size_t frames)
+{
+    std::lock_guard g(lock_);
+    if (heard.size() + frames * 2 <= SoundRoom) heard.insert(heard.end(), data, data + frames * 2);
+    return frames;
+}
+static void AudioOne(int16_t left, int16_t right) { int16_t both[] = { left, right }; Audio(both, 1); }
+static void Poll() {}
+
+static int16_t Input(unsigned port, unsigned kind, unsigned index, unsigned id)
+{
+    if (port >= Players) return 0;
+    if ((kind & 0xFF) == RETRO_DEVICE_JOYPAD) return id < 16 ? head->held[port] >> id & 1 : 0;
+    if ((kind & 0xFF) != RETRO_DEVICE_ANALOG) return 0;
+    if (index == RETRO_DEVICE_INDEX_ANALOG_BUTTON) return id < 16 && (head->held[port] >> id & 1) ? 32767 : 0; // How far a button is pressed.
+    return index < 2 && id < 2 ? (int16_t)(std::clamp(head->sticks[port][index * 2 + id], -1.0f, 1.0f) * 32767) : 0;
+}
+
+static decltype(&retro_run) run;
+static decltype(&retro_serialize_size) stateSize;
+static decltype(&retro_serialize) save;
+static decltype(&retro_unserialize) restore;
+template<class T> static T Find(T, const char* name) { return (T)GetProcAddress(library, name); }
+#define FIND(f) Find(&f, #f)
+
+static std::wstring Wide(const std::string& s)
+{
+    std::wstring w(MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0), 0);
+    MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, w.data(), (int)w.size());
+    w.pop_back();
+    return w;
+}
+
+static void Choose(const char* t)
+{
+    while (*t)
+    {
+        std::string key = t; t += key.size() + 1;
+        std::string value = t; t += value.size() + 1;
+        auto& now = options[key];
+        if (now != value) { now = value; optionsNew = true; }
+    }
+}
+
+static bool Start()
+{
+    const char* t = head->text;
+    std::string parts[4];
+    for (auto& p : parts) { p = t; t += p.size() + 1; }
+    Choose(t);
+    saves = parts[2]; systems = parts[3];
+    plainCard = parts[0].find("pcsx2") != std::string::npos; // It has no shaders for 11.1.
+    library = LoadLibraryExW(Wide(parts[0]).c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+    if (!library) { Tell("The emulator can't be loaded: " + std::to_string(GetLastError())); return false; }
+    run = FIND(retro_run); stateSize = FIND(retro_serialize_size); save = FIND(retro_serialize); restore = FIND(retro_unserialize);
+    FIND(retro_set_environment)(Environment);
+    FIND(retro_init)();
+    FIND(retro_set_video_refresh)(Video);
+    FIND(retro_set_audio_sample)(AudioOne);
+    FIND(retro_set_audio_sample_batch)(Audio);
+    FIND(retro_set_input_poll)(Poll);
+    FIND(retro_set_input_state)(Input);
+    retro_game_info game = { parts[1].c_str(), nullptr, 0, nullptr }; // All that run here open the file themselves.
+    if (!FIND(retro_load_game)(&game)) return false;
+    for (int i = 0; i < Players - 1; i++) FIND(retro_set_controller_port_device)(i, head->devices[i]);
+    if (draws && drawing.context_reset) drawing.context_reset();
+    retro_system_av_info info = {};
+    FIND(retro_get_system_av_info)(&info);
+    Measure(info);
+    return true;
+}
+
+static bool Do(int order)
+{
+    switch (order)
+    {
+        case Load: return Start();
+        case Run: run(); return true;
+        case Save:
+        {
+            auto size = stateSize();
+            head->stateSize = size;
+            return size && size <= room && save(data_, size);
+        }
+        case Restore: return head->stateSize <= room && restore(data_, head->stateSize);
+        case Reset: FIND(retro_reset)(); return true;
+        case Options: Choose(head->text); return true;
+        case Disc:
+            if (!changer.replace_image_index && !changer.set_image_index) return false;
+            // The lid is opened, another one taken, and the lid closed.
+            changer.set_eject_state(true);
+            changer.set_image_index(head->argument);
+            changer.set_eject_state(false);
+            return true;
+        case Close:
+            FIND(retro_unload_game)();
+            FIND(retro_deinit)();
+            return true;
+    }
+    return false;
+}
+
+/// Says where it happened, for the log of the plugin, and ends at once.
+static LONG WINAPI Crash(EXCEPTION_POINTERS* e)
+{
+    HMODULE in = nullptr;
+    char name[MAX_PATH] = "machine code of the game";
+    auto at = e->ExceptionRecord->ExceptionAddress;
+    if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)at, &in)) GetModuleFileNameA(in, name, MAX_PATH);
+    auto last = strrchr(name, '\\');
+    snprintf(head->log, LogRoom, "The emulator crashed: %08lX at %s+%llX", e->ExceptionRecord->ExceptionCode, last ? last + 1 : name, (unsigned long long)((char*)at - (char*)in));
+    TerminateProcess(GetCurrentProcess(), 3);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR line, int)
+{
+    wchar_t name[128];
+    DWORD parent;
+    if (swscanf_s(line, L"%127s %lu", name, (unsigned)128, &parent) != 2) return 1;
+    std::wstring n = name;
+    auto memory = OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE, name);
+    HANDLE wait[] = { OpenEventW(SYNCHRONIZE, FALSE, (n + L"go").c_str()), OpenProcess(SYNCHRONIZE, FALSE, parent) };
+    auto done = OpenEventW(EVENT_MODIFY_STATE, FALSE, (n + L"done").c_str());
+    if (!memory || !wait[0] || !wait[1] || !done) return 1;
+    head = (Head*)MapViewOfFile(memory, FILE_MAP_ALL_ACCESS, 0, 0, 0);
+    if (!head) return 1;
+    MEMORY_BASIC_INFORMATION is;
+    VirtualQuery(head, &is, sizeof is);
+    data_ = (uint8_t*)head + DataAt;
+    room = is.RegionSize - DataAt;
+
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
+    SetUnhandledExceptionFilter(Crash);
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    // Windows saves power on programs without a window, which a game would feel.
+    PROCESS_POWER_THROTTLING_STATE power = { PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED | PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION, 0 };
+    SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &power, sizeof power);
+    SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);
+    DWORD task = 0;
+    AvSetMmThreadCharacteristicsW(L"Games", &task);
+
+    // Without the plugin there is nothing to do here.
+    while (WaitForMultipleObjects(2, wait, FALSE, INFINITE) == WAIT_OBJECT_0)
+    {
+        auto order = head->order;
+        head->good = Do(order);
+        if (order != Close && order != Load) { head->discs = changer.get_num_images ? changer.get_num_images() : 0; head->disc = changer.get_image_index ? changer.get_image_index() : 0; }
+        {
+            std::lock_guard g(lock_);
+            head->sounds = (int)heard.size() / 2;
+            memcpy(head->sound, heard.data(), heard.size() * 2);
+            heard.clear();
+            memcpy(head->log, said.c_str(), said.size() + 1);
+            said.clear();
+        }
+        SetEvent(done);
+        if (order == Close || (order == Load && !head->good)) break;
+    }
+    // Whatever threads are left end with it.
+    TerminateProcess(GetCurrentProcess(), 0);
+}

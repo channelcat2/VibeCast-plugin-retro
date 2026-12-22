@@ -107,7 +107,7 @@ internal sealed unsafe class Runner : IDisposable
         // Some must run a little before they can go anywhere.
         c.OnSound = null;
         var there = c.Restore(state);
-        for (var i = 0; i < 60 && !there && state.Length == c.StateSize; i++) { c.Run(); there = c.Restore(state); }
+        for (var (i, since) = (0, Stopwatch.GetTimestamp()); i < 60 && !there && !_end && Stopwatch.GetElapsedTime(since).TotalSeconds < 5 && (state.Length == c.StateSize || _session.Console.Apart); i++) { c.Run(); there = c.Restore(state); }
         c.OnSound = Hear;
         if (!there) return false;
         if (_paused) { c.OnSound = null; c.Run(); c.OnSound = Hear; _redraw = true; }
@@ -293,7 +293,7 @@ internal sealed unsafe class Runner : IDisposable
             _audio!.Steer(locked ? hz / times / core.Fps : 1);
             _pictures++;
             if (!started && _pictures >= 2) { started = true; Started?.Invoke(); }
-            if (now - saved > 60) { saved = now; _battery?.Keep(core); Minute?.Invoke(core.Save(), Snapshot()); }
+            if (now - saved > 60) { saved = now; _battery?.Keep(core); if (!_session.Console.Apart) Minute?.Invoke(core.Save(), Snapshot()); }
         }
     }
 

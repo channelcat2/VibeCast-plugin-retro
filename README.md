@@ -1,6 +1,6 @@
 # Retro games for VibeCast
 
-A plugin for [VibeCast](https://github.com/channelcat2/VibeCast) that plays your old console games from the couch: NES, Super Nintendo, Game Boy, Game Boy Color, Game Boy Advance, Nintendo 64, Genesis, Master System, Game Gear and PlayStation.
+A plugin for [VibeCast](https://github.com/channelcat2/VibeCast) that plays your old console games from the couch: NES, Super Nintendo, Game Boy, Game Boy Color, Game Boy Advance, Nintendo 64, Genesis, Master System, Game Gear, PlayStation, PlayStation 2 and GameCube.
 
 ![A cartridge on its way into the console](https://channelcat2.github.io/VibeCast/pictures/room.webp)
 
@@ -17,10 +17,14 @@ Add it under **Settings > Plugins**, which also adds the [video filters](https:/
 | Genesis (Mega Drive) | `.md` `.gen` `.smd` `.bin` | BlastEm |
 | Master System, Game Gear | `.sms` `.gg` | Gearsystem |
 | PlayStation | `.cue` with its `.bin`, `.chd`, `.pbp`, `.m3u`, not inside `.zip` | PCSX ReARMed |
+| PlayStation 2 | `.iso` `.chd` `.cso` `.zso` `.cue` `.m3u`, not inside `.zip` | LRPS2, made from PCSX2 |
+| GameCube | `.iso` `.gcm` `.rvz` `.gcz` `.ciso` `.dol` `.m3u`, not inside `.zip` | Dolphin |
 
-None of them needs a file from the console itself. The PlayStation can use the program it starts with, which a few games want: put the file, 512 KB large, into the folder with the games, under any name.
+Only the PlayStation 2 needs a file from the console itself: the program it starts with, often called its BIOS, 4 MB large. It belongs to Sony, so it does not come with this. Put the one from your console into the folder with the games, under any name. Without it, a game says that this file is missing. The PlayStation can use the program it starts with, which a few games want: put the file, 512 KB large, into the folder with the games, under any name.
 
-A PlayStation game on several discs is one game in the list, when the files are named “… (Disc 1)”, “… (Disc 2)” or an `.m3u` names them. **Change the disc** is in the menu while you play. An emulator that can't go on with a game ends only that game, and says so.
+What an `.iso` is for is read from the disc, not from its name. The PlayStation 2 and the GameCube need a graphics card that knows Direct3D 11, and a fast processor.
+
+A game on several discs is one game in the list, when the files are named “… (Disc 1)”, “… (Disc 2)” or an `.m3u` names them. **Change the disc** is in the menu while you play. An emulator that can't go on with a game ends only that game, and says so.
 
 ## Browsing
 
@@ -46,7 +50,8 @@ The games are shown as a list or in the game room. One button goes from the one 
 | B, A, Y, X | The button in the same place. On a Genesis A, B and C are the left, lower and right one | Z, X, A, S |
 | L, R | Shoulders | Q, W |
 | Nintendo 64 | Left stick is the stick, right stick the four C buttons. A is the lower button, B the left one, Z the left trigger | Arrows are the stick |
-| PlayStation | Each button in its place, with both sticks in games that know them | |
+| PlayStation, PlayStation 2 | Each button in its place, with both sticks in games that know them | |
+| GameCube | A is the lower button, B the left one, X the right one, Y the upper one, Z the right shoulder, right stick the C stick | |
 | Start, Select | Start, Back | Enter, Space |
 | Menu | Hold Back (View, Create, Share or −), or Start and Select together, or the Home button | Esc |
 | Fast forward | Right trigger, on consoles that have no button there | |
@@ -56,7 +61,7 @@ The games are shown as a list or in the game room. One button goes from the one 
 - **Filters**: games for the television start on a Trinitron picture tube, those for a handheld on its small screen, and each can have another filter. Plain shows its pixels as they are. “Try them while you play” goes through the filters and their presets while the game goes on.
 - **Sound filters**: a television, an arcade cabinet, a tape and more. Off at first. “Match the picture” chooses the one that belongs to the picture filter.
 - **Sound modes**: Game, Cinema, Big hall and others fill surround speakers with the stereo or mono sound of a game. Off at first. They add about 12 ms of delay, or 16 with some consoles.
-- **Settings of a game**: shape, volume and less delay, and what its console has besides: edges, finer tilted ground, a faster console, less flicker, the colours of a handheld, how fine the figures of a Nintendo 64 or PlayStation are drawn, and what is plugged in. Games made for the mouse or the Super Scope get those by themselves.
+- **Settings of a game**: shape, volume and less delay, and what its console has besides: edges, finer tilted ground, a faster console, less flicker, the colours of a handheld, how fine the figures of a Nintendo 64, PlayStation, PlayStation 2 or GameCube are drawn, and what is plugged in. Games made for the mouse or the Super Scope get those by themselves.
 
 ## Working on it
 
@@ -69,6 +74,7 @@ dotnet build src -c Release
 ```
 
 - `core/build.sh` builds the emulators in `core` from their source, each at a fixed version. `core/build.sh mesen` builds one.
+- `core/build-heavy.ps1` builds the emulators of the PlayStation 2 and the GameCube, and `retro_player.exe`, with Visual Studio. Those two run in that program of their own (`core/player`, and `src/Apart.cs` on this side), since they want a whole process for themselves. Pictures, sound and buttons go through shared memory. `RETRO_PLAYER_LOG=1` writes down all that they say.
 - `tools/facts.py` makes the files in `src/data`, what is known about each game: `python tools/facts.py <libretro-database> <a folder to keep pages in> gba`.
 - `tools/RoomShots` takes pictures of the room without a window: `RoomShots.exe <folder> 1920x1080 snes:3.2 gb:6.35:1` is the SNES 3.2 seconds after OK, and the Game Boy at the end of the zoom, which it also compares with the picture of the game.
 - `src/Room/Era.cs` has the rooms: their walls, their light and which consoles belong to them. It also works out how light goes from wall to wall, once for each room. `Dressing.cs` has the things in them.
@@ -82,13 +88,15 @@ dotnet build src -c Release
 
 GNU General Public License, version 3 or any later version. See [LICENSE](LICENSE).
 
-- The emulators are used in the versions made for libretro. The exact commit of each, and all that is changed in it, is in `core/build.sh`:
+- The emulators are used in the versions made for libretro. The exact commit of each, and all that is changed in it, is in `core/build.sh` and, for the last two, `core/build-heavy.ps1` and `core/patches`:
   - [bsnes](https://github.com/libretro/bsnes-libretro) by byuu/Near and its contributors, GPL-3.0-or-later.
   - [Mesen](https://github.com/libretro/Mesen) by Sour, GPL-3.0.
   - [BlastEm](https://github.com/libretro/blastem) by Michael Pavone, GPL-3.0.
   - [Gearsystem](https://github.com/drhelius/Gearsystem) by Ignacio Sanchez, GPL-3.0.
   - [Mupen64Plus-Next](https://github.com/libretro/mupen64plus-libretro-nx), with [GLideN64](https://github.com/gonetz/GLideN64) by Sergey Lipskiy, GPL-2.0-or-later, with one file under GPL-3.0.
   - [PCSX ReARMed](https://github.com/libretro/pcsx_rearmed) by notaz and the PCSX team, GPL-2.0-or-later.
+  - [LRPS2](https://github.com/libretro/ps2), made from [PCSX2](https://pcsx2.net) by the PCSX2 team, GPL-3.0-or-later.
+  - [Dolphin](https://github.com/libretro/dolphin) by the Dolphin Emulator project, GPL-2.0-or-later. `core/dolphin-emu` is from the same source.
   - [mGBA](https://github.com/libretro/mgba) by Jeffrey Pfau, [MPL-2.0](https://mozilla.org/MPL/2.0/).
 - The files in `src/data` are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Names, makers, years, genres and players are from [libretro-database](https://github.com/libretro/libretro-database). The descriptions are the shortened beginnings of articles on [Wikipedia](https://en.wikipedia.org), by its authors. Each game's page names its article.
 - SDL (Zlib), SDL3-CS and Vortice.Windows (MIT).

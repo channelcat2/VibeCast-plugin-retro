@@ -19,6 +19,8 @@ internal sealed record GameSystem(string Id, string Name, string Emulator, strin
     public bool Discs { get; init; }
     /// <summary>What it draws is made of surfaces in space, which can be drawn finer than it did.</summary>
     public bool Solid { get; init; }
+    /// <summary>Its emulator runs in a program of its own. All that such a console holds is a lot, so it is only written down when the game is paused or left.</summary>
+    public bool Apart { get; init; }
     /// <summary>What is printed on its buttons, by where they lie on a controller of today.</summary>
     public required IReadOnlyDictionary<Button, string> Buttons { get; init; }
     /// <summary>Buttons that the emulator wants in another place than the hand does.</summary>
@@ -84,11 +86,25 @@ internal sealed record GameSystem(string Id, string Name, string Emulator, strin
             // The right stick is all four of the yellow buttons as well. The emulator has two of them on the shoulders, whose own work is elsewhere.
             Wires = new Dictionary<Button, Button> { [Button.L] = Button.Select, [Button.R] = Button.R2, [Button.L3] = Button.L, [Button.R3] = Button.R },
         },
+        new("ps2", "PlayStation 2", "pcsx2", "Sony - PlayStation 2", ".iso", ".cso", ".zso", ".elf", ".chd", ".cue", ".m3u")
+        {
+            Players = 5, Sticks = true, Discs = true, Solid = true, Hands = false, Apart = true, Largest = 9L << 30, Colour = Look.Rgb(0x2F4FA8),
+            Buttons = Cross((Button.B, "✕"), (Button.A, "○"), (Button.Y, "□"), (Button.X, "△"), (Button.L, "L1"), (Button.R, "R1"), (Button.L2, "L2"), (Button.R2, "R2"), (Button.L3, "L3"), (Button.R3, "R3"), (Button.Start, "Start"), (Button.Select, "Select")),
+        },
+        new("gc", "GameCube", "dolphin", "Nintendo - GameCube", ".rvz", ".iso", ".gcm", ".ciso", ".gcz", ".dol", ".m3u")
+        {
+            Players = 4, Sticks = true, Discs = true, Solid = true, Hands = false, Apart = true, Largest = 2L << 30, Colour = Look.Rgb(0x6A5ACD),
+            Buttons = Cross((Button.B, "A"), (Button.Y, "B"), (Button.A, "X"), (Button.X, "Y"), (Button.L2, "L"), (Button.R2, "R"), (Button.R, "Z"), (Button.Start, "Start")),
+            // A is the large one that the thumb lies on, with B at its left, X at its right and Y above. The emulator goes by the letters.
+            Wires = new Dictionary<Button, Button> { [Button.B] = Button.A, [Button.Y] = Button.B, [Button.A] = Button.X, [Button.X] = Button.Y },
+        },
     ];
 
     public static GameSystem? Of(string id) => All.FirstOrDefault(s => s.Id == id);
-    /// <summary>By the ending of a file, or null when it is no game.</summary>
+    /// <summary>By the ending of a file, or null when it is no game. Several consoles have discs with the same ending, and only what is in them tells which one it is.</summary>
     public static GameSystem? OfFile(string file) { var e = System.IO.Path.GetExtension(file).ToLowerInvariant(); return All.FirstOrDefault(s => s.Endings.Contains(e)); }
+    /// <summary>How large a file with this ending can be, or -1 when it is no game.</summary>
+    public static long Room(string file) { var e = System.IO.Path.GetExtension(file).ToLowerInvariant(); return All.Where(s => s.Endings.Contains(e)).Select(s => s.Largest).DefaultIfEmpty(-1).Max(); }
     /// <summary>For sentences about the files that are found.</summary>
     public static string Files => string.Join(", ", All.Select(s => $"{s.Name} ({s.Endings[0]})"));
 }

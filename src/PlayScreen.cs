@@ -76,6 +76,7 @@ internal sealed class PlayScreen : Screen
             var settings = _retro.Settings.Of(_game).Settings;
             _retro.Pads.Sticks = Fit.Sticks(_game, settings);
             if (_lent is null && _retro.Settings.Hdr && _retro.Host.Hdr is { Supported: true, On: false }) { _hdr = true; await _retro.Host.UseHdr(true); }
+            if (await Task.Run(() => ConsoleFiles.Missing(_retro, _game.Console)) is { } missing) { Fail(missing); return; }
             var (rom, saves) = await Task.Run(() => _saves.Prepare(_game, _retro.Host.Data));
             var state = _slot is null ? null : await Task.Run(() => _saves.Read(_slot));
             if (_closed) return;
@@ -86,7 +87,7 @@ internal sealed class PlayScreen : Screen
                 Settle();
             }
             var library = Path.Combine(_retro.Host.Folder, _game.Console.Library);
-            var session = new Session(_game.Console, _game.Console.Hands ? Path.Combine(saves, Path.GetFileNameWithoutExtension(rom)) : null, Fit.Ahead(_game, settings), library, rom, saves, _game.Console.Discs ? ConsoleFiles.Folder(_retro) : _retro.Host.Data, Fit.Options(_game, settings, _retro.Pads.All.Count), Fit.First(_game, settings), Fit.Second(_game, settings, _retro.Pads.All.Count), _retro.Host.Hdr.On, settings.Volume ?? 100, GameMenu.SoundNow(_retro, _game));
+            var session = new Session(_game.Console, _game.Console.Hands ? Path.Combine(saves, Path.GetFileNameWithoutExtension(rom)) : null, Fit.Ahead(_game, settings), library, rom, saves, ConsoleFiles.Folder(_retro, _game.Console), Fit.Options(_game, settings, _retro.Pads.All.Count), Fit.First(_game, settings), Fit.Second(_game, settings, _retro.Pads.All.Count), _retro.Host.Hdr.On, settings.Volume ?? 100, GameMenu.SoundNow(_retro, _game));
             var runner = _runner = new Runner(session, _view.Handle, _retro.Pads, Showing(), _retro.Host.Log, _lent) { Deaf = _lent is not null };
             _ = runner.Mode(GameMenu.ModeOf(_retro, _game));
             runner.Failed += why => _retro.Host.Later(() => Fail(why));
@@ -172,6 +173,8 @@ internal sealed class PlayScreen : Screen
         _view.Visibility = Visibility.Collapsed;
         _note.Text = why + "\n\nPress Back.";
         _note.TextAlignment = TextAlignment.Center;
+        _note.MaxWidth = 1100;
+        _note.TextWrapping = TextWrapping.Wrap;
     }
 
     private bool Keep(string slot, byte[] state, BitmapSource? picture)

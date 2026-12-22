@@ -43,6 +43,25 @@ public unsafe class CoreTests(ITestOutputHelper say) : IDisposable
         return core;
     }
 
+    /// <summary>Carrying on the next day: the emulator that reads the state is not the one that wrote it.</summary>
+    [Theory, MemberData(nameof(Roms))]
+    public void Another_run_of_the_emulator_reads_what_was_saved(string rom)
+    {
+        if (rom == "") return;
+        byte[] state;
+        var first = Load(rom)!;
+        for (var i = 0; i < 90; i++) first.Run();
+        state = first.Save();
+        first.Close();
+        Assert.NotEmpty(state);
+        var next = Load(rom)!;
+        var there = false;
+        for (var i = 0; i < 60 && !(there = next.Restore(state)); i++) next.Run();
+        for (var i = 0; i < 10; i++) next.Run();
+        next.Close();
+        Assert.True(there);
+    }
+
     /// <summary>As in VibeCast, where each game has a thread of its own.</summary>
     [Fact]
     public void Games_follow_each_other_on_threads_of_their_own()

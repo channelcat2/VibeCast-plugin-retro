@@ -23,10 +23,13 @@ SYSTEMS = {
     'gg': ('Sega - Game Gear', ['List of Game Gear games']),
     'n64': ('Nintendo - Nintendo 64', ['List of Nintendo 64 games']),
     'psx': ('Sony - PlayStation', ['List of PlayStation games (A–L)', 'List of PlayStation games (M–Z)']),
+    'ps2': ('Sony - PlayStation 2', ['List of PlayStation 2 games (A–K)', 'List of PlayStation 2 games (L–Z)']),
+    'gc': ('Nintendo - GameCube', ['List of GameCube games']),
 }
 NAME, LISTS = SYSTEMS[ID]
 SYSTEM = NAME + '.dat'
-DISCS = ID == 'psx'  # Its games are known by the number on the disc, not by a checksum.
+DISCS = ID in ('psx', 'ps2', 'gc')  # Their games are known by the number on the disc, not by a checksum.
+NUMBER = r'\bserial "(?:DL-)?DOL-([A-Z0-9]{4})\b' if ID == 'gc' else r'\bserial "([A-Z]{4}-\d{5})'
 
 
 def api(**q):
@@ -106,7 +109,7 @@ def read(folder):
     for block in re.findall(r'\ngame \((.*?)\n\)', open(path, encoding='utf8').read(), re.S):
         fields = dict((k, v.strip('"')) for k, v in re.findall(r'^\s*(\w+) ("[^\n]*"|\d+)\s*$', block, re.M))
         if DISCS:
-            for n in set(re.findall(r'\bserial "([A-Z]{4}-\d{5})', block)): yield n, fields
+            for n in set(re.findall(NUMBER, block)): yield n, fields
         else:
             for crc in re.findall(r'\bcrc ([0-9A-Fa-f]{8})', block): yield crc.upper(), fields
 
@@ -119,7 +122,8 @@ games = collections.OrderedDict()
 for folder in ('redump', 'no-intro', 'libretro-dats', 'homebrew', 'tosec'):
     if os.path.exists(f'{db}/metadat/{folder}/{SYSTEM}'):
         for crc, f in read(folder):
-            if 'name' in f: games.setdefault(crc, {'n': f['name']})
+            # Two countries can share a number.
+            if 'name' in f and (crc not in games or '(Korea)' in games[crc]['n']): games[crc] = {'n': f['name']}
 for folder, field, key in (('developer', 'developer', 'd'), ('publisher', 'publisher', 'p'), ('genre', 'genre', 'g'), ('releaseyear', 'releaseyear', 'y'),
                            ('maxusers', 'users', 'u'), ('franchise', 'franchise', 's'), ('enhancement_hw', 'enhancement_hw', 'h'),
                            *([('', k, k[0]) for k in ('developer', 'publisher', 'genre', 'releaseyear', 'users')] if DISCS else [])):
@@ -131,7 +135,57 @@ for folder, field, key in (('developer', 'developer', 'd'), ('publisher', 'publi
             if key in 'yu': value = int(value) if value.isdigit() else None
             if value: games[crc].setdefault(key, value)
 
-if DISCS:
+if ID == 'gc':
+    # The database has only names for this one. Makers and years are in the list on Wikipedia, kinds and some numbers of players in Wikidata (CC0). A game that
+    # came out for the PlayStation 2 as well has as many players there, and the rest is written down here.
+    KINDS = [('fighter', 'Fighting'), ('action role-playing', 'Role-playing'), ('role-playing', 'Role-playing'), ('fighting', 'Fighting'), ("beat 'em up", "Beat 'em up"), ('hack and slash', "Beat 'em up"), ("shoot 'em up", "Shoot 'em up"), ('shooter', 'Shooter'), ('racing', 'Racing'),
+             ('racer', 'Racing'), ('driving', 'Racing'), ('vehicular', 'Racing'), ('party', 'Party'), ('puzzle', 'Puzzle'), ('maze', 'Puzzle'), ('platform', 'Platform'), ('football', 'Sports'), ('sports', 'Sports'), ('basketball', 'Sports'), ('baseball', 'Sports'), ('hockey', 'Sports'),
+             ('boxing', 'Sports'), ('tennis', 'Sports'), ('skateboarding', 'Sports'), ('surfing', 'Sports'), ('golf', 'Sports'), ('pinball', 'Pinball'), ('strategy', 'Strategy'), ('tactic', 'Strategy'), ('music', 'Music'), ('rhythm', 'Music'), ('life sim', 'Simulation'),
+             ('simulat', 'Simulation'), ('survival horror', 'Adventure'), ('stealth', 'Action'), ('action-adventure', 'Action'), ('action', 'Action'), ('adventure', 'Adventure')]
+    PLAYERS = {'Super Smash Bros. Melee': 4, 'Mario Kart: Double Dash': 4, 'Mario Party 4': 4, 'Mario Party 5': 4, 'Mario Party 6': 4, 'Mario Party 7': 8, 'F-Zero GX': 4, "Luigi's Mansion": 1, 'Super Mario Sunshine': 1, 'The Legend of Zelda: The Wind Waker': 1,
+               'The Legend of Zelda: Twilight Princess': 1, 'The Legend of Zelda: Four Swords Adventures': 4, 'Metroid Prime': 1, 'Metroid Prime 2: Echoes': 4, 'Pikmin': 1, 'Pikmin 2': 2, 'Animal Crossing': 4, 'Star Fox Adventures': 1, 'Star Fox: Assault': 4,
+               'Paper Mario: The Thousand-Year Door': 1, 'Mario Power Tennis': 4, 'Mario Golf: Toadstool Tour': 4, 'Super Mario Strikers': 4, 'Mario Superstar Baseball': 2, 'Wave Race: Blue Storm': 4, '1080° Avalanche': 4, 'Kirby Air Ride': 4,
+               'Donkey Konga': 4, 'Donkey Kong Jungle Beat': 1, 'Fire Emblem: Path of Radiance': 1, 'Eternal Darkness': 1, 'Super Monkey Ball': 4, 'Super Monkey Ball 2': 4, 'Chibi-Robo!': 1, 'Pokémon Colosseum': 4, 'Pokémon XD: Gale of Darkness': 2,
+               'Final Fantasy Crystal Chronicles': 4, 'Tales of Symphonia': 4, 'Skies of Arcadia': 1, 'Baten Kaitos: Eternal Wings and the Lost Ocean': 1, 'Baten Kaitos Origins': 1, 'Phantasy Star Online': 4, 'Star Wars Rogue Squadron II: Rogue Leader': 1,
+               'Star Wars Rogue Squadron III: Rebel Strike': 2, 'Custom Robo': 4, 'WarioWare, Inc.: Mega Party Games!': 4, 'Wario World': 1, 'Resident Evil': 1, 'Resident Evil 4': 1, 'Resident Evil Zero': 1, 'Metal Gear Solid: The Twin Snakes': 1, 'Battalion Wars': 1, 'Geist': 4}
+    more = {}
+    for row in text.split('\n|-'):
+        lines = [re.sub(r'<ref.*?(</ref>|/>)|<!--.*?-->', '', l) for l in row.strip().split('\n|')]
+        name = re.search(r"''(.+?)''(?!')", lines[0])
+        if not name or len(lines) < 4: continue
+        def cell(t):
+            t = re.sub(r'\[\[(?:[^\]|]*\|)?([^\]]*)\]\]', r'\1', re.sub(r'<sup>.*?</sup>', '', t))
+            m = re.search(r'\{\{(?:hlist|ubl|plainlist|unbulleted list)[\s|*]*([^|}\n]+)', t, re.I)
+            t = re.split(r'<br|\{\{', m[1] if m else t)[0].split('|')[-1].strip(" '\n")
+            return t if 1 < len(t) < 60 else None
+        year = re.findall(r'\b(200\d)\b', lines[3])
+        article_ = re.search(r'\[\[([^\]|]+)', name[1])
+        more[(article_ or name)[1]] = dict(d=cell(lines[1]), p=cell(lines[2]), y=int(min(year)) if year else None)
+    answer = f'{cache}/wikidata_gc'
+    if not os.path.exists(answer):
+        q = 'SELECT ?t ?max ?g WHERE { ?i wdt:P400 wd:Q182172 . ?a schema:about ?i ; schema:isPartOf <https://en.wikipedia.org/> ; schema:name ?t . OPTIONAL { ?i wdt:P1873 ?max } OPTIONAL { ?i wdt:P136 ?gi . ?gi rdfs:label ?g . FILTER(lang(?g)="en") } }'
+        with urllib.request.urlopen(urllib.request.Request('https://query.wikidata.org/sparql', urllib.parse.urlencode(dict(query=q)).encode(), {'User-Agent': 'retro-games-facts/1.0', 'Accept': 'application/sparql-results+json'}), timeout=90) as r: open(answer, 'wb').write(r.read())
+    kinds = {}
+    for x in json.load(open(answer, encoding='utf8'))['results']['bindings']:
+        if 'g' in x: kinds.setdefault(x['t']['value'], set()).add(x['g']['value'].lower())
+        if 'max' in x and int(x['max']['value']) <= 4: more.setdefault(x['t']['value'], {})['u'] = int(x['max']['value'])
+    for t, k in kinds.items(): more.setdefault(t, {})['g'] = next((name for part, name in KINDS if any(part in x for x in k)), None)
+    others = {}
+    for block in re.findall(r'\ngame \((.*?)\n\)', open(f'{db}/metadat/Sony - PlayStation 2.dat', encoding='utf8').read(), re.S):
+        n, u, k = (re.search(rf'\n\s*{f} "([^"]*)"', block) for f in ('name', 'users', 'genre'))
+        if n and u and u[1].isdigit(): others.setdefault(plain(re.sub(r'\s*[\(\[].*', '', n[1])), (min(4, int(u[1])), GENRES.get(k[1], k[1]) if k else None))
+    for t, n in PLAYERS.items(): more.setdefault(articles.get(plain(t), t), {})['u'] = n
+    for g in games.values():
+        name = re.sub(r'\s*[\(\[].*', '', g['n'])
+        m = re.match(r'(.*?), (The|A|An)\b(.*)', name)
+        t = plain(f'{m[2]} {m[1]}{m[3]}' if m else name)
+        for k, v in more.get(articles.get(t), {}).items():
+            if v: g[k] = v
+        if t in others:
+            g.setdefault('u', others[t][0])
+            if others[t][1]: g.setdefault('g', others[t][1])
+
+if ID == 'psx':
     # Which games know a controller with sticks.
     for block in re.findall(r'\ngame \((.*?)\n\)', open(f'{db}/metadat/{SYSTEM}', encoding='utf8').read(), re.S) + re.findall(r'\ngame \((.*?)\n\)', open(f'{db}/metadat/analog/{SYSTEM}', encoding='utf8').read(), re.S):
         if re.search(r'\n\s*analog 1', block):

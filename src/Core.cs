@@ -12,9 +12,9 @@ internal enum Device { Controller = 1, Mouse = 2, Multitap = 1 | (1 << 8), Super
 
 /// <summary>
 /// An emulator, through the interface of libretro. One runs at a time in the program, and after Load everything must
-/// be called from the one thread that called Load.
+/// be called from the one thread that called Load. This one runs inside of VibeCast; <see cref="Apart"/> has a program of its own.
 /// </summary>
-internal sealed unsafe class Core
+internal unsafe class Core
 {
     private const uint Joypad = 1, Mouse = 2, Analog = 5, Pointer = 6;
     private static readonly Lock One = new();
@@ -36,16 +36,16 @@ internal sealed unsafe class Core
     public Action<int, float, float>? OnShake;
     private readonly (float Strong, float Weak)[] _shakes = new (float, float)[5];
     /// <summary>The emulator ran into something it can't go on from. Nothing but <see cref="Close"/> makes sense then.</summary>
-    public bool Ended { get; private set; }
+    public bool Ended { get; protected set; }
     /// <summary>For a mouse: how far it went since the last picture, and its buttons. Taken away once the game has read it.</summary>
     public (int X, int Y, bool Left, bool Right) MouseMove;
     /// <summary>For the Super Scope: where it aims, from 0 to 1, and its buttons.</summary>
     public (float X, float Y, bool Fire, bool Cursor, bool Turbo, bool Pause) Aim = (0.5f, 0.5f, false, false, false, false);
     public bool FastForward;
 
-    public double Fps { get; private set; }
-    public int SampleRate { get; private set; }
-    public float Aspect { get; private set; }
+    public double Fps { get; protected set; }
+    public int SampleRate { get; protected set; }
+    public float Aspect { get; protected set; }
 
     private readonly Dictionary<string, nint> _options = [];
     private readonly nint _saves, _system;
@@ -68,6 +68,7 @@ internal sealed unsafe class Core
     private static T Call<T>(string name) where T : Delegate => Marshal.GetDelegateForFunctionPointer<T>(NativeLibrary.GetExport(_library, name));
     private static nint Export(string name) => NativeLibrary.GetExport(_library, name);
 
+    protected Core() { }
     private Core(string saves, string system, IReadOnlyDictionary<string, string> options)
     {
         (_saves, _system) = (Marshal.StringToCoTaskMemUTF8(saves), Marshal.StringToCoTaskMemUTF8(system));
@@ -79,6 +80,7 @@ internal sealed unsafe class Core
     {
         // The emulators say yes to nearly anything. The smallest cartridges had 8 KB, and those of the SNES 32. For a disc the file only names others.
         if (new FileInfo(rom) is not { Exists: true } file || file.Length < (library.Contains("bsnes") ? 0x8000 : library.Contains("pcsx") ? 1 : 0x1000)) return null;
+        if (Apart.Wants(library)) return Apart.Start(library, rom, saves, system, options, one, two);
         // A game that hangs would never leave its place.
         if (!One.TryEnter(10_000)) throw new InvalidOperationException("The game before this one never ended.");
         var core = new Core(saves, system, options);
@@ -134,13 +136,13 @@ internal sealed unsafe class Core
         if (_gl is not null && !_gl.Prepare((int)info.MaxWidth, (int)info.MaxHeight)) throw new InvalidOperationException("The graphics card has no room for the picture.");
     }
 
-    public void Plug(int port, Device device) => ((delegate* unmanaged[Cdecl]<uint, uint, void>)Export("retro_set_controller_port_device"))((uint)port, (uint)device);
+    public virtual void Plug(int port, Device device) => ((delegate* unmanaged[Cdecl]<uint, uint, void>)Export("retro_set_controller_port_device"))((uint)port, (uint)device);
     /// <summary>Emulates one picture.</summary>
-    public void Run() => ((delegate* unmanaged[Cdecl]<void>)Export("retro_run"))();
-    public void Reset() => Plain("retro_reset");
+    public virtual void Run() => ((delegate* unmanaged[Cdecl]<void>)Export("retro_run"))();
+    public virtual void Reset() => Plain("retro_reset");
 
     /// <summary>Changes the settings of the emulator. It reads them before the next picture.</summary>
-    public void Options(IReadOnlyDictionary<string, string> options)
+    public virtual void Options(IReadOnlyDictionary<string, string> options)
     {
         foreach (var (k, v) in options)
         {
@@ -151,7 +153,7 @@ internal sealed unsafe class Core
     }
 
     /// <summary>Which disc is in it, from 0. Another one is put in by opening the lid, taking it and closing the lid.</summary>
-    public int Disc
+    public virtual int Disc
     {
         get => _change.Which == 0 ? 0 : (int)((delegate* unmanaged[Cdecl]<uint>)_change.Which)();
         set
@@ -164,16 +166,16 @@ internal sealed unsafe class Core
         }
     }
 
-    public int Discs => _change.Count == 0 ? 0 : (int)((delegate* unmanaged[Cdecl]<uint>)_change.Count)();
+    public virtual int Discs => _change.Count == 0 ? 0 : (int)((delegate* unmanaged[Cdecl]<uint>)_change.Count)();
 
-    public int StateSize => (int)((delegate* unmanaged[Cdecl]<nuint>)Export("retro_serialize_size"))();
-    public byte[] Save()
+    public virtual int StateSize => (int)((delegate* unmanaged[Cdecl]<nuint>)Export("retro_serialize_size"))();
+    public virtual byte[] Save()
     {
         var data = new byte[((delegate* unmanaged[Cdecl]<nuint>)Export("retro_serialize_size"))()];
         fixed (byte* p = data) return ((delegate* unmanaged[Cdecl]<byte*, nuint, byte>)Export("retro_serialize"))(p, (nuint)data.Length) != 0 ? data : [];
     }
 
-    public bool Restore(byte[] data)
+    public virtual bool Restore(byte[] data)
     {
         // A shorter one would make the emulator read past its end.
         if (data.Length != (int)((delegate* unmanaged[Cdecl]<nuint>)Export("retro_serialize_size"))()) return false;
@@ -181,17 +183,17 @@ internal sealed unsafe class Core
     }
 
     /// <summary>The same without making anything anew, for every picture. The size, or 0 when it did not work.</summary>
-    public int Save(ref byte[] into)
+    public virtual int Save(ref byte[] into)
     {
         var size = (int)((delegate* unmanaged[Cdecl]<nuint>)Export("retro_serialize_size"))();
         if (into.Length < size) into = new byte[size];
         fixed (byte* p = into) return size > 0 && ((delegate* unmanaged[Cdecl]<byte*, nuint, byte>)Export("retro_serialize"))(p, (nuint)size) != 0 ? size : 0;
     }
-    public void Restore(byte[] data, int size) { fixed (byte* p = data) ((delegate* unmanaged[Cdecl]<byte*, nuint, byte>)Export("retro_unserialize"))(p, (nuint)size); }
+    public virtual void Restore(byte[] data, int size) { fixed (byte* p = data) ((delegate* unmanaged[Cdecl]<byte*, nuint, byte>)Export("retro_unserialize"))(p, (nuint)size); }
 
     public const uint Cartridge = 0, Clock = 1;
     /// <summary>What the cartridge remembers, or its clock. It lies in the emulator, and is only good until the next picture. Empty when it has none.</summary>
-    public Span<byte> Memory(uint which)
+    public virtual Span<byte> Memory(uint which)
     {
         var size = ((delegate* unmanaged[Cdecl]<uint, nuint>)Export("retro_get_memory_size"))(which);
         var data = size == 0 ? 0 : ((delegate* unmanaged[Cdecl]<uint, nint>)Export("retro_get_memory_data"))(which);
@@ -199,7 +201,7 @@ internal sealed unsafe class Core
     }
 
     /// <summary>Ends the game, which writes down what it saved.</summary>
-    public void Close()
+    public virtual void Close()
     {
         if (!Ended)
         {

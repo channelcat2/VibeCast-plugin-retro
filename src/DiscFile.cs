@@ -15,8 +15,14 @@ internal static partial class DiscFile
             case ".m3u": return Listed(path).FirstOrDefault(File.Exists) is { } first && !first.EndsWith(".m3u", StringComparison.OrdinalIgnoreCase) ? Look(first) : null;
             case ".cue": return Tracks(path).FirstOrDefault() is { } bin && File.Exists(bin) ? Look(bin) : null;
             case ".pbp": return ("psx", Packed(path));
-            case ".chd": return Whole(path) ? ("psx", null) : null; // What is in it is packed. The name has to do.
+            case ".chd": return Packing(path) switch { "MComprHD" => (Large(path) ? "ps2" : ByName(path, "psx", "ps2"), null), _ => null }; // What is in it is packed. The name has to do.
+            case ".zso": return Packing(path).StartsWith("ZISO", StringComparison.Ordinal) ? ("ps2", null) : null;
+            case ".rvz" or ".gcz" or ".ciso" or ".gcm": return Cube(path);
+            // Programs that people made for these consoles, without a disc.
+            case ".dol": return Begins(path, [0, 0, 1, 0]) ? ("gc", null) : null;
+            case ".elf": return Begins(path, [0x7F, 0x45, 0x4C, 0x46, 1, 1]) ? ("ps2", null) : null;
         }
+        if (Cube(path) is { } cube) return cube;
         using var disc = new Image(path);
         if (disc.Find("SYSTEM.CNF") is { } start && Encoding.ASCII.GetString(start) is var text)
         {
@@ -31,7 +37,39 @@ internal static partial class DiscFile
     [GeneratedRegex(@"([A-Z]{4})[_-](\d{3})\.?(\d{2})")] private static partial Regex Name();
     [GeneratedRegex(@"^\s*FILE\s+(?:""([^""]+)""|(\S+))", RegexOptions.IgnoreCase | RegexOptions.Multiline)] private static partial Regex Lines();
 
-    private static bool Whole(string path) { using var f = File.OpenRead(path); var b = new byte[8]; return f.ReadAtLeast(b, 8, false) == 8 && b.AsSpan().SequenceEqual("MComprHD"u8); }
+    private static byte[] Head(string path, int count, long at = 0) { using var f = File.OpenRead(path); var b = new byte[count]; if (at < f.Length) { f.Position = at; f.ReadAtLeast(b, count, false); } return b; }
+    private static string Packing(string path) => Encoding.ASCII.GetString(Head(path, 8));
+    private static bool Begins(string path, ReadOnlySpan<byte> with) => Head(path, with.Length).AsSpan().SequenceEqual(with);
+    /// <summary>Whether a .chd holds more than a CD can.</summary>
+    private static bool Large(string path) => System.Buffers.Binary.BinaryPrimitives.ReadUInt64BigEndian(Head(path, 40).AsSpan(32)) > 1UL << 30;
+
+    /// <summary>The first of these consoles that has a game of this name, or else the first.</summary>
+    private static string ByName(string path, params string[] systems)
+        => systems.FirstOrDefault(s => GameSystem.Of(s) is { } of && Facts.Of(of).Named(Path.GetFileNameWithoutExtension(path)) is not null) ?? systems[0];
+
+    /// <summary>A disc of the GameCube, which begins with four letters for the game, two for the maker and a mark. Null when it is another one.</summary>
+    private static (string, string?)? Cube(string path)
+    {
+        var head = Head(path, 0x90);
+        if (head.AsSpan().StartsWith("RVZ\x1"u8)) return head[0x4B] == 1 ? Mark(head.AsSpan(0x58)) : null;
+        if (head.AsSpan().StartsWith("CISO"u8)) return Mark(Head(path, 0x20, 0x8000));
+        if (!head.AsSpan().StartsWith((ReadOnlySpan<byte>)[0x01, 0xC0, 0x0B, 0xB1])) return Mark(head);
+        // In pieces that are packed each. The places of the pieces and their checksums come before them.
+        if (BitConverter.ToInt32(head, 28) is not (> 0 and < 1 << 22 and var pieces)) return null;
+        var first = new byte[0x20];
+        using var f = File.OpenRead(path);
+        f.Position = 32 + 12L * pieces;
+        if (BitConverter.ToInt64(head, 32) < 0) f.ReadAtLeast(first, first.Length, false);
+        else using (var z = new System.IO.Compression.ZLibStream(f, System.IO.Compression.CompressionMode.Decompress)) z.ReadAtLeast(first, first.Length, false);
+        return Mark(first);
+    }
+
+    private static (string, string?)? Mark(ReadOnlySpan<byte> disc)
+    {
+        if (!disc.Slice(0x1C, 4).SequenceEqual((ReadOnlySpan<byte>)[0xC2, 0x33, 0x9F, 0x3D])) return null;
+        var id = Encoding.ASCII.GetString(disc[..4]);
+        return ("gc", id.All(char.IsAsciiLetterOrDigit) ? id : null);
+    }
 
     /// <summary>The files a .cue is made of, in their order.</summary>
     public static IEnumerable<string> Tracks(string cue) => Lines().Matches(File.ReadAllText(cue)).Select(m => Beside(cue, m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value));
@@ -59,18 +97,40 @@ internal static partial class DiscFile
     private sealed class Image : IDisposable
     {
         private readonly FileStream _file;
-        private readonly int _size = 2048, _skip;
+        private readonly int _size = 2048, _skip, _piece, _shift;
 
         public Image(string path)
         {
             _file = File.OpenRead(path);
-            var head = new byte[16];
-            if (_file.ReadAtLeast(head, 16, false) == 16 && head.AsSpan(0, 12).SequenceEqual((ReadOnlySpan<byte>)[0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0])) (_size, _skip) = (2352, head[15] == 2 ? 24 : 16);
+            var head = new byte[24];
+            var all = _file.ReadAtLeast(head, 24, false) == 24;
+            // Packed in pieces of a sector, mostly: .cso.
+            if (all && head.AsSpan().StartsWith("CISO"u8)) { (_piece, _shift) = (BitConverter.ToInt32(head, 16), head[21]); if (_piece is < 2048 or > 1 << 24 || _piece % 2048 != 0 || _shift > 16) throw new InvalidDataException("A packed disc of an unknown kind."); }
+            else if (all && head.AsSpan(0, 12).SequenceEqual((ReadOnlySpan<byte>)[0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0])) (_size, _skip) = (2352, head[15] == 2 ? 24 : 16);
+        }
+
+        /// <summary>Where a piece of a packed disc is, after what stands before all of them. The highest bit says that it is not packed.</summary>
+        private byte[]? Unpack(long sector)
+        {
+            var two = new byte[8];
+            _file.Position = 24 + sector * 2048 / _piece * 4;
+            if (_file.ReadAtLeast(two, 8, false) < 8) return null;
+            var (at, plain) = ((long)(BitConverter.ToUInt32(two) & 0x7FFFFFFF) << _shift, two[3] >= 0x80);
+            var piece = new byte[_piece];
+            _file.Position = at;
+            if (plain) _file.ReadAtLeast(piece, _piece, false);
+            else { using var z = new System.IO.Compression.DeflateStream(_file, System.IO.Compression.CompressionMode.Decompress, true); z.ReadAtLeast(piece, _piece, false); }
+            return piece.AsSpan((int)(sector * 2048 % _piece), 2048).ToArray();
         }
 
         private byte[]? Read(long sector, int count = 1)
         {
             var all = new byte[count * 2048];
+            if (_piece > 0)
+            {
+                for (var i = 0; i < count; i++) if (Unpack(sector + i) is { } p) p.CopyTo(all, i * 2048); else return null;
+                return all;
+            }
             for (var i = 0; i < count; i++)
             {
                 _file.Position = (sector + i) * _size + _skip;
