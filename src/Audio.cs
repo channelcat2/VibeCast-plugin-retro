@@ -1,5 +1,6 @@
 using SDL;
 using static SDL.SDL3;
+using VibeCast.Core;
 
 namespace VibeCast.Retro;
 
@@ -11,11 +12,13 @@ internal sealed unsafe class Audio : IDisposable
 {
     private const double Wanted = 0.045, Most = 0.004;
     private readonly SDL_AudioStream* _stream;
-    private readonly int _second;
+    private int _second; // Bytes in one, as they go into the stream.
     private double _level = Wanted, _ratio = 1;
     private readonly int _rate;
     private SoundFilter? _filter;
     private SoundRun? _run;
+    private SoundChoice _mode = new();
+    private Spread? _spread;
     private short[] _work = [];
     private readonly short[] _last; // The last seconds as the game made them, to try a filter on.
     private long _heard;
@@ -30,7 +33,11 @@ internal sealed unsafe class Audio : IDisposable
         var spec = new SDL_AudioSpec { format = SDL_AudioFormat.SDL_AUDIO_S16LE, channels = 2, freq = rate };
         _stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, null, 0);
         if (_stream is null) { log($"no sound: {SDL_GetError()}"); return; }
+        Look();
     }
+
+    /// <summary>How many speakers Windows has for this sound. 2 also when that isn't known.</summary>
+    public int Speakers { get; private set; } = 2;
 
     /// <summary>Seconds of sound that wait, and how much faster than usual it plays.</summary>
     public (double Waiting, double Ratio) State => (_level, _ratio);
@@ -44,18 +51,60 @@ internal sealed unsafe class Audio : IDisposable
         if (waiting < 0.002)
         {
             // It ran dry. A little silence first, so that it doesn't at once again.
-            var quiet = stackalloc byte[4096];
-            new Span<byte>(quiet, 4096).Clear();
-            for (var left = (int)(Wanted * _second) & ~3; left > 0; left -= 4096) SDL_PutAudioStreamData(_stream, (nint)quiet, Math.Min(left, 4096));
+            const int Piece = 26880; // Whole samples with any number of speakers.
+            var quiet = stackalloc byte[Piece];
+            new Span<byte>(quiet, Piece).Clear();
+            var one = _second / _rate;
+            for (var left = (int)(Wanted * _rate) * one; left > 0; left -= Piece) SDL_PutAudioStreamData(_stream, (nint)quiet, Math.Min(left, Piece));
             _level = Wanted;
         }
         var sound = new ReadOnlySpan<short>(data, frames * 2);
         foreach (var v in sound) _last[_heard++ % _last.Length] = v;
-        if (_run is null) { SDL_PutAudioStreamData(_stream, (nint)data, frames * 4); return; }
-        if (_work.Length < sound.Length) _work = new short[sound.Length];
-        sound.CopyTo(_work);
-        _run.Work(_work.AsSpan(0, sound.Length));
-        fixed (short* w = _work) SDL_PutAudioStreamData(_stream, (nint)w, frames * 4);
+        if (_run is not null)
+        {
+            if (_work.Length < sound.Length) _work = new short[sound.Length];
+            sound.CopyTo(_work);
+            _run.Work(_work.AsSpan(0, sound.Length));
+            sound = _work.AsSpan(0, sound.Length);
+        }
+        Put(sound, _spread);
+    }
+
+    private void Put(ReadOnlySpan<short> sound, Spread? spread)
+    {
+        if (spread is null) fixed (short* s = sound) SDL_PutAudioStreamData(_stream, (nint)s, sound.Length * 2);
+        else
+        {
+            var made = spread.Work(sound);
+            fixed (float* m = made) SDL_PutAudioStreamData(_stream, (nint)m, made.Length * 4);
+        }
+    }
+
+    private void Look()
+    {
+        SDL_AudioSpec there;
+        int samples;
+        if (SDL_GetAudioDeviceFormat(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &there, &samples)) Speakers = there.channels;
+    }
+
+    /// <summary>Another sound mode. With none, the sound goes out in stereo as the game made it.</summary>
+    public void Mode(SoundChoice mode)
+    {
+        if (mode == _mode) return;
+        _mode = mode;
+        if (_stream is null) return;
+        Look(); // Another output may have been chosen in Windows since.
+        if (!mode.Active || _spread?.Channels != Spread.Usable(Speakers))
+        {
+            _spread = mode.Active ? new(_rate, Speakers, mode) : null;
+            var spec = new SDL_AudioSpec { format = _spread is null ? SDL_AudioFormat.SDL_AUDIO_S16LE : SDL_AudioFormat.SDL_AUDIO_F32LE, channels = _spread?.Channels ?? 2, freq = _rate };
+            // What waits was counted in the old way, so it goes.
+            SDL_ClearAudioStream(_stream);
+            SDL_SetAudioStreamFormat(_stream, &spec, null);
+            _second = _rate * (_spread is null ? 4 : 4 * _spread.Channels);
+        }
+        else _spread.Choice = mode;
+        Again();
     }
 
     /// <summary>Another filter, or null for none. While the game stands still, its last seconds are played again with it, so that it can be heard at once.</summary>
@@ -64,18 +113,24 @@ internal sealed unsafe class Audio : IDisposable
         if (filter == _filter) return;
         _filter = filter;
         _run = filter is null ? null : new(filter, _rate);
+        Again();
+    }
+
+    /// <summary>Plays the last seconds again as they sound now, while the game stands still.</summary>
+    private void Again()
+    {
         if (_stream is null || _playing) return;
         var count = (int)Math.Min(_heard, _last.Length);
         if (count < _rate) return;
         var again = new short[count];
         for (var i = 0; i < count; i++) again[i] = _last[(_heard - count + i) % _last.Length];
-        if (filter is not null) new SoundRun(filter, _rate).Work(again);
+        if (_filter is not null) new SoundRun(_filter, _rate).Work(again);
         // In and out softly, for it begins and ends in the middle of something.
         var soft = _rate / 20 * 2;
         for (var i = 0; i < soft; i++) { again[i] = (short)(again[i] * (long)i / soft); again[^(i + 1)] = (short)(again[^(i + 1)] * (long)i / soft); }
         SDL_ClearAudioStream(_stream);
         SDL_SetAudioStreamFrequencyRatio(_stream, 1);
-        fixed (short* a = again) SDL_PutAudioStreamData(_stream, (nint)a, count * 2);
+        Put(again, _spread is null ? null : new(_rate, _spread.Channels, _mode));
         _trying = true;
         SDL_ResumeAudioStreamDevice(_stream);
     }

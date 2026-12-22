@@ -98,7 +98,7 @@ internal sealed class GameScreen : Screen
         if (left is not null) _chips.Add("Carry on", () => Play("auto"), 26);
         _chips.Add(left is null ? "Play" : "From the beginning", () => Play(null), 26);
         if (GameMenu.Slots(_saves).Any()) _chips.Add("Load a save", () => _retro.Host.Open(new SavesScreen(_retro, _game, _saves, Play)), 26);
-        _chips.Add("Filters", () => _retro.Host.ShowMenu(() => [GameMenu.Filter(_retro, _game, Paint), GameMenu.Sound(_retro, _game, null)], "Filters", LibraryScreen.CardOf(_retro, _game)), 26);
+        _chips.Add("Filters", () => _retro.Host.ShowMenu(() => [GameMenu.Filter(_retro, _game, Paint), GameMenu.Sound(_retro, _game, null), GameMenu.Mode(_retro, _game, null)], "Filters", LibraryScreen.CardOf(_retro, _game)), 26);
         _chips.Add("Settings", () => _retro.Host.ShowMenu(() => GameMenu.Settings(_retro, _game, null), "Settings of this game", LibraryScreen.CardOf(_retro, _game)), 26);
         _chips.Add(record?.Favourite == true ? "★" : "☆", () => { var r = _retro.Settings.Of(_game); r.Favourite = !r.Favourite; _retro.Settings.Save(); Paint(); }, 26);
         _chips.Focus(at);

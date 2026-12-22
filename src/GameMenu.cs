@@ -18,6 +18,7 @@ internal static class GameMenu
         yield return new("Favourite", () => { var rec = r.Settings.Of(g); rec.Favourite = !rec.Favourite; r.Settings.Save(); changed(); }, Then.Stay) { Icon = Star, On = () => r.Settings.Of(g).Favourite };
         yield return Filter(r, g, null);
         yield return Sound(r, g, null);
+        yield return Mode(r, g, null);
         yield return new("Settings of this game", () => { }) { Icon = MenuIcons.Settings, Sub = () => Settings(r, g, null) };
     }
 
@@ -50,6 +51,26 @@ internal static class GameMenu
         {
             Icon = MenuIcons.Sound, Sub = All, Value = () => SoundOf(r, g) == SoundFilter.Match ? $"Matches: {SoundNow(r, g)?.Name ?? "none"}" : SoundName(SoundOf(r, g)),
             Help = "Makes the game sound as through an old loudspeaker. " + (changed is null ? "Chosen here, it is only for this game." : "Choosing one plays the last seconds again with it."),
+        };
+    }
+
+    /// <summary>How this game is spread over the speakers.</summary>
+    public static SoundChoice ModeOf(Retro r, Game g) => r.Settings.Games.GetValueOrDefault(g.Id)?.Settings.Mode ?? r.Settings.Mode;
+
+    /// <summary>The sound mode for this game, or for all.</summary>
+    /// <param name="speakers">How many Windows has for it, or 0 when that isn't known.</param>
+    public static MenuItem Mode(Retro r, Game g, Action? changed, int speakers = 0)
+    {
+        void Set(SoundChoice? to) { r.Settings.Of(g).Settings.Mode = to; r.Settings.Save(); changed?.Invoke(); }
+        return new("Sound mode", () => { })
+        {
+            Icon = SoundMenu.Icon, Value = () => ModeOf(r, g).Name,
+            Help = speakers is 1 or 2 ? "Windows sends only stereo here. Set up 5.1 or 7.1 in its sound settings for surround."
+                : "Fills your surround speakers with the game. " + (changed is null ? "Chosen here, it is only for this game." : "Choosing one plays the last seconds again with it."),
+            Sub = () => SoundMenu.Build(() => ModeOf(r, g), Set, "In stereo, as the console made it.")
+                .Append(MenuItem.Heading("Which games"))
+                .Append(new("Use this for every game", () => { r.Settings.Mode = ModeOf(r, g); Set(null); }, Then.Stay)
+                    { Icon = MenuIcons.Check, Help = "Every game gets this mode, except those that have one of their own.", Value = () => r.Settings.Games.GetValueOrDefault(g.Id)?.Settings.Mode is null ? "It is" : "" }),
         };
     }
 
@@ -118,7 +139,7 @@ internal static class GameMenu
             [((string?)null, Fit.Port1(g) == "mouse" ? "Automatic: mouse" : "Automatic: controller"), ("pad", "Controller"), ("mouse", "Mouse")], () => s.Port1, v => s.Port1 = v);
         if (super) yield return Choice("Second port", MenuIcons.Pad, "Automatic plugs in the adapter for five players as soon as three controllers are there. The Super Scope aims with the mouse or a stick.",
             [((string?)null, tap), ("pad", "Controller"), ("multitap", "Five players"), ("mouse", "Mouse"), ("scope", "Super Scope")], () => s.Port2, v => s.Port2 = v);
-        yield return new("Everything as it was made", () => { r.Settings.Of(g).Settings = new() { Filter = s.Filter, Sound = s.Sound }; Now(); }, Then.Close) { Icon = MenuIcons.Restart, Help = "Forgets what was changed for this game. The filters stay." };
+        yield return new("Everything as it was made", () => { r.Settings.Of(g).Settings = new() { Filter = s.Filter, Sound = s.Sound, Mode = s.Mode }; Now(); }, Then.Close) { Icon = MenuIcons.Restart, Help = "Forgets what was changed for this game. The filters and the sound mode stay." };
     }
 
     /// <summary>Who plays with which controller.</summary>

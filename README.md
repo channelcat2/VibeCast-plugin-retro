@@ -2,6 +2,10 @@
 
 A plugin for [VibeCast](https://github.com/channelcat2/VibeCast) that plays your old console games from the couch: NES, Super Nintendo, Game Boy, Game Boy Color, Game Boy Advance, Nintendo 64, Genesis, Master System, Game Gear and PlayStation.
 
+![A cartridge on its way into the console](https://channelcat2.github.io/VibeCast/pictures/room.webp)
+
+**[How to use it](https://channelcat2.github.io/VibeCast/retro-games.html)** · [Get VibeCast](https://channelcat2.github.io/VibeCast/)
+
 Add it under **Settings > Plugins**, which also adds the [video filters](https://github.com/channelcat2/VibeCast-plugin-filters) it needs. Open **Retro games** on the home page and choose the folder with your games. It looks in the folders inside it as well, and knows the console by the file. No games come with it.
 
 | Console | Files, also inside `.zip` | Emulator |
@@ -51,6 +55,7 @@ The boxes and pictures come from [libretro-thumbnails](https://github.com/libret
 - **Controllers**: up to five. The page at the top shows how many there are and lets you bind each button, for all consoles or for one, choose who is which player, and change which button opens the menu in a game. The adapter for five players is plugged in when a third controller is there and the game knows it.
 - **Filters**: games for the television start on a Trinitron picture tube, those for a handheld on its small screen, and each can have another filter. Plain shows its pixels as they are. “Try them while you play” goes through the filters and their presets while the game goes on.
 - **Sound filters**: a television, an arcade cabinet, a tape and more. Off at first. “Match the picture” chooses the one that belongs to the picture filter.
+- **Sound modes**: Game, Cinema, Big hall and others fill surround speakers with the stereo or mono sound of a game. Off at first. They add about 12 ms of delay, or 16 with some consoles.
 - **Settings of a game**: shape, volume and less delay, and what its console has besides: edges, finer tilted ground, a faster console, less flicker, the colours of a handheld, how fine the figures of a Nintendo 64 or PlayStation are drawn, and what is plugged in. Games made for the mouse or the Super Scope get those by themselves.
 
 ## Working on it
@@ -69,7 +74,7 @@ dotnet build src -c Release
 - `src/Room/Kits.*.cs` has the consoles. A new one is a `Kit`: its box, its cartridge or disc, the console, and how the one goes into the other.
 - For checks, `VIBECAST_RETRO_PADS=2` pretends two controllers and leaves real ones alone, and `VIBECAST_RETRO_QUIET=1` plays no sound.
 
-`lib` holds the two libraries of VibeCast that it is built against. [How plugins work](https://github.com/channelcat2/VibeCast/blob/main/docs/plugins.md) says how to try a build in VibeCast, and how a version is published.
+`lib` holds the two libraries of VibeCast that it is built against. [How plugins work](https://channelcat2.github.io/VibeCast/make-a-plugin.html) says how to try a build in VibeCast, and how a version is published.
 
 ## Licence
 
