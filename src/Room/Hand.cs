@@ -45,7 +45,7 @@ internal sealed partial class World
     }
 
     /// <summary>The sides are seen a little from the front, so that they are the sides of something.</summary>
-    private static float YawOf(int quarter) => quarter * 90 + (quarter & 3) switch { 1 => -14, 3 => 14, _ => 0 };
+    internal static float YawOf(int quarter) => quarter * 90 + (quarter & 3) switch { 1 => -14, 3 => 14, _ => 0 };
     private bool Reads => Hands is { Reading: true, Pages: > 0 };
     private (float Yaw, float Tilt, float Near, float X, float Y, float Leaf) Aim => Hands is { } h
         ? (h.Reading ? 360 * MathF.Round(_yaw.Now / 360) : YawOf(h.Quarter), h.Reading ? 0 : h.Tilt * 38, h.Near ? 1 : 0, h.X, h.Y, h.Reading ? h.Leaf : 0)

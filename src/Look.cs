@@ -24,6 +24,7 @@ internal sealed record Retro(IPluginHost Host, RetroSettings Settings, Library L
     /// <summary>Games of whoever hosts the party, for as long as it lasts.</summary>
     public Far.Borrowed Borrowed => field ??= new(Host.Server, Host.Data, Unpacked.Forget, Host.Log);
     public Art Art { get; } = new(Host, Settings);
+    public Papers Papers { get; } = new(Host.Data, Settings, Host.Log);
     public SaveSync Saves { get; } = new(Host.Server, Settings, Library, Host.Data, Host.Log, Host.Later);
     /// <summary>The boxes of the list. While a game runs, nothing is fetched.</summary>
     public Boxes Boxes { get; } = new(Host.Data, Settings, () => Pads.Taken, Host.Log);

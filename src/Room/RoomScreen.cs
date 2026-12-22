@@ -36,11 +36,12 @@ internal sealed class RoomScreen : Screen
     {
         (_retro, _around, _short, _broken, _ready) = (retro, around, swapped, broken, ready);
         InHand.Changed += Tell;
+        InHand.Changed += Say;
         Background = Brushes.Black;
         _window.Visibility = Visibility.Hidden;
-        _window.Clicked += (x, y) => { if (_play is null && !Above(x, y)) _scene?.Pick(x, y, p => _retro.Host.Later(() => Click(p))); };
-        _window.RightClicked += () => { if (_play is null) _retro.Host.Later(() => { if (_play is null && !_closed) OnNav(Nav.Menu); }); };
-        _window.Wheel += by => { if (_play is null) OnNav(by > 0 ? Nav.Left : Nav.Right); };
+        _window.Clicked += (x, y) => { if (_held is not null) _retro.Host.Later(() => { if (_held is { } h) Handle(h.Click(x, y)); }); else if (!_letting && _play is null && !Above(x, y)) _scene?.Pick(x, y, p => _retro.Host.Later(() => Click(p))); };
+        _window.RightClicked += () => { if (_held is not null) _retro.Host.Later(() => OnNav(Nav.Back)); else if (!_letting && _play is null) _retro.Host.Later(() => { if (_play is null && !_closed) OnNav(Nav.Menu); }); };
+        _window.Wheel += by => { if (_held is { Reading: false } h && _retro.Papers.HasManual(_focus!.Game)) Handle(h.Press(Nav.Menu)); else if (_held is not null || _play is null) OnNav(by > 0 ? Nav.Left : Nav.Right); };
         Children.Add(_window);
         _retro.Library.Changed += OnLibrary;
         _retro.Theirs.Changed += OnLibrary;
@@ -78,13 +79,15 @@ internal sealed class RoomScreen : Screen
         Spread();
         UpdateLayout();
         Settle();
-        var scene = _scene = new Scene(_window.Handle, _retro.Host.Hdr.On, _retro.Host.Data, g => _retro.Art.Cover(g, 640), _retro.Art.Scan, () => _retro.Pads.Taken, _retro.Host.Log) { Short = _short, Hears = () => _retro.Settings.RoomSound };
+        var scene = _scene = new Scene(_window.Handle, _retro.Host.Hdr.On, _retro.Host.Data, g => _retro.Art.Cover(g, 640), _retro.Art.Scan,
+            new Sheets(_retro.Art.Side, g => _retro.Art.Cover(g, 1000), _retro.Art.Scene, _retro.Host.Log), () => _retro.Pads.Taken, _retro.Host.Log) { Short = _short, Hears = () => _retro.Settings.RoomSound };
         scene.Opened += () => _retro.Host.Later(() => { if (!_closed) _ready(); });
         scene.Switched += () => _retro.Host.Later(() => { _play?.Power(); SayWait(); });
         scene.Pressed += () => _retro.Host.Later(() => _play?.Reset());
         scene.Arrived += () => _retro.Host.Later(() => { _arrived = true; _play?.Arrive(); Fill(true); });
         scene.Ended += () => _retro.Host.Later(End);
         scene.Home += () => _retro.Host.Later(Back);
+        scene.Put += () => _retro.Host.Later(Put);
         scene.Broken += () => _retro.Host.Later(() => { if (!_closed) { End(); Over(); var want = _want; _want = null; _broken(); if (want is not null) _around.Takes(want); } });
         scene.Warm = [.. _retro.Games.GroupBy(g => GameMenu.FilterOf(_retro, g).Filter).Take(3).Select(g => PlayScreen.ShowingOf(_retro, g.First()))];
         scene.Visible = IsVisible;
@@ -151,7 +154,7 @@ internal sealed class RoomScreen : Screen
     /// <param name="playing">While a game runs nobody sees the wall. What was played lately has its new order when they come back.</param>
     private void Fill(bool playing = false)
     {
-        if (_closed || _scene is not { } scene || _play is not null != playing) return;
+        if (_closed || _scene is not { } scene || _play is not null != playing || _held is not null || _letting) return;
         if (_retro.Games.Count == 0) return; // The page around this one shows the list then.
         var (games, lately, favourites) = Wall(_retro);
         var filled = $"{_retro.Settings.Covers}|{_retro.Theirs.Shown}|{string.Join(',', games.Select(g => g.Id))}|{string.Join(',', lately.Select(g => g.Id))}|{string.Join(',', favourites.Select(g => g.Id))}";
@@ -300,6 +303,8 @@ internal sealed class RoomScreen : Screen
 
     public override bool OnNav(Nav key)
     {
+        if (_held is { } held) { Handle(held.Press(key)); return true; }
+        if (_letting) { if (_play is null && Moves(key)) _then = key; return true; }
         if (_play is { } play)
         {
             if (_coming) { if (Moves(key)) _then = key; _scene?.Hurry(); return true; }
@@ -428,7 +433,7 @@ internal sealed class RoomScreen : Screen
 
     public override void OnLetter(char c)
     {
-        if (_play is not null || _focus is null || _shelf is null) return;
+        if (_play is not null || _held is not null || _letting || _focus is null || _shelf is null) return;
         if (_bar is { } bar) Shut(bar.Goal);
         var at = _focus;
         c = char.ToUpperInvariant(c);
@@ -440,7 +445,7 @@ internal sealed class RoomScreen : Screen
     private IEnumerable<MenuItem> Items()
     {
         if (_focus is not { } at || _shelf is not { } shelf) yield break;
-        foreach (var i in GameMenu.For(_retro, at.Game, () => Fill(), Play, _around.SwapItem)) yield return i;
+        foreach (var i in GameMenu.For(_retro, at.Game, () => Fill(), Play, _around.SwapItem, Take)) yield return i;
         yield return MenuItem.Heading("The room");
         yield return new("Go to a letter", () => { }) { Icon = MenuIcons.Rows, Sub = () => shelf.Places.Where(p => !p.Prized && p.Kit == at.Kit).GroupBy(p => p.Game.Letter).Select(l => new MenuItem(l.Key.ToString(), () => To(l.First()), Current: l.Key == at.Game.Letter) { Value = () => l.Count().ToString() }) };
         if (shelf.Places.Select(p => p.Kit).Distinct().Count() > 1)
@@ -449,6 +454,108 @@ internal sealed class RoomScreen : Screen
         if (at.Section != Section.Favourites && shelf.Places.FirstOrDefault(p => p.Section == Section.Favourites) is { } liked) yield return new("Go to the favourites", () => To(liked)) { Icon = GameMenu.Star };
         yield return new("Controllers", () => _retro.Host.Open(new PadsScreen(_retro)), Then.Leave) { Icon = MenuIcons.Pad };
         yield return new("Settings", () => _retro.Host.ShowSettings(_retro.Host.Manifest.Name), Then.Leave) { Icon = MenuIcons.Settings };
+    }
+
+    // ---- In the hand ----
+
+    /// <summary>What the buttons do with the box in the hand, or with its manual.</summary>
+    private Holding? _held;
+    /// <summary>It is on its way back.</summary>
+    private bool _letting;
+    private CancellationTokenSource? _fetch;
+
+    /// <summary>Takes the box in focus from the shelf, or only wants its manual. While a game runs, that comes from below.</summary>
+    private void Take(bool reading)
+    {
+        if (_closed || _held is not null || _letting || _scene is null || _focus is null || _play is not null && (!_arrived || _coming)) return;
+        _notes++;
+        _scene.Say("note", null);
+        _held = new Holding(reading);
+        if (_retro.Settings.RoomSound == Foley.None) Sounds.Play(Cue.Select);
+        Show();
+        if (reading) Fetch();
+    }
+
+    private void Show()
+    {
+        if (_held is not { } h || _scene is not { } scene) return;
+        if (_window.ActualHeight > 0) h.Aspect = _window.ActualWidth / _window.ActualHeight;
+        scene.Hold(h.Now);
+        Say();
+    }
+
+    /// <summary>What it is, and which button does what.</summary>
+    private void Say()
+    {
+        if (_held is not { } h || _focus is not { } p) return;
+        var c = Caption.Of(h, p.Game.Title, _retro.Papers.HasManual(p.Game));
+        _scene?.Say("held", c.Key, c.Size, c.Draw);
+    }
+
+    private void Handle(Holding.Did did)
+    {
+        if (_held is not { } h) return;
+        if (did is Holding.Did.Moved or Holding.Did.Turned or Holding.Did.Leafed) Tick();
+        if (did == Holding.Did.Away) { LetGo(); return; }
+        if (did == Holding.Did.Shut) _fetch?.Cancel();
+        if (did == Holding.Did.Manual && h.Pages == 0) Fetch();
+        Show();
+    }
+
+    private void LetGo()
+    {
+        if (_held is null) return;
+        _fetch?.Cancel();
+        (_held, _letting) = (null, true);
+        _scene?.Say("held", null);
+        _scene?.Hold(null);
+    }
+
+    /// <summary>It is back where it belongs.</summary>
+    private void Put()
+    {
+        _letting = false;
+        if (_closed) return;
+        if (_play is { } play) { if (_arrived && !_coming) play.OnShown(); return; }
+        Fill();
+        if (_want is not null) { _then = null; Wanted(); return; }
+        var then = _then;
+        _then = null;
+        if (then is { } key && IsVisible) OnNav(key);
+    }
+
+    /// <summary>Gets the manual. The box is held for as long as that takes.</summary>
+    private async void Fetch()
+    {
+        if (_held is not { } h || _focus is not { } p) return;
+        void Without(string why)
+        {
+            h.Without();
+            if (_play is null) Show(); else LetGo();
+            SayNote(why);
+        }
+        if (!_retro.Papers.HasManual(p.Game)) { Without("There is no manual in this box: no scan of it is known.\nYou can put one of your own beside the game, as a PDF file with the same name."); return; }
+        var stop = _fetch = new CancellationTokenSource();
+        var mine = ++_notes;
+        void Wait(string what) { if (!_closed && mine == _notes) _scene?.Say("note", what, NoteSize(what), unit => Note(unit, what)); }
+        try
+        {
+            var got = _retro.Papers.Manual(p.Game, part => _retro.Host.Later(() => Wait($"Getting the manual\u2026 {part * 100:0} %")), stop.Token);
+            // One that was read before is there at once, and nothing has to be said.
+            if (await Task.WhenAny(got, Task.Delay(350)) != got) Wait("Getting the manual\u2026");
+            var book = await Booklet.Open(await got);
+            if (_closed || _held != h || stop.IsCancellationRequested) return;
+            _scene?.Read(book);
+            h.Bring(book.Count, book.Shape);
+            Show();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception e) when (e is System.IO.IOException or System.Runtime.InteropServices.COMException or ArgumentException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            _retro.Host.Log($"the manual of {p.Game.Title}: {e.Message}");
+            if (!_closed && _held == h) Without(e is System.IO.IOException ? e.Message : "This manual can't be read.");
+        }
+        finally { if (!_closed && mine == _notes) { _notes++; _scene?.Say("note", null); } }
     }
 
     // ---- Playing ----
@@ -464,7 +571,7 @@ internal sealed class RoomScreen : Screen
         var dusty = at.Kit.Blown && Dusty(_retro.Settings.Games.GetValueOrDefault(at.Game.Id)?.Played, DateTime.UtcNow);
         Run(scene, PlayScreen.ShowingOf(_retro, at.Game), dusty, lent =>
         {
-            var play = new PlayScreen(_retro, at.Game, slot, (_window, lent, Leave, Restart));
+            var play = new PlayScreen(_retro, at.Game, slot, (_window, lent, Leave, Restart, () => Take(true)));
             play.Failed += why => { if (_play != play) return; SayNote(why); Leave(); };
             play.Waiting += what => { if (_play == play) _scene?.Say("note", what, NoteSize(what ?? ""), unit => Note(unit, what!)); };
             return play;
@@ -504,6 +611,8 @@ internal sealed class RoomScreen : Screen
     private async void Wanted()
     {
         if (_want is not { } item || _play is not null || _scene is not { } scene || !_revealed || !IsVisible) return;
+        if (_held is not null) LetGo();
+        if (_letting) return; // It goes on when that is back.
         var far = HostGames.IdOf(item);
         bool Over() => far is not null && _retro.Host.Server.Party?.Now?.Item.Id != item.Id;
         if (Over()) { _want = null; return; }
@@ -536,6 +645,7 @@ internal sealed class RoomScreen : Screen
     private void Leave()
     {
         if (_play is null || _coming) return;
+        LetGo();
         (_coming, _then) = (true, null);
         // It may have become a favourite. The wall changes before anybody sees it again.
         if (_arrived) Fill(true);
@@ -568,6 +678,7 @@ internal sealed class RoomScreen : Screen
     public override void OnShown()
     {
         _retro.Host.Later(Settle);
+        if (_held is not null || _letting) { _scene?.Touch(); return; }
         if (_play is { } play && _arrived) { play.OnShown(); return; }
         if (_scene is { } s) { s.Hdr = _retro.Host.Hdr.On; s.Touch(); }
         if (_next is { There: true } next) { _next = default; Play(next.Slot); return; }
@@ -576,9 +687,10 @@ internal sealed class RoomScreen : Screen
         if (_scene is not null) _ = _retro.Library.Look(_retro.Settings.Folder);
     }
 
-    public override bool OnKey(Key key, bool down, bool repeat) => _arrived && !_coming && _play?.OnKey(key, down, repeat) == true;
+    public override bool OnKey(Key key, bool down, bool repeat) => _held is null && !_letting && _arrived && !_coming && _play?.OnKey(key, down, repeat) == true;
     public override bool OnEscape()
     {
+        if (_held is not null || _letting) return OnNav(Nav.Back);
         if (_play is null)
         {
             if (_bar is not { } bar) return false;
@@ -596,7 +708,9 @@ internal sealed class RoomScreen : Screen
         if (_closed) return;
         _closed = true;
         _peek.Stop();
+        _fetch?.Cancel();
         InHand.Changed -= Tell;
+        InHand.Changed -= Say;
         _retro.Library.Changed -= OnLibrary;
         _retro.Theirs.Changed -= OnLibrary;
         // The game first, for it may be drawing on what belongs to the room.

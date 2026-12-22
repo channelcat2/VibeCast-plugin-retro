@@ -87,3 +87,82 @@ public class PapersTests
         finally { Directory.Delete(folder, true); }
     }
 }
+
+public class HoldingTests
+{
+    private static Holding Book(int pages, double shape = 0.7) { var h = new Holding(true); h.Bring(pages, shape); return h; }
+
+    [Fact]
+    public void ABoxTurnsRoundAndOnlyItsWideSidesAreLookedOver()
+    {
+        var h = new Holding(false);
+        Assert.Equal(Holding.Did.Turned, h.Press(Nav.Right));
+        Assert.Equal(1, h.Quarter);
+        h.Press(Nav.Left); h.Press(Nav.Left);
+        Assert.Equal(-1, h.Quarter);
+        h.Press(Nav.Right);
+        h.Press(Nav.Select);
+        Assert.True(h.Now.Near);
+        Assert.Equal(Holding.Did.Moved, h.Press(Nav.Right));
+        Assert.Equal(Holding.Did.Turned, h.Press(Nav.Right));
+        // On the narrow side the next press goes on to the back, at its nearer edge.
+        Assert.Equal(Holding.Did.Turned, h.Press(Nav.Right));
+        Assert.Equal((2, -1), (h.Quarter, h.X));
+        Assert.Equal(Holding.Did.Moved, h.Press(Nav.Back));
+        Assert.Equal(Holding.Did.Away, h.Press(Nav.Back));
+    }
+
+    [Fact]
+    public void TheManualComesOutOfTheFrontAndGoesBackIntoTheBox()
+    {
+        var h = new Holding(false);
+        for (var i = 0; i < 6; i++) h.Press(Nav.Right);
+        Assert.Equal(Holding.Did.Manual, h.Press(Nav.PlayPause));
+        Assert.Equal(0, h.Quarter % 4);
+        Assert.Equal(Holding.Did.Nothing, h.Press(Nav.Right));
+        h.Bring(20, 0.7);
+        Assert.Equal(Holding.Did.Leafed, h.Press(Nav.Right));
+        Assert.Equal(Holding.Did.Shut, h.Press(Nav.Back));
+        Assert.False(h.Reading);
+        // Asked for alone, there is nothing to go back to.
+        Assert.Equal(Holding.Did.Away, Book(20).Press(Nav.Back));
+        // But when there is none, its box is there.
+        var none = new Holding(true);
+        none.Without();
+        Assert.Equal(Holding.Did.Turned, none.Press(Nav.Right));
+    }
+
+    /// <summary>With only one button every page is read, from the top to the bottom, and back again.</summary>
+    [Theory]
+    [InlineData(28, 0.65), InlineData(27, 0.65), InlineData(16, 1.35), InlineData(16, 1.9), InlineData(1, 0.7), InlineData(2, 0.7)]
+    public void ReadingOnPassesEveryPage(int pages, double shape)
+    {
+        var h = Book(pages, shape);
+        h.Press(Nav.Select);
+        List<string> Read(Nav key)
+        {
+            var seen = new List<string>();
+            do seen.Add($"{(h.X > 0 || h.Seen.Left is null ? h.Seen.Right : h.Seen.Left)} {h.Y}"); while (h.Press(key) != Holding.Did.Nothing);
+            return seen;
+        }
+        var on = Read(Nav.Down);
+        Assert.Equal(Enumerable.Range(0, pages).Select(n => n.ToString()), on.Select(s => s.Split(' ')[0]).Distinct());
+        Assert.Equal(on.Count, on.Distinct().Count());
+        var tall = on.Count > pages;
+        Assert.Equal(shape < 1.8, tall); // One that is very wide is seen whole.
+        Assert.Equal(on.AsEnumerable().Reverse().Count(), Read(Nav.Up).Count);
+        Assert.Equal(0, h.Leaf);
+    }
+
+    [Fact]
+    public void ItIsSaidWhichPagesAreOpen()
+    {
+        var h = Book(4);
+        Assert.Equal("The front", h.Said);
+        h.Press(Nav.Right);
+        Assert.Equal("Page 2 and 3 of 4", h.Said);
+        h.Press(Nav.PageDown);
+        Assert.Equal("The back", h.Said);
+        Assert.Equal(Holding.Did.Nothing, h.Press(Nav.Right));
+    }
+}

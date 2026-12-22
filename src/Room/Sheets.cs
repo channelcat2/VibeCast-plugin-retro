@@ -217,24 +217,30 @@ internal sealed class Sheets : ISheets, IDisposable
         var away = false;
         try { scan = task.GetAwaiter().GetResult(); } catch (IOException) { away = true; }
         var (w, h) = SizeOf(kit.Box.X / kit.Box.Y);
-        Job Is(Visual v) => new(turn, false, 0, (int)side, Pixels(v, w, h), w, h);
-        if (side == BoxSide.Front) return scan is null ? null : Is(Whole(scan, w, h, kit.Box.X / kit.Box.Y));
-        if (side == BoxSide.Back && scan is not null) return Is(Whole(scan, w, h, kit.Box.X / kit.Box.Y));
+        BitmapSource? Try(Func<Game, Task<BitmapSource?>> from) { try { return from(g).GetAwaiter().GetResult(); } catch (IOException) { return null; } }
+        return Face(side, scan, away, g, kit, () => Try(_cover), () => Try(_scene), w, h) is { } v ? new(turn, false, 0, (int)side, Pixels(v, w, h), w, h) : null;
+    }
+
+    /// <summary>A side of a box, painted where there is no scan of it. Null for a front without one, for which there is the cover.</summary>
+    /// <param name="away">There is a scan, but it did not come.</param>
+    internal static DrawingVisual? Face(BoxSide side, BitmapSource? scan, bool away, Game g, Kit kit, Func<BitmapSource?> coverOf, Func<BitmapSource?> sceneOf, int w, int h)
+    {
+        if (side == BoxSide.Front) return scan is null ? null : Whole(scan, w, h, kit.Box.X / kit.Box.Y);
+        if (side == BoxSide.Back && scan is not null) return Whole(scan, w, h, kit.Box.X / kit.Box.Y);
         if (side == BoxSide.Spine && scan is not null)
         {
             // Many lie on their side.
             if (scan.PixelWidth > scan.PixelHeight) { scan = new TransformedBitmap(scan, new RotateTransform(90)); scan.Freeze(); }
             var off = (double)scan.PixelWidth / scan.PixelHeight / (kit.Box.Z / kit.Box.Y);
-            if (off is > 0.6 and < 1.7) return Is(Whole(scan, w, h, kit.Box.Z / kit.Box.Y));
+            if (off is > 0.6 and < 1.7) return Whole(scan, w, h, kit.Box.Z / kit.Box.Y);
         }
-        BitmapSource? Try(Func<Game, Task<BitmapSource?>> from) { try { return from(g).GetAwaiter().GetResult(); } catch (IOException) { return null; } }
-        var cover = Try(_cover);
+        var cover = coverOf();
         var (colour, light) = cover is null ? (Pictures.Plain(g.Crc), false) : Pictures.Main(cover);
-        if (side == BoxSide.Back) return Is(PaintBack(g, kit, w, h, Try(_scene), colour, light, away ? "The scan of the back can't be fetched right now." : "Nobody has scanned the back of this box yet."));
+        if (side == BoxSide.Back) return PaintBack(g, kit, w, h, sceneOf(), colour, light, away ? "The scan of the back can't be fetched right now." : "Nobody has scanned the back of this box yet.");
         const int sharp = 3;
         var spine = Pictures.PaintSpine(g, kit, cover, colour, light, sharp);
         var b = BitmapSource.Create(Renderer.SpineW * sharp, Renderer.SpineH * sharp, 96, 96, PixelFormats.Pbgra32, null, spine, Renderer.SpineW * sharp * 4);
-        return Is(Whole(b, w, h, (double)b.PixelWidth / b.PixelHeight));
+        return Whole(b, w, h, (double)b.PixelWidth / b.PixelHeight);
     }
 
     private byte[] Pixels(Visual v, int w, int h)

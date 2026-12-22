@@ -18,6 +18,9 @@ internal sealed class PlayScreen : Room.Running
     private Saves _saves;
     private readonly GameView _view;
     private readonly Room.Lent? _lent;
+    /// <summary>Shows its manual in the room.</summary>
+    private readonly Action? _read;
+    private bool _reading;
     private readonly Action? _leave, _restart;
     private Task<(byte[] State, BitmapSource? Picture)>? _last;
     private readonly TextBlock _note = Ui.Label("", 26, Ui.Dim);
@@ -31,9 +34,9 @@ internal sealed class PlayScreen : Room.Running
 
     /// <param name="slot">The saved place to go to, or null for the beginning.</param>
     /// <param name="room">The game room, when the game starts there: its window, the screen that it lends, the way back, and what shows its console being started again. Null for a page of its own.</param>
-    public PlayScreen(Retro retro, Game game, string? slot, (GameView View, Room.Lent Lent, Action Leave, Action Restart)? room = null)
+    public PlayScreen(Retro retro, Game game, string? slot, (GameView View, Room.Lent Lent, Action Leave, Action Restart, Action Read)? room = null)
     {
-        (_view, _lent, _leave, _restart) = (room?.View ?? new(), room?.Lent, room?.Leave, room?.Restart);
+        (_view, _lent, _leave, _restart, _read) = (room?.View ?? new(), room?.Lent, room?.Leave, room?.Restart, room?.Read);
         (_retro, _game, _slot, _saves) = (retro, game, slot, retro.Saves.Of(game));
         if (room is null) Background = Brushes.Transparent; // Until the game is there: see GamesScreen.
         if (room is null)
@@ -392,7 +395,7 @@ internal sealed class PlayScreen : Room.Running
 
     // ---- The menu ----
 
-    private bool OnTop => !_closed && !_leaving && (_lent is null || _arrived) && IsVisible;
+    private bool OnTop => !_closed && !_leaving && !_reading && (_lent is null || _arrived) && IsVisible;
 
     private void Pause(bool on)
     {
@@ -428,6 +431,11 @@ internal sealed class PlayScreen : Room.Running
         yield return new("Leave the game", () => { if (_leave is null) _retro.Host.CloseScreen(); else _leave(); }, _leave is null ? Then.Leave : Then.Close) { Icon = MenuIcons.Leave, Help = _game.Console.Moments ? "You can carry on from here next time." : "Save in the game itself first. Moments can't be kept on this console." };
         if (_game.Console.Moments) yield return new("Save", () => _retro.Host.Open(new SavesScreen(_retro, _game, _saves, SaveTo, Resume)), Then.Leave) { Icon = MenuIcons.Save, Help = $"Keeps this exact moment, in one of {Saves.Slots} slots." };
         if (_game.Console.Moments) yield return new("Load", () => _retro.Host.Open(new SavesScreen(_retro, _game, _saves, GoTo, running: true)), Then.Leave) { Icon = MenuIcons.Update, Help = "Goes back to a moment you saved." };
+        if (_retro.Papers.HasManual(_game)) yield return new("Read the manual", () =>
+        {
+            if (_read is null) _retro.Host.Open(new BoxScreen(_retro, _game, true));
+            else { _reading = true; _read(); }
+        }, Then.Leave) { Icon = GameMenu.Book, Help = "The game waits until you close it." };
         if (IsDos)
         {
             yield return new("On-screen keyboard", () => Pulse(Button.L3), Then.Close) { Icon = MenuIcons.Rows, Help = "For typing without a keyboard, and for changing disks. On a controller, press the left stick in." };
@@ -642,6 +650,7 @@ internal sealed class PlayScreen : Room.Running
     /// <summary>A page over the game was closed.</summary>
     public override void OnShown()
     {
+        _reading = false;
         if (_runner is null) return;
         _retro.Host.Later(Settle);
         _retro.Pads.Sticks = _runner.Sticks;

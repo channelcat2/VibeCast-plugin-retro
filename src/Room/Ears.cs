@@ -75,7 +75,7 @@ internal sealed class Ears(World world, Action<Heard> play)
     private static string Off(Voice v) => Sized("off." + v.Power, v);
 
     /// <summary>These are always needed, for the next console along the shelf may have another kind of box.</summary>
-    private static readonly string[] Shelves = [.. new[] { "carton", "case", "jewel" }.SelectMany(b => new[] { "out." + b, "home." + b, "brush." + b }), "glide"];
+    private static readonly string[] Shelves = [.. new[] { "carton", "case", "jewel" }.SelectMany(b => new[] { "out." + b, "home." + b, "brush." + b, "grab." + b, "turn." + b, "open." + b, "shut." + b }), "glide", "slide", "leaf"];
 
     /// <summary>All that is needed for a console, so that it can be made before.</summary>
     public static IEnumerable<string> Needed(Kit k, World w)
@@ -98,6 +98,32 @@ internal sealed class Ears(World world, Action<Heard> play)
         if (_marks is not { } m || m.Kit != p.Kit || m.Blow != world.Blow) _marks = m = (p.Kit, world.Blow, There(p.Kit, world), Back(p.Kit, world));
         foreach (var s in to > from ? m.There : m.Back)
             if (to > from ? from < s.At && to >= s.At : from >= s.At && to < s.At) Say(s.Name, s.Loud, s.From);
+    }
+
+    /// <summary>A box went on its way into the hand and back, and its manual out of it.</summary>
+    public void Held(float h0, float h1, float m0, float m1)
+    {
+        if (world.Focus is not { } p || (h0, m0) == (h1, m1)) return;
+        var box = Voice.Of(p.Kit).Box;
+        bool Up(float a, float b, float at) => a < at && b >= at;
+        if (Up(h0, h1, 0.0001f)) Say("grab." + box, 1, Spot.Box);
+        if (Up(h1, h0, 0.18f)) Say("home." + box, 1.2f, Spot.Box);
+        // Over a game that runs, there is only the manual.
+        if (world.T > 0) { if (Up(m0, m1, 0.0001f) || Up(m1, m0, 0.5f)) play(new("slide", 1, 0, 1, 0)); return; }
+        if (Up(m0, m1, 0.0001f)) play(new("open." + box, 1, 0, 1, 0));
+        if (Up(m0, m1, 0.36f) || Up(m1, m0, 0.95f)) play(new("slide", 1, 0, 1, 0));
+        if (Up(m1, m0, 0.20f)) play(new("shut." + box, 1, 0, 1, 0));
+    }
+
+    /// <summary>What is held was turned, or a leaf of it.</summary>
+    public void Turned(Hands? from, Hands to)
+    {
+        if (from is not { } was || world.Focus is not { } p) return;
+        if (was.Quarter != to.Quarter && !to.Reading) play(new("turn." + Voice.Of(p.Kit).Box, 1, Math.Sign(to.Quarter - was.Quarter) * 0.25f, 1, 0));
+        if (!was.Reading || !to.Reading || was.Leaf == to.Leaf) return;
+        var side = Math.Sign(to.Leaf - was.Leaf) * 0.25f;
+        play(new("leaf", 1, side, 1, 0));
+        if (Math.Abs(to.Leaf - was.Leaf) > 1) play(new("leaf", 0.8f, -side, 1, 0.11f));
     }
 
     private float _since = 9;

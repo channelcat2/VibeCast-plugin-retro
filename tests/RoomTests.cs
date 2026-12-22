@@ -553,6 +553,52 @@ public sealed class RoomTests
         });
     }
 
+    /// <summary>Whatever happens on the way, a box ends in the hand and then on its shelf again, and each sound of that is there and heard once.</summary>
+    [Fact]
+    public void ABoxGoesIntoTheHandAndBack()
+    {
+        var shelf = new Shelf(Games(3));
+        foreach (var place in shelf.Places.GroupBy(p => p.Kit).Select(g => g.First()))
+        {
+            var world = new World(null!, shelf, null!);
+            world.Look(place);
+            void Wait(float seconds) { for (var t = 0f; t < seconds; t += 1 / 60f) world.Step(1 / 60f); }
+            Wait(8);
+            var (heard, ready) = (new List<Heard>(), Ears.Needed(place.Kit, world).ToHashSet());
+            var ears = new Ears(world, heard.Add);
+            void Go(float seconds) { for (var t = 0f; t < seconds; t += 1 / 60f) { var (h, m) = (world.H, world.M); world.Step(1 / 60f); ears.Held(h, world.H, m, world.M); } }
+            var home = world.Box(place).At;
+            Assert.True(world.Free && world.Still);
+            var box = new Hands(false, 0, 0, false, 0, 0, 0, 0, 0.7f);
+            world.Hold(box);
+            Go(4);
+            Assert.True(world.H == 1 && world.Still);
+            // In front of the eyes, and all of it on the screen.
+            var eye = world.Camera();
+            Assert.InRange(Vector3.Dot(world.Box(place).At - eye.At, Vector3.Normalize(eye.To - eye.At)), 0.05f, 1.2f);
+            ears.Turned(box, box with { Quarter = 2 });
+            world.Hold(box with { Quarter = 2 });
+            Go(0.1f);
+            // The manual only comes out of the front, and goes back closed.
+            world.Hold(box with { Reading = true, Pages = 20 });
+            Go(0.05f);
+            Assert.Equal(0, world.M);
+            Go(4);
+            Assert.True(world.M > 1 && world.Still);
+            world.Hold(box with { Reading = true, Pages = 20, Leaf = 5 });
+            Go(3);
+            Assert.Equal(5, world.Leafed, 0.01);
+            world.Hold(null);
+            Go(0.05f);
+            Assert.True(world.M > 1.1f);
+            Go(6);
+            Assert.True(world.Free && world.Still);
+            Assert.True(Vector3.Distance(home, world.Box(place).At) < 0.01f);
+            Assert.All(heard, h => Assert.Contains(h.Name, ready));
+            Assert.Equal(7, heard.Count); // Up, turned, open, out, in, shut, and home.
+        }
+    }
+
     /// <summary>The background goes on from its end to its beginning without a jump, and is very quiet.</summary>
     [Fact]
     public void TheBackgroundHasNoSeam() => Assert.All(Era.All, e =>

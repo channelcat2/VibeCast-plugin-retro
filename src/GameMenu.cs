@@ -4,16 +4,27 @@ namespace VibeCast.Retro;
 /// <summary>The lines of menus about one game: before it runs, and while it does.</summary>
 internal static class GameMenu
 {
+    public const string Box = "M3 7L12 3L21 7V17L12 21L3 17Z M3 7L12 11L21 7 M12 11V21", Book = "M12 6C10 4.5 6.5 4 3 4.5V19C6.5 18.5 10 19 12 20.5C14 19 17.5 18.5 21 19V4.5C17.5 4 14 4.5 12 6Z M12 6V20.5";
     public const string Star = "M12 2.5L15 9L22 9.8L16.8 14.6L18.2 21.5L12 18L5.8 21.5L7.2 14.6L2 9.8L9 9Z";
 
     /// <summary>For a game in the list.</summary>
     /// <param name="play">Starts it from a saved place, or from the beginning with null. As a page of its own when this is not said.</param>
     /// <param name="swap">To the other way of showing the games, with its name.</param>
-    public static IEnumerable<MenuItem> For(Retro r, Game g, Action changed, Action<string?>? play = null, MenuItem? swap = null)
+    /// <param name="hold">Takes its box into the hand, or with true its manual. Pages of their own when this is not said.</param>
+    public static IEnumerable<MenuItem> For(Retro r, Game g, Action changed, Action<string?>? play = null, MenuItem? swap = null, Action<bool>? hold = null)
     {
+        IEnumerable<MenuItem> Papers()
+        {
+            // In the room they are things, and otherwise a page.
+            var how = hold is null ? Then.Leave : Then.Close;
+            hold ??= reading => r.Host.Open(new BoxScreen(r, g, reading));
+            if (Room.Kit.All.ContainsKey(g.Console.Id)) yield return new("Look at the box", () => hold(false), how) { Icon = Box, Help = "From near by, and from all sides." };
+            if (r.Papers.HasManual(g)) yield return new("Read the manual", () => hold(true), how) { Icon = Book, Help = "The booklet that came with the game." };
+        }
         if (g.Theirs)
         {
             yield return new($"Suggest it to {r.Theirs.Host}", () => r.Theirs.Suggest(g)) { Icon = MenuIcons.Play, Help = $"{r.Theirs.Host} hosts the party and opens the games. Then everybody sees and plays it." };
+            foreach (var i in Papers()) yield return i;
             if (swap is not null) yield return swap;
             if (r.Theirs.Turn is { } own) yield return own;
             yield break;
@@ -23,6 +34,7 @@ internal static class GameMenu
         var saves = r.Saves.Of(g);
         if (saves.When("auto") is not null) yield return new("Carry on", () => play("auto"), then) { Icon = MenuIcons.Play, Help = "Where you left it." };
         yield return new(saves.When("auto") is null ? "Play" : "Start from the beginning", () => play(null), then) { Icon = saves.When("auto") is null ? MenuIcons.Play : MenuIcons.Restart, Help = "As if the console was just turned on. What the game itself has saved is there." };
+        foreach (var i in Papers()) yield return i;
         if (swap is not null) yield return swap;
         if (r.Theirs.Turn is { } theirs) yield return theirs;
         if (Slots(saves).Any()) yield return new("Load a save", () => r.Host.Open(new SavesScreen(r, g, saves, play)), Then.Leave) { Icon = MenuIcons.Update };

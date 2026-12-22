@@ -290,11 +290,15 @@ internal sealed unsafe class Runner : IDisposable
         double Now() => clock.Elapsed.TotalSeconds;
         var (due, looked, saved, started, sounding) = (Now(), -10.0, Now(), false, false);
         var hz = 60.0;
+        var lent = true;
         while (!_end)
         {
             while (_orders.TryDequeue(out var o)) { o(core); _disc = core.Disc; }
             // The room has the screen: the game goes by the clock, and its pictures go onto the glass of the television there.
             var away = _lent?.Look() == true;
+            // Also a game that is paused gives the room its picture of now, not the last one from before it had the screen.
+            if (away && !lent) _redraw = true;
+            lent = away;
             if (_paused)
             {
                 if (sounding) { core.Untype(); _pads.Calm(); _audio!.Play(sounding = false); _battery?.Keep(core); }
