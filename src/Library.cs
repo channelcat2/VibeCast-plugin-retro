@@ -344,6 +344,12 @@ internal static class Fit
     public static string Port2(Game g) => g.Console != GameSystem.Snes ? "pad" : Is(g, Scope) ? "scope" : g.Players > 2 ? "multitap" : "pad";
     public static bool Blend(Game g) => Is(g, Mixing);
 
+    /// <summary>
+    /// The outermost part of the picture a game never draws nor clears, since a television hid it: left, top, right and bottom. What happens to be in the
+    /// memory flickers there. Star Fox 64 stays 8 points away from every side of its 320 by 240.
+    /// </summary>
+    public static float[]? Unswept(Game g) => g.Console.Id == "n64" && Is(g, ["Star Fox 64", "Starfox 64", "StarFox64"]) ? [8f / 320, 8f / 240, 8f / 320, 8f / 240] : null;
+
     /// <summary>Whether it is played with a controller that has sticks. Early games of the PlayStation don't answer to one.</summary>
     public static bool Sticks(Game g, GameSettings s) => g.Console.Sticks && (g.Console.Id != "psx" || s.Port1 switch { "sticks" => true, "pad" => false, _ => g.Fact is not { Sticks: null } });
     public static Device First(Game g, GameSettings s) => g.Console.Id == "psx" ? Sticks(g, s) ? Device.DualShock : Device.Controller : (s.Port1 ?? Port1(g)) == "mouse" ? Device.Mouse : Device.Controller;

@@ -44,6 +44,21 @@ internal sealed class Edges
         }
     }
 
+    /// <summary>Makes the outermost part of a picture black. See <see cref="Fit.Unswept"/>.</summary>
+    public static unsafe void Sweep(byte* picture, int width, int height, float[] part)
+    {
+        var all = new Span<uint>(picture, width * height);
+        var (left, top, right, bottom) = Whole((part[0], part[1], part[2], part[3]), height, width);
+        all[..(top * width)].Clear();
+        all[((height - bottom) * width)..].Clear();
+        for (var y = top; y < height - bottom; y++)
+        {
+            var row = all.Slice(y * width, width);
+            row[..left].Clear();
+            row[(width - right)..].Clear();
+        }
+    }
+
     /// <summary>How many of every other point in a row or column are not black.</summary>
     private static unsafe int Lit(byte* picture, int width, int height, int side, int at)
     {

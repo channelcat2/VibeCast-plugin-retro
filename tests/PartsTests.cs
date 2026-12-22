@@ -179,6 +179,26 @@ public sealed class PartsTests : IDisposable
     }
 
     [Fact]
+    public unsafe void HidesWhatAGameNeverClears()
+    {
+        Assert.Null(Fit.Unswept(Game.Of("Star Fox (USA).sfc", null, 1, 1)));
+        Assert.Null(Fit.Unswept(Game.Of("Another Game (USA).z64", null, 1, 1)));
+        var part = Fit.Unswept(Game.Of("Star Fox 64 (USA) (Rev 1).z64", null, 1, 1))!;
+        var e = new Edges(part);
+        foreach (var (w, h) in new[] { (320, 240), (1280, 960), (2880, 2160) })
+        {
+            var p = new byte[w * h * 4];
+            Array.Fill(p, (byte)200); // Rubbish everywhere.
+            fixed (byte* b = p) { Edges.Sweep(b, w, h, part); e.See(b, w, h); }
+            byte At(int x, int y) => p[(y * w + x) * 4];
+            var n = w / 40;
+            Assert.Equal((0, 0, 0, 0), (At(n - 1, h / 2), At(w - n, h / 2), At(w / 2, n - 1), At(w / 2, h - n)));
+            Assert.Equal((200, 200, 200, 200), (At(n, h / 2), At(w - n - 1, h / 2), At(w / 2, n), At(w / 2, h - n - 1)));
+        }
+        Assert.Equal((8, 8, 8, 8), Edges.Whole(e.Now, 240, 320));
+    }
+
+    [Fact]
     public void ConsolesBeginInALivingRoom()
     {
         FilterChoice Of(string text)
