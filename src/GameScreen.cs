@@ -103,9 +103,15 @@ internal sealed class GameScreen : Screen
         _chips.Clear();
         _names.Clear();
         void Chip(string name, string label, Action then) { _names.Add(name); _chips.Add(label, then, 26); }
+        void Papers()
+        {
+            if (Room.Kit.All.ContainsKey(_game.Console.Id)) Chip("box", "Box", () => _retro.Host.Open(new BoxScreen(_retro, _game, false)));
+            if (_retro.Papers.HasManual(_game)) Chip("manual", "Manual", () => _retro.Host.Open(new BoxScreen(_retro, _game, true)));
+        }
         if (_game.Theirs)
         {
             Chip("play", $"Suggest it to {_retro.Theirs.Host}", () => _retro.Theirs.Suggest(_game));
+            Papers();
             _chips.Focus(0);
             _note.Text = $"{_retro.Theirs.Host} hosts the party and opens the games.\nThen everybody sees and plays them.";
             _note.LineHeight = 31;
@@ -116,6 +122,7 @@ internal sealed class GameScreen : Screen
         if (left is not null) Chip("play", "Carry on", () => Play("auto"));
         Chip(left is null ? "play" : "again", left is null ? "Play" : "From the beginning", () => Play(null));
         if (GameMenu.Slots(_saves).Any()) Chip("load", "Load a save", () => _retro.Host.Open(new SavesScreen(_retro, _game, _saves, Play)));
+        Papers();
         if (GameMenu.Whose(_retro, _game, Paint) is { Value: { } whose, Sub: { } choose }) Chip("saves", $"Saves: {whose().ToLowerInvariant()}", () => _retro.Host.ShowMenu(choose, "Saves", LibraryScreen.CardOf(_retro, _game)));
         Chip("filters", "Filters", () => _retro.Host.ShowMenu(() => [GameMenu.Filter(_retro, _game, Paint), GameMenu.Sound(_retro, _game, null), GameMenu.Mode(_retro, _game, null)], "Filters", LibraryScreen.CardOf(_retro, _game)));
         Chip("settings", "Settings", () => _retro.Host.ShowMenu(() => GameMenu.Settings(_retro, _game, null), "Settings of this game", LibraryScreen.CardOf(_retro, _game)));

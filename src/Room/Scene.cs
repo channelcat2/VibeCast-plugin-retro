@@ -14,11 +14,12 @@ namespace VibeCast.Retro.Room;
 /// </summary>
 internal sealed class Scene : IDisposable
 {
-    private enum Way { Shelf, Going, Playing, Again, Coming }
+    private enum Way { Shelf, Going, Playing, Again, Reading, Coming }
 
     private readonly nint _window;
     private readonly string _data;
     private readonly Func<Game, Task<BitmapSource?>> _cover, _scan;
+    private readonly Sheets _sheets;
     private readonly Func<bool> _busy;
     private readonly Action<string> _log;
     private readonly ConcurrentQueue<Action> _orders = new();
@@ -52,9 +53,9 @@ internal sealed class Scene : IDisposable
     /// <summary>What it is doing before that, and how much of it is done.</summary>
     public (string What, double? Share) Doing => _renderer is null ? (_models is null ? "Setting up the consoles" : "Turning on the lights", null) : ("Putting your games on the shelf", _pictures?.First);
 
-    public Scene(nint window, bool hdr, string data, Func<Game, Task<BitmapSource?>> cover, Func<Game, Task<BitmapSource?>> scan, Func<bool> busy, Action<string> log)
+    public Scene(nint window, bool hdr, string data, Func<Game, Task<BitmapSource?>> cover, Func<Game, Task<BitmapSource?>> scan, Sheets sheets, Func<bool> busy, Action<string> log)
     {
-        (_window, _hdr, _data, _cover, _scan, _busy, _log) = (window, hdr, data, cover, scan, busy, log);
+        (_window, _hdr, _data, _cover, _scan, _sheets, _busy, _log) = (window, hdr, data, cover, scan, sheets, busy, log);
         _thread = new Thread(Run) { IsBackground = true, Name = "Room", Priority = ThreadPriority.Highest };
         // For painting the words on things.
         _thread.SetApartmentState(ApartmentState.STA);
@@ -123,11 +124,48 @@ internal sealed class Scene : IDisposable
         (_way, _hurry) = (Way.Again, false);
         _world!.Restart(0);
     });
+    /// <summary>
+    /// The box in focus is held in the hand like this, or its manual is, which a game that runs waits for. Null puts all of it back, and <see cref="Put"/>
+    /// says when it is there.
+    /// </summary>
+    public void Hold(Hands? hands) => Do(() =>
+    {
+        _touched = Environment.TickCount64;
+        if (hands is { } h)
+        {
+            if (_way == Way.Playing) { _lent?.Ask(); _way = Way.Reading; }
+            if (_way is not (Way.Shelf or Way.Reading) || _world is null) return;
+            if (!_holds) _sheets.Open(_way == Way.Shelf ? _focus!.Game : null, _focus!.Kit);
+            _holds = true;
+            _ears?.Turned(_world.Hands, h);
+            _world.Hold(h);
+            _sheets.Turn(h.Leaf);
+        }
+        else if (_holds) _world!.Hold(null);
+        else Put?.Invoke();
+    });
+    /// <summary>The pages of its manual, when they are there.</summary>
+    public void Read(Booklet? book) => Do(() => _sheets.Read(book));
+    /// <summary>Nothing is held any more.</summary>
+    public event Action? Put;
+    private bool _holds;
+
+    private void Released()
+    {
+        if (!_holds || _world is not { Hands: null, Free: true }) return;
+        _holds = false;
+        _sheets.Open(null, null);
+        _touched = Environment.TickCount64;
+        if (_way == Way.Reading) { _way = Way.Playing; _lent!.ToGame(); }
+        Put?.Invoke();
+    }
+
     /// <summary>Everything back to where it was.</summary>
     public void Come() => Do(() =>
     {
         if (_way is Way.Shelf or Way.Coming) return;
         if (_way == Way.Playing) _lent?.Ask();
+        _world!.Hold(null);
         (_way, _hurry, _world!.Back) = (Way.Coming, false, true);
         if (_world.T >= _world.OverSlot) _world.Blow = false;
         if (_world.T < _world.Switch) Dark();
@@ -152,9 +190,9 @@ internal sealed class Scene : IDisposable
         public (int W, int H) Size;
         public Sign? Next;
     }
-    private readonly Dictionary<string, Slot> _slots = new() { ["info"] = new(), ["keys"] = new(), ["hint"] = new(), ["tab"] = new(), ["letter"] = new(), ["tabs"] = new(), ["letters"] = new(), ["note"] = new() };
+    private readonly Dictionary<string, Slot> _slots = new() { ["info"] = new(), ["keys"] = new(), ["hint"] = new(), ["tab"] = new(), ["letter"] = new(), ["tabs"] = new(), ["letters"] = new(), ["held"] = new(), ["note"] = new() };
 
-    /// <summary>Puts words into one of the places for them: "info" at the left below, "keys" at the right below, "note" in the middle, "hint" above. The bar above the shelves has "tabs" and "letters", and what lies behind the choice in each. Null for none.</summary>
+    /// <summary>Puts words into one of the places for them: "info" at the left below, "keys" at the right below, "note" in the middle, "held" at the middle below, "hint" above. The bar above the shelves has "tabs" and "letters", and what lies behind the choice in each. Null for none.</summary>
     /// <param name="draw">Paints them, on another thread.</param>
     /// <param name="size">In units of a screen that is 1080 high.</param>
     public void Say(string slot, string? key, Size size = default, Func<double, Visual>? draw = null)
@@ -258,7 +296,7 @@ internal sealed class Scene : IDisposable
             // Words can be painted before the order for them is seen here, so others than the wanted ones are kept, not thrown away.
             var next = s.Next is { } ready && ready.Key == s.Wanted ? s.Next : null;
             // A note that counts changes in its place.
-            var counts = name is "note" or "tab" or "letter" or "tabs" or "letters" && s.Shown is not null && s.Wanted is not null;
+            var counts = name is "note" or "held" or "tab" or "letter" or "tabs" or "letters" && s.Shown is not null && s.Wanted is not null;
             var right = counts || s.Shown == s.Wanted && next is null && s.Shown is not null;
             s.Seen = Math.Clamp(s.Seen + seconds * (right ? 7 : -11), 0, 1);
             if (counts && next is not null || !right && s.Seen <= 0)
@@ -278,13 +316,13 @@ internal sealed class Scene : IDisposable
             if (name is "tab" or "letter") w = rail.Wide.Now * unit;
             var (x, y) = name switch
             {
-                "hint" => (left + (page - w) / 2, Browse.HintTop * unit),
+                "hint" => (left + (page - w) / 2, Browse.HintTop * unit), "held" => ((width - w) / 2, height - 14 * unit - h),
                 "tabs" => (left + rail.Start.Now * unit, (Browse.TabsTop + above) * unit), "letters" => (left + rail.Start.Now * unit, (Browse.LettersTop + above) * unit),
                 "tab" => (left + (rail.Start.Now + rail.At.Now) * unit, (Browse.TabsTop + above) * unit), "letter" => (left + (rail.Start.Now + rail.At.Now) * unit, (Browse.LettersTop + above) * unit),
                 "info" => (left + edge + (_faces ? 56 * unit : 0), height - edge * 0.85f - h), "keys" => (left + page - edge - w, height - edge * 0.85f - h), _ => ((width - w) / 2, (height - h) / 2),
             };
             if (rail.Rests || name is not ("tab" or "tabs" or "letter" or "letters")) (x, y) = (MathF.Round(x), MathF.Round(y));
-            panels.Add(new(s.View, new((x + w / 2) / width * 2 - 1, 1 - (y + h / 2) / height * 2, w / width, h / height), Ease.Soft(s.Seen) * (name == "note" ? 1 : seen)));
+            panels.Add(new(s.View, new((x + w / 2) / width * 2 - 1, 1 - (y + h / 2) / height * 2, w / width, h / height), Ease.Soft(s.Seen) * (name is "note" or "held" ? 1 : seen)));
         }
     }
 
@@ -339,6 +377,7 @@ internal sealed class Scene : IDisposable
             // The game has ended by now, see RoomScreen.
             foreach (var s in _slots.Values) s.View?.Dispose();
             _pictures?.Dispose();
+            _sheets.Dispose();
             _renderer?.Dispose();
             _stage?.Dispose();
             _ = _sounds?.ContinueWith(s => s.Result.Dispose(), TaskContinuationOptions.OnlyOnRanToCompletion);
@@ -389,7 +428,7 @@ internal sealed class Scene : IDisposable
             if (!_visible || _shelf is null || _focus is null || !mine) { _wake.WaitOne(mine ? 100 : 4); last = Now(); still = 0; continue; }
             if (_world is null)
             {
-                _world = new World(_models!, _shelf, _pictures!) { Fade = 1, Wide = Short ? 0.5f : 1 };
+                _world = new World(_models!, _shelf, _pictures!) { Sheets = _sheets, Fade = 1, Wide = Short ? 0.5f : 1 };
                 _world.Look(_focus);
                 _ears = new Ears(_world, h => Sounds?.Play(h));
                 _pictures!.Around(_shelf, _focus);
@@ -401,9 +440,9 @@ internal sealed class Scene : IDisposable
             if (Renderer.Known(_world.Room)) foreach (var e in Era.All) if (!Baker.For(e, _world.Room.End, true).IsCompleted) break;
             if (Now() - looked > 3) { looked = Now(); hz = Stage.RefreshOf(_window); }
             // Nobody is there: everything stands still, and the graphics card rests.
-            var idle = Environment.TickCount64 - _touched > 9000 && _way == Way.Shelf;
-            if (idle && still > 30) { _wake.WaitOne(250); last = Now(); if (Environment.TickCount64 - _touched > 9000 && _orders.IsEmpty && _painted.IsEmpty && _pictures!.Settled) continue; still = 0; }
-            if (_under && opened && _revealed && _way == Way.Shelf && _world.Still && _orders.IsEmpty && Said) { _wake.WaitOne(30); last = Now(); still = 0; continue; }
+            var idle = Environment.TickCount64 - _touched > 9000 && _way is (Way.Shelf or Way.Reading);
+            if (idle && still > 30) { _wake.WaitOne(250); last = Now(); if (Environment.TickCount64 - _touched > 9000 && _orders.IsEmpty && _painted.IsEmpty && _pictures!.Settled && _sheets.Rests) continue; still = 0; }
+            if (_under && opened && _revealed && _way == Way.Shelf && _world.Still && _orders.IsEmpty && Said && _sheets.Rests) { _wake.WaitOne(30); last = Now(); still = 0; continue; }
             // Without its light there is nothing to draw, and the computer has enough to do.
             if (!opened && !Renderer.Known(_world.Room))
             {
@@ -441,8 +480,13 @@ internal sealed class Scene : IDisposable
                 _world.Wide = Math.Max(0, _world.Wide - seconds / 2.1f);
                 Direct(seconds);
                 _world.Life = Math.Clamp(_world.Life + (idle ? -seconds : seconds) / 1.5f, 0, 1);
+                _sheets.Give(r, seconds);
+                var (h0, m0) = (_world.H, _world.M);
                 _world.Step(seconds);
                 _ears!.Step(seconds);
+                _ears.Held(h0, _world.H, m0, _world.M);
+                Released();
+                if (_lent?.Room == false) continue; // The game has the screen again.
             }
 
             if (!stage.Fit()) { Lost(); continue; }
@@ -467,16 +511,16 @@ internal sealed class Scene : IDisposable
             if (r.Curious(_world.Room)) { _world.Show(things, motes, true); r.Reflect(things, _world.Room); }
             _world.Show(things, motes);
             panels.Clear();
-            var seen = (1 - Ease.Soft(_world.T, 0, 0.30f)) * (1 - Ease.Soft(_world.Wide, 0.05f, 0.45f)) * (1 - _world.Fade);
+            var seen = (1 - Ease.Soft(_world.T, 0, 0.30f)) * (1 - Ease.Soft(_world.Wide, 0.05f, 0.45f)) * (1 - _world.Fade) * (1 - Ease.Soft(_world.H));
             if (seen > 0) panels.Add(new(null, new(0, -0.62f, 1, 0.38f), 0.94f * seen, true));
             Words(r, panels, seconds, seen, w, h);
             var most = Math.Min(1, MathF.Sqrt(8.3e6f / ((float)w * h)));
             if (pictures == 0) Sharp.Begin(stage.Spare, (float)w * h);
             var scale = Math.Min(Sharp.Scale, most);
-            r.Draw(stage.Target!, w, h, scale, _world.Camera(), _world.Screen(), _world.Dark, things, motes, panels, game, stage.Hdr, white, now, _world.Room, seconds);
+            r.Draw(stage.Target!, w, h, scale, _world.Camera(), _world.Screen(), _world.Dark, things, motes, panels, game, stage.Hdr, white, now, _world.Room, seconds, _world.Dim);
             if (!stage.Present(1)) { Lost(); continue; }
             pictures++;
-            still = _world.Life <= 0 && _world.Still && _pictures!.Settled && Said ? still + 1 : 0;
+            still = _world.Life <= 0 && _world.Still && _pictures!.Settled && _sheets.Rests && Said ? still + 1 : 0;
 
             // A graphics card that can't keep up draws fewer points.
             var before = Sharp.Scale;

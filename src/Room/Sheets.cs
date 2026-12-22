@@ -1,0 +1,321 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace VibeCast.Retro.Room;
+
+/// <summary>
+/// The large pictures of what is held in the hand: all sides of one box, and the pages around the open ones of its manual. They are fetched and
+/// painted on a thread of their own, and go to the graphics card a strip at a time.
+/// </summary>
+internal sealed class Sheets : ISheets, IDisposable
+{
+    /// <summary>So many pages are there at once: the open ones, and those of the next leaves both ways.</summary>
+    public const int Around = 8;
+    /// <summary>The front is always there too, for a manual that is closed.</summary>
+    private const int Places = Around + 1;
+    private static int PlaceOf(int number) => number == 0 ? Around : number % Around;
+    /// <summary>The longer side of a picture.</summary>
+    private const int Long = 2048;
+
+    private readonly Func<Game, BoxSide, Task<BitmapSource?>> _scan;
+    private readonly Func<Game, Task<BitmapSource?>> _cover, _scene;
+    private readonly Action<string> _log;
+    private readonly object _lock = new();
+    private readonly Thread _thread;
+    private bool _end;
+
+    private sealed record Job(int Turn, bool IsPage, int Number, int Place, byte[] Pixels, int Width, int Height) { public int Done; }
+    private readonly Queue<Job> _ready = new();
+    private readonly Dictionary<int, Stack<byte[]>> _spare = [];
+
+    // What is wanted. The turn says whether what was painted is still meant.
+    private int _box, _book, _leaf;
+    private (Game Game, Kit Kit)? _held;
+    private Task<BitmapSource?>[] _sides = [];
+    private bool[] _sideDone = new bool[3];
+    private Booklet? _pages;
+    private readonly int[] _painted = new int[Places];
+
+    // What the graphics card has. Only for the thread that draws.
+    private Renderer? _on;
+    private int _shownBox, _shownBook;
+    private readonly float[] _sideIn = new float[3], _pageIn = new float[Places];
+    private readonly int[] _pageAt = new int[Places];
+    private volatile bool _busy;
+
+    public Sheets(Func<Game, BoxSide, Task<BitmapSource?>> scan, Func<Game, Task<BitmapSource?>> cover, Func<Game, Task<BitmapSource?>> scene, Action<string> log)
+    {
+        (_scan, _cover, _scene, _log) = (scan, cover, scene, log);
+        Array.Fill(_painted, -1);
+        Array.Fill(_pageAt, -1);
+        _thread = new Thread(Work) { IsBackground = true, Name = "Room sheets", Priority = ThreadPriority.BelowNormal };
+        _thread.SetApartmentState(ApartmentState.STA);
+        _thread.Start();
+    }
+
+    /// <summary>Everything that is wanted is on the graphics card.</summary>
+    public bool Settled => !_busy;
+
+    /// <summary>Another box is taken into the hand, or null when it is back.</summary>
+    public void Open(Game? game, Kit? kit)
+    {
+        lock (_lock)
+        {
+            _box++;
+            _held = game is not null && kit is not null ? (game, kit) : null;
+            _sides = game is null ? [] : [.. Enum.GetValues<BoxSide>().Select(s => Task.Run(() => _scan(game, s)))];
+            foreach (var t in _sides) t.ContinueWith(_ => Wake(), TaskScheduler.Default);
+            _sideDone = new bool[3];
+            if (_held is null) Take(null);
+            _busy = true;
+            Monitor.PulseAll(_lock);
+        }
+    }
+
+    public void Read(Booklet? book) { lock (_lock) Take(book); }
+    private void Take(Booklet? book)
+    {
+        if (_pages == book) return;
+        (_pages, _leaf) = (book, 0);
+        _book++;
+        Array.Fill(_painted, -1);
+        _busy = true;
+        Monitor.PulseAll(_lock);
+    }
+
+    /// <summary>So many leaves are turned.</summary>
+    public void Turn(int leaf) { lock (_lock) { if (_leaf == leaf) return; _leaf = leaf; _busy = true; Monitor.PulseAll(_lock); } }
+
+    private void Wake() { lock (_lock) Monitor.PulseAll(_lock); }
+
+    // ---- For drawing ----
+
+    public float Side(int which) => _shownBox == _box ? Ease.Soft(_sideIn[which]) : 0;
+    public (int Place, float In) Page(int number) => _shownBook == _book && PlaceOf(number) is var p && _pageAt[p] == number ? (p, Ease.Soft(_pageIn[p])) : (-1, 0);
+
+    /// <summary>Brings on what was painted: some of it for each picture on the screen.</summary>
+    public void Give(Renderer r, float seconds, int most = 3 << 20)
+    {
+        lock (_lock)
+        {
+            if (_on != r)
+            {
+                // Another graphics card, or the same one after it was lost. All is painted once more.
+                _on = r;
+                _box++;
+                _book++;
+                _sideDone = new bool[3];
+                Array.Fill(_painted, -1);
+                Monitor.PulseAll(_lock);
+            }
+            if (_shownBox != _box) { _shownBox = _box; Array.Clear(_sideIn); }
+            if (_shownBook != _book) { _shownBook = _book; Array.Fill(_pageAt, -1); Array.Clear(_pageIn); }
+            if (_held is null) r.Room(false, 0, 0, 0);
+            if (_pages is null) r.Room(true, 0, 0, 0);
+            for (var i = 0; i < 3; i++) if (_sideIn[i] > 0) _sideIn[i] = Math.Min(1, _sideIn[i] + seconds / 0.3f);
+            for (var i = 0; i < Places; i++) if (_pageIn[i] > 0) _pageIn[i] = Math.Min(1, _pageIn[i] + seconds / 0.16f);
+            while (most > 0 && _ready.TryPeek(out var j))
+            {
+                if (j.Turn == (j.IsPage ? _book : _box) && (!j.IsPage || (j.Number == 0 || Math.Abs(j.Number - _leaf * 2) <= Around)))
+                {
+                    r.Room(j.IsPage, j.Width, j.Height, j.IsPage ? Places : 3);
+                    if (j.IsPage && j.Done == 0) _pageAt[j.Place] = -1; // The one that was there before.
+                    var to = Math.Min(j.Height, j.Done + Math.Max(64, most / (j.Width * 4)));
+                    (j.IsPage ? r.Pages : r.Sides)!.Give(j.Place, j.Pixels, j.Done, to);
+                    most -= (to - j.Done) * j.Width * 4;
+                    if ((j.Done = to) < j.Height) break;
+                    if (j.IsPage) (_pageAt[j.Place], _pageIn[j.Place]) = (j.Number, 0.001f); else _sideIn[j.Place] = 0.001f;
+                }
+                else if (j.IsPage && j.Turn == _book && _painted[j.Place] == j.Number) _painted[j.Place] = -1; // Somebody turned on faster.
+                _ready.Dequeue();
+                if (!_spare.TryGetValue(j.Pixels.Length, out var s)) _spare[j.Pixels.Length] = s = new();
+                if (s.Count < 3) s.Push(j.Pixels);
+                Monitor.PulseAll(_lock);
+            }
+        }
+    }
+
+    /// <summary>Whether something is still coming in.</summary>
+    public bool Rests { get { lock (_lock) return !_busy && _ready.Count == 0 && _sideIn.All(i => i is 0 or 1) && _pageIn.All(i => i is 0 or 1); } }
+
+    /// <summary>Everything that is there is there at once. For pictures of a moment.</summary>
+    public void AllIn() { for (var i = 0; i < 3; i++) if (_sideIn[i] > 0) _sideIn[i] = 1; for (var i = 0; i < Places; i++) if (_pageIn[i] > 0) _pageIn[i] = 1; }
+
+    // ---- Painting ----
+
+    /// <summary>The next page that is missing: the open ones first, then those that come next.</summary>
+    private int? Missing()
+    {
+        if (_pages is not { } book) return null;
+        foreach (var off in (ReadOnlySpan<int>)[0, -1, 1, 2, -2, 3, -3, 4])
+            if (_leaf * 2 + off is var n && n >= 0 && n < book.Count && _painted[PlaceOf(n)] != n) return n;
+        return _painted[Around] != 0 ? 0 : null;
+    }
+
+    private void Work()
+    {
+        while (true)
+        {
+            Func<Job?>? job = null;
+            lock (_lock)
+            {
+                if (_end) return;
+                // The one side of the box that is there, or a page.
+                var side = Array.FindIndex(_sides, 0, t => t.IsCompleted && !_sideDone[Array.IndexOf(_sides, t)]);
+                if (_ready.Count < 3)
+                {
+                    if (_held is { } h && side >= 0)
+                    {
+                        _sideDone[side] = true;
+                        var (turn, scan) = (_box, _sides[side]);
+                        job = () => Paint(turn, (BoxSide)side, scan, h.Game, h.Kit);
+                    }
+                    else if (Missing() is { } n)
+                    {
+                        _painted[PlaceOf(n)] = n;
+                        var (turn, book) = (_book, _pages!);
+                        job = () => Paint(turn, book, n);
+                    }
+                }
+                if (job is null)
+                {
+                    _busy = _ready.Count > 0 || _held is not null && _sideDone.Contains(false);
+                    Monitor.Wait(_lock);
+                    continue;
+                }
+            }
+            try { if (job() is { } done) lock (_lock) _ready.Enqueue(done); }
+            catch (Exception e) when (e is IOException or AggregateException or InvalidOperationException or ArgumentException or NotSupportedException or System.Runtime.InteropServices.COMException or OutOfMemoryException)
+            {
+                _log($"a picture of what is held can't be painted: {e.Message}");
+            }
+        }
+    }
+
+    private byte[] Room(int size) { lock (_lock) return _spare.TryGetValue(size, out var s) && s.TryPop(out var b) ? b : new byte[size]; }
+
+    /// <summary>The size of a picture of this shape, with the longer side as long as they are all.</summary>
+    internal static (int W, int H) SizeOf(double shape) => shape > 1 ? (Long, (int)Math.Round(Long / shape / 4) * 4) : ((int)Math.Round(Long * shape / 4) * 4, Long);
+
+    private Job Paint(int turn, Booklet book, int number)
+    {
+        var (w, h) = SizeOf(book.Shape);
+        var page = book.Page(number, w, h).GetAwaiter().GetResult();
+        return new(turn, true, number, PlaceOf(number), Copy(page, w, h), w, h);
+    }
+
+    private byte[] Copy(BitmapSource b, int w, int h)
+    {
+        if (b.Format != PixelFormats.Bgr32 && b.Format != PixelFormats.Bgra32 && b.Format != PixelFormats.Pbgra32) b = new FormatConvertedBitmap(b, PixelFormats.Bgr32, null, 0);
+        var all = Room(w * h * 4);
+        b.CopyPixels(all, w * 4, 0);
+        return all;
+    }
+
+    private Job? Paint(int turn, BoxSide side, Task<BitmapSource?> task, Game g, Kit kit)
+    {
+        BitmapSource? scan = null;
+        var away = false;
+        try { scan = task.GetAwaiter().GetResult(); } catch (IOException) { away = true; }
+        var (w, h) = SizeOf(kit.Box.X / kit.Box.Y);
+        BitmapSource? Try(Func<Game, Task<BitmapSource?>> from) { try { return from(g).GetAwaiter().GetResult(); } catch (IOException) { return null; } }
+        return Face(side, scan, away, g, kit, () => Try(_cover), () => Try(_scene), w, h) is { } v ? new(turn, false, 0, (int)side, Pixels(v, w, h), w, h) : null;
+    }
+
+    /// <summary>A side of a box, painted where there is no scan of it. Null for a front without one, for which there is the cover.</summary>
+    /// <param name="away">There is a scan, but it did not come.</param>
+    internal static DrawingVisual? Face(BoxSide side, BitmapSource? scan, bool away, Game g, Kit kit, Func<BitmapSource?> coverOf, Func<BitmapSource?> sceneOf, int w, int h)
+    {
+        if (side == BoxSide.Front) return scan is null ? null : Whole(scan, w, h, kit.Box.X / kit.Box.Y);
+        if (side == BoxSide.Back && scan is not null) return Whole(scan, w, h, kit.Box.X / kit.Box.Y);
+        if (side == BoxSide.Spine && scan is not null)
+        {
+            // Many lie on their side.
+            if (scan.PixelWidth > scan.PixelHeight) { scan = new TransformedBitmap(scan, new RotateTransform(90)); scan.Freeze(); }
+            var off = (double)scan.PixelWidth / scan.PixelHeight / (kit.Box.Z / kit.Box.Y);
+            if (off is > 0.6 and < 1.7) return Whole(scan, w, h, kit.Box.Z / kit.Box.Y);
+        }
+        var cover = coverOf();
+        var (colour, light) = cover is null ? (Pictures.Plain(g.Crc), false) : Pictures.Main(cover);
+        if (side == BoxSide.Back) return PaintBack(g, kit, w, h, sceneOf(), colour, light, away ? "The scan of the back can't be fetched right now." : "Nobody has scanned the back of this box yet.");
+        const int sharp = 3;
+        var spine = Pictures.PaintSpine(g, kit, cover, colour, light, sharp);
+        var b = BitmapSource.Create(Renderer.SpineW * sharp, Renderer.SpineH * sharp, 96, 96, PixelFormats.Pbgra32, null, spine, Renderer.SpineW * sharp * 4);
+        return Whole(b, w, h, (double)b.PixelWidth / b.PixelHeight);
+    }
+
+    private byte[] Pixels(Visual v, int w, int h)
+    {
+        var b = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+        b.Render(v);
+        return Copy(b, w, h);
+    }
+
+    /// <summary>A scan over all of a picture. One of quite another shape stays whole, on its own colours.</summary>
+    /// <param name="shape">What the picture will be stretched to.</param>
+    internal static DrawingVisual Whole(BitmapSource scan, int w, int h, double shape)
+    {
+        var v = new DrawingVisual();
+        RenderOptions.SetBitmapScalingMode(v, BitmapScalingMode.HighQuality);
+        using var d = v.RenderOpen();
+        var own = (double)scan.PixelWidth / scan.PixelHeight;
+        if (own / shape is > 0.82 and < 1.22 || w * 1.0 / h > shape * 2) { d.DrawImage(scan, new Rect(0, 0, w, h)); return v; }
+        d.DrawRectangle(new SolidColorBrush(Pictures.Shown(Pictures.Main(scan).Colour, 0.8f)), null, new Rect(0, 0, w, h));
+        var (iw, ih) = own > shape ? ((double)w, h * shape / own) : (w * own / shape, (double)h);
+        d.DrawImage(scan, new Rect((w - iw) / 2, (h - ih) / 2, iw, ih));
+        return v;
+    }
+
+    /// <summary>The back of a box that nobody scanned: what is known about the game, set as such backs are.</summary>
+    internal static DrawingVisual PaintBack(Game g, Kit kit, int w, int h, BitmapSource? scene, System.Numerics.Vector3 colour, bool light, string why)
+    {
+        var v = new DrawingVisual();
+        RenderOptions.SetBitmapScalingMode(v, BitmapScalingMode.HighQuality);
+        using var d = v.RenderOpen();
+        Brush ink = light ? Ink.Solid(0x15161A) : Brushes.White, dim = light ? Ink.Solid(0x15161A, 0.72) : Ink.Solid(0xFFFFFF, 0.78);
+        d.DrawRectangle(new LinearGradientBrush(Pictures.Shown(colour, 1.1f), Pictures.Shown(colour, 0.62f), 90), null, new Rect(0, 0, w, h));
+        // In units in which the shorter side is 1000.
+        var unit = Math.Min(w, h) / 1000.0;
+        d.PushTransform(new ScaleTransform(unit, unit));
+        double wide = w / unit, high = h / unit, edge = 64, y = 0;
+        d.DrawRectangle(Ink.Solid(kit.Band), null, new Rect(0, 0, wide, 96));
+        var console = Ink.Text(g.Console.Name.ToUpperInvariant(), 40, Brushes.White, true);
+        d.DrawText(console, new Point(edge, 48 - console.Height / 2));
+        FormattedText Text(string s, double size, Brush b, bool bold, double room, int lines)
+        {
+            var t = Ink.Text(s, size, b, bold);
+            (t.MaxTextWidth, t.MaxLineCount, t.Trimming, t.LineHeight) = (room, lines, TextTrimming.CharacterEllipsis, size * 1.34);
+            return t;
+        }
+        var low = high - edge;
+        var foot = Text(why, 25, dim, false, wide - 2 * edge, 2);
+        low -= foot.Height;
+        d.DrawText(foot, new Point(edge, low));
+        var facts = Text(string.Join("   ·   ", new[] { g.Fact?.Publisher ?? g.Fact?.Developer, g.Fact?.Year?.ToString(), g.Fact?.Genre, g.PlayersKnown ? g.Players == 1 ? "1 player" : $"1 to {g.Players} players" : null }.Where(s => !string.IsNullOrEmpty(s))), 32, ink, true, wide - 2 * edge, 2);
+        low -= facts.Height + 14;
+        d.DrawText(facts, new Point(edge, low));
+        low -= 30;
+        // On a wide box the picture is beside the words, on a high one above them.
+        var beside = wide > high;
+        var (left, room) = (edge, wide - 2 * edge);
+        y = 96 + 46;
+        if (scene is not null)
+        {
+            var shape = (double)scene.PixelWidth / scene.PixelHeight;
+            var sw = Math.Min(beside ? wide * 0.44 : wide - 2 * edge, (beside ? low - y : (low - y) * 0.50) * shape);
+            var at = new Rect(beside ? edge : (wide - sw) / 2, y, sw, sw / shape);
+            d.DrawRectangle(Brushes.Black, null, new Rect(at.X - 7, at.Y - 7, at.Width + 14, at.Height + 14));
+            d.DrawImage(scene, at);
+            if (beside) (left, room) = (at.Right + 48, wide - edge - at.Right - 48); else y = at.Bottom + 44;
+        }
+        var title = Text(g.Title, 66, ink, true, room, 3);
+        d.DrawText(title, new Point(left, y));
+        y += title.Height + 18;
+        if (!string.IsNullOrEmpty(g.About.Text) && (int)((low - y) / (34 * 1.34)) is > 0 and var lines) d.DrawText(Text(g.About.Text, 34, ink, false, room, lines), new Point(left, y));
+        return v;
+    }
+
+    public void Dispose() { lock (_lock) { _end = true; Monitor.PulseAll(_lock); } }
+}

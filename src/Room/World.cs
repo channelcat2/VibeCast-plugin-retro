@@ -9,7 +9,7 @@ internal sealed class Models
     private readonly byte[] _writing;
     internal sealed record Set(Kit Kit, int Closed, int Body, int Door, int Media, (Part Part, int Shape)[] Console);
     public readonly Dictionary<string, Set> Kits = [];
-    public readonly int Shell, Table, Tv, TvGlass, TvLed, Lamp, Side, Sign, Star;
+    public readonly int Shell, Table, Tv, TvGlass, TvLed, Lamp, Side, Sign, Star, Leaf;
     public readonly int[] Fillers;
     /// <summary>What belongs to each room.</summary>
     public readonly Dictionary<Era, (Prop Prop, int Shape)[]> Rooms = [];
@@ -35,7 +35,7 @@ internal sealed class Models
         Tv = Take(Furniture.Television(ink));
         TvGlass = Take(Furniture.Pane(Plan.TvHalfW, Plan.TvHalfH, 1.05f, 24));
         TvLed = Take(Furniture.Light(0.0024f));
-        Star = Take(Furniture.Star());
+        (Star, Leaf) = (Take(Furniture.Star()), Take(Mesh.Paper()));
         Fillers = [.. Dressing.Fillers(ink).Select(Take)];
         foreach (var e in Era.All) Rooms[e] = [.. Dressing.Of(e, ink).Select(p => (p, Take(p.Shape)))];
         foreach (var k in Kit.All.Values)
@@ -68,7 +68,7 @@ internal interface ICovers
 /// front of the shelf, <see cref="End"/> the console running. <see cref="Z"/> is how far the camera has gone from there to the screen. Everything is
 /// worked out from these numbers and from which game is in focus, so nothing can get out of step.
 /// </summary>
-internal sealed class World(Models models, Shelf shelf, ICovers covers)
+internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
 {
     // The hours of the play, in seconds. Each thing begins before the one before it has ended, so that nothing waits. What comes after the blowing is sooner when nobody blows.
     public const float Arrive = 0.72f, OpenBox = 0.42f, TakeOut = 0.72f, Out = 1.00f, BlowFrom = 1.42f, BlowTo = 2.30f, Zoom = 1.35f;
@@ -257,6 +257,7 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
             if (p != Focus && s.Now < 0.002f) _out.Remove(p); else _out[p] = s;
         }
         Dress(seconds);
+        Held(seconds);
         // The console is exchanged while the table is out of sight. When it is in sight, it is lifted away and the next one is put down.
         if (Station != Focus.Kit)
         {
@@ -294,7 +295,7 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
     private int _shape;
 
     /// <summary>Nothing moves by itself just now.</summary>
-    public bool Still => Focus is null || _from.Count == 0 && _lift == 0 && Station == Focus.Kit && _change >= 1 && Era.Of(Focus.Kit) == _is && _x.Rests(WantX) && _slid.Now == SlideFor(Focus) && _y.Rests(WantY) && _out.All(o => o.Value.Rests(o.Key == Focus ? 1 : 0));
+    public bool Still => Focus is null || Rests && _from.Count == 0 && _lift == 0 && Station == Focus.Kit && _change >= 1 && Era.Of(Focus.Kit) == _is && _x.Rests(WantX) && _slid.Now == SlideFor(Focus) && _y.Rests(WantY) && _out.All(o => o.Value.Rests(o.Key == Focus ? 1 : 0));
 
     // ---- The box ----
 
@@ -317,7 +318,7 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
         var at = Pose.Between(rest, k.Beside, u);
         // Around the edge of the box, not through it.
         at = at with { At = at.At + new Vector3(0, 0, -0.012f * MathF.Sin(MathF.PI * u)), Turn = Quaternion.Normalize(at.Turn * Pose.Turned(0, 5 * u * Life * MathF.Sin(Clock * 0.72f + 1))) };
-        return p == Focus && T > 0 ? Pose.Between(at, k.Behind, Ease.Soft(T, 0, 0.28f)) : at;
+        return p == Focus && T > 0 ? Pose.Between(at, k.Behind, Ease.Soft(T, 0, 0.28f)) : p == Focus && H > 0 ? Pose.Between(at, k.Behind, Ease.Soft(H, 0, 0.35f)) : at;
     }
 
     /// <summary>Those next to the one that comes out make room for it.</summary>
@@ -341,7 +342,7 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
     private Way BoxWay(Place p) => new Way().Key(0, Leaned(p, _out.TryGetValue(p, out var s) ? Math.Min(1, s.Now) : 1)).Key(Arrive, Shown, true).Key(Out, new(0.222f, 0.806f, 0.318f, -11, -11)).Key(Out + 0.56f, Rest(p.Kit));
 
     /// <summary>Where the box of a game is now.</summary>
-    public Pose Box(Place p) => p == Focus && T > 0 ? BoxWay(p)[T] : Leaned(p, _out.TryGetValue(p, out var s) ? Math.Min(1, s.Now) : 0);
+    public Pose Box(Place p) => p == Focus && T > 0 ? BoxWay(p)[T] : p == Focus && H > 0 ? Grip(p, Camera()) : Leaned(p, _out.TryGetValue(p, out var s) ? Math.Min(1, s.Now) : 0);
 
     /// <summary>Where its cartridge or disc is, on the way to the console.</summary>
     public Pose Media(Place p) => MediaAt(p, T);
@@ -562,18 +563,22 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
         {
             var set = models.Kits[p.Kit.Id];
             var active = p == Focus && T > 0;
-            var pose = active ? BoxWay(p)[T] : Leaned(p, Math.Min(1, s.Now));
-            var open = active ? Lid(T) : 0;
-            if (!active) pose = pose with { At = pose.At + new Vector3(Aside(p, Math.Min(1, s.Now)), 0, 0) };
+            var held = p == Focus && !active && H > 0;
+            var pose = active ? BoxWay(p)[T] : held ? Grip(p, eye) : Leaned(p, Math.Min(1, s.Now));
+            var open = active ? Lid(T) : held ? LidOf(M) : 0;
+            if (!active && !held) pose = pose with { At = pose.At + new Vector3(Aside(p, Math.Min(1, s.Now)), 0, 0) };
             var body = new Thing(open > 0 ? set.Body : set.Closed, pose.Matrix) { Pitch = Shelf.Bays[p.Bay].Pitch, Lit = active ? 1 - Ease.Soft(T, 0, 0.35f) : 1, Picked = active ? 1 - Ease.Soft(T, Out, OverSlot) : Math.Clamp(s.Now, 0, 1) };
+            if (held) (body.Lit, body.Held) = (1 - Ease.Soft(H), new(Sheets?.Side(0) ?? 0, Sheets?.Side(1) ?? 0, Sheets?.Side(2) ?? 0, p.Kit.Kind == BoxKind.Case ? 2 : 1));
             covers.Dress(ref body, p, true);
             things.Add(body);
             if (open > 0) things.Add(body with { Shape = set.Door, At = p.Kit.Door(open) * pose.Matrix });
             covers.Label(ref body, p);
-            if (!active || T <= OpenBox) things.Add(body with { Shape = set.Media, At = Beside(p, Math.Min(1, s.Now)).In(pose).Matrix });
+            // Behind the box it would be seen from the other side.
+            if (held ? H < 0.4f : !active || T <= OpenBox) things.Add(body with { Shape = set.Media, At = Beside(p, Math.Min(1, s.Now)).In(pose).Matrix });
             if (active && T > OpenBox) things.Add(body with { Shape = set.Media, At = MediaAt(p, T).Matrix });
             if (active) Dust(motes, MediaAt(p, T), p.Kit);
         }
+        if (Focus is { } mine) ShowBook(things, mine, eye);
     }
 
     /// <summary>Dust that comes out of the contacts and drifts off in the light. Each speck knows where it is at any time, so that this too can run backwards.</summary>
@@ -601,7 +606,7 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
     /// <summary>The game at a place of the window, from -1 to 1 in both directions.</summary>
     public Place? Pick(float x, float y)
     {
-        if (T > 0 || Focus is null) return null;
+        if (T > 0 || Focus is null || !Free) return null;
         var eye = Camera();
         var z = Vector3.Normalize(eye.To - eye.At);
         var right = Vector3.Normalize(Vector3.Cross(z, Vector3.UnitY));
