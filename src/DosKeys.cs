@@ -27,6 +27,15 @@ internal static class DosKeys
 
     public static uint? Of(Key key) => All.TryGetValue(key, out var k) ? k : null;
 
+    /// <summary>The key that a letter or sign is on, and whether it needs Shift, on the keyboard these old computers had. Null when it is on none.</summary>
+    public static (uint Key, bool Shift)? Of(char c)
+    {
+        const string plain = "`1234567890-=[]\\;',./", shifted = "~!@#$%^&*()_+{}|:\"<>?";
+        if (c is >= 'a' and <= 'z' or ' ' || plain.Contains(c)) return (c, false);
+        if (c is >= 'A' and <= 'Z') return (char.ToLowerInvariant(c), true);
+        return shifted.IndexOf(c) is >= 0 and var at ? (plain[at], true) : null;
+    }
+
     /// <summary>A remote has few buttons. These are the ones that menus and most games ask for.</summary>
     public static uint? Of(Nav key) => key switch
     {

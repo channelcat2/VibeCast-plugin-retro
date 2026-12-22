@@ -431,7 +431,7 @@ internal static class Fit
     ];
 
     /// <summary>Pictures worked out ahead by us, for emulators that don't do it themselves.</summary>
-    public static int Ahead(Game g, GameSettings s) => g.Console == GameSystem.Snes || g.Console.Solid || g.Console.Id == Dos.Id ? 0 : Math.Clamp(s.Ahead ?? 0, 0, 3);
+    public static int Ahead(Game g, GameSettings s) => g.Console == GameSystem.Snes || g.Console.Solid || g.Console.Computer ? 0 : Math.Clamp(s.Ahead ?? 0, 0, 3);
 
     /// <summary>How many times finer than the console an emulator draws whose picture grows with that. 0 for the others.</summary>
     public static int Finer(Game g, GameSettings s) => g.Console.Emulator switch
@@ -456,6 +456,7 @@ internal static class Fit
             // In software: the other way draws with the graphics card, which only few games are worth.
             ["dosbox_pure_voodoo_perf"] = "1", ["dosbox_pure_aspect_correction"] = "doublescan", ["dosbox_pure_audiorate"] = "48000", ["dosbox_pure_perfstats"] = "none",
         },
+        "minivmac_ii" => Mac.Options(s),
         "mesen" => new()
         {
             ["mesen_aspect_ratio"] = "Auto", ["mesen_overscan_up"] = s.AllLines == true ? "None" : "8px", ["mesen_overscan_down"] = s.AllLines == true ? "None" : "8px", ["mesen_ntsc_filter"] = "Disabled",

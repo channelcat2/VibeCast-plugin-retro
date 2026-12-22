@@ -72,6 +72,12 @@ internal sealed record GameSystem(string Id, string Name, string Emulator, strin
             Buttons = Cross((Button.B, "Ctrl"), (Button.A, "Alt"), (Button.Y, "Shift"), (Button.X, "Space"), (Button.L, "1"), (Button.R, "2"), (Button.L2, "3"), (Button.R2, "4"), (Button.L3, "Keys"), (Button.R3, "F2"), (Button.Start, "Enter"), (Button.Select, "Esc")),
         },
         new("nes", "Nintendo (NES)", "mesen", "Nintendo - Nintendo Entertainment System", ".nes", ".unf", ".unif") { Players = 4, Buttons = Two, Colour = Look.Rgb(0xC9423C) },
+        // One of two emulators runs it, see Mac. The keys are pressed by the emulator itself.
+        new(Mac.Id, "Macintosh", "minivmac_ii", "Apple - Macintosh", ".dsk", ".img", ".image", ".dc42", ".hfv", ".hda", ".toast", ".cdr")
+        {
+            Players = 1, Sticks = true, Discs = true, Hands = false, Computer = true, Apart = true, Largest = 2L << 30, Colour = Look.Rgb(0xD9D2BE),
+            Buttons = Cross((Button.B, "Click"), (Button.A, "Space"), (Button.Y, "Hold"), (Button.X, "Tab"), (Button.L, "Shift"), (Button.R, "Option"), (Button.L2, "⌘"), (Button.R2, "Click"), (Button.Start, "Return"), (Button.Select, "Esc")),
+        },
         new("sms", "Master System", "gearsystem", "Sega - Master System - Mark III", ".sms") { Buttons = Cross((Button.B, "1"), (Button.A, "2"), (Button.Start, "Pause")), Colour = Look.Rgb(0xD0503A) },
         new("genesis", "Genesis", "blastem", "Sega - Mega Drive - Genesis", ".md", ".gen", ".smd", ".bin")
         {

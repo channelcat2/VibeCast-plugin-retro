@@ -33,10 +33,14 @@ internal sealed class GameSettings
     /// <summary>For DOS, the program that starts, and how fast its PC is.</summary>
     public string? Program { get; set; }
     public string? Speed { get; set; }
+    /// <summary>For the Macintosh: "plus" or "ii", the id of the disk it starts from, and "keys" when the arrows of a remote control are those of the keyboard.</summary>
+    public string? Machine { get; set; }
+    public string? System { get; set; }
+    public string? Remote { get; set; }
     /// <summary>For the PlayStation, whether it starts with the console's own intro. Null for what counts for all games.</summary>
     public bool? Intro { get; set; }
 
-    [JsonIgnore] public bool Empty => Filter is null && Sound is null && Mode is null && Shape is null && AllLines is null && Port1 is null && Port2 is null && Ahead is null && Sharper is null && Faster is null && NoFlicker is null && Blend is null && Shades is null && Vivid is null && Pak is null && Volume is null && Intro is null && Program is null && Speed is null;
+    [JsonIgnore] public bool Empty => Filter is null && Sound is null && Mode is null && Shape is null && AllLines is null && Port1 is null && Port2 is null && Ahead is null && Sharper is null && Faster is null && NoFlicker is null && Blend is null && Shades is null && Vivid is null && Pak is null && Volume is null && Intro is null && Program is null && Speed is null && Machine is null && System is null && Remote is null;
 }
 
 /// <summary>What is remembered about one game.</summary>

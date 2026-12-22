@@ -521,7 +521,7 @@ internal sealed unsafe class Runner : IDisposable
             Far.Netplay.Put(core, _session.Console, all);
         }
 
-        if (_session.Console.Id == Dos.Id)
+        if (_session.Console.Computer)
         {
             // What a controller does there is up to the emulator.
             lock (_wake) { core.MouseMove = (core.MouseMove.X + _mouse.X, core.MouseMove.Y + _mouse.Y, _mouse.Left, _mouse.Right); _mouse = (0, 0, _mouse.Left, _mouse.Right); }

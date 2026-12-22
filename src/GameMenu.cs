@@ -164,7 +164,18 @@ internal static class GameMenu
             yield return Choice("Controller", MenuIcons.Pad, "What its buttons do. For many games the right keys are known. The left stick pressed in always brings the keyboard on the screen.",
                 [((string?)null, "Automatic, for this game"), ("keys", "Arrow keys and others"), ("mouse", "The mouse"), ("gravis", "Gamepad of a PC"), ("joystick", "Joystick")], () => s.Port1, v => s.Port1 = v);
         }
-        if (!of.Solid && of.Id != Dos.Id) yield return Choice("Answers sooner", MenuIcons.Clock, "Works out pictures ahead, so that a press shows earlier than on the console. One is good for most games. With too many, movements skip.",
+        if (of.Id == Mac.Id)
+        {
+            if (Mac.Has(r, false) && Mac.Has(r, true)) yield return Choice("Which Mac", MenuIcons.Chip, "The Macintosh Plus of 1986 has a small screen in black and white, and the Macintosh II of 1987 a larger one with 256 colours. Automatic goes by the year of the game and its disk. Counts from the next start of the game.",
+                [((string?)null, "Automatic"), ("plus", "Macintosh Plus"), ("ii", "Macintosh II")], () => s.Machine, v => s.Machine = v);
+            yield return Choice("Speed of the Mac", MenuIcons.Clock, "Late games and large ones run better on a faster Mac. Early ones can become too fast.",
+                [((string?)null, "As it was"), ("1", "Twice as fast"), ("2", "4 times"), ("3", "8 times"), ("4", "16 times")], () => s.Speed, v => s.Speed = v);
+            yield return Choice("Cross of the controller", MenuIcons.Pad, "The left stick always moves the mouse, and the lowest button clicks.", [((string?)null, "Arrow keys"), ("pointer", "Moves the mouse")], () => s.Port1, v => s.Port1 = v);
+            yield return Choice("Arrows of a remote", MenuIcons.Pad, "OK clicks. Play holds the button of the mouse down until it is pressed again, which menus of a Mac need.", [((string?)null, "Move the mouse"), ("keys", "Arrow keys")], () => s.Remote, v => s.Remote = v);
+            if (Mac.Systems(r.Library.Games) is { Count: > 1 } all) yield return Choice("Starts from", MenuIcons.Folder, "The disk with the system, for a game that has none itself. Counts from the next start of the game.",
+                [((string?)null, "Automatic"), .. all.DistinctBy(d => d.Game.Id).Select(d => ((string?)d.Game.Id, d.Game.Title))], () => s.System, v => s.System = v);
+        }
+        if (!of.Solid && !of.Computer) yield return Choice("Answers sooner", MenuIcons.Clock, "Works out pictures ahead, so that a press shows earlier than on the console. One is good for most games. With too many, movements skip.",
             [(0, "Off"), (1, "1 picture"), (2, "2 pictures"), (3, "3 pictures")], () => s.Ahead ?? 0, v => s.Ahead = v == 0 ? null : v);
         if (super) yield return Choice("Finer tilted ground", MenuIcons.Sun, "Draws ground and maps that tilt and turn with more points, as in racing games. The console could not.", [(1, "As on the console"), (2, "Twice as fine"), (4, "4 times"), (8, "8 times")], () => s.Sharper ?? 1, v => s.Sharper = v == 1 ? null : v);
         if (of.Id == "n64") yield return Choice("Fineness", MenuIcons.Sun, "How many points figures and landscapes are drawn with. Counts from the next start of the game.",

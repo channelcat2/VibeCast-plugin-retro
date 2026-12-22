@@ -45,7 +45,7 @@ internal unsafe class Core
     public (float X, float Y, bool Fire, bool Cursor, bool Turbo, bool Pause) Aim = (0.5f, 0.5f, false, false, false, false);
     public bool FastForward;
     private delegate* unmanaged[Cdecl]<byte, uint, uint, ushort, void> _typed;
-    private readonly HashSet<uint> _down = [];
+    private protected readonly HashSet<uint> _down = [];
     /// <summary>How far a mouse can go in one picture. That of the SNES had only so many bits.</summary>
     private int Farthest => _whole ? 127 : short.MaxValue;
     private bool _whole = true; // False when a saved place has another size each time.
@@ -96,7 +96,7 @@ internal unsafe class Core
     public static Core? Load(string library, string rom, string saves, string system, IReadOnlyDictionary<string, string> options, Device one, Device two)
     {
         // The emulators say yes to nearly anything. The smallest cartridges had 8 KB, and those of the SNES 32. For a disc the file only names others.
-        if (new FileInfo(Dos.Bare(rom)) is not { Exists: true } file || file.Length < (library.Contains("bsnes") ? 0x8000 : library.Contains("pcsx") || library.Contains("rpcs3") || library.Contains("dosbox") ? 1 : 0x1000)) return null;
+        if (new FileInfo(Dos.Bare(rom)) is not { Exists: true } file || file.Length < (library.Contains("bsnes") ? 0x8000 : library.Contains("pcsx") || library.Contains("rpcs3") || library.Contains("dosbox") || rom.EndsWith(".m3u", StringComparison.OrdinalIgnoreCase) ? 1 : 0x1000)) return null;
         if (Apart.Wants(library)) return Apart.Start(library, rom, saves, system, options, one, two);
         // A game that hangs would never leave its place.
         if (!One.TryEnter(10_000)) throw new InvalidOperationException("The game before this one never ended.");

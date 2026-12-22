@@ -29,7 +29,7 @@
 using Microsoft::WRL::ComPtr;
 
 enum Order { Load = 1, Run, Save, Restore, Reset, Disc, Options, Close };
-constexpr int Players = 5, SoundRoom = 1 << 17, LogRoom = 1 << 14, TextRoom = 1 << 15;
+constexpr int Players = 5, SoundRoom = 1 << 17, LogRoom = 1 << 14, TextRoom = 1 << 15, KeyRoom = 512;
 struct Head
 {
     // From the plugin.
@@ -38,6 +38,8 @@ struct Head
     float sticks[Players][4];
     int32_t fast, blind; // Nobody looks at this picture.
     int32_t devices[Players];
+    int32_t mouse[4]; // How far to the right and down, and its two buttons.
+    uint32_t keys[KeyRoom / 32]; // A bit for each key that is down.
     uint64_t stateSize;
     char text[TextRoom]; // For Load: library, game, saves, system. Then, as for Options, names and values. A 0 after each, and one more at the end.
     // From here.
@@ -336,6 +338,8 @@ static int16_t Input(unsigned port, unsigned kind, unsigned index, unsigned id)
 {
     if (port >= Players) return 0;
     if ((kind & 0xFF) == RETRO_DEVICE_JOYPAD) return id < 16 ? head->held[port] >> id & 1 : 0;
+    if ((kind & 0xFF) == RETRO_DEVICE_KEYBOARD) return id < KeyRoom ? head->keys[id / 32] >> id % 32 & 1 : 0;
+    if ((kind & 0xFF) == RETRO_DEVICE_MOUSE) return id < 4 && port == 0 ? (int16_t)std::clamp(head->mouse[id], -32767, 32767) : 0;
     if ((kind & 0xFF) != RETRO_DEVICE_ANALOG) return 0;
     if (index == RETRO_DEVICE_INDEX_ANALOG_BUTTON) return id < 16 && (head->held[port] >> id & 1) ? 32767 : 0; // How far a button is pressed.
     return index < 2 && id < 2 ? (int16_t)(std::clamp(head->sticks[port][index * 2 + id], -1.0f, 1.0f) * 32767) : 0;

@@ -11,6 +11,7 @@ internal static class ConsoleFiles
     /// <summary>The console a file is the starting program of, or null.</summary>
     public static string? Of(FileInfo file)
     {
+        if (Mac.Rom(file) is { } mac) return mac;
         if (Xbox(file) is { } part) return part;
         if (file.Extension.Equals(".pup", StringComparison.OrdinalIgnoreCase)) return Software(file) ? "ps3" : null;
         // Cartridges can be as large, but .bin is anything.
@@ -52,6 +53,7 @@ internal static class ConsoleFiles
     {
         if (of.Id == "gc") return r.Host.Folder; // It has free ones of its own, which come with the plugin.
         if (of.Id == Dos.Id) return Directory.CreateDirectory(Path.Combine(r.Host.Data, "console", "dos")).FullName;
+        if (of.Id == Mac.Id) return Mac.Bring(r);
         if (!of.Discs) return r.Host.Data;
         var root = Directory.CreateDirectory(Path.Combine(r.Host.Data, "console")).FullName;
         if (of.Id == "ps3")
@@ -108,13 +110,14 @@ internal static class ConsoleFiles
     /// <summary>What to say when the console can't start without its program and there is none, or null.</summary>
     public static string? Missing(Retro r, GameSystem of)
     {
-        if (of.Id is not ("ps2" or "xbox" or "ps3") || Has(r, of)) return null;
+        if (of.Id is not ("ps2" or "xbox" or "ps3" or Mac.Id) || Has(r, of)) return null;
         // It may have been put there just now.
         if (r.Settings.Folder is { } games && Directory.Exists(games))
             foreach (var file in new DirectoryInfo(games).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 6, IgnoreInaccessible = true }))
-                if (Of(file) is { } found && (found == of.Id || of.Id == "xbox" && found == Chip) && !(r.Library.Programs.GetValueOrDefault(found)?.Contains(file.FullName) ?? false))
+                if (Of(file) is { } found && (found == of.Id || of.Id == "xbox" && found == Chip || of.Id == Mac.Id && found == Mac.Second) && !(r.Library.Programs.GetValueOrDefault(found)?.Contains(file.FullName) ?? false))
                     (r.Library.Programs.TryGetValue(found, out var p) ? p : r.Library.Programs[found] = []).Add(file.FullName);
         if (Has(r, of)) return null;
+        if (of.Id == Mac.Id) return Mac.NoRom;
         if (of.Id == "xbox")
         {
             var (chip, large) = (!HasPart(r, Chip, "mcpx_1.0.bin"), !HasPart(r, "xbox", "Complex_4627v1.03.bin"));
@@ -131,6 +134,6 @@ internal static class ConsoleFiles
 
     private static bool HasPart(Retro r, string what, string name) => r.Library.Programs.ContainsKey(what) || File.Exists(Path.Combine(r.Host.Data, "console", "xemu", name));
 
-    public static bool Has(Retro r, GameSystem of) => of.Id == "ps3" ? r.Library.Programs.ContainsKey("ps3") || File.Exists(Path.Combine(r.Host.Data, "console", "rpcs3", "PS3UPDAT.PUP")) || File.Exists(Path.Combine(r.Host.Data, "console", "rpcs3", "dev_flash", "sys", "external", "liblv2.sprx")) : of.Id == "xbox" ? HasPart(r, Chip, "mcpx_1.0.bin") && HasPart(r, "xbox", "Complex_4627v1.03.bin") : r.Library.Programs.ContainsKey(of.Id)
+    public static bool Has(Retro r, GameSystem of) => of.Id == Mac.Id ? Mac.Has(r, false) || Mac.Has(r, true) : of.Id == "ps3" ? r.Library.Programs.ContainsKey("ps3") || File.Exists(Path.Combine(r.Host.Data, "console", "rpcs3", "PS3UPDAT.PUP")) || File.Exists(Path.Combine(r.Host.Data, "console", "rpcs3", "dev_flash", "sys", "external", "liblv2.sprx")) : of.Id == "xbox" ? HasPart(r, Chip, "mcpx_1.0.bin") && HasPart(r, "xbox", "Complex_4627v1.03.bin") : r.Library.Programs.ContainsKey(of.Id)
         || new DirectoryInfo(Path.Combine(r.Host.Data, "console", "pcsx2", "bios")) is { Exists: true } kept && kept.EnumerateFiles().Any(f => Of(f) == of.Id);
 }

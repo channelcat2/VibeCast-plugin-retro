@@ -21,6 +21,7 @@ internal static partial class DiscFile
             case ".m3u": return Listed(path).FirstOrDefault(Exists) is { } first && !first.EndsWith(".m3u", StringComparison.OrdinalIgnoreCase) ? Look(first) : null;
             case ".cue": return Tracks(path).FirstOrDefault() is { } bin && Exists(bin) ? Look(bin) : null;
             case ".pbp" or ".chd": using (var f = Open(path)) return Look(f, Path.GetExtension(path).ToLowerInvariant(), Path.GetFileNameWithoutExtension(path));
+            case ".dsk" or ".img" or ".image" or ".dc42" or ".hfv" or ".hda" or ".toast" or ".cdr": return Mac.Look(path) is null ? null : (Mac.Id, null);
             case ".zso": return Packing(path).StartsWith("ZISO", StringComparison.Ordinal) ? ("ps2", null) : null;
             case ".rvz" or ".gcz" or ".ciso" or ".gcm": return Cube(path);
             // Programs that people made for these consoles, without a disc.
@@ -33,7 +34,7 @@ internal static partial class DiscFile
         if (Box(path) is { } box) return box;
         if (Third(path) is { } third) return third;
         using var file = Open(path);
-        return Look(file, "", "");
+        return Look(file, "", "") ?? (Mac.Look(file) is null ? null : (Mac.Id, null));
     }
 
     /// <summary>The same for a disc of the PlayStation or PlayStation 2, wherever it is read from.</summary>
@@ -251,6 +252,8 @@ internal static partial class DiscFile
     public static (string Name, int Number) Part(string name)
     {
         var m = Regex.Match(name, @"\s*[\(\[]Dis[ck] (\d+)(?: of \d+)?[\)\]]", RegexOptions.IgnoreCase);
+        // Floppy disks mostly have it without brackets.
+        if (!m.Success) m = Regex.Match(name, @"(?<=\S)[\s_-]+Disk[ _]?(\d{1,2})(?: of \d+)?$", RegexOptions.IgnoreCase);
         return m.Success ? (name.Remove(m.Index, m.Length), int.Parse(m.Groups[1].Value)) : (name, 0);
     }
 }

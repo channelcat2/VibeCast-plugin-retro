@@ -16,8 +16,10 @@ internal static class Packed
     /// <summary>No archive with games is larger.</summary>
     public const long Largest = 8L << 30;
     private static readonly string[] Lists = [".cue", ".chd", ".pbp"];
+    /// <summary>Disks of a Macintosh. The ending .img is also one of the pieces of a CD, so what is in it has to tell.</summary>
+    private static readonly string[] Disks = [".dsk", ".img", ".image", ".dc42", ".hfv", ".hda", ".toast", ".cdr"];
     /// <summary>What a disc can be made of. Nothing else is unpacked.</summary>
-    private static readonly string[] Pieces = [.. Lists, ".bin", ".img", ".iso", ".sbi", ".sub", ".ccd", ".wav", ".mp3", ".ogg", ".flac", ".ape"];
+    private static readonly string[] Pieces = [.. Lists, ".bin", ".img", ".iso", ".sbi", ".sub", ".ccd", ".wav", ".mp3", ".ogg", ".flac", ".ape", .. Disks];
 
     /// <summary>A disc in an archive.</summary>
     /// <param name="Name">What it is called: by its own file, or by the archive when it is alone in there.</param>
@@ -33,7 +35,7 @@ internal static class Packed
     public static string? Inside(string path) => path.IndexOf(Mark) is >= 0 and var at ? path[(at + 1)..] : null;
 
     /// <summary>Whether it is a file by which a disc is known.</summary>
-    public static bool IsList(string name) => Lists.Contains(Ending(name));
+    public static bool IsList(string name) => Lists.Contains(Ending(name)) || Disks.Contains(Ending(name));
     private static ReadOnlySpan<byte> Seven => [(byte)'7', (byte)'z', 0xBC, 0xAF, 0x27, 0x1C];
     /// <summary>By what is in it.</summary>
     public static bool IsSeven(string path) { using var f = DiscFile.Open(path); var head = new byte[6]; f.ReadAtLeast(head, 6, false); return head.AsSpan().SequenceEqual(Seven); }
@@ -73,7 +75,8 @@ internal static class Packed
     {
         using var all = Open(file);
         var files = Files(all);
-        var lists = files.Where(e => IsList(e.Key!)).OrderBy(e => e.Key, StringComparer.OrdinalIgnoreCase).ToList();
+        var lists = files.Where(e => Lists.Contains(Ending(e.Key!))).OrderBy(e => e.Key, StringComparer.OrdinalIgnoreCase).ToList();
+        if (lists.Count == 0) lists = [.. files.Where(e => Disks.Contains(Ending(e.Key!))).OrderBy(e => e.Key, StringComparer.OrdinalIgnoreCase)];
         if (lists.Count == 0) return [];
         var own = Path.GetFileNameWithoutExtension(path);
         string Name(IArchiveEntry e, int i)
@@ -88,11 +91,11 @@ internal static class Packed
         {
             // The first disc tells for all. The others may only come after everything before them was unpacked.
             var discs = game.OrderBy(d => DiscFile.Part(d.Name).Number).ToList();
-            if (Peek(all, files, discs[0].Entry, discs[0].Name) is not ("psx", var serial)) continue;
+            if (Peek(all, files, discs[0].Entry, discs[0].Name) is not var (system, serial) || system is not ("psx" or Mac.Id)) continue;
             foreach (var (e, name) in discs)
             {
                 var number = e == discs[0].Entry ? serial : null;
-                found.Add(new(e.Key!, name, Library.Sum(number ?? name.ToLowerInvariant()), Math.Max(1, files.Where(f => Belongs(f, e)).Sum(f => f.Size)), number, "psx"));
+                found.Add(new(e.Key!, name, Library.Sum(number ?? name.ToLowerInvariant()), Math.Max(1, files.Where(f => Belongs(f, e)).Sum(f => f.Size)), number, system));
             }
         }
         return found;
@@ -122,10 +125,27 @@ internal static class Packed
             from = track;
         }
         (string, string?) ByName() => (DiscFile.ByName(name, "psx", "ps2"), null);
-        if (!Near(from, Ahead.Most)) return ByName();
+        var floppy = Disks.Contains(Ending(disc.Key!));
+        if (!Near(from, Ahead.Most)) return floppy ? null : ByName();
         using var stream = from.OpenEntryStream();
-        try { return DiscFile.Look(new Ahead(stream, from.Size), Ending(from.Key!), name); }
-        catch (TooFar) { return ByName(); }
+        try { return floppy ? Mac.Look(new Ahead(stream, from.Size)) is null ? null : (Mac.Id, null) : DiscFile.Look(new Ahead(stream, from.Size), Ending(from.Key!), name); }
+        catch (TooFar) { return floppy ? null : ByName(); }
+    }
+
+    /// <summary>What a disk of a Macintosh in an archive has on it, or null when it can't be told without unpacking much.</summary>
+    public static Mac.Volume? Volume(string path)
+    {
+        if (Inside(path) is not { } inside) return null;
+        try
+        {
+            using var file = DiscFile.Open(File(path));
+            using var all = Open(file);
+            var files = Files(all);
+            if (files.FirstOrDefault(f => f.Key == inside) is not { IsEncrypted: false } disk || all.IsSolid && files.TakeWhile(f => f != disk).Sum(f => f.Size) > Ahead.Most) return null;
+            using var stream = disk.OpenEntryStream();
+            return Mac.Look(new Ahead(stream, disk.Size));
+        }
+        catch (Exception e) when (e is not OutOfMemoryException) { return null; }
     }
 
     private sealed class TooFar : Exception;

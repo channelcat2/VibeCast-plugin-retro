@@ -13,7 +13,7 @@ namespace VibeCast.Retro;
 internal sealed unsafe class Apart : Core
 {
     private enum Order { Load = 1, Run, Save, Restore, Reset, Disc, Options, Close }
-    private const int Players = 5, SoundRoom = 1 << 17, LogRoom = 1 << 14, TextRoom = 1 << 15, DataAt = 1 << 20;
+    private const int Players = 5, SoundRoom = 1 << 17, LogRoom = 1 << 14, TextRoom = 1 << 15, KeyRoom = 512, DataAt = 1 << 20;
     private const long Size = 384L << 20; // Windows only takes what is used of it.
 
     [StructLayout(LayoutKind.Sequential)]
@@ -24,6 +24,8 @@ internal sealed unsafe class Apart : Core
         public fixed float Sticks[Players * 4];
         public int Fast, Blind;
         public fixed int Devices[Players];
+        public fixed int Mouse[4];
+        public fixed uint Keys[KeyRoom / 32];
         public ulong StateSize;
         public fixed byte Text[TextRoom];
         public int Good, Ended, Pictures, Width, Height, Discs, Disc, Rate;
@@ -50,7 +52,7 @@ internal sealed unsafe class Apart : Core
 
     /// <summary>The program that runs them, beside the emulators.</summary>
     private const string Player = "retro_player.exe";
-    public static bool Wants(string library) => Path.GetFileName(library) is var name && GameSystem.All.Any(s => s.Apart && s.Library == name);
+    public static bool Wants(string library) => Path.GetFileName(library) is var name && Mac.IsCore(name) || GameSystem.All.Any(s => s.Apart && s.Library == name);
 
     private Apart(string player, string what, IReadOnlyDictionary<string, string> options, Device one, Device two)
     {
@@ -111,6 +113,11 @@ internal sealed unsafe class Apart : Core
             var s = Sticks[i];
             (_head->Sticks[i * 4], _head->Sticks[i * 4 + 1], _head->Sticks[i * 4 + 2], _head->Sticks[i * 4 + 3]) = (s.X, s.Y, s.OtherX, s.OtherY);
         }
+        if (order == Order.Run)
+        {
+            (_head->Mouse[0], _head->Mouse[1], _head->Mouse[2], _head->Mouse[3]) = (MouseMove.X, MouseMove.Y, MouseMove.Left ? 1 : 0, MouseMove.Right ? 1 : 0);
+            (MouseMove.X, MouseMove.Y) = (0, 0);
+        }
         var pictures = _head->Pictures;
         _go.Set();
         var which = WaitHandle.WaitTimeout;
@@ -140,6 +147,11 @@ internal sealed unsafe class Apart : Core
     public override void Plug(int port, Device device) { }
     public override void Run() => Do(Order.Run);
     public override int Lines => 0;
+    public override void Type(uint key, bool down)
+    {
+        if (key >= KeyRoom || !(down ? _down.Add(key) : _down.Remove(key))) return;
+        if (down) _head->Keys[key / 32] |= 1u << (int)(key % 32); else _head->Keys[key / 32] &= ~(1u << (int)(key % 32));
+    }
     /// <summary>Dolphin goes on after its reset, but what is saved from then on comes back with a purple picture. So its console is turned off and on instead.</summary>
     private bool _whole;
     public override void Reset()

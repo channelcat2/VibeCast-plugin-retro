@@ -1,0 +1,161 @@
+using System.Buffers.Binary;
+using System.IO;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace VibeCast.Retro;
+
+/// <summary>
+/// Games for the first Macintosh computers, on images of their disks. Such a computer starts from a disk with its system. When a game has none, one
+/// from the folder with the games goes in first. What the computer itself starts with, its ROM, comes from whoever has one, see <see cref="ConsoleFiles"/>.
+/// </summary>
+internal static partial class Mac
+{
+    public const string Id = "mac";
+    /// <summary>What the ROMs of the two are called in <see cref="Library.Programs"/>.</summary>
+    public const string Plus = "mac", Second = "mac ii";
+    private const string PlusCore = "minivmac_plus_libretro.dll", SecondCore = "minivmac_ii_libretro.dll";
+    public static bool IsCore(string library) => Path.GetFileName(library).StartsWith("minivmac_", StringComparison.Ordinal);
+
+    /// <summary>What is on a disk.</summary>
+    /// <param name="Starts">It has a system that the Mac can start with.</param>
+    /// <param name="First">It is written in the way of the very first ones, before there were folders.</param>
+    internal sealed record Volume(string Name, bool Starts, bool First, long Size);
+
+    /// <summary>The disk in a file, which can be a copy of nothing but the disk, one made with Disk Copy, or one of a whole hard disk or CD. Null when it is none of a Mac.</summary>
+    public static Volume? Look(Stream f)
+    {
+        if (f.Length < 2048) return null;
+        var head = Part(0)!;
+        var (from, length) = (0L, f.Length);
+        if (head[0x52] == 1 && head[0x53] == 0 && head[0] < 64 && BinaryPrimitives.ReadUInt32BigEndian(head.AsSpan(0x40)) is >= 2048 and var data && data % 512 == 0 && 84L + data + BinaryPrimitives.ReadUInt32BigEndian(head.AsSpan(0x44)) <= f.Length) (from, length) = (84, data);
+        else
+            for (int i = 1, count = 1; i <= count && i < 64 && Part(i * 512L) is { } part && part.AsSpan().StartsWith("PM\0\0"u8); i++)
+            {
+                count = (int)Math.Min(64, BinaryPrimitives.ReadUInt32BigEndian(part.AsSpan(4)));
+                if (!part.AsSpan(48).StartsWith("Apple_HFS\0"u8)) continue;
+                (from, length) = (BinaryPrimitives.ReadUInt32BigEndian(part.AsSpan(8)) * 512L, BinaryPrimitives.ReadUInt32BigEndian(part.AsSpan(12)) * 512L);
+                break;
+            }
+        if (Part(from) is not { } boot || Part(from + 1024) is not { } about) return null;
+        var first = about[0] == 0xD2 && about[1] == 0xD7;
+        if (!first && !(about[0] == 'B' && about[1] == 'D') || about[36] is 0 or > 27) return null;
+        // The later kind of disk, which none of these can read, says so in here.
+        if (!first && about.AsSpan(0x7C).StartsWith("H+"u8)) return null;
+        // The number of the folder with the system, where disks have folders.
+        var starts = boot[0] == 'L' && boot[1] == 'K' && (first || BinaryPrimitives.ReadUInt32BigEndian(about.AsSpan(0x5C)) != 0);
+        return new(Encoding.Latin1.GetString(about, 37, about[36]), starts, first, length);
+
+        byte[]? Part(long at) { var b = new byte[512]; if (at < 0 || at + 512 > f.Length) return null; f.Position = at; return f.ReadAtLeast(b, 512, false) == 512 ? b : null; }
+    }
+    public static Volume? Look(string path)
+    {
+        try { using var f = DiscFile.Open(path); return Look(f); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    // ---- ROMs ----
+
+    /// <summary>Which of the two a file is the ROM of. Each begins with a sum of all that is in it.</summary>
+    public static string? Rom(FileInfo file)
+    {
+        if (file.Length is not (128 << 10 or 256 << 10)) return null;
+        try
+        {
+            using var f = file.OpenRead();
+            var head = new byte[4];
+            f.ReadExactly(head);
+            return (file.Length >> 10, BinaryPrimitives.ReadUInt32BigEndian(head)) switch
+            {
+                (128, 0x4D1EEEE1 or 0x4D1EEAE1 or 0x4D1F8172) => Plus,
+                (256, 0x9779D2C4 or 0x97221136) => Second,
+                _ => null,
+            };
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    private static string Folder(string data) => Path.Combine(data, "console", "mac");
+    private static string RomFile(string data, bool second) => Path.Combine(Folder(data), second ? "macii.rom" : "macplus.rom");
+    /// <summary>Copies the ROMs that were found to where the emulator takes them from.</summary>
+    public static string Bring(Retro r)
+    {
+        Directory.CreateDirectory(Folder(r.Host.Data));
+        foreach (var second in (ReadOnlySpan<bool>)[false, true])
+            if (RomFile(r.Host.Data, second) is var to && !File.Exists(to) && r.Library.Programs.GetValueOrDefault(second ? Second : Plus)?.FirstOrDefault(File.Exists) is { } from)
+                try { File.Copy(from, to + ".new", true); File.Move(to + ".new", to); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { r.Host.Log($"{Path.GetFileName(from)} can't be copied: {e.Message}"); }
+        return Folder(r.Host.Data);
+    }
+    public static bool Has(Retro r, bool second) => r.Library.Programs.ContainsKey(second ? Second : Plus) || File.Exists(RomFile(r.Host.Data, second));
+
+    public const string NoRom = "One file is missing: the ROM of an old Macintosh, the program inside the computer itself. It can be the one of a Macintosh Plus, 128 KB large, for games in black and white, or the one of a Macintosh II, 256 KB large, for games in colour, or both. "
+        + "It belongs to Apple, so it can't come with VibeCast. Copy the one from your Mac into the folder with your games, under any name, and start this game again.";
+    public const string NoSystem = "This game needs a Macintosh system to start with, and there is none on its disk. Copy an image of a startup disk, such as System 6 or System 7 from your Mac, into the folder with your games. "
+        + "It is found by itself, and goes into the Mac before every game that has no system of its own.";
+
+    // ---- Which Mac, and which disks ----
+
+    /// <summary>Whether a game fits the Macintosh II, with its colours. The very first games were written for one screen only, and those on floppy disks with a system of their own for one that the later Mac doesn't know.</summary>
+    internal static bool Later(Game g, Volume? disk) => (g.Fact?.Year ?? Year(g.Title + " " + g.Tags)) is { } year ? year >= 1988 : disk is not { First: true } and not { Size: <= 800 << 10 };
+    private static int? Year(string name) => Years().Match(name) is { Success: true } m ? int.Parse(m.Value) : null;
+    [GeneratedRegex(@"\b(19[89]\d)\b")] private static partial Regex Years();
+    [GeneratedRegex(@"system|start ?up|mac ?os|boot|finder", RegexOptions.IgnoreCase)] private static partial Regex Startup();
+
+    /// <param name="Second">On a Macintosh II, or else on a Macintosh Plus.</param>
+    /// <param name="Disks">The one it starts from comes first.</param>
+    /// <param name="Packed">The game whose archive the first disk is still in.</param>
+    internal sealed record Setup(bool Second, IReadOnlyList<string> Disks, Game? Packed = null)
+    {
+        public string Library => Second ? SecondCore : PlusCore;
+    }
+
+    /// <param name="all">Everything in the folder, among which there may be a disk with a system.</param>
+    /// <returns>Null when there is no system.</returns>
+    public static Setup? Decide(Game g, GameSettings s, IReadOnlyList<string> disks, IEnumerable<Game> all, bool plus, bool second)
+    {
+        var own = disks.Select(d => (Path: d, Volume: Look(d))).ToList();
+        var later = second && (!plus || (s.Machine is { } wish ? wish == "ii" : Later(g, own.FirstOrDefault().Volume)));
+        if (own.Any(d => d.Volume?.Starts == true)) return new(later, [.. own.OrderBy(d => d.Volume?.Starts == true ? 0 : 1).Select(d => d.Path)]);
+        return Startups(all.Where(o => o.Id != g.Id), s.System) is { Path: { } system } it ? new(later, [system, .. disks], Packed.Inside(system) is null ? null : it.Game) : null;
+    }
+
+    /// <summary>The same for a game that is about to be played.</summary>
+    /// <param name="unpacked">Where its disks are, when they were in an archive.</param>
+    public static Setup? Plan(Retro r, Game g, GameSettings s, IReadOnlyList<string>? unpacked) =>
+        Decide(g, s, [.. (unpacked ?? (g.Discs.Count > 1 ? g.Discs : [g.Path])).SelectMany(d => d.EndsWith(".m3u", StringComparison.OrdinalIgnoreCase) ? DiscFile.Listed(d) : [d])], r.Library.Games, Has(r, false), Has(r, true));
+
+    /// <summary>Disks that a Mac can start with. The one with the newest system is likely the largest.</summary>
+    /// <param name="wish">The id of the one that was chosen.</param>
+    private static (Game Game, string Path, Volume Volume) Startups(IEnumerable<Game> all, string? wish) => Systems(all).OrderBy(d => d.Game.Id == wish ? 0 : 1).ThenBy(d => Startup().IsMatch(d.Game.Title) || Startup().IsMatch(d.Volume.Name) ? 0 : 1).ThenByDescending(d => d.Volume.Size).FirstOrDefault();
+    public static List<(Game Game, string Path, Volume Volume)> Systems(IEnumerable<Game> all) =>
+        [.. all.Where(o => o.Console.Id == Id).SelectMany(o => (o.Discs.Count > 1 ? o.Discs : [o.Inside is { } i ? Packed.At(o.Path, i) : o.Path]).Select(p => (Game: o, Path: p)))
+            .SelectMany(d => d.Path.EndsWith(".m3u", StringComparison.OrdinalIgnoreCase) ? DiscFile.Listed(d.Path).Select(p => (d.Game, Path: p)) : [d])
+            // Those in archives take longer to look at, so there only the name counts first.
+            .Where(d => File.Exists(Packed.File(d.Path)) && (Packed.Inside(d.Path) is not { } i || Startup().IsMatch(i) || Startup().IsMatch(d.Game.Title))).Select(d => (d.Game, d.Path, Volume: (Packed.Inside(d.Path) is null ? Look(d.Path) : Packed.Volume(d.Path))!)).Where(d => d.Volume is { Starts: true })];
+
+    /// <summary>What to start. The disks are written into a list, in their order.</summary>
+    public static string List(string folder, IReadOnlyList<string> disks)
+    {
+        var list = Path.Combine(folder, "disks.m3u");
+        File.WriteAllLines(list, disks);
+        return list;
+    }
+
+    public static Dictionary<string, string> Options(GameSettings s) => new()
+    {
+        ["mac_speed"] = s.Speed is "1" or "2" or "3" or "4" ? s.Speed : "0", ["mac_cross"] = s.Port1 == "pointer" ? "pointer" : "keys",
+    };
+    /// <summary>The same and where its ROM is.</summary>
+    public static Dictionary<string, string> Options(GameSettings s, string data, bool second) => new(Options(s)) { ["mac_rom"] = RomFile(data, second) };
+
+    // ---- A remote control ----
+
+    /// <summary>Numbers that no key has, by which the emulator moves the mouse: up, down, left, right, its button, and its button held down until the next time.</summary>
+    private const uint Pointer = 500;
+    public static uint? Of(Nav key, GameSettings s) => key switch
+    {
+        Nav.Up => s.Remote == "keys" ? 273 : Pointer, Nav.Down => s.Remote == "keys" ? 274 : Pointer + 1, Nav.Left => s.Remote == "keys" ? 276 : Pointer + 2, Nav.Right => s.Remote == "keys" ? 275 : Pointer + 3,
+        Nav.Select => Pointer + 4, Nav.PlayPause or Nav.Play => Pointer + 5, Nav.PageUp => DosKeys.Escape, Nav.PageDown => DosKeys.Enter, _ => null,
+    };
+}

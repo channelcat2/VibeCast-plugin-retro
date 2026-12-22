@@ -8,6 +8,7 @@
 #include <windows.h>
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -248,7 +249,8 @@ static unsigned width, height;
 static std::vector<uint32_t> picture;
 static float before, after;
 
-static void Choose() { MacSpeed(std::clamp(atoi(Option("mac_speed").c_str()), 0, 4)); }
+static bool crossPoints;
+static void Choose() { MacSpeed(std::clamp(atoi(Option("mac_speed").c_str()), 0, 4)); crossPoints = Option("mac_cross") == "pointer"; }
 
 struct Key { uint16_t from; uint8_t to; };
 static const Key keys[] = {
@@ -267,6 +269,55 @@ static const Key keys[] = {
     { RETROK_LCTRL, 0x37 }, { RETROK_LSUPER, 0x37 }, { RETROK_RSUPER, 0x37 }, { RETROK_LALT, 0x3A }, { RETROK_RALT, 0x3A }, { RETROK_RCTRL, 0x3B },
     { RETROK_F1, 0x7A }, { RETROK_F2, 0x78 }, { RETROK_F3, 0x63 }, { RETROK_F4, 0x76 }, { RETROK_F5, 0x60 }, { RETROK_F6, 0x61 }, { RETROK_F7, 0x62 }, { RETROK_F8, 0x64 }, { RETROK_F9, 0x65 }, { RETROK_F10, 0x6D }, { RETROK_F11, 0x67 }, { RETROK_F12, 0x6F },
 };
+
+// What a controller presses. The bottom button and the right trigger are the one of the mouse, and the stick moves it.
+struct Press { uint8_t button, to; };
+static const Press presses[] = {
+    { RETRO_DEVICE_ID_JOYPAD_A, 0x31 }, { RETRO_DEVICE_ID_JOYPAD_X, 0x30 }, { RETRO_DEVICE_ID_JOYPAD_L, 0x38 }, { RETRO_DEVICE_ID_JOYPAD_R, 0x3A }, { RETRO_DEVICE_ID_JOYPAD_L2, 0x37 },
+    { RETRO_DEVICE_ID_JOYPAD_START, 0x24 }, { RETRO_DEVICE_ID_JOYPAD_SELECT, 0x35 },
+};
+static const Press cross[] = { { RETRO_DEVICE_ID_JOYPAD_UP, 0x7E }, { RETRO_DEVICE_ID_JOYPAD_DOWN, 0x7D }, { RETRO_DEVICE_ID_JOYPAD_LEFT, 0x7B }, { RETRO_DEVICE_ID_JOYPAD_RIGHT, 0x7C } };
+// Numbers no key has: a remote control moves the mouse with them. Up, down, left, right, the button, and to keep it down until the next time.
+constexpr unsigned Remote = 500;
+
+static bool keeps, keepWas; // The button of the mouse stays down, as menus of a Mac want it.
+static int steady; // For how many turns the pointer has been sent in steps.
+static float leftX, leftY; // Less than a point.
+static bool Pad(unsigned b) { return input(0, RETRO_DEVICE_JOYPAD, 0, b) != 0; }
+
+/// Where the mouse goes and whether its button is down, from everything there is.
+static void Point()
+{
+    float size = width / 512.0f, x = 0, y = 0;
+    for (unsigned stick : { RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_INDEX_ANALOG_RIGHT })
+    {
+        float h = input(0, RETRO_DEVICE_ANALOG, stick, RETRO_DEVICE_ID_ANALOG_X) / 32767.0f, v = input(0, RETRO_DEVICE_ANALOG, stick, RETRO_DEVICE_ID_ANALOG_Y) / 32767.0f;
+        float out = std::min(1.0f, sqrtf(h * h + v * v));
+        if (out < 0.12f) continue;
+        // Slow near the middle, to hit small things.
+        float fast = (out - 0.12f) / 0.88f;
+        fast = (0.4f + 7.6f * fast * fast) * size * (stick == RETRO_DEVICE_INDEX_ANALOG_LEFT ? 1.0f : 0.4f);
+        x += h / out * fast; y += v / out * fast;
+    }
+    int h = 0, v = 0;
+    for (int i = 0; i < 4; i++) if (input(0, RETRO_DEVICE_KEYBOARD, 0, Remote + i) || (crossPoints && Pad(cross[i].button))) (i < 2 ? v : h) += i % 2 ? 1 : -1;
+    if (h || v)
+    {
+        float fast = std::min(1.0f + steady++ * 0.12f, 9.0f) * size;
+        x += h * fast; y += v * fast;
+    }
+    else steady = 0;
+    leftX += x; leftY += y;
+    int goX = (int)leftX, goY = (int)leftY;
+    leftX -= goX; leftY -= goY;
+
+    bool click = input(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_LEFT) || input(0, RETRO_DEVICE_KEYBOARD, 0, Remote + 4) || Pad(RETRO_DEVICE_ID_JOYPAD_B) || Pad(RETRO_DEVICE_ID_JOYPAD_R2);
+    bool keep = input(0, RETRO_DEVICE_KEYBOARD, 0, Remote + 5) || Pad(RETRO_DEVICE_ID_JOYPAD_Y);
+    if (keep && !keepWas) keeps = !keeps;
+    else if (click) keeps = false;
+    keepWas = keep;
+    MacMouse(input(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_X) + goX, input(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_Y) + goY, click || keeps);
+}
 
 RETRO_API void retro_set_environment(retro_environment_t e) { environment = e; }
 RETRO_API void retro_set_video_refresh(retro_video_refresh_t v) { video = v; }
@@ -361,8 +412,10 @@ RETRO_API void retro_run()
     poll();
     bool down[128] = {};
     for (auto& k : keys) if (input(0, RETRO_DEVICE_KEYBOARD, 0, k.from)) down[k.to] = true;
+    for (auto& p : presses) if (Pad(p.button)) down[p.to] = true;
+    if (!crossPoints) for (auto& p : cross) if (Pad(p.button)) down[p.to] = true;
     for (auto& k : keys) MacKey(k.to, down[k.to]); // Only what is new gets there.
-    MacMouse(input(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_X), input(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_Y), input(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_LEFT) != 0);
+    Point();
     for (auto& d : disks) if (d.drive < 0 && d.back > 0 && --d.back == 0) Insert(d);
     MacTick(Date());
 

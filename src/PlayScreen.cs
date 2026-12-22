@@ -145,6 +145,15 @@ internal sealed class PlayScreen : Room.Running
             if (_game.Console.Patience <= 60) Offer();
             if (_game.Inside is not null) _doing = ("Unpacking the game", null);
             var (rom, saves) = await Task.Run(() => _saves.Prepare(_game, _retro.Host.Data, _discs, settings));
+            var mac = IsMac ? await Task.Run(() => Mac.Plan(_retro, _game, settings, _discs)) : null;
+            if (IsMac && mac is null) { Fail(Mac.NoSystem); return; }
+            if (mac?.Packed is { } packed)
+            {
+                var at = packed.Discs.Count > 1 ? packed.Discs.ToList().IndexOf(mac.Disks[0]) : 0;
+                var open = await _retro.Unpacked.Open(packed, null, _gone.Token);
+                mac = mac with { Disks = [open[Math.Max(0, at)], .. mac.Disks.Skip(1)] };
+            }
+            if (mac is not null) rom = Mac.List(saves, mac.Disks);
             var state = _slot is null ? null : await Task.Run(() => _saves.Read(_slot));
             if (_closed) return;
             if (_lent is null)
@@ -155,10 +164,10 @@ internal sealed class PlayScreen : Room.Running
                 Settle();
             }
             _doing = (state is null ? $"Starting the {_game.Console.Name}" : "Going back to where you were", null);
-            var library = Path.Combine(_retro.Host.Folder, _game.Console.Library);
+            var library = Path.Combine(_retro.Host.Folder, mac?.Library ?? _game.Console.Library);
             var system = ConsoleFiles.Folder(_retro, _game.Console); // First, since the intro is in what this brings there.
             var intro = state is null && Intro;
-            var session = new Session(_game.Console, _game.Console.Hands ? Path.Combine(saves, Path.GetFileNameWithoutExtension(rom)) : null, Fit.Ahead(_game, settings), library, rom, saves, system, Fit.Options(_game, settings, _retro.Pads.All.Count, intro), Fit.First(_game, settings), Fit.Second(_game, settings, _retro.Pads.All.Count), _retro.Host.Hdr.On, settings.Volume ?? 100, GameMenu.SoundNow(_retro, _game), Fit.Finer(_game, settings), _retro.Settings.Of(_game).Edges, Fit.Unswept(_game));
+            var session = new Session(_game.Console, _game.Console.Hands ? Path.Combine(saves, Path.GetFileNameWithoutExtension(rom)) : null, Fit.Ahead(_game, settings), library, rom, saves, system, mac is null ? Fit.Options(_game, settings, _retro.Pads.All.Count, intro) : Mac.Options(settings, _retro.Host.Data, mac.Second), Fit.First(_game, settings), Fit.Second(_game, settings, _retro.Pads.All.Count), _retro.Host.Hdr.On, settings.Volume ?? 100, GameMenu.SoundNow(_retro, _game), Fit.Finer(_game, settings), _retro.Settings.Of(_game).Edges, Fit.Unswept(_game));
             var runner = _runner = new Runner(session, _view.Handle, _retro.Pads, Showing(), _retro.Host.Log, _lent) { Deaf = _lent is not null, Taken = () => _retro.Host.ButtonsTaken };
             _ = runner.Mode(GameMenu.ModeOf(_retro, _game));
             runner.Shares = _sharing;
@@ -319,7 +328,8 @@ internal sealed class PlayScreen : Room.Running
     }
 
     private bool IsDos => _game.Console.Id == Dos.Id;
-    private bool UsesMouse(Device one, Device two) => IsDos || one == Device.Mouse || two is Device.Mouse or Device.SuperScope;
+    private bool IsMac => _game.Console.Id == Mac.Id;
+    private bool UsesMouse(Device one, Device two) => _game.Console.Computer || one == Device.Mouse || two is Device.Mouse or Device.SuperScope;
 
     /// <summary>The game was quit in the game itself. There is no place to carry on from then, so the next time it starts from its beginning.</summary>
     private void Quit()
@@ -422,6 +432,11 @@ internal sealed class PlayScreen : Room.Running
         {
             yield return new("On-screen keyboard", () => Pulse(Button.L3), Then.Close) { Icon = MenuIcons.Rows, Help = "For typing without a keyboard, and for changing disks. On a controller, press the left stick in." };
             yield return new("Start another program", () => _runner?.Choose(), Then.Close) { Icon = MenuIcons.Update, Help = "Starts the PC again with a list of its programs, such as the one that sets up the sound." };
+        }
+        if (IsMac)
+        {
+            yield return new("Type something", Write, Then.Leave) { Icon = MenuIcons.Rows, Help = "With the keyboard on the screen. The Mac gets it key by key." };
+            foreach (var (name, key, help) in MacKeys) yield return new(name, () => Chord(key), Then.Close) { Icon = MenuIcons.Rows, Help = help };
         }
         yield return GameMenu.Filter(_retro, _game, Refresh, TryFilters);
         yield return GameMenu.Sound(_retro, _game, Refresh);
@@ -702,14 +717,14 @@ internal sealed class PlayScreen : Room.Running
 
     public override bool OnKey(Key key, bool down, bool repeat)
     {
-        if (IsDos) return Type(key, down, repeat);
+        if (_game.Console.Computer) return Type(key, down, repeat);
         if (_over || _runner is not { Paused: false } r || !Keyboard.TryGetValue(key, out var b)) return false;
         _keys = down ? _keys | 1 << (int)b : _keys & ~(1 << (int)b);
         r.Keys = _keys;
         return true;
     }
 
-    /// <summary>A game for DOS has the whole keyboard. Only Esc is for both: a short press is for the game, and a long one opens the menu.</summary>
+    /// <summary>A game for a computer has the whole keyboard. Only Esc is for both: a short press is for the game, and a long one opens the menu.</summary>
     private bool Type(Key key, bool down, bool repeat)
     {
         if (_over || _wait || !_began || _lent is not null && !_arrived || _runner is not { Paused: false, Deaf: false } r || _retro.Host.MenuOpen) { _escape = null; return false; }
@@ -741,6 +756,52 @@ internal sealed class PlayScreen : Room.Running
         r.Type(key, false);
     }
 
+    /// <summary>The same for a button of a remote that is held, which tells so by pressing it again and again. Until it stops, the key stays down.</summary>
+    private async void Push(uint key)
+    {
+        if (_runner is not { Paused: false } r) return;
+        if (_pushed is { } other && other != key) r.Type(other, false);
+        var turn = ++_pushes;
+        r.Type((_pushed = key).Value, true);
+        await Task.Delay(130);
+        if (turn != _pushes) return;
+        _pushed = null;
+        r.Type(key, false);
+    }
+    private uint? _pushed;
+    private int _pushes;
+
+    private static readonly (string Name, uint Key, string Help)[] MacKeys = [("Quit the program on the Mac", 'q', "Presses ⌘ and Q. Most games ask there whether to save.")];
+    /// <summary>A key together with the one that has the clover leaf on it.</summary>
+    private async void Chord(uint key)
+    {
+        if (_runner is not { } r) return;
+        await Task.Delay(150);
+        r.Type(DosKeys.LeftCtrl, true);
+        await Task.Delay(60);
+        r.Type(key, true);
+        await Task.Delay(90);
+        r.Type(key, false);
+        await Task.Delay(60);
+        r.Type(DosKeys.LeftCtrl, false);
+    }
+
+    private void Write() => _retro.Host.Write("Type something", "Goes to the Mac as soon as the game goes on.", "", 200, text => { Typed(text); return Task.FromResult<string?>(null); });
+    private async void Typed(string text)
+    {
+        for (var i = 0; i < 50 && _runner is { Paused: true }; i++) await Task.Delay(100);
+        foreach (var c in text)
+        {
+            if (_closed || _runner is not { Paused: false } r || DosKeys.Of(c) is not var (key, shift)) continue;
+            if (shift) { r.Type(DosKeys.LeftShift, true); await Task.Delay(35); }
+            r.Type(key, true);
+            await Task.Delay(50);
+            r.Type(key, false);
+            if (shift) { await Task.Delay(35); r.Type(DosKeys.LeftShift, false); }
+            await Task.Delay(50);
+        }
+    }
+
     public override bool OnEscape() { if (_over || _wait) return false; OpenMenu(); return _runner is not null; }
 
     /// <summary>A remote can only tell that a button was pressed, so the game sees a short press.</summary>
@@ -751,6 +812,7 @@ internal sealed class PlayScreen : Room.Running
         if (_runner is null || _wait) return key != Nav.Back;
         if (key is Nav.Back or Nav.Menu or Nav.Pause or Nav.Stop) { OpenMenu(); return true; }
         if (IsDos) { if (DosKeys.Of(key) is { } typed) Tap(typed); }
+        else if (IsMac) { if (Mac.Of(key, _retro.Settings.Of(_game).Settings) is { } own) Push(own); }
         else if (Remote(key) is { } press) Pulse(press);
         return true;
     }
