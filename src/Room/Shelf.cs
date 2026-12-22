@@ -105,6 +105,11 @@ internal sealed class Shelf
         (Places, Bays) = (places, bays);
     }
 
+    /// <summary>The games of the console that a place belongs to, letter by letter. None for the parts that are not in the order of the alphabet.</summary>
+    public List<IGrouping<char, Place>> Letters(Place at) => at.Prized ? [] : [.. Places.Where(p => !p.Prized && p.Kit == at.Kit).GroupBy(p => p.Game.Letter)];
+    /// <summary>Which of these letters is in the middle: M when there are all.</summary>
+    public static int Middle(List<IGrouping<char, Place>> letters) => (letters.Count - 1) / 2;
+
     /// <summary>The place of a game: in the same section as it was, or else among those of its console.</summary>
     public Place? Find(string? id, Section section = Section.Console) => id is null ? null
         : Places.FirstOrDefault(p => p.Game.Id == id && p.Section == section) ?? Places.LastOrDefault(p => p.Game.Id == id);

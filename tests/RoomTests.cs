@@ -288,10 +288,35 @@ public sealed class RoomTests
         {
             Assert.InRange(bar.Tabs.Start + bar.Tabs.Now.X, Browse.Edge - 1, Browse.Page - Browse.Edge - bar.Tabs.Now.Wide + 1);
             if (bar.Goal.Prized) { Assert.Null(bar.Letters); Assert.False(bar.Go(Nav.Down, out _)); }
-            else { kits.Add(bar.Goal.Kit); if (bar.Goal != from) Assert.Equal(0, bar.Letters?.At ?? 0); }
+            else { kits.Add(bar.Goal.Kit); if (bar.Goal != from) Assert.Equal(bar.Letters is { } l ? (l.All.Count - 1) / 2 : 0, bar.Letters?.At ?? 0); }
             bar.Go(Nav.Right, out _);
         }
         Assert.Equal(Kit.All.Count, kits.Count);
+    }
+
+    [Theory]
+    [InlineData("ABCDEFGHIJKLMNOPQRSTUVWXYZ", 'M')]
+    [InlineData("1ABCDEFGHIJKLMNOPQRSTUVWXYZ", 'M')]
+    [InlineData("ABCS", 'B')]
+    [InlineData("KST", 'S')]
+    [InlineData("Z", 'Z')]
+    public void AnotherConsoleBeginsAtItsMiddleLetter(string letters, char middle)
+    {
+        var consoles = GameSystem.All.Where(c => Kit.All.ContainsKey(c.Id)).Take(2).ToList();
+        Game Make(GameSystem console, string title) => Games(1).First(g => g.Console == console) with { Id = console.Id + title, Title = title, Sort = title };
+        var shelf = new Shelf([.. "ABCDE".Select(c => Make(consoles[0], $"{c} game")), .. letters.SelectMany(c => new[] { Make(consoles[1], $"{c} one"), Make(consoles[1], $"{c} two") })]);
+        var from = shelf.Places[4];
+        var bar = new Browse(shelf, from);
+        bar.Go(Nav.Up, out _);
+        bar.Go(Nav.Right, out var moved);
+        Assert.True(moved);
+        Assert.Equal($"{middle} one", bar.Goal.Game.Title);
+        Assert.Equal(letters.Length > 1, bar.Go(Nav.Down, out _));
+        Assert.Equal($"{middle} one", bar.Goal.Game.Title);
+        // Going back leads to the game they came from, not to the middle.
+        bar.Go(Nav.Up, out _);
+        bar.Go(Nav.Left, out _);
+        Assert.Same(from, bar.Goal);
     }
 
     [Fact]

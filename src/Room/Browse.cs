@@ -41,15 +41,21 @@ internal sealed class Browse
         var groups = shelf.Places.GroupBy(p => (p.Section, Kit: p.Prized ? null : p.Kit)).ToList();
         Tabs = Lay(groups.Select(g => (g.Key.Section switch { Section.Lately => "Played lately", Section.Favourites => "Favourites", _ => g.First().Game.Console.Name }, g.First(), g.Count())), true,
             Math.Max(0, groups.FindIndex(g => g.Contains(from))));
-        Spell(from);
+        Spell();
         Low = Letters is not null;
     }
 
-    private void Spell(Place at)
+    /// <summary>The letters of the console that is chosen. Begins at the one they came from, and at another console in the middle, so that both ends are as near.</summary>
+    private void Spell()
     {
-        var letters = at.Prized ? [] : _shelf.Places.Where(p => !p.Prized && p.Kit == at.Kit).GroupBy(p => p.Game.Letter).ToList();
-        Letters = letters.Count < 2 ? null : Lay(letters.Select(l => (l.Key.ToString(), l.First(), l.Count())), false, Math.Max(0, letters.FindIndex(l => l.Key == at.Game.Letter)));
+        var first = Tabs.Now.First;
+        var letters = _shelf.Letters(first);
+        var at = Home(first) ? letters.FindIndex(l => l.Key == From.Game.Letter) : Shelf.Middle(letters);
+        Letters = letters.Count < 2 ? null : Lay(letters.Select(l => (l.Key.ToString(), l.First(), l.Count())), false, Math.Max(0, at));
     }
+
+    /// <summary>It is in the part of the wall that they came from.</summary>
+    private bool Home(Place p) => p.Section == From.Section && (From.Prized || p.Kit == From.Kit);
 
     private static Line Lay(IEnumerable<(string Name, Place First, int Count)> all, bool counted, int at)
     {
@@ -69,8 +75,7 @@ internal sealed class Browse
         get
         {
             var first = (Letters ?? Tabs).Now.First;
-            var home = first.Section == From.Section && (From.Prized || first.Kit == From.Kit);
-            return home && (Letters is null || first.Game.Letter == From.Game.Letter) ? From : first;
+            return Home(first) && (Letters is null || first.Game.Letter == From.Game.Letter) ? From : first;
         }
     }
 
@@ -100,8 +105,7 @@ internal sealed class Browse
         if (line.At == index) return false;
         line.At = index;
         if (Low) return true;
-        Letters = null; // Those of the one before.
-        Spell(Goal);
+        Spell();
         return true;
     }
 
