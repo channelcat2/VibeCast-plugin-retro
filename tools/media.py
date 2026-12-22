@@ -47,7 +47,9 @@ def load():
                 if e.findtext('Platform') in ours: games[e.findtext('DatabaseID')] = dict(system=ours[e.findtext('Platform')], names=[e.findtext('Name') or ''], pictures=[])
             elif e.tag == 'GameAlternateName': names.append((e.findtext('DatabaseID'), e.findtext('AlternateName') or ''))
             elif e.tag == 'GameImage':
-                if e.findtext('Type') in ('Cart - Front', 'Disc'): pictures.append((e.findtext('DatabaseID'), e.findtext('Type')[0], e.findtext('FileName'), e.findtext('Region') or ''))
+                # Fan art of a cartridge is mostly the real sticker drawn anew, so it is the second choice.
+                kind = {'Cart - Front': 'C0', 'Disc': 'D0', 'Fanart - Cart - Front': 'C1', 'Fanart - Disc': 'D1'}.get(e.findtext('Type'))
+                if kind: pictures.append((e.findtext('DatabaseID'), kind, e.findtext('FileName'), e.findtext('Region') or ''))
             else: continue
             root.clear()
     for i, n in names:
@@ -76,7 +78,7 @@ for ID in wanted:
     by = collections.defaultdict(list)
     for g in everything:
         if g['system'] != ID: continue
-        shown = [p for p in g['pictures'] if p[0] == kind]
+        shown = [p for p in g['pictures'] if p[0][0] == kind]
         if shown:
             for n, name in enumerate(g['names']): by[plain(turned(name))].append((n > 0, shown))
     facts = json.load(gzip.open(f'{here}/src/data/{ID}.json.gz'))['games']
@@ -87,7 +89,7 @@ for ID in wanted:
         tries = [plain(title)] + ([plain(title.split(' - ')[0] + title.split(' - ')[-1])] if title.count(' - ') > 1 else [])
         shown = next(([p for _, ps in sorted(by[t], key=lambda x: x[0]) for p in ps] for t in tries if t in by), None)
         if not shown: continue
-        best = next((p for group in near(name) for p in shown if p[2] in group), None)
+        best = next((p for group in near(name) for p in sorted(shown, key=lambda p: p[0]) if p[2] in group), None)
         if best is None: continue
         found.add(title)
         if best[1] not in index: index[best[1]] = len(pictures); pictures.append(best[1])
