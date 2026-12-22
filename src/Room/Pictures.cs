@@ -18,13 +18,14 @@ internal sealed class Pictures : ICovers, IDisposable
     private const int Version = 4;
     /// <summary>Covers around the one in focus that are kept ready, large and small.</summary>
     private const int Near = 12, Around_ = Renderer.FrontSlots - 90;
-    private enum What { Front, Cover, Spine }
+    private const int Labels = Renderer.LabelSlots * 2 / 3;
+    private enum What { Front, Cover, Spine, Label }
 
     private sealed class Entry
     {
         /// <summary>The place of each kind on the graphics card, and how far it has come in.</summary>
-        public readonly int[] Slot = [-1, -1, -1];
-        public readonly float[] In = new float[3];
+        public readonly int[] Slot = [-1, -1, -1, -1];
+        public readonly float[] In = new float[4];
         public long Used;
         public Vector3 Colour;
     }
@@ -33,6 +34,7 @@ internal sealed class Pictures : ICovers, IDisposable
 
     private readonly string _folder;
     private readonly Func<Game, Task<BitmapSource?>> _load;
+    private readonly Func<Game, Task<BitmapSource?>> _scan;
     private readonly Func<bool> _wait;
     private readonly Action<string> _log;
     private readonly Dictionary<string, Entry> _entries = [];
@@ -48,15 +50,16 @@ internal sealed class Pictures : ICovers, IDisposable
     /// <summary>Goes up when the graphics card has nothing any more. What was begun before that is not for the new one.</summary>
     private int _round;
     private readonly Queue<int>[] _free = Empty();
-    private static Queue<int>[] Empty() => [new(Enumerable.Range(0, Renderer.FrontSlots)), new(Enumerable.Range(0, Renderer.CoverSlots)), new(Enumerable.Range(0, Renderer.SpineSlots))];
+    private static Queue<int>[] Empty() => [new(Enumerable.Range(0, Renderer.FrontSlots)), new(Enumerable.Range(0, Renderer.CoverSlots)), new(Enumerable.Range(0, Renderer.SpineSlots)), new(Enumerable.Range(Renderer.FrontSlots, Renderer.LabelSlots))];
     private volatile bool _end;
     private long _clock;
     private Place? _around;
 
     /// <param name="load">The box of a game, or null when it has none.</param>
     /// <param name="wait">Something runs that must not be disturbed.</param>
-    public Pictures(string data, Func<Game, Task<BitmapSource?>> load, Func<bool> wait, Action<string> log)
+    public Pictures(string data, Func<Game, Task<BitmapSource?>> load, Func<bool> wait, Action<string> log, Func<Game, Task<BitmapSource?>>? scan = null)
     {
+        _scan = scan ?? (_ => Task.FromResult<BitmapSource?>(null));
         (_folder, _load, _wait, _log) = (Directory.CreateDirectory(Path.Combine(data, "room")).FullName, load, wait, log);
         // The first ones never wait for the internet. The others mostly do nothing else.
         var painters = Math.Clamp(Environment.ProcessorCount / 4, 2, 4);
@@ -87,6 +90,13 @@ internal sealed class Pictures : ICovers, IDisposable
         (thing.Cover, thing.CoverIn) = near ? (e.Slot[(int)What.Cover], e.In[(int)What.Cover]) : (-1, 0);
     }
 
+    public void Label(ref Thing thing, Place place)
+    {
+        var e = Of(place.Game.Id, place.Game.Crc);
+        (thing.Front, thing.FrontIn) = (e.Slot[(int)What.Label], e.In[(int)What.Label]);
+        (thing.Cover, thing.CoverIn) = (-1, 0);
+    }
+
     public void Dress(ref Thing thing, Bay sign)
     {
         var e = Of("sign " + sign.Name, 0);
@@ -106,12 +116,15 @@ internal sealed class Pictures : ICovers, IDisposable
         var leaps = new[] { shelf.Next(focus, Nav.PageDown), shelf.Next(focus, Nav.PageUp), shelf.Next(focus, Nav.Left), shelf.Next(focus, Nav.Right), shelf.Next(focus, Nav.Up), shelf.Next(focus, Nav.Down) }.DistinctBy(q => q.Game.Id).ToList();
         Task_ Of(Place q, What what) => new(q.Game.Id, what, q.Game, q.Kit, q.Game.Title);
         tasks.Add(Of(focus, What.Cover));
+        tasks.Add(Of(focus, What.Label));
         tasks.AddRange(near.Take(70).Select(q => Of(q, What.Front)));
         tasks.AddRange(shelf.Bays.OrderBy(b => Math.Abs(b.X - focus.At.X)).DistinctBy(b => b.Name).Take(24).Select(b => new Task_("sign " + b.Name, What.Spine, null, focus.Kit, b.Name)));
         tasks.Add(Of(focus, What.Spine));
         var large = leaps.Concat(near).DistinctBy(q => q.Game.Id).Take(Near).ToList();
         tasks.AddRange(large.Where(q => q.Game.Id != focus.Game.Id).Select(q => Of(q, What.Cover)));
         tasks.AddRange(large.Where(q => q.Game.Id != focus.Game.Id).Select(q => Of(q, What.Spine)));
+        // The cartridge beside the box, those of the next step, and those that peek out from behind their boxes.
+        tasks.AddRange(leaps.Prepend(focus).Concat(near.Take(60).Where(q => q.Beside > 0)).DistinctBy(q => q.Game.Id).Take(Labels).Select(q => Of(q, What.Label)));
         // Around where a leap may lead, too.
         tasks.AddRange(leaps.Take(2).SelectMany(l => p.Skip(Math.Max(0, l.Index - 6)).Take(24)).DistinctBy(q => q.Game.Id).Select(q => Of(q, What.Front)));
         tasks.AddRange(near.Skip(70).Select(q => Of(q, What.Front)));
@@ -139,7 +152,7 @@ internal sealed class Pictures : ICovers, IDisposable
     public double First { get { lock (_lock) return _wanted.Count == 0 ? 0 : _wanted.Take(32).Count(t => _done.Contains((t.Key, t.What))) / (double)Math.Min(32, _wanted.Count); } }
 
     /// <summary>The nearest have their real covers too.</summary>
-    public bool Real { get { lock (_lock) return Settled && !_wanted.Take(60).Any(t => _plain.Contains((t.Key, t.What))); } }
+    public bool Real { get { lock (_lock) return Settled && !_wanted.Where((t, i) => i < 60 || t.What == What.Label).Any(t => _plain.Contains((t.Key, t.What))); } }
 
     /// <summary>Takes a few finished pictures and lets the others come in softly.</summary>
     public void Take(IPlaces r, float seconds, int most = 3)
@@ -152,12 +165,13 @@ internal sealed class Pictures : ICovers, IDisposable
             if (n.Sizes is null) continue;
             var k = (int)n.What;
             if (e.Slot[k] < 0) e.Slot[k] = Free(n.What);
-            (e.In[k], e.Used) = (0, _clock);
+            // The real sticker takes the place of the first one at once.
+            (e.In[k], e.Used) = (n.What == What.Label ? e.In[k] : 0, _clock);
             if (e.Slot[k] < 0) { lock (_lock) _gone.Add((n.Key, n.What)); continue; }
-            if (n.What == What.Cover) r.Cover(e.Slot[k], n.Sizes); else if (n.What == What.Front) r.Front(e.Slot[k], n.Sizes); else r.Spine(e.Slot[k], n.Sizes);
+            if (n.What == What.Cover) r.Cover(e.Slot[k], n.Sizes); else if (n.What is What.Front or What.Label) r.Front(e.Slot[k], n.Sizes); else r.Spine(e.Slot[k], n.Sizes);
         }
         foreach (var e in _entries.Values)
-            for (var k = 0; k < 3; k++) if (e.Slot[k] >= 0 && e.In[k] < 1) e.In[k] = Math.Min(1, e.In[k] + seconds * 5);
+            for (var k = 0; k < e.In.Length; k++) if (e.Slot[k] >= 0 && e.In[k] < 1) e.In[k] = Math.Min(1, e.In[k] + seconds * 5);
         if (_clock % 120 == 0) Check();
     }
 
@@ -198,7 +212,7 @@ internal sealed class Pictures : ICovers, IDisposable
     }
 
     /// <summary>At the beginning nobody sees them come in.</summary>
-    public void AllIn() { foreach (var e in _entries.Values) for (var k = 0; k < 3; k++) e.In[k] = e.Slot[k] >= 0 ? 1 : 0; }
+    public void AllIn() { foreach (var e in _entries.Values) for (var k = 0; k < e.In.Length; k++) e.In[k] = e.Slot[k] >= 0 ? 1 : 0; }
 
     private int Free(What what)
     {
@@ -237,6 +251,7 @@ internal sealed class Pictures : ICovers, IDisposable
             {
                 while (!_end && _wait()) Thread.Sleep(300);
                 if (t.Game is null) made = new(t.Key, What.Spine, Sizes(PaintSign(t.Name), Renderer.SpineW, Renderer.SpineH), default);
+                else if (t.What == What.Label) { if ((made = Sticker(t, again, wordsOnly)) is null) continue; }
                 else if (t.What != What.Spine)
                 {
                     var c = wordsOnly ? null : Cover(t, again);
@@ -286,17 +301,36 @@ internal sealed class Pictures : ICovers, IDisposable
         return null;
     }
 
-    private Ready? Spine(Task_ t, bool again)
+    /// <summary>
+    /// The sticker of a cartridge or the print of a disc. The real one is kept as the graphics card reads it, so its scan is fetched once. Until it is here, and
+    /// when there is none, the cover of the box stands in for it.
+    /// </summary>
+    private Ready? Sticker(Task_ t, bool again, bool wordsOnly)
     {
-        var file = Path.Combine(_folder, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{Version}|{t.Key}|{t.Kit.Id}|{t.Name}")), 0, 12) + ".spine");
-        if (File.Exists(file) && Read(file) is { } kept) return new(t.Key, What.Spine, kept.Sizes, kept.Colour);
-        var cover = Cover(t, again);
-        // Until it is here there is a plain one, with the same words.
+        var address = wordsOnly ? null : Stickers.Address(t.Game!);
+        var file = address is null ? null : Kept($"{Version}|{address}|{t.Kit.Id}", ".label");
+        if (file is not null && File.Exists(file) && Read(file, Renderer.CoverSize, Renderer.CoverSize) is { } kept) return new(t.Key, What.Label, kept.Sizes, default);
+        if (file is not null)
+        {
+            var scan = _scan(t.Game!);
+            if (!scan.Wait(again ? 25000 : 120)) { if (!again) lock (_lock) _plain.Add((t.Key, t.What)); }
+            else if (scan.Result is { } s && Stickers.Cut(s, t.Kit, t.Game!.Console.Discs) is { } cut)
+            {
+                var sizes = Sizes(cut, Renderer.CoverSize, Renderer.CoverSize);
+                Keep(file, default, sizes);
+                return new(t.Key, What.Label, sizes, default);
+            }
+        }
+        // The cover may be on its way as well.
+        var cover = wordsOnly ? null : Cover(t, again);
         if (cover is null && again) return null;
-        var (colour, light) = cover is null ? (Plain(t.Game!.Crc), false) : Main(cover);
-        var sizes = Sizes(PaintSpine(t.Game!, t.Kit, cover, colour, light), Renderer.SpineW, Renderer.SpineH);
-        var made = new Ready(t.Key, What.Spine, sizes, colour);
-        if (cover is null) return made;
+        return new(t.Key, What.Label, Sizes(Stickers.Instead(cover is null ? PaintPlain(t.Game!, t.Kit) : Fitted(cover, t.Kit), t.Game!, t.Kit), Renderer.CoverSize, Renderer.CoverSize), default);
+    }
+
+    private string Kept(string of, string ending) => Path.Combine(_folder, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(of)), 0, 12) + ending);
+
+    private static void Keep(string file, Vector3 colour, byte[][] sizes)
+    {
         var to = $"{file}.{Environment.CurrentManagedThreadId}";
         try
         {
@@ -308,15 +342,29 @@ internal sealed class Pictures : ICovers, IDisposable
             File.Move(to, file, true);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // It is only kept for the next time.
+    }
+
+    private Ready? Spine(Task_ t, bool again)
+    {
+        var file = Kept($"{Version}|{t.Key}|{t.Kit.Id}|{t.Name}", ".spine");
+        if (File.Exists(file) && Read(file, Renderer.SpineW, Renderer.SpineH) is { } kept) return new(t.Key, What.Spine, kept.Sizes, kept.Colour);
+        var cover = Cover(t, again);
+        // Until it is here there is a plain one, with the same words.
+        if (cover is null && again) return null;
+        var (colour, light) = cover is null ? (Plain(t.Game!.Crc), false) : Main(cover);
+        var sizes = Sizes(PaintSpine(t.Game!, t.Kit, cover, colour, light), Renderer.SpineW, Renderer.SpineH);
+        var made = new Ready(t.Key, What.Spine, sizes, colour);
+        if (cover is null) return made;
+        Keep(file, colour, sizes);
         return made;
     }
 
-    private static (byte[][] Sizes, Vector3 Colour)? Read(string file)
+    private static (byte[][] Sizes, Vector3 Colour)? Read(string file, int w, int h)
     {
         var all = File.ReadAllBytes(file);
         var sizes = new List<byte[]>();
         var at = 12;
-        for (int w = Renderer.SpineW, h = Renderer.SpineH; ; w = Math.Max(1, w / 2), h = Math.Max(1, h / 2))
+        for (; ; w = Math.Max(1, w / 2), h = Math.Max(1, h / 2))
         {
             var n = ((w + 3) / 4) * ((h + 3) / 4) * 8;
             if (at + n > all.Length) return null;

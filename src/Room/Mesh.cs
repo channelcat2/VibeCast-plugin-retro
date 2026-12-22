@@ -253,17 +253,17 @@ internal sealed class Mesh
         {
             var first = Vertices.Count;
             foreach (var r in new[] { outer, inner })
-                foreach (var p in Circle(r, n)) Add(new(p, z), front ? Vector3.UnitZ : -Vector3.UnitZ, new(0.5f + p.X / radius * 0.44f, 0.5f - p.Y / radius * 0.5f), m);
+                foreach (var p in Circle(r, n)) Add(new(p, z), front ? Vector3.UnitZ : -Vector3.UnitZ, new(0.5f + p.X / radius * 0.5f, 0.5f - p.Y / radius * 0.5f), m);
             for (var i = 0; i < n; i++)
             {
                 var (a, b) = (first + i, first + (i + 1) % n);
                 if (front) { Tri(a, b, b + n); Tri(a, b + n, a + n); } else { Tri(a, b + n, b); Tri(a, a + n, b + n); }
             }
         }
+        // The print goes to the hole. What it leaves free there is in its picture.
         var (label, hub) = (radius - 0.0010f, hole + 0.0100f);
         Ring(radius, label, thick / 2, true, Matter.DiscEdge);
-        Ring(label, hub, thick / 2, true, Matter.Label);
-        Ring(hub, hole, thick / 2, true, Matter.DiscEdge);
+        Ring(label, hole, thick / 2, true, Matter.Label);
         Ring(radius, hub + 0.004f, -thick / 2, false, Matter.DiscBack);
         Ring(hub + 0.004f, hole, -thick / 2, false, Matter.DiscEdge);
         Skin([(Circle(radius, n), -thick / 2), (Circle(radius, n), thick / 2)], Matter.DiscEdge);

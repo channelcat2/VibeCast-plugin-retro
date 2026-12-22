@@ -59,6 +59,8 @@ internal interface ICovers
     /// <summary>Puts the pictures of a game on its box or its sticker, as far as they are there.</summary>
     void Dress(ref Thing thing, Place place, bool near);
     void Dress(ref Thing thing, Bay sign);
+    /// <summary>Puts its own sticker or print on the cartridge or the disc of a game.</summary>
+    void Label(ref Thing thing, Place place);
 }
 
 /// <summary>
@@ -547,7 +549,11 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
                     var box = new Thing(models.Kits[p.Kit.Id].Closed, pose.Matrix) { Pitch = bay.Pitch, Lit = 1 };
                     covers.Dress(ref box, p, false);
                     things.Add(box);
-                    if (p.Beside > 0) things.Add(box with { Shape = models.Kits[p.Kit.Id].Media, At = p.Kit.Peeking(p.Beside).In(pose).Matrix });
+                    if (p.Beside > 0)
+                    {
+                        covers.Label(ref box, p);
+                        things.Add(box with { Shape = models.Kits[p.Kit.Id].Media, At = p.Kit.Peeking(p.Beside).In(pose).Matrix });
+                    }
                 }
         }
         foreach (var (p, s) in _out)
@@ -561,6 +567,7 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
             covers.Dress(ref body, p, true);
             things.Add(body);
             if (open > 0) things.Add(body with { Shape = set.Door, At = p.Kit.Door(open) * pose.Matrix });
+            covers.Label(ref body, p);
             if (!active || T <= OpenBox) things.Add(body with { Shape = set.Media, At = Beside(p, Math.Min(1, s.Now)).In(pose).Matrix });
             if (active && T > OpenBox) things.Add(body with { Shape = set.Media, At = MediaAt(p, T).Matrix });
             if (active) Dust(motes, MediaAt(p, T), p.Kit);

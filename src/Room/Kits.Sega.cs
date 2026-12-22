@@ -11,6 +11,7 @@ internal sealed class Genesis : Kit
     public override Matter Shell => Matter.CaseBlack;
     public override uint Band => 0x101012;
     public override Vector3 MediaSize => new(0.103f, 0.076f, 0.0170f);
+    public override float Sticker => 0.0732f / 0.0600f;
     public override Pose Slot => new(-0.022f, 0.0790f, -0.030f);
     public override Pose Above => new(-0.022f, 0.1650f, -0.030f);
     public override Vector3 Button => new(0.1000f, 0.0545f, 0.0630f);
@@ -23,8 +24,11 @@ internal sealed class Genesis : Kit
         for (var i = 0; i <= 14; i++) { var u = 1 - i / 7f; line.Add(new(u * (w / 2 - 0.006f), h / 2 - 0.0075f * u * u)); }
         line.AddRange([new(-w / 2, h / 2 - 0.016f), new(-w / 2, -h / 2 + 0.021f), new(-w / 2 + 0.004f, -h / 2 + 0.018f), new(-w / 2 + 0.004f, -h / 2)]);
         var m = Husk(Soften([.. line], 0.0022f, 2), t, 0.0024f, Matter.GenBlack, 0.082f, 0.0090f, -h / 2);
-        m.Block(new(0, 0.0045f, t / 2), new(0.0800f, 0.0520f, 0.0008f), 0.0003f, Matter.GenBlack, 1);
-        m.Quad(new(0, 0.0045f, t / 2 + 0.0005f), X * 0.0780f, Y * 0.0500f, Matter.Label, 0.03f, 0.16f, 0.97f, 0.70f);
+        // The sticker goes over the upper edge, which is bent.
+        var sticker = new List<Vector2> { new(0.0344f, -0.0245f), new(0.0366f, -0.0223f) };
+        for (var i = 0; i <= 12; i++) { var x = 0.0366f * (1 - i / 6f); sticker.Add(new(x, h / 2 - 0.0025f - 0.0075f * MathF.Pow(x / (w / 2 - 0.006f), 2))); }
+        sticker.AddRange([new(-0.0366f, -0.0223f), new(-0.0344f, -0.0245f)]);
+        m.Fill([.. sticker], t / 2 + 0.0002f, true, Matter.Label);
         Contacts(m, 0.078f, 0.0085f, -h / 2 - 0.0004f, 32);
         return m;
     }
@@ -96,6 +100,7 @@ internal sealed class MasterSystem : Kit
     public override Matter Shell => Matter.CaseBlack;
     public override uint Band => 0xB5211B;
     public override Vector3 MediaSize => new(0.108f, 0.070f, 0.0165f);
+    public override float Sticker => 0.1040f / 0.0145f;
     public override Pose Slot => new(-0.040f, 0.0800f, -0.028f);
     public override Pose Above => new(-0.040f, 0.1600f, -0.028f);
     public override Vector3 Button => new(0.1340f, 0.0575f, 0.0520f);
@@ -104,8 +109,9 @@ internal sealed class MasterSystem : Kit
     {
         const float w = 0.108f, h = 0.070f, t = 0.0165f;
         var m = Husk(Soften([new(w / 2, -h / 2), new(w / 2, h / 2 - 0.004f), new(w / 2 - 0.004f, h / 2), new(-w / 2 + 0.004f, h / 2), new(-w / 2, h / 2 - 0.004f), new(-w / 2, -h / 2)], 0.0015f), t, 0.0016f, Matter.SmsBlack, 0.084f, 0.0090f, -h / 2);
-        for (var i = 0; i < 5; i++) m.Block(new(0, 0.0310f - i * 0.0030f, t / 2 + 0.0001f), new(0.0980f, 0.0012f, 0.0004f), 0, Matter.Hole);
-        m.Quad(new(0, -0.0030f, t / 2 + 0.0002f), X * 0.0900f, Y * 0.0380f, Matter.Label, 0.03f, 0.20f, 0.97f, 0.62f);
+        for (var i = 0; i < 5; i++) m.Block(new(0, 0.0165f - i * 0.0018f, t / 2 + 0.0001f), new(0.1060f, 0.0007f, 0.0004f), 0, Matter.Hole);
+        // Only a strip at its upper edge has a sticker.
+        Label(m, 0, 0.0257f, t / 2 + 0.0002f, 0.1040f, 0.0145f, 0.0006f);
         Contacts(m, 0.078f, 0.0085f, -h / 2 - 0.0004f, 25);
         return m;
     }
@@ -158,6 +164,7 @@ internal sealed class GameGear : Handheld
     public override Vector3 Box => new(0.110f, 0.150f, 0.026f);
     public override uint Band => 0x1D3C78;
     public override Vector3 MediaSize => new(0.066f, 0.067f, 0.0100f);
+    public override float Sticker => 0.0530f / 0.0389f;
     protected override float High => 0.113f;
     protected override float Deep => 0.034f;
     protected override Vector3 SlotAt => new(0, 0.0410f, -0.0100f);
@@ -170,8 +177,10 @@ internal sealed class GameGear : Handheld
     {
         const float w = 0.066f, h = 0.067f, t = 0.0100f;
         var m = Husk(Mesh.Round(w, h, 0.0040f), t, 0.0014f, Matter.SmsBlack, 0.052f, 0.0052f, -h / 2);
-        m.Quad(new(0, 0.0055f, t / 2 + 0.0002f), X * 0.0520f, Y * 0.0400f, Matter.Label, 0.03f, 0.16f, 0.97f, 0.72f);
-        for (var i = 0; i < 4; i++) m.Block(new(0, -0.0205f - i * 0.0026f, t / 2 + 0.0001f), new(0.030f, 0.0010f, 0.0003f), 0, Matter.Hole);
+        // Its upper right corner is much rounder than the others.
+        var sticker = Mesh.Round(0.0530f, 0.0389f, 0.0016f, 5, 0, 0.0013f).Skip(6).Concat(Enumerable.Range(0, 9).Select(i => (float)i / 8 * MathF.PI / 2).Select(a => new Vector2(0.0265f - 0.0070f * (1 - MathF.Cos(a)), 0.0013f + 0.01945f - 0.0070f * (1 - MathF.Sin(a)))));
+        m.Fill([.. sticker], t / 2 + 0.0002f, true, Matter.Label);
+        for (var i = 0; i < 4; i++) m.Block(new(0, -0.0220f - i * 0.0026f, t / 2 + 0.0001f), new(0.030f, 0.0010f, 0.0003f), 0, Matter.Hole);
         Contacts(m, 0.048f, 0.0050f, -h / 2 - 0.0003f, 22);
         return m;
     }

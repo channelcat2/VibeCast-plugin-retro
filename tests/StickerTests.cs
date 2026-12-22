@@ -1,0 +1,104 @@
+using System.IO;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using VibeCast.Retro;
+using VibeCast.Retro.Room;
+using Xunit;
+
+namespace VibeCast.Retro.Tests;
+
+public class StickerTests
+{
+    private static Game Known(string system, string name) => Facts.Of(GameSystem.Of(system)!).Games.First(f => f.Value.Name == name) is var f ? Game.Example(GameSystem.Of(system)!, f.Key) : null!;
+
+    /// <summary>A grey cartridge on nothing, with a red sticker at this place.</summary>
+    private static BitmapSource Scan(int w, int h, double left, double top, double right, double bottom, int empty = 0)
+    {
+        var p = new byte[w * h * 4];
+        for (var y = empty; y < h - empty; y++)
+            for (var x = empty; x < w - empty; x++)
+            {
+                double u = (x - empty + 0.5) / (w - 2 * empty), v = (y - empty + 0.5) / (h - 2 * empty);
+                var on = u > left && u < right && v > top && v < bottom;
+                (p[(y * w + x) * 4], p[(y * w + x) * 4 + 1], p[(y * w + x) * 4 + 2], p[(y * w + x) * 4 + 3]) = on ? ((byte)20, (byte)20, (byte)230, (byte)255) : ((byte)120, (byte)120, (byte)120, (byte)255);
+            }
+        var b = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, p, w * 4);
+        b.Freeze();
+        return b;
+    }
+
+    private static double Red(byte[] p) => Enumerable.Range(0, p.Length / 4).Count(i => p[i * 4 + 2] > 180 && p[i * 4] < 80) / (p.Length / 4.0);
+
+    [Fact]
+    public void WellKnownGamesHaveAScan()
+    {
+        foreach (var (system, name) in new[] { ("snes", "Super Metroid (Japan, USA) (En,Ja)"), ("n64", "Super Mario 64 (USA)"), ("genesis", "Sonic The Hedgehog (USA, Europe)"), ("nes", "Metroid (USA)") })
+            Assert.StartsWith("https://images.launchbox-app.com/", Stickers.Address(Known(system, name)));
+        Assert.Null(Stickers.Address(new Game("x", "x.sfc", null, 1, 1)));
+        // Every console has its list.
+        foreach (var s in GameSystem.All) Assert.Contains(Facts.Of(s).Games.Keys.Take(400), k => Stickers.Address(Game.Example(s, k)) is not null);
+    }
+
+    [Theory]
+    [InlineData("snes", 811, 518, 0.193, 0, 0.810, 0.440)]
+    [InlineData("genesis", 800, 518, 0.145, 0, 0.862, 0.888)]
+    [InlineData("n64", 950, 636, 0.254, 0.086, 0.746, 0.912)]
+    [InlineData("nes", 700, 785, 0.402, 0, 0.866, 0.674)]
+    [InlineData("nes", 700, 785, 0.412, 0, 0.876, 0.664)] // A photograph that is not quite straight.
+    public void OnlyTheStickerIsCutOut(string system, int w, int h, double left, double top, double right, double bottom)
+    {
+        Assert.InRange(Red(Stickers.Cut(Scan(w, h, left, top, right, bottom), Kit.All[system], false)!), 0.97, 1);
+        // What is empty around it does not matter.
+        Assert.InRange(Red(Stickers.Cut(Scan(w + 60, h + 60, left, top, right, bottom, 30), Kit.All[system], false)!), 0.97, 1);
+    }
+
+    [Fact]
+    public void AnotherShapeIsNotCutUp()
+    {
+        Assert.Null(Stickers.Cut(Scan(500, 500, 0.2, 0.2, 0.8, 0.8), Kit.All["snes"], false));
+        Assert.Null(Stickers.Cut(Scan(700, 500, 0.2, 0.2, 0.8, 0.8), Kit.All["psx"], true));
+        Assert.NotNull(Stickers.Cut(Scan(500, 500, 0, 0, 1, 1, 10), Kit.All["psx"], true));
+    }
+
+    private sealed class Places : IPlaces
+    {
+        public readonly Dictionary<int, byte[]> Fronts = [];
+        public void Cover(int slot, byte[][] sizes) { }
+        public void Front(int slot, byte[][] sizes) => Fronts[slot] = sizes[0];
+        public void Spine(int slot, byte[][] sizes) { }
+    }
+
+    /// <summary>Whether the sticker of the game in focus is the red one of the scan in the end. The cover is blue.</summary>
+    private static bool Real(string folder, Func<Game, Task<BitmapSource?>> scan)
+    {
+        var shelf = new Shelf([Known("n64", "Super Mario 64 (USA)")], [], []);
+        var blue = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgr32, null, new byte[] { 230, 20, 20, 0 }, 4);
+        blue.Freeze();
+        using var p = new Pictures(folder, _ => Task.FromResult<BitmapSource?>(blue), () => false, _ => { }, scan);
+        var to = new Places();
+        p.Around(shelf, shelf.Places[0]);
+        for (var i = 0; i < 1500 && !p.Real; i++) { p.Take(to, 1, 40); Thread.Sleep(5); }
+        p.Take(to, 1, 40);
+        var t = new Thing(0, default);
+        p.Label(ref t, shelf.Places[0]);
+        Assert.InRange(t.Front, Renderer.FrontSlots, Renderer.FrontSlots + Renderer.LabelSlots - 1);
+        Assert.Equal(1, t.FrontIn);
+        // The first colour of a block in the middle: five bits of red, six of green, five of blue.
+        var at = (64 * 128 + 64) * 8;
+        var c = to.Fronts[t.Front][at] | to.Fronts[t.Front][at + 1] << 8;
+        return c >> 11 > 20 && (c & 31) < 10;
+    }
+
+    [Fact]
+    public void TheRealStickerComesWhenItsScanIsThereAndIsKept()
+    {
+        string Folder() => Directory.CreateTempSubdirectory("stickers").FullName;
+        var scan = Scan(950, 636, 0.254, 0.086, 0.746, 0.912);
+        var folder = Folder();
+        Assert.True(Real(folder, async _ => { await Task.Delay(600); return scan; }));
+        Assert.True(Real(folder, _ => throw new InvalidOperationException("It is kept, so nobody asks for it.")));
+        // Without one, or with one that shows something else, the cover stands in for it.
+        Assert.False(Real(Folder(), _ => Task.FromResult<BitmapSource?>(null)));
+        Assert.False(Real(Folder(), _ => Task.FromResult<BitmapSource?>(Scan(500, 500, 0, 0, 1, 1))));
+    }
+}

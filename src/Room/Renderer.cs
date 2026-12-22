@@ -110,7 +110,7 @@ internal interface IPlaces
 
 internal sealed unsafe class Renderer : IPlaces, IDisposable
 {
-    public const int CoverSize = 512, CoverSlots = 24, FrontSlots = 512, SpineW = 128, SpineH = 512, SpineSlots = 192, WritingSize = 4096;
+    public const int CoverSize = 512, CoverSlots = 24, FrontSlots = 512, LabelSlots = 48, SpineW = 128, SpineH = 512, SpineSlots = 192, WritingSize = 4096;
     private const int CastSize = 1536, MostThings = 4096;
     private static readonly ConcurrentDictionary<string, byte[]> Code = [];
 
@@ -203,7 +203,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         _castDepthView = device.CreateDepthStencilView(_castDepth);
         _covers = device.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm_SRgb, CoverSize, CoverSize, CoverSlots, 0, BindFlags.ShaderResource));
         _spines = device.CreateTexture2D(new Texture2DDescription(Format.BC1_UNorm_SRgb, SpineW, SpineH, SpineSlots, 0, BindFlags.ShaderResource));
-        _fronts = device.CreateTexture2D(new Texture2DDescription(Format.BC1_UNorm_SRgb, CoverSize, CoverSize, FrontSlots, 0, BindFlags.ShaderResource));
+        _fronts = device.CreateTexture2D(new Texture2DDescription(Format.BC1_UNorm_SRgb, CoverSize, CoverSize, FrontSlots + LabelSlots, 0, BindFlags.ShaderResource));
         (_coversView, _spinesView, _frontsView) = (device.CreateShaderResourceView(_covers), device.CreateShaderResourceView(_spines), device.CreateShaderResourceView(_fronts));
         for (var i = 0; i < _clocks.Length; i++) _clocks[i] = (device.CreateQuery(QueryType.TimestampDisjoint), device.CreateQuery(QueryType.Timestamp), device.CreateQuery(QueryType.Timestamp), device.CreateQuery(QueryType.Timestamp), device.CreateQuery(QueryType.Timestamp), false);
         _mirrors = [new(device), new(device)];

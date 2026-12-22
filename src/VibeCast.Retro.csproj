@@ -24,6 +24,7 @@
     <!-- What the GameCube emulator brings along: its fonts, and what single games need. -->
     <Content Include="..\core\dolphin-emu\**\*" Link="dolphin-emu\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="data\*.json.gz" LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="data\media\*.json.gz" LogicalName="media.%(Filename)%(Extension)" />
     <Shader Include="Place;Whole;CastPlace;MotePlace;PanelPlace" Kind="vs_5_0" />
     <Shader Include="Cast;CastBlur;Near;Dark;DarkBlur;Solid;MoteLight;Down;Up;Final;PanelShow" Kind="ps_5_0" />
     <EmbeddedResource Include="@(Shader->'Room\shaders\compiled\%(Identity).cso')" LogicalName="Room.%(Filename)" />

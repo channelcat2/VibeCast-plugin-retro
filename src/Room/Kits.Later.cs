@@ -9,6 +9,7 @@ internal sealed class Nintendo64 : Kit
     public override Vector3 Box => new(0.178f, 0.127f, 0.030f);
     public override uint Band => 0xA8201F;
     public override Vector3 MediaSize => new(0.116f, 0.075f, 0.0190f);
+    public override float Sticker => 0.0560f / 0.0616f;
     public override Pose Slot => new(0, 0.0890f, -0.030f);
     public override Pose Above => new(0, 0.1750f, -0.030f);
 
@@ -20,8 +21,8 @@ internal sealed class Nintendo64 : Kit
         for (var i = 0; i <= 16; i++) { var u = 1 - i / 8f; line.Add(new(u * (w / 2 - 0.005f), h / 2 - 0.0085f * u * u)); }
         line.AddRange([new(-w / 2, h / 2 - 0.013f), new(-w / 2, -h / 2 + 0.015f), new(-w / 2 + 0.0035f, -h / 2 + 0.012f), new(-w / 2 + 0.0035f, -h / 2)]);
         var m = Husk(Soften([.. line], 0.0028f, 3), t, 0.0036f, Matter.N64Cart, 0.080f, 0.0095f, -h / 2);
-        m.Block(new(0, 0.0030f, t / 2), new(0.0900f, 0.0500f, 0.0009f), 0.0004f, Matter.N64Cart, 1);
-        m.Quad(new(0, 0.0030f, t / 2 + 0.0006f), X * 0.0880f, Y * 0.0480f, Matter.Label, 0.03f, 0.12f, 0.97f, 0.88f);
+        m.Block(new(0, 0, t / 2), new(0.0580f, 0.0636f, 0.0009f), 0.0004f, Matter.N64Cart, 1);
+        Label(m, 0, 0, t / 2 + 0.0006f, 0.0560f, 0.0616f, 0.0040f);
         // Grooves for the fingers at both sides.
         foreach (var s in new[] { -1, 1 }) for (var i = 0; i < 4; i++) m.Block(new(s * 0.0515f, 0.014f - i * 0.0060f, t / 2 - 0.0001f), new(0.0070f, 0.0016f, 0.0006f), 0, Matter.Hole);
         Contacts(m, 0.074f, 0.0088f, -h / 2 - 0.0004f, 25);
