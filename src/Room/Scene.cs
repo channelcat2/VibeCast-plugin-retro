@@ -249,7 +249,7 @@ internal sealed class Scene : IDisposable
         var (left, edge) = ((width - page) / 2, height * 0.075f);
         _drop = Math.Clamp(_drop + seconds * (_open ? 5 : -6), 0, 1);
         foreach (var b in _bar) b.Step(seconds);
-        if (_drop > 0) panels.Add(new(null, new(0, 0.64f, 1, -0.40f), 0.97f * Ease.Soft(_drop) * seen, true));
+        if (_drop > 0) panels.Add(new(null, new(0, 0.55f, 1, -0.50f), 0.97f * Ease.Soft(_drop) * seen, true));
         var (unit, above) = (height / 1080f, (Ease.Out(_drop) - 1) * 70);
         foreach (var (name, s) in _slots)
         {
