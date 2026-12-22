@@ -248,21 +248,130 @@ public sealed class FarTests(ITestOutputHelper output)
         return rom;
     }
 
+    /// <summary>A shared game, and somebody far away with so many controllers.</summary>
+    private static (Sharing Sharing, Action<byte[]> Say) With(GameSystem console, int others, CancellationToken stop)
+    {
+        var near = new Near();
+        var sharing = new Sharing(near, new Game("a", "", null, 0, 0) { Title = "A game", Console = console }, "key", console.Sticks, id => id, () => [0], _ => { });
+        while (near.Other is null) Thread.Sleep(5);
+        void Say(byte[] m) => near.Other!.SendAsync(m, WebSocketMessageType.Binary, true, stop).GetAwaiter().GetResult();
+        _ = Task.Run(async () => { var b = new byte[1 << 20]; while (!stop.IsCancellationRequested) await near.Other!.ReceiveAsync(b.AsMemory(), stop); });
+        Say([Msg.Server, Msg.Came, 7, (byte)'b']);
+        Say([7, .. Msg.Say(Msg.Joins, new Hello("ben1", [.. Enumerable.Repeat("A pad", others)]))]);
+        while (sharing.Pads.Count < others) Thread.Sleep(5);
+        return (sharing, Say);
+    }
+
+    /// <summary>A program for the Nintendo 64 that asks all four controllers again and again, and shows the first two as a colour on either half.</summary>
+    internal static byte[] PadRom64()
+    {
+        const int zero = 0, t0 = 8, t1 = 9, t2 = 10, t3 = 11, t4 = 12, t5 = 13, t6 = 14, t7 = 15, s0 = 16;
+        var code = new List<uint>();
+        void Lui(int to, uint high) => code.Add(0x3C000000 | (uint)to << 16 | high);
+        void Imm(uint op, int to, int from, int n) => code.Add(op << 26 | (uint)from << 21 | (uint)to << 16 | (uint)n & 0xFFFF);
+        void Set(int to, uint what) { Lui(to, what >> 16); Imm(0x0D, to, to, (int)(what & 0xFFFF)); }
+        void Store(int what, int at, int off) => Imm(0x2B, what, at, off);
+        void Load(int to, int at, int off) { Imm(0x23, to, at, off); code.Add(0); }
+        void Unless(int a, int b, int to) { Imm(0x05, b, a, to - code.Count - 1); code.Add(0); } // Goes there when they are not the same.
+        Lui(t0, 0xA440);
+        foreach (var (at, what) in new (int, uint)[] { (0, 0x3202), (4, 0x200000), (8, 320), (12, 2), (20, 0x03E52239), (24, 0x20D), (28, 0xC15), (32, 0x0C150C15), (36, 0x006C02EC), (40, 0x002501FF), (44, 0x000E0204), (48, 0x200), (52, 0x400) })
+        { Set(t1, what); Store(t1, t0, at); }
+        Lui(t0, 0xA480);
+        Lui(t1, 0xA030);
+        var again = code.Count;
+        for (var i = 0; i < 16; i++) { Set(t2, i < 8 ? i % 2 == 0 ? 0xFF010401 : 0xFFFFFFFF : i == 8 ? 0xFE000000 : i == 15 ? 1u : 0); Store(t2, t1, i * 4); }
+        foreach (var way in new[] { 0x10, 4 }) // Asks, and gets the answer.
+        {
+            Set(t2, 0x300000); Store(t2, t0, 0);
+            Set(t2, 0x1FC007C0); Store(t2, t0, way);
+            var wait = code.Count;
+            Load(t3, t0, 0x18); Imm(0x0C, t3, t3, 3); Unless(t3, zero, wait);
+            Store(zero, t0, 0x18);
+        }
+        Lui(s0, 0xA038);
+        for (var i = 0; i < 4; i++) { Load(t2, t1, 4 + i * 8); Store(t2, s0, i * 4); }
+        void Colour(int to) { Load(to, t1, to == t4 ? 4 : 12); Lui(t3, 0xFFFF); code.Add(0x00000024 | (uint)to << 21 | (uint)t3 << 16 | (uint)to << 11); code.Add(0x00000002 | (uint)to << 16 | (uint)t3 << 11 | 16 << 6); code.Add(0x00000025 | (uint)to << 21 | (uint)t3 << 16 | (uint)to << 11); Set(t3, 0x00010001); code.Add(0x00000025 | (uint)to << 21 | (uint)t3 << 16 | (uint)to << 11); }
+        Colour(t4);
+        Colour(t5);
+        Lui(t6, 0xA020);
+        Set(t7, 0xA0200000 + 320 * 240 * 2);
+        var line = code.Count;
+        foreach (var half in new[] { t4, t5 })
+        {
+            Imm(0x09, t3, zero, 80);
+            var dot = code.Count;
+            Store(half, t6, 0); Imm(0x09, t6, t6, 4); Imm(0x09, t3, t3, -1); Unless(t3, zero, dot);
+        }
+        Unless(t6, t7, line);
+        Imm(0x04, zero, zero, again - code.Count - 1); code.Add(0);
+        var rom = new byte[0x101000];
+        foreach (var (w, i) in new uint[] { 0x80371240, 0xF, 0x80000400, 0x1444 }.Select((w, i) => (w, i))) System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(rom.AsSpan(i * 4), w);
+        System.Text.Encoding.ASCII.GetBytes("FOUR PADS           ").CopyTo(rom, 0x20);
+        rom[0x3E] = (byte)'E';
+        for (var i = 0; i < code.Count; i++) System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(rom.AsSpan(0x40 + i * 4), code[i]);
+        return rom;
+    }
+
+    [Fact]
+    public void Every_button_of_every_player_reaches_a_Nintendo_64()
+    {
+        using var stop = new CancellationTokenSource(60_000);
+        var folder = Directory.CreateTempSubdirectory("pads ").FullName;
+        var console = GameSystem.Of("n64")!;
+        var (sharing, say) = With(console, 3, stop.Token);
+        using var _ = sharing;
+        var rom = Path.Combine(folder, "pads.z64");
+        File.WriteAllBytes(rom, PadRom64());
+        if (Environment.GetEnvironmentVariable("VIBECAST_SHOTS") is { } to) File.WriteAllBytes(Path.Combine(to, "Four Pads.z64"), PadRom64());
+        var core = Core.Load(Path.Combine(AppContext.BaseDirectory, console.Library), rom, folder, folder, Fit.Options(Game.Of(rom, null, 0, 0), new()), Device.Controller, Device.Controller)!;
+        try
+        {
+            var stamp = 1u;
+            var held = new int[5];
+            void Run()
+            {
+                Array.Clear(held);
+                held[0] = _own;
+                Array.Clear(core.Sticks);
+                sharing.Read(held, core.Sticks);
+                for (var i = 0; i < 5; i++) core.Held[i] = console.Wire(held[i]);
+                core.Run();
+            }
+            uint[] Seen() => System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(core.Memory(2).Slice(0x380000, 16)).ToArray();
+            for (var i = 0; i < 30; i++) Run();
+            Assert.Equal(new uint[4], Seen());
+            var wires = new Dictionary<Button, uint>();
+            for (var player = 0; player < 4; player++)
+                foreach (var b in console.Buttons.Keys)
+                {
+                    _own = player == 0 ? 1 << (int)b : 0;
+                    var pads = new Held[3];
+                    if (player > 0) pads[player - 1] = new(1 << (int)b, 0, 0, 0, 0);
+                    say([7, .. Msg.Pads(++stamp, 0, pads)]);
+                    bool Right() => Seen() is var s && s[player] != 0 && s.Where((_, i) => i != player).All(v => v == 0) && (wires.TryGetValue(b, out var w) ? s[player] == w : !wires.ContainsValue(s[player]));
+                    for (var i = 0; i < 400 && !Right(); i++) { Run(); Thread.Sleep(1); }
+                    for (var i = 0; i < 4; i++) { Run(); Assert.True(Right(), $"{b} of player {player + 1}: {string.Join(" ", Seen().Select(v => v.ToString("X8")))}"); }
+                    wires.TryAdd(b, Seen()[player]);
+                }
+            Assert.Equal(console.Buttons.Count, wires.Values.Distinct().Count());
+            // The stick of somebody far away, all the way to the right.
+            _own = 0;
+            say([7, .. Msg.Pads(++stamp, 0, [new(0, 1, 0, 0, 0), default, default])]);
+            for (var i = 0; i < 400 && (sbyte)(Seen()[1] >> 8) < 60; i++) { Run(); Thread.Sleep(1); }
+            Assert.InRange((sbyte)(Seen()[1] >> 8), 60, 127);
+            Assert.Equal(0u, Seen()[0] | Seen()[2] | Seen()[3]);
+        }
+        finally { core.Close(); Directory.Delete(folder, true); }
+    }
+
     [Theory, InlineData(false), InlineData(true)]
     public void Every_button_of_every_player_reaches_a_Super_Nintendo(bool five)
     {
         using var stop = new CancellationTokenSource(60_000);
         var folder = Directory.CreateTempSubdirectory("pads ").FullName;
-        var near = new Near();
-        var game = new Game("a", "", null, 0, 0) { Title = "A game", Console = GameSystem.Snes };
-        using var sharing = new Sharing(near, game, "key", false, id => id, () => [0], _ => { });
-        while (near.Other is null) Thread.Sleep(5);
-        void Say(byte[] m) => near.Other!.SendAsync(m, WebSocketMessageType.Binary, true, stop.Token).GetAwaiter().GetResult();
-        _ = Task.Run(async () => { var b = new byte[1 << 20]; while (!stop.IsCancellationRequested) await near.Other!.ReceiveAsync(b.AsMemory(), stop.Token); });
         var others = five ? 4 : 1;
-        Say([Msg.Server, Msg.Came, 7, (byte)'b']);
-        Say([7, .. Msg.Say(Msg.Joins, new Hello("ben1", [.. Enumerable.Repeat("A pad", others)]))]);
-        while (sharing.Pads.Count < others) Thread.Sleep(5);
+        var (sharing, Say) = With(GameSystem.Snes, others, stop.Token);
+        using var _ = sharing;
 
         var rom = Path.Combine(folder, "pads.sfc");
         File.WriteAllBytes(rom, PadRom());

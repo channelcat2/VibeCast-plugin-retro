@@ -79,6 +79,9 @@ internal sealed class PlayScreen : Screen
     private void Begin()
     {
         _began = true;
+        _retro.Host.Server.Changed -= ForAll;
+        _retro.Host.Server.Changed += ForAll;
+        ForAll();
         if (_loader is not { } l || _closed || _over) return;
         if (_wait) _retro.Pads.Taken = _runner?.Paused == false;
         _wait = false;
@@ -408,7 +411,7 @@ internal sealed class PlayScreen : Screen
         if (_runner?.Discs > 1) yield return new("Change the disc", () => { }) { Icon = MenuIcons.Update, Value = () => $"{_runner?.Disc + 1} of {_runner?.Discs}", Help = "When the game asks for another one.",
             Sub = () => Enumerable.Range(0, _runner?.Discs ?? 0).Select(i => new MenuItem($"Disc {i + 1}", () => { _ = _runner?.Insert(i); }, Then.Close, _runner?.Disc == i) { Radio = true }) };
         yield return new("Controllers", () => { }) { Icon = MenuIcons.Pad, Value = () => _retro.Pads.All.Count.ToString(), Sub = () => GameMenu.Controllers(_retro, _game.Console) };
-        if (Far.ShareMenu.For(_retro, _game.Console, () => _sharing, Share, () => Unshare(true)) is { } together) yield return together;
+        if (Far.ShareMenu.For(_retro, _game.Console, () => _sharing, () => { _alone = null; Share("You play together now. Invite others from the menu"); }, () => Unshare(true)) is { } together) yield return together;
         yield return new("Start again", () => { }) { Icon = MenuIcons.Restart, Sub = () => [new("Yes, press Reset", StartAgain) { Icon = MenuIcons.Restart, Help = "Like the Reset button of the console. What the game itself has saved stays." }] };
     }
 
@@ -418,14 +421,31 @@ internal sealed class PlayScreen : Screen
     /// <summary>How many play, with those who joined from elsewhere.</summary>
     private int Playing => Math.Max(_retro.Pads.All.Count, _sharing?.Pads.Select(p => p.Player + 1).DefaultIfEmpty(0).Max() ?? 0);
 
-    /// <summary>Puts this game on for the party, or starts a party with it.</summary>
-    private async void Share()
+    /// <summary>What the host of a party plays is on for everybody, as films are. Also when the others come while it runs.</summary>
+    private void ForAll()
     {
-        if (_sharing is not null || _runner is not { } r) return;
+        if (_closed || _over || _asking || _sharing is not null || _retro.Host.Server is not { Online: true, Me: { } me, Party: { Members.Count: > 1 } party } || party.Host != me.Id || party.Id == _alone) return;
+        Share($"On for everybody in the party: {_game.Title}");
+    }
+    /// <summary>The party for which this game was taken off again, or that went on to something else.</summary>
+    private string? _alone;
+    private bool _asking;
+
+    /// <summary>Puts this game on for the party, or starts a party with it.</summary>
+    private async void Share(string say)
+    {
+        if (_sharing is not null || _asking || _runner is not { } r) return;
+        _asking = true;
+        try { await Share(r, say); }
+        finally { _asking = false; }
+    }
+
+    private async Task Share(Runner r, string say)
+    {
         var server = _retro.Host.Server;
         var key = Guid.NewGuid().ToString("N");
         try { await server.Ask<ServerState>(System.Net.Http.HttpMethod.Post, "v1/party", new PartyAsk(PartyDo.Play, Item: new("", PartyItem.Game, key, _game.Title, null, ""))); }
-        catch (Exception e) when (Shared.IsTrouble(e)) { r.Say(Drawn(e is ServerRefused ? e.Message : "The VibeCast server does not answer")); return; }
+        catch (Exception e) when (Shared.IsTrouble(e)) { _alone = server.Party?.Id; r.Say(Drawn(e is ServerRefused ? e.Message : "The VibeCast server does not answer")); return; }
         if (_closed || _over || _sharing is not null) { Far.ShareMenu.Ask(_retro, new(PartyDo.Stop)); return; }
         var sharing = _sharing = new(server, _game, key, r.Sticks, id => server.People.FirstOrDefault(p => p.Id == id)?.Name ?? "Somebody", () => _retro.Pads.All.Select(p => p.Player), _retro.Host.Log) { Paused = r.Paused };
         sharing.Changed += () => _retro.Host.Later(() => { if (!_closed && _sharing == sharing) OnShared(); });
@@ -433,7 +453,7 @@ internal sealed class PlayScreen : Screen
         server.Changed += OnParty;
         OnParty();
         r.Shares = sharing;
-        r.Say(Drawn("You play together now. Invite others from the menu"));
+        r.Say(Drawn(say));
     }
 
     private int _playing;
@@ -458,7 +478,7 @@ internal sealed class PlayScreen : Screen
     private void Unshare(bool tell)
     {
         if (_sharing is not { } s) return;
-        _sharing = null;
+        (_sharing, _alone) = (null, _retro.Host.Server.Party?.Id);
         _retro.Host.Server.Changed -= OnParty;
         if (_runner is { } r) r.Shares = null;
         if (tell) Far.ShareMenu.Ask(_retro, new(PartyDo.Stop));
@@ -577,6 +597,7 @@ internal sealed class PlayScreen : Screen
     {
         if (_closed) return;
         _closed = true;
+        _retro.Host.Server.Changed -= ForAll;
         Unshare(true);
         _crowd.Gone();
         _gone.Cancel();

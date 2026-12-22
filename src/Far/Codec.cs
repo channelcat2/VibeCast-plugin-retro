@@ -154,7 +154,9 @@ internal static unsafe class Colours
             return;
         }
         var step = fit.Scale == -2 ? 2 : 1;
-        for (var y = 0; y < h; y += 2)
+        Lines(h / 2, w, line =>
+        {
+            var y = line * 2;
             for (var x = 0; x < w; x += 2)
             {
                 int rs = 0, gs = 0, bs = 0;
@@ -175,6 +177,7 @@ internal static unsafe class Colours
                 uv[y / 2 * w + x] = U(rs, gs, bs);
                 uv[y / 2 * w + x + 1] = V(rs, gs, bs);
             }
+        });
     }
 
     /// <param name="stride">Of the video, which may be wider than it was said to be.</param>
@@ -182,7 +185,7 @@ internal static unsafe class Colours
     {
         var uv = from + stride * rows;
         var (w, h) = fit.Shown;
-        for (var y = 0; y < h; y++)
+        Lines(h, w, y =>
         {
             var o = (uint*)(to + y * w * 4);
             if (fit.Scale == 2)
@@ -195,7 +198,15 @@ internal static unsafe class Colours
                 byte* a = from + y * stride, c = uv + y / 2 * stride;
                 for (var x = 0; x < w; x++) o[x] = Point(a[x], c[x & ~1], c[x | 1]);
             }
-        }
+        });
+    }
+
+    private static readonly ParallelOptions Few = new() { MaxDegreeOfParallelism = 4 };
+    /// <summary>Large pictures are shared out, so that they are not late. For small ones that would take longer than it saves.</summary>
+    private static void Lines(int count, int wide, Action<int> line)
+    {
+        if (wide > 800) Parallel.For(0, count, Few, line);
+        else for (var y = 0; y < count; y++) line(y);
     }
 
     private static byte Y(int r, int g, int b) => (byte)((13933 * r + 46871 * g + 4732 * b + 32768) >> 16);

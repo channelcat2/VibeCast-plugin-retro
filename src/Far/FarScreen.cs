@@ -101,6 +101,14 @@ internal sealed class FarScreen : Screen
         _view.Visibility = Visibility.Collapsed;
         _retro.Pads.Taken = false;
         Say();
+        Go();
+    }
+
+    /// <summary>Back to where they were, after they could read that it is over.</summary>
+    private async void Go()
+    {
+        await Task.Delay(5000);
+        if (OnTop && !_retro.Host.MenuOpen) _retro.Host.CloseScreen();
     }
 
     private void Say()
