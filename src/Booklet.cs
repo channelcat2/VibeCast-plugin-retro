@@ -14,12 +14,11 @@ namespace VibeCast.Retro;
 /// </summary>
 internal sealed class Booklet
 {
-    internal enum Half { Whole, Left, Right }
     private readonly PdfDocument _file;
-    private readonly IReadOnlyList<(int Page, Half Half)> _pages;
+    private readonly IReadOnlyList<(int Scan, int Part, int Of)> _pages;
     private readonly SemaphoreSlim _one = new(1);
 
-    private Booklet(PdfDocument file, IReadOnlyList<(int, Half)> pages, double shape) => (_file, _pages, Shape) = (file, pages, shape);
+    private Booklet(PdfDocument file, IReadOnlyList<(int, int, int)> pages, double shape) => (_file, _pages, Shape) = (file, pages, shape);
 
     public int Count => _pages.Count;
     /// <summary>The width of a page by its height.</summary>
@@ -94,43 +93,42 @@ internal sealed class Booklet
         return least / all;
     }
 
-    /// <summary>Which half of which scan each page is, from the widths of the scans by their heights.</summary>
+    /// <summary>Which part of which scan each page is, from the widths of the scans by their heights.</summary>
     /// <param name="folded">Where that is not clear from the widths: two pages lie side by side.</param>
-    internal static IReadOnlyList<(int Page, Half Half)> Bound(IReadOnlyList<double> shapes, bool folded)
+    internal static IReadOnlyList<(int Scan, int Part, int Of)> Bound(IReadOnlyList<double> shapes, bool folded)
     {
-        // A page that is about twice as wide as the narrow ones shows two.
+        // The width of one page. Some scans show two of them, and one that folds out even more.
         var narrow = Narrow(shapes);
-        var several = shapes.Any(s => s < narrow * 1.25) && shapes.Any(s => s > narrow * 1.6);
-        bool Two(double s) => several ? s > narrow * 1.6 && s < narrow * 2.6 : narrow >= 2.3 && s >= 2 || folded && s > 1.05;
-        var all = new List<(int, Half)>();
+        var page = folded ? shapes.Order().ElementAt(shapes.Count / 2) / 2 : narrow >= 2.3 ? narrow / 2 : narrow;
+        var all = new List<(int, int, int)>();
         for (var i = 0; i < shapes.Count; i++)
         {
-            if (!Two(shapes[i])) { all.Add((i, Half.Whole)); continue; }
+            var n = Math.Clamp((int)Math.Round(shapes[i] / page), 1, 4);
             // The cover lying open has the back on its left.
-            if (i == 0) all.Add((i, Half.Right)); else { all.Add((i, Half.Left)); all.Add((i, Half.Right)); }
+            if (i == 0 && n == 2) all.Add((0, 1, 2)); else for (var k = 0; k < n; k++) all.Add((i, k, n));
         }
-        if (Two(shapes[0])) all.Add((0, Half.Left));
+        if (all[0] == (0, 1, 2)) all.Add((0, 0, 2));
         return all;
     }
 
-    private static double ShapeOf(double[] shapes, IReadOnlyList<(int Page, Half Half)> pages) =>
-        Math.Clamp(pages.Select(p => shapes[p.Page] / (p.Half == Half.Whole ? 1 : 2)).Order().ElementAt(pages.Count / 2), 0.4, 2.4);
+    private static double ShapeOf(double[] shapes, IReadOnlyList<(int Scan, int Part, int Of)> pages) =>
+        Math.Clamp(pages.Select(p => shapes[p.Scan] / p.Of).Order().ElementAt(pages.Count / 2), 0.4, 2.4);
 
     /// <summary>A page, painted to fill this many points. One of another shape has paper around it.</summary>
     public async Task<BitmapSource> Page(int number, int width, int height)
     {
-        var (n, half) = _pages[number];
+        var (n, part, of) = _pages[number];
         await _one.WaitAsync().ConfigureAwait(false);
         try
         {
             using var page = _file.GetPage((uint)n);
-            var (w, h) = (page.Size.Width * (half == Half.Whole ? 1 : 0.5), page.Size.Height);
+            var (w, h) = (page.Size.Width / of, page.Size.Height);
             var fit = Math.Min(width / w, height / h);
             var stretch = Math.Max(width / w, height / h) < fit * 1.12; // A little out of shape is seen by nobody, a white edge is.
             var (pw, ph) = stretch ? (width, height) : ((int)Math.Round(w * fit), (int)Math.Round(h * fit));
             using var made = new InMemoryRandomAccessStream();
             var how = new PdfPageRenderOptions { DestinationWidth = (uint)pw, DestinationHeight = (uint)ph, BitmapEncoderId = Windows.Graphics.Imaging.BitmapEncoder.BmpEncoderId, BackgroundColor = Windows.UI.Color.FromArgb(255, 255, 255, 255) };
-            if (half != Half.Whole) how.SourceRect = new(half == Half.Left ? 0 : w, 0, w, h);
+            if (of > 1) how.SourceRect = new(w * part, 0, w, h);
             await page.RenderToStreamAsync(made, how).AsTask().ConfigureAwait(false);
             made.Seek(0);
             var b = new BitmapImage();

@@ -118,9 +118,12 @@ internal static class Shots
         using var read = device!.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm, (uint)w, (uint)h, 1, 1, BindFlags.None, ResourceUsage.Staging, CpuAccessFlags.Read));
         using var game = Pretend(device, context!, h * 4 / 3, h, out var meant);
         var (things, motes, panels) = (new List<Thing>(), new List<Mote>(), new List<Panel>());
+        Sheets? sheets = null;
+        Place? held = null;
         foreach (var shot in args.Skip(2))
         {
-            var p = shot.Split(':');
+            var hand = shot.Split(':').FirstOrDefault(q => q.StartsWith("hand=") || q.StartsWith("book="));
+            var p = shot.Split(':').Where(q => q != hand).ToArray();
             var kit = p[0];
             var place = shelf.Places.Where(q => kit is "lately" ? q.Section == Section.Lately : kit is "favourites" ? q.Section == Section.Favourites : !q.Prized && q.Kit.Id == kit).Take(1 + int.Parse(p.ElementAtOrDefault(4) ?? "33")).Last();
             // ROOM_TITLE names the game.
@@ -151,17 +154,41 @@ internal static class Shots
             world.Off = float.Parse(p.ElementAtOrDefault(5) is { Length: > 0 } off ? off : "0");
             (world.R, world.Reach) = (0, 0);
             if (again >= 0) world.Restart(again);
+            // "hand=quarter,tilt,near,x,y" holds the box, "book=leaf,near,x,y,time" its manual, which is ROOM_MANUAL. Together with a time, the game runs behind it.
+            world.Hold(null);
+            (world.H, world.M) = (0, 0);
+            if (hand is not null)
+            {
+                sheets ??= new Sheets((g, side) => Papers.Side(g, side) is { } url && Environment.GetEnvironmentVariable("ROOM_NOSCAN") is null ? Fetch(url, Path.Combine(kept, url[(url.LastIndexOf('/') + 1)..]), 0) : Task.FromResult<BitmapSource?>(null), g => Fetch(g, kept),
+                    g => Art.Address(g.Console, "Named_Snaps", g.Fact?.Scene) is { } url ? Fetch(url, Path.Combine(kept, $"{g.Console.Id}-{g.Id}-scene.png"), 0) : Task.FromResult<BitmapSource?>(null), Console.WriteLine);
+                world.Sheets = sheets;
+                var n = hand[5..].Split(',').Select(float.Parse).Concat([0f, 0, 0, 0, 0]).ToArray();
+                var book = hand.StartsWith("book") ? Booklet.Open(Environment.GetEnvironmentVariable("ROOM_MANUAL")!).Result : null;
+                if (held != place) sheets.Open((held = place).Game, place.Kit);
+                sheets.Read(book);
+                sheets.Turn((int)n[0]);
+                var hands = book is null ? new Hands(false, (int)n[0], n[1], n[2] > 0, n[3], n[4], 0, 0, 1) : new Hands(true, 0, 0, n[1] > 0, n[2], n[3], (int)n[0], book.Count, (float)book.Shape);
+                world.Life = 0.7f;
+                world.Hold(hands);
+                for (var i = 0; i < 200; i++) world.Step(0.02f);
+                if (n[4] > 0 && book is not null) world.M = n[4];
+                // Half a leaf more is the moment at which it is turned.
+                if (book is not null && n[0] != (int)n[0]) { world.Hold(hands with { Leaf = (int)n[0] + 1 }); while (world.Leafed < n[0]) world.Step(0.001f); }
+                do { sheets.Give(r, 1, 200 << 20); Thread.Sleep(20); } while (!sheets.Settled);
+                sheets.Give(r, 1);
+                sheets.Give(r, 1);
+            }
             world.Show(things, motes, look is not null);
             var eye = look is null ? world.Camera() : new Eye { At = new(look[0], look[1], look[2]), To = new(look[3], look[4], look[5]), Lens = World.Lens };
             var baking = System.Diagnostics.Stopwatch.StartNew();
             Baker.For(world.Room.To, world.Room.End).Wait();
             if (baking.ElapsedMilliseconds > 2) Console.WriteLine($"  the light took {baking.ElapsedMilliseconds} ms");
-            r.Draw(target.Target, w, h, 1, eye, world.Screen(), world.Dark, things, motes, panels, game, false, 80, 1.5, world.Room, 1);
+            r.Draw(target.Target, w, h, 1, eye, world.Screen(), world.Dark, things, motes, panels, game, false, 80, 1.5, world.Room, 1, world.Dim);
             var (every, none) = (new List<Thing>(), new List<Mote>());
             while (r.Curious(world.Room)) { world.Show(every, none, true); r.Reflect(every, world.Room); }
             world.Show(things, motes, look is not null);
-            for (var i = 0; i < 6; i++) r.Draw(target.Target, w, h, 1, eye, world.Screen(), world.Dark, things, motes, panels, game, false, 80, 1.5, world.Room, 1);
-            if (Environment.GetEnvironmentVariable("ROOM_RUNS") is { } runs) for (var i = 0; i < int.Parse(runs); i++) { r.Draw(target.Target, w, h, 1, eye, world.Screen(), world.Dark, things, motes, panels, game, false, 80, 1.5, world.Room, 1); context!.Flush(); }
+            for (var i = 0; i < 6; i++) r.Draw(target.Target, w, h, 1, eye, world.Screen(), world.Dark, things, motes, panels, game, false, 80, 1.5, world.Room, 1, world.Dim);
+            if (Environment.GetEnvironmentVariable("ROOM_RUNS") is { } runs) for (var i = 0; i < int.Parse(runs); i++) { r.Draw(target.Target, w, h, 1, eye, world.Screen(), world.Dark, things, motes, panels, game, false, 80, 1.5, world.Room, 1, world.Dim); context!.Flush(); }
             context!.CopyResource(read, target.Texture);
             var map = context.Map(read, 0, MapMode.Read);
             var bytes = new byte[w * h * 4];
@@ -176,7 +203,7 @@ internal static class Shots
                         for (var c = 0; c < 3; c++) { var d = Math.Abs(bytes[(y * w + left + x) * 4 + c] - meant[(y * gw + x) * 4 + c]); most = Math.Max(most, d); sum += d; }
                 Console.WriteLine($"  against the picture itself: at most {most} of 255 away, {(double)sum / (gw * h * 3):0.000} on average");
             }
-            var file = Path.Combine(folder, shot.Replace(':', '_').Replace(',', ' ') + ".png");
+            var file = Path.Combine(folder, shot.Replace(':', '_').Replace('=', '_').Replace(',', ' ') + ".png");
             using (var f = File.Create(file)) { var png = new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, bytes, w * 4))); png.Save(f); }
             Console.WriteLine($"{Path.GetFileName(file)}: {place.Game.Title}, {things.Count} things, {r.Took:0.00} ms on the graphics card");
         }

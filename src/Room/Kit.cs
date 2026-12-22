@@ -89,7 +89,7 @@ internal abstract class Kit
 
     // ---- Boxes ----
 
-    public Mesh Closed() => new Mesh().Block(Vector3.Zero, Box, Kind == BoxKind.Case ? 0.0022f : 0.0009f, Matter.BoxSide, 2, [Matter.BoxSide, Matter.Spine, Matter.BoxSide, Matter.BoxSide, Matter.Cover, Matter.BoxBack]);
+    public Mesh Closed() => new Mesh().Block(Vector3.Zero, Box, Kind == BoxKind.Case ? 0.0022f : 0.0009f, Matter.BoxSide, 2, [Matter.BoxEdge, Matter.Spine, Matter.BoxSide, Matter.BoxSide, Matter.Cover, Matter.BoxBack]);
 
     /// <summary>The same box, but it can be opened: what stays, and what moves.</summary>
     public (Mesh Body, Mesh Door) Open()
@@ -103,7 +103,7 @@ internal abstract class Kit
             body.Block(new(0, 0, t / 2 - p / 2), new(w, h, p), 0.0004f, Matter.Cardboard, 1, Faces(4, Matter.Cover));
             body.Block(new(0, 0, -t / 2 + p / 2), new(w, h, p), 0.0004f, Matter.Cardboard, 1, Faces(5, Matter.BoxBack));
             body.Block(new(-w / 2 + p / 2, 0, 0), new(p, h, t - 0.0004f), 0.0003f, Matter.Cardboard, 1, Faces(1, Matter.Spine));
-            body.Block(new(w / 2 - p / 2, 0, 0), new(p, h, t - 0.0004f), 0.0003f, Matter.Cardboard, 1, Faces(0, Matter.BoxSide));
+            body.Block(new(w / 2 - p / 2, 0, 0), new(p, h, t - 0.0004f), 0.0003f, Matter.Cardboard, 1, Faces(0, Matter.BoxEdge));
             body.Block(new(0, -h / 2 + p / 2, 0), new(w - 0.0004f, p, t - 0.0004f), 0.0003f, Matter.Cardboard, 1, Faces(3, Matter.BoxSide));
             // The flap hangs on the back edge, and has a tongue that goes into the box. Its hinge is at 0.
             door.Block(new(0, 0, t / 2), new(w - 0.0006f, p, t), 0.0003f, Matter.Cardboard, 1, Faces(2, Matter.BoxSide));

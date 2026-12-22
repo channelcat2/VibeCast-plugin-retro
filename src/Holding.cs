@@ -1,0 +1,160 @@
+namespace VibeCast.Retro;
+
+/// <summary>How a box or a booklet is held right now, for whatever draws it.</summary>
+/// <param name="Reading">The manual is wanted, not the box.</param>
+/// <param name="Quarter">How many quarter turns the box has made: 0 is its front, 1 its spine, 2 its back. It goes on past 4, so that it always turns the short way.</param>
+/// <param name="Tilt">From -1, its top comes nearer, to 1.</param>
+/// <param name="X">What is looked at from near by, from -1 at the left to 1.</param>
+/// <param name="Y">The same from -1 at the bottom to 1.</param>
+/// <param name="Leaf">How many leaves of the manual lie at the left.</param>
+/// <param name="Pages">0 until the manual is there.</param>
+/// <param name="Shape">The width of a page by its height.</param>
+internal readonly record struct Hands(bool Reading, int Quarter, float Tilt, bool Near, float X, float Y, int Leaf, int Pages, float Shape);
+
+/// <summary>
+/// What the buttons do with a box in the hand and with its manual. The same in the game room and on the ordinary pages, and with nothing about how
+/// either looks.
+/// </summary>
+internal sealed class Holding(bool reading)
+{
+    /// <summary>What came of a press.</summary>
+    internal enum Did { Nothing, Moved, Turned, Leafed, Manual, Shut, Away }
+
+    /// <summary>The manual was asked for alone, so there is no box to go back to.</summary>
+    public readonly bool Alone = reading;
+    public bool Reading { get; private set; } = reading;
+    public int Quarter { get; private set; }
+    public int Tilt { get; private set; }
+    public bool Near { get; private set; }
+    public int X { get; private set; }
+    public int Y { get; private set; }
+    public int Leaf { get; private set; }
+    public int Pages { get; private set; }
+    public double Shape { get; private set; } = 0.7;
+    /// <summary>How wide the screen is by its height.</summary>
+    public double Aspect = 16 / 9.0;
+
+    /// <summary>So many leaves can lie at the left.</summary>
+    public int Last => Pages / 2;
+    /// <summary>The page at the left and the one at the right, from 0. Null where there is none.</summary>
+    public (int? Left, int? Right) Seen => (Leaf > 0 ? Leaf * 2 - 1 : null, Leaf * 2 < Pages ? Leaf * 2 : null);
+    private bool Both => Seen is { Left: not null, Right: not null };
+    /// <summary>From near by, not the whole height of a page is seen.</summary>
+    private bool Tall => Sight.Of(Shape * 2, 1, Shape, Aspect).Tall;
+
+    public Hands Now => new(Reading, Quarter, Near ? 0 : Tilt, Near, Reading ? Near && Both ? X : 0 : Near ? X : 0, Near ? Y : 0, Leaf, Pages, (float)Shape);
+
+    /// <summary>The manual is there.</summary>
+    public void Bring(int pages, double shape) => (Pages, Shape, Leaf) = (pages, shape, Math.Min(Leaf, pages / 2));
+    /// <summary>It can't be had: the box is held again.</summary>
+    public void Without() => (Reading, Near) = (false, false);
+
+    /// <summary>Such as "Page 4 and 5 of 28".</summary>
+    public string Said => Seen switch
+    {
+        _ when Pages == 0 => "",
+        (null, _) => "The front", (_, null) => "The back",
+        (var l, var r) => $"Page {l + 1} and {r + 1} of {Pages}",
+    };
+
+    public Did Press(Nav key)
+    {
+        if (key == Nav.Stop) return Did.Away;
+        if (Reading && Pages == 0) return key == Nav.Back ? Close() : Did.Nothing;
+        if (key == Nav.Select) { Near = !Near; (X, Y) = Reading ? (Both ? -1 : 0, 1) : (0, 0); return Did.Moved; }
+        if (key == Nav.Back && Near) { Near = false; return Did.Moved; }
+        return Reading ? Read(key) : Look(key);
+    }
+
+    private Did Close()
+    {
+        if (Alone) return Did.Away;
+        (Reading, Near) = (false, false);
+        return Did.Shut;
+    }
+
+    private Did Look(Nav key)
+    {
+        switch (key)
+        {
+            case Nav.Back: return Did.Away;
+            case Nav.Menu or Nav.PlayPause or Nav.Play: (Reading, Near, Quarter, Tilt) = (true, false, (int)Math.Round(Quarter / 4.0) * 4, 0); return Did.Manual;
+            // The side of a box is so narrow that all of it is seen from near by too.
+            case Nav.Left or Nav.Right or Nav.PageUp or Nav.PageDown:
+                var by = key is Nav.Right or Nav.PageDown ? 1 : -1;
+                if (Near && key is Nav.Left or Nav.Right && Near && Quarter % 2 == 0 && Math.Abs(X + by) <= 1) { X += by; return Did.Moved; }
+                Quarter += by;
+                (X, Tilt) = (Near && Quarter % 2 == 0 ? -by : 0, 0);
+                return Did.Turned;
+            case Nav.Up or Nav.Down:
+                var up = key == Nav.Up ? 1 : -1;
+                if (Near) { if (Math.Abs(Y + up) > 1) return Did.Nothing; Y += up; }
+                else { if (Math.Abs(Tilt - up) > 1) return Did.Nothing; Tilt -= up; }
+                return Did.Moved;
+            default: return Did.Nothing;
+        }
+    }
+
+    private Did Read(Nav key)
+    {
+        switch (key)
+        {
+            case Nav.Back: return Close();
+            case Nav.PageDown: return To(Leaf + 4, true);
+            case Nav.PageUp: return To(Leaf - 4, false);
+            case Nav.Right:
+                if (Near && Both && X < 0) { X = 1; return Did.Moved; }
+                return To(Leaf + 1, true);
+            case Nav.Left:
+                if (Near && Both && X > 0) { X = -1; return Did.Moved; }
+                return To(Leaf - 1, false);
+            // On to where one reads on: down the page, then to the top of the next one.
+            case Nav.Down when Near:
+                if (Tall && Y > 0) { Y = -1; return Did.Moved; }
+                if (Both && X < 0) { (X, Y) = (1, 1); return Did.Moved; }
+                return To(Leaf + 1, true);
+            case Nav.Up when Near:
+                if (Tall && Y < 0) { Y = 1; return Did.Moved; }
+                if (Both && X > 0) { (X, Y) = (-1, -1); return Did.Moved; }
+                if (To(Leaf - 1, false) == Did.Nothing) return Did.Nothing;
+                Y = -1;
+                return Did.Leafed;
+            default: return Did.Nothing;
+        }
+    }
+
+    private Did To(int leaf, bool on)
+    {
+        leaf = Math.Clamp(leaf, 0, Last);
+        if (leaf == Leaf) return Did.Nothing;
+        (Leaf, X, Y) = (leaf, on ? -1 : 1, 1);
+        return Did.Leafed;
+    }
+
+    /// <summary>A click, from -1 to 1 from the left and from below: at the sides it turns, in the middle it goes nearer.</summary>
+    public Did Click(float x, float y)
+    {
+        if (Math.Abs(x) < 0.34f || Reading && Pages == 0)
+        {
+            if (!Reading || Pages > 0 && !Near) return Press(Nav.Select);
+            return Pages == 0 ? Did.Nothing : Press(Nav.Select);
+        }
+        return Press(x > 0 ? Nav.Right : Nav.Left);
+    }
+}
+
+/// <summary>How far away something is held so that all of it is seen, and how near for reading. For an eye that sees half of <see cref="Lens"/> of the distance in height, above the words at the bottom.</summary>
+internal readonly record struct Sight(float Far, float Near, bool Tall)
+{
+    public const float Lens = 0.315f;
+    /// <summary>The part of the height that is free, and its middle, in halves of the height.</summary>
+    public const float High = 0.895f, Middle = 0.085f, Wide = 0.96f;
+
+    /// <param name="part">As much of the width as has to be seen from near by.</param>
+    public static Sight Of(double w, double h, double part, double aspect)
+    {
+        var far = Math.Max(h / 2 / (Lens * High), w / 2 / (Lens * aspect * Wide));
+        var near = Math.Max(far / 2.1, part / 2 / (Lens * aspect * Wide));
+        return new((float)far, (float)near, h / 2 > Lens * near * High * 1.03);
+    }
+}

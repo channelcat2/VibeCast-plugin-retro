@@ -19,13 +19,13 @@ cbuffer Frame : register(b0)
     float4 Lamp, LampColour;
     float4 ScreenAt, ScreenX, ScreenY, ScreenZ; // the middle of the picture, half its width, half its height, and where it looks. ScreenZ.w: how far the glass bulges
     float4 Picture;           // how bright the picture is, its squeeze in width and height, light added to it
-    float4 Glass;             // half the size of the glass, in units of half the picture; z: how dark the room is made; w: snow
+    float4 Glass;             // x: how much darker everything is but what is held in the hand; z: how dark the room is made; w: snow
     float4 Size;              // of the target: width, height, and one divided by them
     float4 Output;            // 1 for PQ, nits of white, exposure, the number of the picture
     float4 Way;               // for steps over the whole picture
 };
 
-struct Object { float4 X, Y, Z; float4 Tint; float4 Slots; float4 More; float4 Front; float4 Extra; }; // Slots: cover, spine, how far each has come in. More: led, screen, bulb, -. Front: small cover, how far it has come in, from one strip of light to the next, how much of it
+struct Object { float4 X, Y, Z; float4 Tint; float4 Slots; float4 More; float4 Front; float4 Extra; float4 Held; float4 Leaf; }; // Slots: cover, spine, how far each has come in. More: led, screen, bulb, -. Front: small cover, how far it has come in, from one strip of light to the next, how much of it
 StructuredBuffer<Object> Objects : register(t0);
 cbuffer Draw : register(b1) { uint First; uint3 _; };
 cbuffer Finishes : register(b2) { float4 Finish[256]; }; // colour and roughness; metal, kind, grain, coat
@@ -55,6 +55,8 @@ Texture2DArray<float4> Covers : register(t4);
 Texture2DArray<float4> Spines : register(t5);
 Texture2D<float4> Writing : register(t6);
 Texture2DArray<float4> Fronts : register(t10);
+Texture2DArray<float4> Sides : register(t17); // of the box in the hand: front, back, spine
+Texture2DArray<float4> Pages : register(t18); // of its manual
 Texture2D<float4> A : register(t7);
 Texture2D<float4> B : register(t8);
 SamplerState Smooth : register(s0);
@@ -86,6 +88,13 @@ V Place(In i)
         float2 c = i.Uv;
         at.z += ScreenZ.w * (1 - dot(c * c, 1));
         i.Normal = normalize(float3(2 * ScreenZ.w * c / float2(length(ScreenX.xyz), length(ScreenY.xyz)), 1));
+    }
+    else if (KindOf(v.Matter) == 16)
+    {
+        // A leaf, bent evenly from the back of the manual to its edge.
+        float a = o.Leaf.z, k = abs(o.Leaf.w) < 0.001 ? 0.001 : o.Leaf.w, e = a + k * i.At.x;
+        at = float3((sin(e) - sin(a)) / k, i.At.y, (cos(a) - cos(e)) / k);
+        i.Normal = float3(-sin(e), 0, cos(e)) * i.Normal.z;
     }
     float4 p = float4(at, 1);
     v.At = float3(dot(o.X, p), dot(o.Y, p), dot(o.Z, p));
@@ -204,6 +213,9 @@ float Clouds(float3 p) { return Noise(p) * 0.5 + Noise(p * 2.03 + 7) * 0.25 + No
 float Seen(float3 at, float size) { float px = length(fwidth(at)); return saturate(1.5 - px / size * 1.5); }
 
 #define LED 20 // Matter.Led
+#define BACK 9 // Matter.BoxBack
+#define EDGE 103 // Matter.BoxEdge
+#define FRONTPAGE 104 // Matter.PageFront
 #define LED2 102 // Matter.LedGreen
 struct Surface { float3 Colour, Normal; float Rough, Metal, Coat; };
 
@@ -581,6 +593,9 @@ float3 CoverOf(Object o, float2 uv, float3 plain)
     return plain;
 }
 
+/// The room steps back behind what is held in front of the eyes.
+float4 Behind(Object o, float4 c) { return float4(o.Held.w > 0 ? c.rgb : c.rgb * (1 - Glass.x), c.a); }
+
 float4 Solid(V v) : SV_Target
 {
     Object o = Objects[v.Id];
@@ -643,35 +658,53 @@ float4 Solid(V v) : SV_Target
             c = lerp(float3(0.42, 0.05, 0.55), float3(2.6, 0.42, 0.20), wax) * (0.45 + 0.75 * nv) * (1.35 - 0.7 * v.Uv.y) * f1.z;
         }
         float3 look = normalize(Eye.xyz - v.At);
-        return float4(c + Around(v.At, reflect(-look, geo), 0.15) * 0.05, 0);
+        return Behind(o, float4(c + Around(v.At, reflect(-look, geo), 0.15) * 0.05, 0));
     }
     else if (kind == 5)
     {
         float3 plain = o.Tint.rgb * (0.75 + 0.35 * v.Uv.y);
         s.Colour = CoverOf(o, v.Uv, plain);
+        if (o.Held.x > 0) s.Colour = lerp(s.Colour, Sides.Sample(Fine, float3(v.Uv, 0)).rgb, o.Held.x);
         s.Coat = 0.35;
     }
     else if (kind == 6)
     {
         float3 plain = o.Tint.rgb;
         s.Colour = o.Slots.y >= 0 ? lerp(plain, Spines.Sample(Fine, float3(v.Uv, o.Slots.y)).rgb, o.Slots.w) : plain;
+        if (o.Held.z > 0) s.Colour = lerp(s.Colour, Sides.Sample(Fine, float3(v.Uv, 2)).rgb, o.Held.z);
         s.Coat = 0.35;
     }
-    else if (kind == 11) { s.Colour = o.Tint.rgb * (0.8 + 0.1 * Noise(v.Own * 300)); s.Coat = 0.25; }
+    else if (kind == 11)
+    {
+        s.Colour = o.Tint.rgb * (0.8 + 0.1 * Noise(v.Own * 300)); s.Coat = 0.25;
+        // A box of cardboard has the same on both of its narrow sides.
+        float2 in_ = v.Matter == BACK ? float2(1, o.Held.y) : v.Matter == EDGE && o.Held.w < 1.5 ? float2(2, o.Held.z) : 0;
+        if (in_.y > 0) s.Colour = lerp(s.Colour, Sides.Sample(Fine, float3(v.Uv, in_.x)).rgb, in_.y);
+    }
+    else if (kind == 16)
+    {
+        // Paper, with a page printed on it as far as that is there. Where the leaves meet it gets darker.
+        bool front = v.Matter == FRONTPAGE;
+        float place = front ? o.Leaf.x : o.Leaf.y, in_ = front ? o.Held.x : o.Held.y;
+        if (place >= 0) s.Colour = lerp(s.Colour, Pages.Sample(Fine, float3(v.Uv, place)).rgb, in_);
+        s.Colour *= 1 - 0.38 * o.Held.z * exp(-(front ? v.Uv.x : 1 - v.Uv.x) * 22);
+        s.Coat = 0.06;
+        ao = lerp(1, ao, 0.35);
+    }
     else if (kind == 10)
     {
         // A sticker with the middle of the cover.
         s.Colour = CoverOf(o, v.Uv, o.Tint.rgb);
         s.Coat = 0.3;
     }
-    else if (kind == 9) { float4 w = Writing.Sample(Fine, v.Uv); if (w.a < 0.004) discard; s.Colour = w.rgb / max(w.a, 0.01); return float4(Shade(v.At, s, geo, ao, o.Front, o.Extra.z), w.a * o.Extra.y); }
+    else if (kind == 9) { float4 w = Writing.Sample(Fine, v.Uv); if (w.a < 0.004) discard; s.Colour = w.rgb / max(w.a, 0.01); return Behind(o, float4(Shade(v.At, s, geo, ao, o.Front, o.Extra.z), w.a * o.Extra.y)); }
     else if (kind == 8)
     {
         float light = (v.Matter == LED || v.Matter == LED2) ? o.More.x : o.More.z;
         float3 look = normalize(Eye.xyz - v.At);
-        if (v.Matter == LED || v.Matter == LED2) return float4(s.Colour * (0.04 + light * 5) + Around(v.At, reflect(-look, geo), 0.3) * 0.05, 0);
+        if (v.Matter == LED || v.Matter == LED2) return Behind(o, float4(s.Colour * (0.04 + light * 5) + Around(v.At, reflect(-look, geo), 0.3) * 0.05, 0));
         float up = saturate(v.Uv.y);
-        return float4(s.Colour * light * (0.55 + 0.75 * exp(-8 * (up - 0.5) * (up - 0.5))) * (0.75 + 0.25 * abs(dot(look, geo))), 0);
+        return Behind(o, float4(s.Colour * light * (0.55 + 0.75 * exp(-8 * (up - 0.5) * (up - 0.5))) * (0.75 + 0.25 * abs(dot(look, geo))), 0));
     }
     else if (kind == 7)
     {
@@ -680,10 +713,10 @@ float4 Solid(V v) : SV_Target
         float nv = saturate(dot(geo, look));
         float3 base = s.Colour * (0.4 + 0.6 * ao) * (Bounced(v.At, geo) * 0.6 + Window(v.At) * SunColour.rgb * saturate(dot(geo, Sun.xyz)) * 0.35 * Lit(v.At, geo));
         float3 mirror = Around(v.At, reflect(-look, geo), 0.02) * (0.04 + 0.96 * pow(1 - nv, 5)) * lerp(0.55, 1, ao);
-        return float4((base + mirror) * (1 - Glass.z), o.More.y > 0.5 ? 1 : 0);
+        return Behind(o, float4((base + mirror) * (1 - Glass.z), o.More.y > 0.5 ? 1 : 0));
     }
     // The covers on the shelf get some of that light as well.
-    return float4(Shade(v.At, s, geo, ao, o.Front, kind == 5 ? max(o.Extra.z, 0.65 * o.Front.w) : o.Extra.z) + glow, 0);
+    return Behind(o, float4(Shade(v.At, s, geo, ao, o.Front, kind == 5 ? max(o.Extra.z, 0.65 * o.Front.w) : o.Extra.z) + glow, 0));
 }
 
 // ---- What is seen through ----

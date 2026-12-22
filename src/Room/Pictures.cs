@@ -406,7 +406,7 @@ internal sealed class Pictures : ICovers, IDisposable
         return ([.. sizes], new(BitConverter.ToSingle(all, 0), BitConverter.ToSingle(all, 4), BitConverter.ToSingle(all, 8)));
     }
 
-    private static Vector3 Plain(uint crc)
+    internal static Vector3 Plain(uint crc)
     {
         var h = crc % 360 / 60f;
         float C(float n) { var k = (n + h) % 6; return 0.36f - 0.36f * 0.48f * Math.Clamp(Math.Min(k, 4 - k), 0, 1); }
@@ -414,7 +414,7 @@ internal sealed class Pictures : ICovers, IDisposable
     }
 
     /// <summary>The colour a cover is remembered by: strong ones count more than grey ones. And whether dark words are needed on it.</summary>
-    private static (Vector3 Colour, bool Light) Main(BitmapSource cover)
+    internal static (Vector3 Colour, bool Light) Main(BitmapSource cover)
     {
         const int n = 24;
         var v = new DrawingVisual();
@@ -441,13 +441,14 @@ internal sealed class Pictures : ICovers, IDisposable
         return (Renderer.Linear((uint)(m.X * 255) << 16 | (uint)(m.Y * 255) << 8 | (uint)(m.Z * 255)), bright >= 0.72f);
     }
 
-    private static Color Shown(Vector3 linear, float times = 1)
+    internal static Color Shown(Vector3 linear, float times = 1)
     {
         static byte B(float v) => (byte)(MathF.Pow(Math.Clamp(v, 0, 1), 1 / 2.2f) * 255);
         return Color.FromRgb(B(linear.X * times), B(linear.Y * times), B(linear.Z * times));
     }
 
-    private static byte[] PaintSpine(Game g, Kit kit, BitmapSource? cover, Vector3 colour, bool light)
+    /// <param name="sharp">How many times as large it is painted as it is on the shelf.</param>
+    internal static byte[] PaintSpine(Game g, Kit kit, BitmapSource? cover, Vector3 colour, bool light, int sharp = 1)
     {
         // Laid out in the true shape of the spine, 512 high, and then drawn as wide as the texture is.
         double wide = Renderer.SpineH * kit.Box.Z / kit.Box.Y, band = wide * 0.52, art = wide * 0.95;
@@ -455,7 +456,7 @@ internal sealed class Pictures : ICovers, IDisposable
         RenderOptions.SetBitmapScalingMode(v, BitmapScalingMode.HighQuality);
         using (var d = v.RenderOpen())
         {
-            d.PushTransform(new ScaleTransform(Renderer.SpineW / wide, 1));
+            d.PushTransform(new ScaleTransform(Renderer.SpineW * sharp / wide, sharp));
             var fill = new LinearGradientBrush(Shown(colour, 1.15f), Shown(colour, 0.80f), 90);
             d.DrawRectangle(fill, null, new Rect(0, 0, wide, Renderer.SpineH));
             d.DrawRectangle(Ink.Solid(kit.Band), null, new Rect(0, 0, wide, band));
@@ -492,7 +493,7 @@ internal sealed class Pictures : ICovers, IDisposable
             d.PushTransform(new RotateTransform(90));
             d.DrawText(t, new Point(0, -t.Height / 2));
         }
-        return Ink.Pixels(v, Renderer.SpineW, Renderer.SpineH);
+        return Ink.Pixels(v, Renderer.SpineW * sharp, Renderer.SpineH * sharp);
     }
 
     private static byte[] PaintSign(string name)

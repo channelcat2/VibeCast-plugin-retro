@@ -7,7 +7,7 @@ namespace VibeCast.Retro.Tests;
 public class PapersTests
 {
     private static Game Known(string system, string name) => Game.Example(GameSystem.Of(system)!, Facts.Of(GameSystem.Of(system)!).Games.First(f => f.Value.Name == name).Key);
-    private static string Cut(bool folded, params double[] shapes) => string.Join(' ', Booklet.Bound(shapes, folded).Select(p => $"{p.Page}{(p.Half == Booklet.Half.Whole ? "" : p.Half == Booklet.Half.Left ? "l" : "r")}"));
+    private static string Cut(bool folded, params double[] shapes) => string.Join(' ', Booklet.Bound(shapes, folded).Select(p => $"{p.Scan}{(p.Of == 1 ? "" : "lrst"[p.Part])}"));
 
     [Fact]
     public void WellKnownGamesHaveScans()
@@ -37,6 +37,8 @@ public class PapersTests
         // A cover by itself, then two and two, and the back.
         Assert.Equal("0 1l 1r 2l 2r 3", Cut(true, 1.36, 2.7, 2.7, 1.34));
         Assert.Equal("0 1l 1r 2l 2r 3", Cut(false, 0.7, 1.4, 1.4, 0.7));
+        // One that folds out in between, as in A Link to the Past.
+        Assert.Equal("0r 1l 1r 2l 2r 2s 2t 3l 3r 4l 4r 0l", Cut(true, 1.37, 1.37, 2.64, 1.37, 1.5));
     }
 
     [Fact]

@@ -35,6 +35,13 @@ internal struct Thing(int shape, Matrix4x4 at)
     public float Seen = 1;
     /// <summary>It is chosen, and a lamp shines on it.</summary>
     public float Picked;
+    /// <summary>
+    /// For what is held in the hand: how far the pictures on it have come in, and what it is. A box: front, back and spine, and 1 for cardboard or 2 for
+    /// a case. A leaf of a manual: its front, its back, how far it is open, and 3.
+    /// </summary>
+    public Vector4 Held;
+    /// <summary>The places of the pictures on the two sides of a leaf, the angle at which it leaves the back of the manual, and how much it is bent up to its edge.</summary>
+    public Vector4 Leaf;
 }
 
 internal struct Mote { public Vector3 At; public float Size; public Vector3 Colour; public float Strength; }
@@ -77,7 +84,7 @@ internal struct RoomValues
 internal readonly record struct Look(Era From, Era To, float Mix, float End);
 
 [StructLayout(LayoutKind.Sequential)]
-internal struct ObjectValues { public Vector4 X, Y, Z, Tint, Slots, More, Front, Extra; }
+internal struct ObjectValues { public Vector4 X, Y, Z, Tint, Slots, More, Front, Extra, Held, Leaf; }
 
 /// <summary>A texture that one step draws and the next one reads.</summary>
 internal sealed class Sheet : IDisposable
@@ -97,6 +104,35 @@ internal sealed class Sheet : IDisposable
     }
 
     public void Dispose() { View?.Dispose(); Target.Dispose(); Texture.Dispose(); }
+}
+
+/// <summary>Several large pictures of the same size, for looking at them from near by. They come in strips, so that none of them makes a movement stumble.</summary>
+internal sealed unsafe class Large : IDisposable
+{
+    public readonly int Width, Height;
+    public readonly ID3D11ShaderResourceView View;
+    private readonly ID3D11Texture2D _texture;
+    private readonly ID3D11ShaderResourceView[] _each;
+    private readonly ID3D11DeviceContext _context;
+    private readonly uint _sizes;
+
+    public Large(ID3D11Device device, ID3D11DeviceContext context, int width, int height, int count)
+    {
+        (Width, Height, _context) = (width, height, context);
+        _texture = device.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm_SRgb, (uint)width, (uint)height, (uint)count, 0, BindFlags.ShaderResource | BindFlags.RenderTarget, miscFlags: ResourceOptionFlags.GenerateMips));
+        _sizes = _texture.Description.MipLevels;
+        View = device.CreateShaderResourceView(_texture);
+        _each = [.. Enumerable.Range(0, count).Select(i => device.CreateShaderResourceView(_texture, new ShaderResourceViewDescription(_texture, ShaderResourceViewDimension.Texture2DArray, Format.B8G8R8A8_UNorm_SRgb, 0, _sizes, (uint)i, 1)))];
+    }
+
+    /// <summary>Some lines of a picture. After the last ones its smaller sizes are made.</summary>
+    public void Give(int which, byte[] pixels, int from, int to)
+    {
+        fixed (byte* p = pixels) _context.UpdateSubresource(_texture, (uint)which * _sizes, new Vortice.Mathematics.Box(0, from, 0, Width, to, 1), (nint)(p + from * Width * 4), (uint)Width * 4, 0);
+        if (to >= Height) _context.GenerateMips(_each[which]);
+    }
+
+    public void Dispose() { foreach (var e in _each) e.Dispose(); View.Dispose(); _texture.Dispose(); }
 }
 
 /// <summary>Draws the room. Belongs to the thread that has the graphics device.</summary>
@@ -440,6 +476,19 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         for (var i = 0; i < sizes.Length; i++) fixed (byte* p = sizes[i]) _context.UpdateSubresource(to, (uint)(slot * sizes.Length + i), null, (nint)p, (uint)(Math.Max(1, (width >> i) + 3 >> 2) * 8), 0);
     }
 
+    /// <summary>The sides of the box in the hand, and the pages of its manual. Only there while somebody holds them.</summary>
+    public Large? Sides { get; private set; }
+    public Large? Pages { get; private set; }
+    /// <summary>Makes room for them, or lets go of them with a width of 0.</summary>
+    public void Room(bool pages, int width, int height, int count)
+    {
+        var old = pages ? Pages : Sides;
+        if (old is null ? width == 0 : old.Width == width && old.Height == height) return;
+        old?.Dispose();
+        var now = width == 0 ? null : new Large(_device, _context, width, height, count);
+        if (pages) Pages = now; else Sides = now;
+    }
+
     /// <summary>A picture for a <see cref="Panel"/>. Premultiplied.</summary>
     public ID3D11ShaderResourceView Words(byte[] pixels, int width, int height)
     {
@@ -479,9 +528,10 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
     }
 
     /// <param name="scale">How many points are drawn for each of the screen, in each direction.</param>
+    /// <param name="dim">How much darker everything is but what is held in the hand.</param>
     /// <param name="game">The picture on the glass, as light with all its smaller sizes. Null for none.</param>
     public void Draw(ID3D11RenderTargetView target, int width, int height, float scale, in Eye eye, in Glass glass, float dark, List<Thing> things, List<Mote> motes, List<Panel> panels,
-        ID3D11ShaderResourceView? game, bool pq, float white, double time, in Look look, float seconds)
+        ID3D11ShaderResourceView? game, bool pq, float white, double time, in Look look, float seconds, float dim = 0)
     {
         if (_changed) Upload();
         Room(look, seconds);
@@ -505,7 +555,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         (_f.RayX, _f.RayY, _f.RayZ) = (new(x * eye.Lens * aspect, 0), new(y * eye.Lens, 0), new(z, 0));
         (_f.ScreenAt, _f.ScreenX, _f.ScreenY, _f.ScreenZ) = (new(glass.At, 0), new(glass.X, 0), new(glass.Y, 0), new(glass.Z, glass.Bulge));
         _f.Picture = new(game is null ? 0 : glass.Bright, glass.Wide, glass.High, glass.Flash);
-        _f.Glass = new(0, 0, dark, glass.Snow);
+        _f.Glass = new(dim, 0, dark, glass.Snow);
         _f.Size = new(_size.W, _size.H, 1f / _size.W, 1f / _size.H);
         _f.Output = new(pq ? 1 : 0, white, Ease.Mix(look.From.Exposure, look.To.Exposure, Ease.Soft(look.Mix)), _number++ % 4096);
 
@@ -599,7 +649,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
             _values[i] = new()
             {
                 X = new(m.M11, m.M21, m.M31, m.M41), Y = new(m.M12, m.M22, m.M32, m.M42), Z = new(m.M13, m.M23, m.M33, m.M43),
-                Tint = new(t.Tint, 0), Slots = new(t.Cover, t.Spine, t.CoverIn, t.SpineIn), More = new(t.Led, t.Screen ? 1 : 0, t.Bulb, t.Upright ? 1 : 0), Front = new(t.Front, t.FrontIn, t.Pitch, t.Lit), Extra = new(t.Slide, t.Seen, t.Picked, 0),
+                Tint = new(t.Tint, 0), Slots = new(t.Cover, t.Spine, t.CoverIn, t.SpineIn), More = new(t.Led, t.Screen ? 1 : 0, t.Bulb, t.Upright ? 1 : 0), Front = new(t.Front, t.FrontIn, t.Pitch, t.Lit), Extra = new(t.Slide, t.Seen, t.Picked, 0), Held = t.Held, Leaf = t.Leaf,
             };
         }
         fixed (ObjectValues* v = _values) Write(_things, v, count * sizeof(ObjectValues));
@@ -627,6 +677,8 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         _context.PSSetShaderResource(5, _spinesView);
         _context.PSSetShaderResource(6, _writing!);
         _context.PSSetShaderResource(10, _frontsView);
+        _context.PSSetShaderResource(17, Sides?.View!);
+        _context.PSSetShaderResource(18, Pages?.View!);
         for (var i = 0; i < 3; i++) _context.PSSetShaderResource((uint)(11 + i), _gridViews[i]!);
         _context.PSSetShaderResource(14, _mirrors[1 - _newest].View);
         _context.PSSetShaderResource(15, _mirrors[_newest].View);
@@ -729,6 +781,8 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
     public void Dispose()
     {
         Let();
+        Sides?.Dispose();
+        Pages?.Dispose();
         foreach (var p in _pixel.Values) p.Dispose();
         foreach (var m in _mirrors) m.Dispose();
         for (var i = 0; i < 3; i++) { _gridViews[i]?.Dispose(); _grids[i]?.Dispose(); }
