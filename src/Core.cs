@@ -226,7 +226,8 @@ internal unsafe class Core
     /// <summary>Ends the game, which writes down what it saved.</summary>
     public virtual void Close()
     {
-        if (!Ended)
+        // The one for DOS ends when somebody quits the game, which is no failure, and writes the last saves only here.
+        if (!Ended || !_whole)
         {
             if (_gl is not null && _drawing.End != 0) ((delegate* unmanaged[Cdecl]<void>)_drawing.End)();
             Plain("retro_unload_game");

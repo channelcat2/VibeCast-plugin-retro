@@ -162,6 +162,7 @@ internal sealed class PlayScreen : Room.Running
             _ = runner.Mode(GameMenu.ModeOf(_retro, _game));
             runner.Shares = _sharing;
             runner.Failed += why => _retro.Host.Later(() => Fail(why));
+            runner.Over += () => _retro.Host.Later(() => { if (_runner == runner) Quit(); });
             runner.MenuAsked += () => _retro.Host.Later(OpenMenu);
             runner.Minute += (s, picture) => Task.Run(() => Keep("auto", s, picture));
             runner.Sticks = Fit.Sticks(_game, settings);
@@ -317,6 +318,14 @@ internal sealed class PlayScreen : Room.Running
 
     private bool IsDos => _game.Console.Id == Dos.Id;
     private bool UsesMouse(Device one, Device two) => IsDos || one == Device.Mouse || two is Device.Mouse or Device.SuperScope;
+
+    /// <summary>The game was quit in the game itself. There is no place to carry on from then, so the next time it starts from its beginning.</summary>
+    private void Quit()
+    {
+        if (_closed || _leaving) return;
+        _saves.Delete("auto");
+        if (_leave is null) _retro.Host.CloseScreen(); else _leave();
+    }
 
     private void Fail(string why)
     {

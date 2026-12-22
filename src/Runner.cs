@@ -60,6 +60,8 @@ internal sealed unsafe class Runner : IDisposable
     /// <summary>The first picture is there. On the game's thread, as are the others.</summary>
     public event Action? Started;
     public event Action<string>? Failed;
+    /// <summary>Somebody quit the game in the game itself, as those for computers can be.</summary>
+    public event Action? Over;
     /// <summary>Somebody asked for the menu on a controller.</summary>
     public event Action? MenuAsked;
     /// <summary>A minute has passed, so it is time to save.</summary>
@@ -304,6 +306,7 @@ internal sealed unsafe class Runner : IDisposable
             Listen(core);
             if (_ahead > 0 && !core.FastForward) RunAhead(core, _ahead);
             else core.Run();
+            if (core.Ended && _session.Console.Computer) { Over?.Invoke(); return; }
             if (core.Ended) { _log("the emulator gave this game up"); Failed?.Invoke("The emulator can't go on with this game."); return; }
             if (core.FastForward) { core.Run(); core.Run(); }
             Sound();
