@@ -8,6 +8,7 @@ using Xunit.Abstractions;
 namespace VibeCast.Retro.Tests;
 
 /// <summary>Netplay, with the emulators themselves and a line that takes its time. Only runs with games, see <see cref="CoreTests.Roms"/>.</summary>
+[Collection("One emulator at a time")]
 public unsafe class NetplayTests(ITestOutputHelper say)
 {
     [Theory, MemberData(nameof(CoreTests.Roms), MemberType = typeof(CoreTests))]

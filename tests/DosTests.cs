@@ -7,6 +7,7 @@ using Xunit.Abstractions;
 namespace VibeCast.Retro.Tests;
 
 /// <summary>Games for DOS, with a program of our own that is put together here byte by byte.</summary>
+[Collection("One emulator at a time")]
 public sealed class DosTests(ITestOutputHelper say) : IDisposable
 {
     private readonly string _folder = Directory.CreateTempSubdirectory("retro dos ü ").FullName;
