@@ -168,7 +168,7 @@ internal sealed unsafe class Runner : IDisposable
     /// <summary>How many speakers Windows has for the game.</summary>
     public int Speakers => _audio?.Speakers ?? 2;
 
-    private readonly Edges _edges;
+    private Edges _edges;
     /// <summary>How much of each side of the picture is black, for the next time. Null while that isn't known.</summary>
     public float[]? Edges => _edges.Known;
 
@@ -241,7 +241,12 @@ internal sealed unsafe class Runner : IDisposable
                 if (_frame[0]?.Length != w * h * 4) _frame[0] = new byte[w * h * 4];
                 _frameSize = (w, h);
                 fixed (byte* to = _frame[0]) for (var y = 0; y < h; y++) Buffer.MemoryCopy((byte*)data + y * pitch, to + y * w * 4, w * 4, w * 4);
-                if (rim is not null) fixed (byte* p = _frame[0]) rim.See(MemoryMarshal.Cast<byte, uint>(core.Memory(2)), p, w, h); // 2: what the console works with.
+                if (rim is not null)
+                {
+                    var before = rim.Found;
+                    fixed (byte* p = _frame[0]) rim.See(MemoryMarshal.Cast<byte, uint>(core.Memory(2)), p, w, h); // 2: what the console works with.
+                    if (before is null && rim.Found is { } now) _edges = new(now); // Until now the rubbish counted as picture.
+                }
                 if ((_session.Unswept ?? rim?.Found) is { } u) fixed (byte* p = _frame[0]) VibeCast.Retro.Edges.Sweep(p, w, h, u);
                 if (_showing.NoEdges) fixed (byte* p = _frame[0]) _edges.See(p, w, h);
             };
