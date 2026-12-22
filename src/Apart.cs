@@ -35,20 +35,31 @@ internal sealed unsafe class Apart : Core
         public fixed byte Log[LogRoom];
     }
 
-    private readonly MemoryMappedFile _memory;
-    private readonly MemoryMappedViewAccessor _view;
-    private readonly EventWaitHandle _go, _done;
-    private readonly Head* _head;
-    private readonly byte* _data;
-    private readonly Process _process;
-    private readonly WaitHandle[] _wait;
+    private MemoryMappedFile _memory;
+    private MemoryMappedViewAccessor _view;
+    private EventWaitHandle _go, _done;
+    private Head* _head;
+    private byte* _data;
+    private Process _process;
+    private WaitHandle[] _wait;
+    /// <summary>What it was started with, to do that again.</summary>
+    private readonly string _player, _what;
+    private readonly (int One, int Two) _devices;
+    private readonly Dictionary<string, string> _options;
     private readonly (float, float)[] _shaken = new (float, float)[Players];
 
     /// <summary>The program that runs them, beside the emulators.</summary>
     private const string Player = "retro_player.exe";
     public static bool Wants(string library) => Path.GetFileName(library) is var name && GameSystem.All.Any(s => s.Apart && s.Library == name);
 
-    private Apart(string player)
+    private Apart(string player, string what, IReadOnlyDictionary<string, string> options, Device one, Device two)
+    {
+        (_player, _what, _options, _devices) = (player, what, new(options), ((int)one, (int)two));
+        Open();
+    }
+
+    [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(_memory), nameof(_view), nameof(_go), nameof(_done), nameof(_process), nameof(_wait))]
+    private void Open()
     {
         var name = $"VibeCastRetro{Environment.ProcessId}-{Guid.NewGuid():N}";
         _memory = MemoryMappedFile.CreateNew(name, Size);
@@ -58,7 +69,7 @@ internal sealed unsafe class Apart : Core
         _head = (Head*)at;
         _data = at + DataAt;
         (_go, _done) = (new(false, EventResetMode.AutoReset, name + "go"), new(false, EventResetMode.AutoReset, name + "done"));
-        _process = Process.Start(new ProcessStartInfo(player, $"{name} {Environment.ProcessId}") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(player) })!;
+        _process = Process.Start(new ProcessStartInfo(_player, $"{name} {Environment.ProcessId}") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(_player) })!;
         _wait = [_done, new Ending(_process)];
     }
 
@@ -67,12 +78,17 @@ internal sealed unsafe class Apart : Core
     /// <summary>Null when the file is not a game that works.</summary>
     public static Core? Start(string library, string rom, string saves, string system, IReadOnlyDictionary<string, string> options, Device one, Device two)
     {
-        var a = new Apart(Path.Combine(Path.GetDirectoryName(library)!, Player));
-        for (var i = 0; i < Players; i++) a._head->Devices[i] = (int)(i == 0 ? one : two);
-        a.Write(string.Join('\0', library, rom, saves, system) + "\0" + Listed(options));
-        if (a.Do(Order.Load, Math.Max(60, Patience) * 1000)) return a;
+        var a = new Apart(Path.Combine(Path.GetDirectoryName(library)!, Player), string.Join('\0', library, rom, saves, system) + "\0", options, one, two) { _whole = Path.GetFileName(library).StartsWith("dolphin", StringComparison.OrdinalIgnoreCase) };
+        if (a.Load()) return a;
         a.Free();
         return null;
+    }
+
+    private bool Load()
+    {
+        for (var i = 0; i < Players; i++) _head->Devices[i] = i == 0 ? _devices.One : _devices.Two;
+        Write(_what + Listed(_options));
+        return Do(Order.Load, Math.Max(60, Patience) * 1000);
     }
 
     private static string Listed(IReadOnlyDictionary<string, string> options) => string.Concat(options.Select(o => $"{o.Key}\0{o.Value}\0")) + "\0";
@@ -123,8 +139,19 @@ internal sealed unsafe class Apart : Core
 
     public override void Plug(int port, Device device) { }
     public override void Run() => Do(Order.Run);
-    public override void Reset() => Do(Order.Reset);
-    public override void Options(IReadOnlyDictionary<string, string> options) { Write(Listed(options)); Do(Order.Options); }
+    /// <summary>Dolphin goes on after its reset, but what is saved from then on comes back with a purple picture. So its console is turned off and on instead.</summary>
+    private bool _whole;
+    public override void Reset()
+    {
+        if (!_whole) { Do(Order.Reset); return; }
+        if (Ended) return;
+        Do(Order.Close, 10_000); // The memory cards are written down.
+        Free();
+        Open();
+        Ended = false;
+        if (!Load()) Ended = true;
+    }
+    public override void Options(IReadOnlyDictionary<string, string> options) { foreach (var (k, v) in options) _options[k] = v; Write(Listed(options)); Do(Order.Options); }
 
     public override int Disc { get => _head->Disc; set { if (value != Disc && value >= 0 && value < Discs) { _head->Argument = value; Do(Order.Disc); } } }
     public override int Discs => _head->Discs;
