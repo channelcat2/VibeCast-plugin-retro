@@ -360,7 +360,7 @@ internal sealed class Scene : IDisposable
         {
             case Way.Going:
                 // From the far end of the shelf it takes a little longer.
-                var far = Math.Clamp(0.95f + 0.13f * Vector3.Distance(_focus!.At, Vector3.Zero), World.Arrive, 2.2f);
+                var far = Math.Clamp(0.95f + 0.13f * Vector3.Distance(w.Box(_focus!).At, Vector3.Zero), World.Arrive, 2.2f);
                 var to = (w.T < World.Arrive ? World.Arrive / far : !w.Blow && w.T is > World.TakeOut + 0.45f and < World.OverSlot - 0.3f ? 2.1f : 1) * (_hurry ? 2.4f : 1);
                 _rate += (to - _rate) * Math.Min(1, seconds * 9);
                 w.T = Math.Min(World.End, w.T + seconds * _rate);

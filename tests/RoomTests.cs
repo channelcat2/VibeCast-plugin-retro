@@ -80,6 +80,44 @@ public sealed class RoomTests
         Assert.True(bad.Count == 0, $"{bad.Count}\n" + string.Join('\n', bad.Take(40)));
     }
 
+    /// <summary>
+    /// Along the whole row, by steps and by leaps: the games move only while neither end of the bookcase is in the picture, the one in focus always
+    /// ends up in the middle of it, and the way to the television is never longer than the bookcase.
+    /// </summary>
+    [Theory]
+    [InlineData(16f / 9)]
+    [InlineData(32f / 9)]
+    public void TheBookcaseIsShortAndNobodySeesItMove(float aspect)
+    {
+        var shelf = new Shelf(Games(230));
+        var world = new World(null!, shelf, null!) { Wide = 0, Life = 0, Aspect = aspect };
+        world.Look(shelf.Places[0]);
+        world.Step(0.01f);
+        var chance = new Random(3);
+        var at = shelf.Places[0];
+        var end = Plan.ShelfX + World.Slots(aspect) * Plan.BayStep;
+        for (var i = 0; i < 4000; i++)
+        {
+            at = i % 40 == 0 ? shelf.Places[chance.Next(4) switch { 0 => 0, 1 => shelf.Places.Count - 1, _ => chance.Next(shelf.Places.Count) }] : shelf.Next(at, new[] { Nav.Right, Nav.Right, Nav.Left, Nav.Down, Nav.PageDown }[chance.Next(i % 400 < 200 ? 3 : 5)]);
+            world.Look(at);
+            for (var k = chance.Next(3, 40); k > 0; k--)
+            {
+                var (slid, x) = (world.Slid, world.LooksAt);
+                world.Step(1 / 120f);
+                Assert.InRange(world.LooksAt, Plan.ShelfX, end);
+                if (Math.Abs(world.Slid - slid) < 0.0008f) continue;
+                var eye = world.Camera();
+                var reach = (eye.At.Z - Plan.ShelfFront) * eye.Lens * aspect;
+                Assert.True(eye.At.X - reach > Plan.ShelfX && eye.At.X + reach < end, $"it moved from {slid} to {world.Slid} while looking at {eye.At.X}");
+            }
+        }
+        for (var i = 0; i < 400; i++) world.Step(1 / 60f);
+        var box = world.Box(at).At;
+        Assert.InRange(box.X, Plan.ShelfX, end);
+        Assert.True(Math.Abs(box.X - world.Camera().At.X) < 0.55f);
+        Assert.True(world.Still);
+    }
+
     [Fact]
     public void EveryBoxHasRoomOnItsShelf()
     {

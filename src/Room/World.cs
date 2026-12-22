@@ -5,7 +5,7 @@ namespace VibeCast.Retro.Room;
 /// <summary>Every shape there is, built once, and the numbers they have on the graphics card.</summary>
 internal sealed class Models
 {
-    private readonly List<Mesh> _all = [];
+    private readonly List<Mesh> sliding = [];
     private readonly byte[] _writing;
     internal sealed record Set(Kit Kit, int Closed, int Body, int Door, int Media, (Part Part, int Shape)[] Console);
     public readonly Dictionary<string, Set> Kits = [];
@@ -17,7 +17,7 @@ internal sealed class Models
     public Models()
     {
         var ink = new Ink();
-        int Take(Mesh m) { _all.Add(m); return _all.Count - 1; }
+        int Take(Mesh m) { sliding.Add(m); return sliding.Count - 1; }
         (Shell, Table, Lamp, Plant, Sign) = (Take(Furniture.Shell()), Take(Furniture.Table()), Take(Furniture.Lamp()), Take(Furniture.Plant()), Take(Furniture.Sign()));
         Tv = Take(Furniture.Television(ink));
         TvGlass = Take(Furniture.Pane(Plan.TvHalfW, Plan.TvHalfH, 1.05f, 24));
@@ -36,7 +36,7 @@ internal sealed class Models
     public (int Bay, int End) BayOf(Bay b) => _bays[b.Rows];
 
     /// <summary>Onto the graphics card, in the same order, so that the numbers are right.</summary>
-    public void Give(Renderer r) { foreach (var m in _all) r.Add(m); r.Writing(_writing); }
+    public void Give(Renderer r) { foreach (var m in sliding) r.Add(m); r.Writing(_writing); }
 }
 
 /// <summary>What is known about the pictures of a game right now, for drawing it.</summary>
@@ -66,6 +66,32 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
     public float Wide = 1;
     private readonly Dictionary<Place, Spring> _out = [];
     private Spring _x, _y, _quick;
+    /// <summary>
+    /// The bookcase in the room is only a few parts long, however many games there are. In the middle of it the games slide along instead of the
+    /// one who looks: this is how far. It moves only while neither end of the bookcase can be seen, so nobody notices. <see cref="_x"/> is where
+    /// the camera is in the room, and the place in the long row of all games is both together.
+    /// </summary>
+    private Spring _slid;
+    private bool _settled = true;
+    /// <summary>How many parts the bookcase has: enough that its ends are out of sight from the middle.</summary>
+    public int Parts => Math.Min(Shelf.Bays.Count, Slots(Aspect));
+    public static int Slots(float aspect) => aspect > 2 ? 5 : 3;
+    private float SlideFor(Place p) => Math.Clamp(p.Bay - Slots(Aspect) / 2, 0, Shelf.Bays.Count - Parts) * Plan.BayStep;
+    /// <summary>From here to there in the room, neither end of the bookcase is in the picture.</summary>
+    private (float From, float To) Middle
+    {
+        get
+        {
+            var reach = (1.12f + 0.10f) * Lens * Aspect + 0.03f;
+            return (Plan.ShelfX + reach, Plan.ShelfX + Parts * Plan.BayStep - reach);
+        }
+    }
+    private bool Unseen => Middle is var m && _x.Now >= m.From - 0.02f && _x.Now <= m.To + 0.02f;
+    /// <summary>Where a place in the row of all games is in the room now.</summary>
+    private float Here(float x) => x - _slid.Now;
+    private Vector3 Here(Vector3 at) => at with { X = at.X - _slid.Now };
+    public float Slid => _slid.Now;
+    public float LooksAt => _x.Now;
     private bool _placed;
     /// <summary>The kit whose console stands on the table. Changes only when nobody sees it.</summary>
     public Kit? Station { get; private set; }
@@ -105,7 +131,10 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
         {
             _out[same] = new() { Now = 1 };
             // Another part may have come in front of it. Whoever looks goes along and sees nothing of that.
-            (_x.Now, _y.Now) = (_x.Now + Side(same) - Side(old), _y.Now + High(same) - High(old));
+            var was = _slid.Now;
+            _slid.Jump(SlideFor(same));
+            (_x.Now, _y.Now) = (_x.Now + Side(same) - Side(old) + was - _slid.Now, _y.Now + High(same) - High(old));
+            _settled = true;
         }
         if (Station is null || !shelf.Places.Any(p => p.Kit == Station)) Station = Focus!.Kit;
     }
@@ -120,7 +149,7 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
     /// <summary>The box and what is beside it are in the middle together.</summary>
     private static float Side(Place p) => p.At.X + p.Kit.MediaSize.X * 0.38f;
     /// <summary>At the beginning of the shelf there is more to see to the right.</summary>
-    private float WantX => Math.Max(Side(Focus!), Plan.ShelfX + 0.36f);
+    private float WantX => Math.Max(Side(Focus!), Plan.ShelfX + 0.36f) - SlideFor(Focus!);
     /// <summary>The camera follows down to the lowest line, so that no box is behind the words. Only at the top it stops sooner.</summary>
     private static float High(Place p) => Math.Min(p.At.Y, 1.18f) - 0.075f;
     private float WantY => High(Focus!);
@@ -129,11 +158,25 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
     {
         Clock += seconds;
         if (Focus is null) return;
-        if (!_placed) { _x.Jump(WantX); _y.Jump(WantY); _placed = true; }
-        _x.Step(WantX, 0.13f, seconds);
+        if (!_placed || _shape != Slots(Aspect)) { _slid.Jump(SlideFor(Focus)); _x.Jump(WantX); if (!_placed) _y.Jump(WantY); (_placed, _shape) = (true, Slots(Aspect)); }
+        var slide = SlideFor(Focus);
+        var before = _x.Now + _slid.Now;
+        // First to the middle, then along the row, and only when that is nearly done to an end.
+        if (!_settled || _slid.Now != slide)
+        {
+            var m = Middle;
+            _settled = Math.Abs(_slid.Now - slide) < 0.0005f;
+            var near = Math.Abs(_slid.Now - slide) < 0.02f;
+            _x.Step(near ? WantX : Math.Clamp(WantX, m.From, m.To), 0.13f, seconds);
+            if (Unseen || near) _slid.Step(slide, 0.13f, seconds);
+            else _slid.Speed = 0;
+            if (_settled) _slid.Jump(slide);
+        }
+        else _x.Step(WantX, 0.13f, seconds);
+        var along = seconds > 0 ? (_x.Now + _slid.Now - before) / seconds : 0;
         _y.Step(WantY, 0.13f, seconds);
         // While somebody runs along the shelf, boxes only lean out a little.
-        _quick.Step(Math.Clamp(Math.Abs(_x.Speed) / 1.1f - 0.35f, 0, 1), 0.06f, seconds);
+        _quick.Step(Math.Clamp(Math.Abs(along) / 1.1f - 0.35f, 0, 1), 0.06f, seconds);
         foreach (var p in _out.Keys.ToList())
         {
             var s = _out[p];
@@ -152,9 +195,10 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
     }
 
     private float _lift, _wait;
+    private int _shape;
 
     /// <summary>Nothing moves by itself just now.</summary>
-    public bool Still => Focus is null || _lift == 0 && Station == Focus.Kit && _x.Rests(WantX) && _y.Rests(WantY) && _out.All(o => o.Value.Rests(o.Key == Focus ? 1 : 0));
+    public bool Still => Focus is null || _lift == 0 && Station == Focus.Kit && _x.Rests(WantX) && _slid.Now == SlideFor(Focus) && _y.Rests(WantY) && _out.All(o => o.Value.Rests(o.Key == Focus ? 1 : 0));
 
     // ---- The box ----
 
@@ -163,7 +207,7 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
     {
         var (lift, turn) = (Ease.Soft(s, 0, 0.6f), Ease.Soft(s, 0.1f, 1));
         var sway = turn * Life;
-        return new(new(p.At.X, p.At.Y + 0.016f * lift + 0.0022f * sway * MathF.Sin(Clock * 1.1f), Ease.Mix(p.At.Z, Plan.ShelfFront + 0.215f, turn)),
+        return new(new(Here(p.At.X), p.At.Y + 0.016f * lift + 0.0022f * sway * MathF.Sin(Clock * 1.1f), Ease.Mix(p.At.Z, Plan.ShelfFront + 0.215f, turn)),
             Pose.Turned(Ease.Mix(-Place.Lean, -2, turn) + 0.8f * sway * MathF.Sin(Clock * 0.83f), turn * 9 + 2.4f * sway * MathF.Sin(Clock * 0.61f)));
     }
 
@@ -367,23 +411,27 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
                     things.Add(new(shape, (part.Moves?.Invoke(act) ?? one) * k.At.Matrix * lifted) { Led = part.Led ? act.On : 0, Screen = part.Screen });
             }
         }
-        foreach (var bay in Shelf.Bays)
+        // When nothing slides, only those are there that are in the bookcase.
+        var first = (int)MathF.Round(Slid / Plan.BayStep);
+        var sliding = Math.Abs(Slid - first * Plan.BayStep) > 0.02f || !_settled;
+        for (var i = 0; i < Shelf.Bays.Count; i++)
         {
-            if (bay.X + Plan.BayStep < left || bay.X > right) continue;
+            var bay = Shelf.Bays[i];
+            if (Here(bay.X) + Plan.BayStep < left || Here(bay.X) > right || !sliding && (i < first || i >= first + Parts)) continue;
             var (shape, end) = models.BayOf(bay);
-            things.Add(new(shape, At(bay.X, 0, 0)) { Pitch = bay.Pitch, Lit = 1, Bulb = 1 });
-            if (bay == Shelf.Bays[^1]) things.Add(new(end, At(bay.X + Plan.BayStep, 0, 0)));
-            var sign = new Thing(models.Sign, At(bay.X + Plan.BayStep / 2, Plan.ShelfHigh + 0.032f, Plan.ShelfFront + 0.0215f)) { Tint = Renderer.Linear(0xB08A48) };
+            things.Add(new(shape, At(Here(bay.X), 0, 0)) { Slide = Slid, Pitch = bay.Pitch, Lit = 1, Bulb = 1 });
+            if (i == first + Parts - 1) things.Add(new(end, At(Here(bay.X) + Plan.BayStep, 0, 0)) { Slide = Slid });
+            var sign = new Thing(models.Sign, At(Here(bay.X) + Plan.BayStep / 2, Plan.ShelfHigh + 0.032f, Plan.ShelfFront + 0.0215f)) { Tint = Renderer.Linear(0xB08A48) };
             covers.Dress(ref sign, bay);
             things.Add(sign);
             foreach (var line in bay.Lines)
                 foreach (var p in line)
                 {
-                    if (p.At.X < left || p.At.X > right) continue;
-                    if (p.Starred) things.Add(new(models.Star, At(p.At.X, bay.Floor(p.Row) - Plan.Board / 2, Plan.ShelfFront + 0.0135f)) { NoShadow = true });
+                    if (Here(p.At.X) < left || Here(p.At.X) > right) continue;
+                    if (p.Starred) things.Add(new(models.Star, At(Here(p.At.X), bay.Floor(p.Row) - Plan.Board / 2, Plan.ShelfFront + 0.0135f)) { NoShadow = true });
                     if (_out.ContainsKey(p)) continue;
                     var pose = p.Home;
-                    pose = pose with { At = pose.At + new Vector3(Aside(p, 0), 0, 0) };
+                    pose = pose with { At = Here(pose.At) + new Vector3(Aside(p, 0), 0, 0) };
                     var box = new Thing(models.Kits[p.Kit.Id].Closed, pose.Matrix) { Pitch = bay.Pitch, Lit = 1 };
                     covers.Dress(ref box, p, false);
                     things.Add(box);
@@ -443,6 +491,6 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
         var hit = On(shown.At.Z) - shown.At;
         if (Math.Abs(hit.X) < Focus.Kit.Box.X / 2 && Math.Abs(hit.Y) < Focus.Kit.Box.Y / 2) return Focus;
         var at = On(Plan.ShelfFront);
-        return Shelf.Places.FirstOrDefault(p => Math.Abs(p.At.X - at.X) < p.Kit.Box.X / 2 && Math.Abs(p.At.Y - at.Y) < p.Kit.Box.Y / 2);
+        return Shelf.Places.FirstOrDefault(p => Math.Abs(Here(p.At.X) - at.X) < p.Kit.Box.X / 2 && Math.Abs(p.At.Y - at.Y) < p.Kit.Box.Y / 2);
     }
 }

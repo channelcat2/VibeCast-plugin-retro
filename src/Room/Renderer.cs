@@ -29,6 +29,10 @@ internal struct Thing(int shape, Matrix4x4 at)
     /// <summary>The grain of its wood runs upwards.</summary>
     public bool Upright;
     public bool NoShadow;
+    /// <summary>How far the pattern of its wood has slid along, see <see cref="World.Slid"/>.</summary>
+    public float Slide;
+    /// <summary>How much of it is there, while one room is changed for another.</summary>
+    public float Seen = 1;
 }
 
 internal struct Mote { public Vector3 At; public float Size; public Vector3 Colour; public float Strength; }
@@ -61,7 +65,7 @@ internal struct FrameValues
 }
 
 [StructLayout(LayoutKind.Sequential)]
-internal struct ObjectValues { public Vector4 X, Y, Z, Tint, Slots, More, Front; }
+internal struct ObjectValues { public Vector4 X, Y, Z, Tint, Slots, More, Front, Extra; }
 
 /// <summary>A texture that one step draws and the next one reads.</summary>
 internal sealed class Sheet : IDisposable
@@ -339,7 +343,7 @@ internal sealed unsafe class Renderer : IDisposable
             _values[i] = new()
             {
                 X = new(m.M11, m.M21, m.M31, m.M41), Y = new(m.M12, m.M22, m.M32, m.M42), Z = new(m.M13, m.M23, m.M33, m.M43),
-                Tint = new(t.Tint, 0), Slots = new(t.Cover, t.Spine, t.CoverIn, t.SpineIn), More = new(t.Led, t.Screen ? 1 : 0, t.Bulb, t.Upright ? 1 : 0), Front = new(t.Front, t.FrontIn, t.Pitch, t.Lit),
+                Tint = new(t.Tint, 0), Slots = new(t.Cover, t.Spine, t.CoverIn, t.SpineIn), More = new(t.Led, t.Screen ? 1 : 0, t.Bulb, t.Upright ? 1 : 0), Front = new(t.Front, t.FrontIn, t.Pitch, t.Lit), Extra = new(t.Slide, t.Seen, 0, 0),
             };
         }
         fixed (ObjectValues* v = _values) Write(_things, v, count * sizeof(ObjectValues));

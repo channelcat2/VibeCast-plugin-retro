@@ -25,7 +25,7 @@ cbuffer Frame : register(b0)
     float4 Way;               // for steps over the whole picture
 };
 
-struct Object { float4 X, Y, Z; float4 Tint; float4 Slots; float4 More; float4 Front; }; // Slots: cover, spine, how far each has come in. More: led, screen, bulb, -. Front: small cover, how far it has come in, from one strip of light to the next, how much of it
+struct Object { float4 X, Y, Z; float4 Tint; float4 Slots; float4 More; float4 Front; float4 Extra; }; // Slots: cover, spine, how far each has come in. More: led, screen, bulb, -. Front: small cover, how far it has come in, from one strip of light to the next, how much of it
 StructuredBuffer<Object> Objects : register(t0);
 cbuffer Draw : register(b1) { uint First; uint3 _; };
 cbuffer Finishes : register(b2) { float4 Finish[256]; }; // colour and roughness; metal, kind, grain, coat
