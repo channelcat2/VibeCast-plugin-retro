@@ -10,7 +10,7 @@ internal sealed class Lent(Stage stage)
     private volatile bool _room = true, _asked;
     private Action? _wake;
     private byte[] _picture = [];
-    private (int W, int H, float Aspect, int Lines) _size;
+    private (int W, int H, float Aspect, int Lines, (float, float, float, float) Edges) _size;
     private long _number, _taken;
 
     /// <summary>Another one takes its place when the graphics card was gone.</summary>
@@ -36,7 +36,7 @@ internal sealed class Lent(Stage stage)
             aspect = _size.Aspect;
             if (_number == _taken) return false;
             _taken = _number;
-            fixed (byte* p = _picture) Stage.Take((nint)p, _size.W, _size.H, _size.W * 4, _size.Lines);
+            fixed (byte* p = _picture) Stage.Take((nint)p, _size.W, _size.H, _size.W * 4, _size.Lines, _size.Edges);
             return true;
         }
     }
@@ -46,13 +46,13 @@ internal sealed class Lent(Stage stage)
     /// <summary>Between two pictures: whether the room has the screen from now on.</summary>
     public bool Look() { if (_asked && !_room) _room = true; return _room; }
 
-    public void Give(byte[] picture, int w, int h, float aspect, int lines)
+    public void Give(byte[] picture, int w, int h, float aspect, int lines, (float, float, float, float) edges)
     {
         lock (_lock)
         {
             if (_picture.Length != picture.Length) _picture = new byte[picture.Length];
             Buffer.BlockCopy(picture, 0, _picture, 0, picture.Length);
-            (_size, _number) = ((w, h, aspect, lines), _number + 1);
+            (_size, _number) = ((w, h, aspect, lines, edges), _number + 1);
         }
     }
 

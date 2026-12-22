@@ -110,7 +110,7 @@ internal sealed class PlayScreen : Screen
         var all = retro.Host.Filters;
         // Without a filter the pixels are still drawn cleanly, which stretching alone does not.
         var filter = all.FirstOrDefault(f => f.Id == choice.Filter) ?? all.First(f => f.Id == Retro.Plain);
-        return new(filter, filter.Values(filter.Id == choice.Filter ? choice : new()), retro.Settings.Of(game).Settings.Shape ?? "tv", retro.Settings.White);
+        return new(filter, filter.Values(filter.Id == choice.Filter ? choice : new()), retro.Settings.Of(game).Settings.Shape ?? "tv", retro.Settings.White) { NoEdges = game.Console.Id == "n64" && retro.Settings.Of(game).Settings.AllLines != true };
     }
 
     private async void Start()
@@ -152,7 +152,7 @@ internal sealed class PlayScreen : Screen
             var library = Path.Combine(_retro.Host.Folder, _game.Console.Library);
             var system = ConsoleFiles.Folder(_retro, _game.Console); // First, since the intro is in what this brings there.
             var intro = state is null && Intro;
-            var session = new Session(_game.Console, _game.Console.Hands ? Path.Combine(saves, Path.GetFileNameWithoutExtension(rom)) : null, Fit.Ahead(_game, settings), library, rom, saves, system, Fit.Options(_game, settings, _retro.Pads.All.Count, intro), Fit.First(_game, settings), Fit.Second(_game, settings, _retro.Pads.All.Count), _retro.Host.Hdr.On, settings.Volume ?? 100, GameMenu.SoundNow(_retro, _game), Fit.Finer(_game, settings));
+            var session = new Session(_game.Console, _game.Console.Hands ? Path.Combine(saves, Path.GetFileNameWithoutExtension(rom)) : null, Fit.Ahead(_game, settings), library, rom, saves, system, Fit.Options(_game, settings, _retro.Pads.All.Count, intro), Fit.First(_game, settings), Fit.Second(_game, settings, _retro.Pads.All.Count), _retro.Host.Hdr.On, settings.Volume ?? 100, GameMenu.SoundNow(_retro, _game), Fit.Finer(_game, settings), _retro.Settings.Of(_game).Edges);
             var runner = _runner = new Runner(session, _view.Handle, _retro.Pads, Showing(), _retro.Host.Log, _lent) { Deaf = _lent is not null, Taken = () => _retro.Host.ButtonsTaken };
             _ = runner.Mode(GameMenu.ModeOf(_retro, _game));
             runner.Failed += why => _retro.Host.Later(() => Fail(why));
@@ -380,6 +380,7 @@ internal sealed class PlayScreen : Screen
         var record = _retro.Settings.Of(_game);
         record.Seconds += (long)Math.Max(0, (DateTime.UtcNow - _since).TotalSeconds);
         record.Played = _since = DateTime.UtcNow;
+        record.Edges = _runner?.Edges ?? record.Edges;
         _retro.Settings.Save();
     }
 

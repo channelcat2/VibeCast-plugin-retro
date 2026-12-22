@@ -6,7 +6,11 @@ using Vortice.DXGI;
 namespace VibeCast.Retro;
 
 /// <summary>How a picture of a game is put on the screen.</summary>
-internal sealed record Showing(VideoFilter Filter, IReadOnlyDictionary<string, double> Values, string Shape, int White);
+internal sealed record Showing(VideoFilter Filter, IReadOnlyDictionary<string, double> Values, string Shape, int White)
+{
+    /// <summary>Its black edges are left out. See <see cref="Retro.Edges"/>.</summary>
+    public bool NoEdges { get; init; }
+}
 
 /// <summary>Draws the pictures of a game on a window, through a filter. Used by one thread.</summary>
 internal sealed unsafe class Stage : IDisposable
@@ -23,6 +27,7 @@ internal sealed unsafe class Stage : IDisposable
     private ID3D11ShaderResourceView? _view;
     private (int W, int H) _pictureSize, _size;
     private int _lines;
+    private (float Left, float Top, float Right, float Bottom) _edges;
     /// <summary>Those that were used, for making one takes longer than a picture lasts.</summary>
     private readonly Dictionary<VideoFilter, IFilterPass> _filters = [];
     private long _number;
@@ -116,9 +121,10 @@ internal sealed unsafe class Stage : IDisposable
     public void Wait() => WaitForSingleObjectEx(_free, 100, true);
 
     /// <param name="lines">How many the console sent, when that is known. A finer picture does not tell.</param>
-    public void Take(nint data, int width, int height, int pitch, int lines = 0)
+    /// <param name="edges">How much of each side is black, as a part of the picture.</param>
+    public void Take(nint data, int width, int height, int pitch, int lines = 0, (float, float, float, float) edges = default)
     {
-        _lines = lines;
+        (_lines, _edges) = (lines, edges);
         if (_picture is null || _pictureSize != (width, height))
         {
             _view?.Dispose();
@@ -212,10 +218,17 @@ internal sealed unsafe class Stage : IDisposable
         return (lines, width < 512 ? width : height <= 480 ? 512 : width * lines / height);
     }
 
+    private (int Left, int Top, int Right, int Bottom) Cut(Showing how, int lines, int columns) => how.NoEdges ? Edges.Whole(_edges, lines, columns) : default;
+
     private (float X, float Y, float W, float H) Where(Showing how, float aspect)
     {
         var (lines, columns) = Grid();
-        return Place(_size.W, _size.H, lines > 288 ? lines / 2 : lines, aspect > 0 ? aspect : (float)columns / lines, how.Shape, columns >= 512 ? columns / 2 : columns);
+        if (aspect <= 0) aspect = (float)columns / lines;
+        // Without its edges the picture has another shape, and what is in it keeps its own.
+        var (left, top, right, bottom) = Cut(how, lines, columns);
+        var (high, wide) = (lines - top - bottom, columns - left - right);
+        aspect *= (float)wide / columns * lines / high;
+        return Place(_size.W, _size.H, lines > 288 ? high / 2 : high, aspect, how.Shape, columns >= 512 ? wide / 2 : wide);
     }
 
     private void Filter(Showing how, double time, ID3D11RenderTargetView target, int width, int height, (float X, float Y, float W, float H) at, FrameColour to)
@@ -227,11 +240,13 @@ internal sealed unsafe class Stage : IDisposable
             filter = _filters[how.Filter] = how.Filter.Create(_device.NativePointer);
         }
         var (lines, columns) = Grid();
+        var (left, top, right, bottom) = Cut(how, lines, columns);
+        var (cw, ch) = ((float)_pictureSize.W / columns, (float)_pictureSize.H / lines);
         var frame = new FilterFrame
         {
-            Context = _context.NativePointer, Source = _view!.NativePointer, SourceWidth = _pictureSize.W, SourceHeight = _pictureSize.H, SourceW = _pictureSize.W, SourceH = _pictureSize.H,
+            Context = _context.NativePointer, Source = _view!.NativePointer, SourceWidth = _pictureSize.W, SourceHeight = _pictureSize.H, SourceX = left * cw, SourceY = top * ch, SourceW = _pictureSize.W - (left + right) * cw, SourceH = _pictureSize.H - (top + bottom) * ch,
             Target = target.NativePointer, TargetWidth = width, TargetHeight = height, X = at.X, Y = at.Y, W = at.W, H = at.H, From = FrameColour.Sdr, To = to,
-            WhiteNits = how.White, PeakNits = _hdr ? _peak : to == FrameColour.Linear ? how.White : _peak, Lines = lines, Columns = columns, Time = time, Number = _number++,
+            WhiteNits = how.White, PeakNits = _hdr ? _peak : to == FrameColour.Linear ? how.White : _peak, Lines = lines - top - bottom, Columns = columns - left - right, Time = time, Number = _number++,
         };
         filter.Draw(frame, how.Values);
     }

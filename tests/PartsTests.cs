@@ -145,6 +145,55 @@ public sealed class PartsTests : IDisposable
         Assert.Equal(0, Fit.LinesOf(960, 0));
     }
 
+    /// <summary>A picture with black edges, in points: a color in the middle.</summary>
+    private static unsafe void Look(Edges e, int w, int h, int left, int top, int right, int bottom, int times = 1)
+    {
+        var p = new byte[w * h * 4];
+        for (var y = top; y < h - bottom; y++) p.AsSpan((y * w + left) * 4, (w - left - right) * 4).Fill(120);
+        fixed (byte* b = p) for (var i = 0; i < times; i++) e.See(b, w, h);
+    }
+
+    [Fact]
+    public void FindsBlackEdges()
+    {
+        var e = new Edges();
+        Look(e, 1280, 960, 16, 0, 14, 12, Edges.Often - 1);
+        Assert.Null(e.Known); // It may only have been a moment.
+        Look(e, 1280, 960, 16, 0, 14, 12);
+        Assert.Equal((4, 0, 4, 3), Edges.Whole(e.Now, 240, 320));
+        Assert.Equal((8, 0, 7, 6), Edges.Whole(e.Now, 480, 640));
+        Look(e, 1280, 960, 60, 60, 60, 60, 100); // A smaller picture hides nothing more.
+        Look(e, 1280, 960, 0, 0, 1280, 0, 100); // Nor does a black one.
+        Assert.Equal((4, 0, 4, 3), Edges.Whole(e.Now, 240, 320));
+        var next = new Edges(e.Known);
+        Assert.Equal(e.Now, next.Now);
+        Look(next, 1280, 960, 0, 0, 14, 0); // Something is there after all.
+        Assert.Equal((0, 0, 4, 0), Edges.Whole(next.Now, 240, 320));
+        var film = new Edges();
+        Look(film, 1280, 960, 0, 120, 0, 120, 100); // The bars of a wide film are meant.
+        Assert.Equal((0, 0, 0, 0), Edges.Whole(film.Now, 240, 320));
+        var logo = new Edges();
+        Look(logo, 1280, 960, 600, 30, 600, 30, 100); // Something small on black.
+        Assert.Equal((0f, 0f, 0f, 0f), logo.Now);
+        Assert.Null(new Edges([2, 0, 0, 0]).Known);
+    }
+
+    [Fact]
+    public void ConsolesBeginInALivingRoom()
+    {
+        FilterChoice Of(string text)
+        {
+            File.WriteAllText(Path.Combine(_folder, "settings.json"), text);
+            return RetroSettings.Load(_folder, _ => { }).Filter;
+        }
+        Assert.Equal("tv", RetroSettings.Load(Path.Combine(_folder, "nothing"), _ => { }).Filter.Preset);
+        Assert.Equal("tv", Of("""{ "Filter": { "Filter": "crt", "Preset": "trinitron" } }""").Preset);
+        Assert.Equal("trinitron", Of("""{ "Filter": { "Filter": "crt", "Preset": "trinitron" }, "Looks": 1 }""").Preset); // Chosen since.
+        Assert.Equal("trinitron", Of("""{ "Filter": { "Filter": "crt", "Preset": "trinitron", "Values": { "bend": 0 } } }""").Preset);
+        Assert.Equal("arcade", Of("""{ "Filter": { "Filter": "crt", "Preset": "arcade" } }""").Preset);
+        Assert.Null(Of("""{ "Filter": { } }""").Filter);
+    }
+
     [Fact]
     public void BindsButtons()
     {

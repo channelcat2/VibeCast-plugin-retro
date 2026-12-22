@@ -93,6 +93,7 @@ internal sealed class Joining : IDisposable
         var (picture, size) = (Array.Empty<byte>(), (W: 0, H: 0));
         SoundFilter? filter = null;
         SoundChoice? mode = null;
+        var edges = new Edges();
         var clock = System.Diagnostics.Stopwatch.StartNew();
         try
         {
@@ -150,7 +151,14 @@ internal sealed class Joining : IDisposable
                 Box(out var box);
                 if (fresh == 0 && !how.Filter.Moves && !_redraw && stage.Size == box) continue;
                 _redraw = false;
-                unsafe { fixed (byte* p = picture) stage.Take((nint)p, size.W, size.H, size.W * 4); }
+                unsafe
+                {
+                    fixed (byte* p = picture)
+                    {
+                        if (fresh > 0 && how.NoEdges) edges.See(p, size.W, size.H);
+                        stage.Take((nint)p, size.W, size.H, size.W * 4, 0, edges.Now);
+                    }
+                }
                 stage.Say = (_says, 1);
                 stage.Wait();
                 if (!stage.Show(how, aspect, clock.Elapsed.TotalSeconds, 0))

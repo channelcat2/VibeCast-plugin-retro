@@ -144,6 +144,7 @@ internal static class GameMenu
         else yield return Choice("Shape", MenuIcons.Screen, "A television made the picture a little wider. In whole steps, every line is equally high.",
             [((string?)null, "Television"), ("whole", "Television, whole steps"), ("square", "Square points")], () => s.Shape, v => s.Shape = v);
         if (super || of.Id == "nes") yield return Choice("Top and bottom edge", MenuIcons.Full, "A television hid the outermost lines, which often hold nothing or rubbish.", [(false, "Hidden"), (true, "Shown")], () => s.AllLines == true, v => s.AllLines = v ? true : null);
+        if (of.Id == "n64") yield return Choice("Black edges", MenuIcons.Full, "This console leaves a few lines black around its picture, which a television hid. They are found by themselves.", [(false, "Hidden"), (true, "Shown")], () => s.AllLines == true, v => s.AllLines = v ? true : null);
         yield return Choice("Volume", MenuIcons.Sound, "Of this game only.", [.. new[] { 25, 50, 75, 100, 125, 150, 200 }.Select(v => (v, $"{v} %"))], () => s.Volume ?? 100, v => s.Volume = v == 100 ? null : v);
         if (!of.Solid) yield return Choice("Answers sooner", MenuIcons.Clock, "Works out pictures ahead, so that a press shows earlier than on the console. One is good for most games. With too many, movements skip.",
             [(0, "Off"), (1, "1 picture"), (2, "2 pictures"), (3, "3 pictures")], () => s.Ahead ?? 0, v => s.Ahead = v == 0 ? null : v);

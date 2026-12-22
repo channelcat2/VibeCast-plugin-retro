@@ -9,7 +9,7 @@ namespace VibeCast.Retro;
 
 /// <summary>What a game needs to run.</summary>
 /// <param name="Memory">The file for what the cartridge remembers, without its ending. Null when the emulator writes it down itself.</param>
-internal sealed record Session(GameSystem Console, string? Memory, int Ahead, string Library, string Rom, string Saves, string System, IReadOnlyDictionary<string, string> Options, Device Port1, Device Port2, bool Hdr, int Volume, SoundFilter? Sound, int Finer = 0);
+internal sealed record Session(GameSystem Console, string? Memory, int Ahead, string Library, string Rom, string Saves, string System, IReadOnlyDictionary<string, string> Options, Device Port1, Device Port2, bool Hdr, int Volume, SoundFilter? Sound, int Finer = 0, float[]? Edges = null);
 
 /// <summary>
 /// Runs a game on a thread of its own: it reads the controllers, lets the emulator work out a picture, draws that through the filter and shows it.
@@ -72,6 +72,7 @@ internal sealed unsafe class Runner : IDisposable
         lent?.Bind(() => _wake.Set());
         (_session, _window, _pads, _showing, _log, _port1, _port2) = (session, window, pads, showing, log, session.Port1, session.Port2);
         (_ahead, _finer) = (session.Ahead, session.Finer);
+        _edges = new(session.Edges);
         _thread = new Thread(Run) { IsBackground = true, Name = "Game", Priority = ThreadPriority.AboveNormal };
         _thread.SetApartmentState(ApartmentState.MTA);
         _thread.Start();
@@ -145,6 +146,10 @@ internal sealed unsafe class Runner : IDisposable
     /// <summary>How many speakers Windows has for the game.</summary>
     public int Speakers => _audio?.Speakers ?? 2;
 
+    private readonly Edges _edges;
+    /// <summary>How much of each side of the picture is black, for the next time. Null while that isn't known.</summary>
+    public float[]? Edges => _edges.Known;
+
     /// <summary>The last picture, as the game made it.</summary>
     private BitmapSource? Snapshot()
     {
@@ -210,6 +215,7 @@ internal sealed unsafe class Runner : IDisposable
                 if (_frame[0]?.Length != w * h * 4) _frame[0] = new byte[w * h * 4];
                 _frameSize = (w, h);
                 fixed (byte* to = _frame[0]) for (var y = 0; y < h; y++) Buffer.MemoryCopy((byte*)data + y * pitch, to + y * w * 4, w * 4, w * 4);
+                if (_showing.NoEdges) fixed (byte* p = _frame[0]) _edges.See(p, w, h);
             };
             (_disc, _discs) = (core.Disc, core.Discs);
             stage = _lent?.Stage ?? new Stage(_window, _session.Hdr);
@@ -339,12 +345,12 @@ internal sealed unsafe class Runner : IDisposable
     public int Finer { get => _finer; set => _finer = value; }
     private volatile int _finer;
 
-    private void Give(Core core) { if (_frameSize.W > 0) _lent!.Give(_frame[0]!, _frameSize.W, _frameSize.H, core.Aspect, Lines(core)); }
+    private void Give(Core core) { if (_frameSize.W > 0) _lent!.Give(_frame[0]!, _frameSize.W, _frameSize.H, core.Aspect, Lines(core), _edges.Now); }
 
     private void Draw(Core core, ref Stage stage, Showing how, double time, int refreshes)
     {
         if (_frameSize.W == 0) return;
-        fixed (byte* p = _frame[0]) stage.Take((nint)p, _frameSize.W, _frameSize.H, _frameSize.W * 4, Lines(core));
+        fixed (byte* p = _frame[0]) stage.Take((nint)p, _frameSize.W, _frameSize.H, _frameSize.W * 4, Lines(core), _edges.Now);
         if (_says is { } says)
         {
             // It comes and goes softly, and not while the menu says it all.
