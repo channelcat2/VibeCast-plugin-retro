@@ -75,6 +75,8 @@ internal sealed class RetroSettings
     /// <summary>The person who has the saves in the folder "games", and the server that knows them.</summary>
     public string? SavesOf { get; set; }
     public string? SavesServer { get; set; }
+    /// <summary>In a party everybody runs the game themselves, and only the buttons are shared. Off, it is streamed.</summary>
+    public bool Netplay { get; set; }
     /// <summary>The people of a shared game are beside its picture, with what they press.</summary>
     public bool Beside { get; set; } = true;
     public bool PadsMove { get; set; } = true;

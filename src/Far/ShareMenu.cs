@@ -25,6 +25,18 @@ internal static class ShareMenu
     public static MenuItem Beside(Retro r, Action changed) => new("People beside the game", () => { r.Settings.Beside = !r.Settings.Beside; r.Settings.Save(); changed(); }, Then.Stay)
         { Icon = MenuIcons.Person, On = () => r.Settings.Beside, Help = "Everybody's icon at the sides of the picture, with a controller that lights up as they press its buttons." };
 
+    /// <summary>How a game gets to the others: for whoever hosts a party, wherever that is chosen.</summary>
+    public static MenuItem Way(Retro r, GameSystem? console = null) => new("Retro games", () => { })
+    {
+        Icon = MenuIcons.Pad, Value = () => Ways[r.Settings.Netplay ? 1 : 0].Name, Help = "How a game you open gets to the others." + (console is null || Netplay.Knows(console) ? "" : $" The {console.Name} is always streamed."),
+        Sub = () => Ways.Select(w => new MenuItem(w.Name, () => r.Netplay(w.Net)) { Radio = true, On = () => r.Settings.Netplay == w.Net, Help = w.Help }),
+    };
+    public static readonly (string Name, bool Net, string Help)[] Ways =
+    [
+        ("Streamed", false, "Your PC runs the game and sends picture and sound. Works for every game, and the others don't need it."),
+        ("Netplay", true, "Everybody's PC runs the game and only the buttons are sent: a sharp picture, and one's own buttons work at once. Whoever doesn't have the same game gets it streamed. Consoles from the PlayStation 2 and GameCube on are always streamed."),
+    ];
+
     private static string Name(IServer s, string id) => s.People.FirstOrDefault(p => p.Id == id)?.Name ?? "Somebody";
 
     private static IEnumerable<MenuItem> Lines(Retro r, GameSystem console, Func<Sharing?> now, Action stop)
@@ -48,6 +60,7 @@ internal static class ShareMenu
         }
         if (others.Count == 0 && pads.Count == 0) yield return new("Nobody else yet", () => { }, Then.Stay) { Icon = MenuIcons.Person, Help = "Let others in to your server first: Settings, VibeCast, Server, Invite somebody." };
         yield return MenuItem.Heading("This game");
+        yield return Way(r, console);
         yield return Beside(r, () => { });
         yield return new("Stop playing together", stop) { Icon = MenuIcons.Stop, Help = "The game goes on here, for you alone. The party stays." };
         if (server.Party is { Members.Count: > 1 } party && party.Host == server.Me?.Id)
@@ -59,10 +72,11 @@ internal static class ShareMenu
     public static MenuItem Of(FarPad p, IServer server, Sharing sharing, GameSystem console)
     {
         var most = Math.Min(5, console.Players);
-        string Value() => (p.Player < 0 ? "Looks on" : $"Player {p.Player + 1}") + (sharing.DelayOf(p.Who) is > 0 and var ms ? $"  ·  {ms} ms" : "");
+        string Value() => (p.Player < 0 ? "Looks on" : $"Player {p.Player + 1}") + (sharing.HowOf(p.Who) is { Net: true } ? "  ·  netplay" : sharing.DelayOf(p.Who) is > 0 and var ms ? $"  ·  {ms} ms" : "");
+        var why = sharing.HowOf(p.Who) is { Net: false, Why: { } reason } ? $" It is streamed to them, because {reason}. That is seen from their side." : "";
         // From looking on through every player, and around.
         void Move(int way) => sharing.Seat(p, (p.Player + 1 + way + most + 1) % (most + 1) - 1);
-        return new(Name(server, p.Person), () => Move(1), Then.Stay) { Icon = MenuIcons.Pad, Value = Value, Adjust = Move, Help = $"{p.Title}. Left and Right choose which player they are. The time is how long their buttons take to be seen." };
+        return new(Name(server, p.Person), () => Move(1), Then.Stay) { Icon = MenuIcons.Pad, Value = Value, Adjust = Move, Help = $"{p.Title}. Left and Right choose which player they are. The time is how long their buttons take to be seen.{why}" };
     }
 
     public static async void Ask(Retro r, PartyAsk ask)

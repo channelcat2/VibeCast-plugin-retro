@@ -19,6 +19,12 @@ internal sealed class FarScreen : Room.Running
     private readonly DispatcherTimer _watch = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private readonly Crowd _crowd;
     private Joining? _far;
+    private Runner? _runner; // With netplay.
+    private Following? _follow;
+    private NetGame? _net;
+    private bool _asked;
+    private string? _why;
+    private readonly CancellationTokenSource _end = new();
     private Game _game; // Stands for it in the settings, for this PC may not have it. One for each console.
     private bool _closed, _began, _hdr, _gone, _powered, _arrived, _leaving;
     private int _keys, _pulses, _player = -2;
@@ -87,7 +93,7 @@ internal sealed class FarScreen : Room.Running
     public override string? Doing => _began || _gone ? null : $"Joining {Host}'s game";
     public override bool Began => _began;
     public override Showing Showing() => PlayScreen.ShowingOf(_retro, _game);
-    public override void Power() { _powered = true; if (_far is { } f) f.Silent = false; }
+    public override void Power() { _powered = true; if (_far is { } f) f.Silent = false; if (_runner is { } r) r.Paused = false; }
 
     public override void Arrive()
     {
@@ -108,6 +114,7 @@ internal sealed class FarScreen : Room.Running
         _retro.Pads.Taken = false;
         if (_far is not { } f) return;
         (f.Deaf, f.Keys, _keys, f.Sides, f.Says) = (true, 0, 0, null, null);
+        if (_runner is { } r) (r.Sides, r.Stays) = (null, null);
     }
 
     private void Settle() { if (_lent is not null) return; RenderTransform = Transform.Identity; _view.UpdateWindowPos(); _view.Measure(); }
@@ -120,12 +127,108 @@ internal sealed class FarScreen : Room.Running
         {
             if (_game.Console != console || _retro.Pads.For != console.Id) { _game = Stand(console); _retro.Pads.For = console.Id; Refresh(); }
             _retro.Pads.Sticks = info.Sticks;
+            Choose(info.Net, console);
         }
         Beside();
         Say();
     }
 
-    private void Beside() { if (_far is { } f && !_gone && !_leaving && (_lent is null || _arrived)) f.Sides = _crowd.Of(this, _game.Console, f.Info?.People); }
+    private void Beside() { if (_far is { } f && !_gone && !_leaving && (_lent is null || _arrived) && _crowd.Of(this, _game.Console, f.Info?.People) is var sides) { f.Sides = sides; if (_runner is { } r) r.Sides = sides; } }
+
+    // ---- Netplay, or the stream ----
+
+    /// <summary>Whoever runs the game says whether the others may run it too.</summary>
+    private void Choose(NetGame? net, GameSystem console)
+    {
+        if (_asked && net == _net || _gone || _leaving) return;
+        (_asked, _net) = (true, net);
+        if (net is null) { Streamed(null); return; }
+        _ = Try(net, console);
+    }
+
+    /// <summary>What came over the line is shown.</summary>
+    private void Streamed(string? why)
+    {
+        if (_far is not { } f) return;
+        _why = why;
+        if (_runner is { } r)
+        {
+            (_runner, _follow, f.Follow) = (null, null, null);
+            r.HandsOver = true;
+            r.Dispose();
+            _retro.Host.Log($"{_item.Title}: {r.Describe()}");
+        }
+        f.Say(false, why);
+        f.Stream(true);
+    }
+
+    private async Task Try(NetGame net, GameSystem console)
+    {
+        var getting = Ready(net, console);
+        // It is streamed until the game is here.
+        if (await Task.WhenAny(getting, Task.Delay(1500)) != getting && _net == net && !_closed && !_gone) Streamed("the game is still being fetched");
+        var (session, why) = await getting;
+        if (_closed || _gone || _leaving || _net != net || _far is not { } f) return;
+        if (session is null) { _retro.Host.Log($"{_item.Title} is streamed: {why}"); Streamed(why); return; }
+        var follow = _follow = new Following(console, () => f.Holding, () => f.Players, () => f.Number, () => f.Info?.Paused == true, () => f.Info?.Sticks == true, f.Send, _retro.Host.Log);
+        follow.Lost = Lost;
+        f.Stream(false);
+        f.Follow = follow;
+        _why = null;
+        f.Say(true, null);
+        var runner = _runner = new Runner(session with { Follow = follow }, _view.Handle, _retro.Pads, Showing(), _retro.Host.Log, _lent) { Paused = _lent is not null && !_powered };
+        runner.Started += () => _retro.Host.Later(() => { if (_runner == runner) Begin(); });
+        runner.Failed += Lost;
+        Refresh();
+        Beside();
+        Say();
+        _over = null;
+
+        void Lost(string reason) => _retro.Host.Later(() =>
+        {
+            if (_follow != follow || _closed || _gone || _leaving) return;
+            _retro.Host.Log($"{_item.Title} is streamed from now on: {reason}");
+            Streamed(reason);
+            Say();
+            _retro.Host.Tell("The game is streamed from now on", $"Netplay stopped: {reason}.", MenuIcons.About);
+        });
+    }
+
+    /// <summary>More than this is not fetched while the others play already.</summary>
+    private const long Small = 80 << 20;
+
+    /// <summary>The same game with the same emulator, or why it can't be had. The reason stands in the middle of a sentence.</summary>
+    private async Task<(Session? Session, string? Why)> Ready(NetGame net, GameSystem console)
+    {
+        try
+        {
+            if (!Netplay.Knows(console)) return (null, "netplay does not work for this console");
+            var library = _retro.Library;
+            if (!library.Looked) await library.Look(_retro.Settings.Folder);
+            if (library.Games.FirstOrDefault(g => g.Id == net.Id && g.Console == console) is not { } game) return (null, "this PC does not have the game");
+            if (_retro.Shared.Owns(game))
+            {
+                if (!_retro.Shared.Here(game) && _retro.Shared.Size(game) > Small) return (null, "the game has to be downloaded first");
+                await _retro.Shared.Fetch(game, null, _end.Token);
+            }
+            await _retro.Shared.Programs(console, _end.Token);
+            var discs = Unpacked.Needs(game) ? await _retro.Unpacked.Open(game, null, _end.Token) : null;
+            return await Task.Run<(Session?, string?)>(() =>
+            {
+                var file = System.IO.Path.Combine(_retro.Host.Folder, console.Library);
+                var system = ConsoleFiles.Folder(_retro, console);
+                if (Netplay.Mark(file, console, system) != net.Mark) return (null, console.Id == "psx" ? "the emulator or the console's starting program is another one here" : "the emulator is another version here");
+                // One's own saves are left alone: what the cartridge remembers comes from whoever runs the game.
+                var folder = System.IO.Path.Combine(_retro.Host.Data, "netplay");
+                if (System.IO.Directory.Exists(folder)) foreach (var old in System.IO.Directory.GetFiles(folder)) System.IO.File.Delete(old);
+                var (rom, saves) = new Saves(folder).Prepare(game, _retro.Host.Data, discs);
+                var s = _retro.Settings.Of(_game).Settings;
+                return (new Session(console, null, 0, file, rom, saves, system, Netplay.Options(console, Fit.Options(game, new() { Sharper = s.Sharper })), Fit.First(game, new()), Device.Controller, _retro.Host.Hdr.On, s.Volume ?? 100, GameMenu.SoundNow(_retro, _game), Edges: _retro.Settings.Games.GetValueOrDefault(game.Id)?.Edges, Unswept: Fit.Unswept(game)), null);
+            });
+        }
+        catch (OperationCanceledException) { return (null, "the game could not be fetched"); }
+        catch (Exception e) when (Shared.IsTrouble(e) || e is System.IO.InvalidDataException) { _retro.Host.Log($"no netplay: {e.Message}"); return (null, "the game could not be fetched"); }
+    }
 
     /// <summary>The party has something else on, or nothing: the game is over.</summary>
     private void OnParty()
@@ -133,9 +236,10 @@ internal sealed class FarScreen : Room.Running
         if (_closed || _gone || !_retro.Host.Server.Online) return;
         if (_retro.Host.Server.Party?.Now?.Item.Id == _item.Id) return;
         _gone = true;
+        _end.Cancel();
         _crowd.Gone();
         if (_leave is not null) { _leave(); return; } // There it is seen that it is over.
-        _far?.Dispose();
+        End();
         _view.Visibility = Visibility.Collapsed;
         _retro.Pads.Taken = false;
         Say();
@@ -156,7 +260,11 @@ internal sealed class FarScreen : Room.Running
             : info is { Paused: true } ? $"{Host} has paused {_item.Title}" : $"Joining {Host}'s game\n{_item.Title}";
         // The window of the game lies over the page, so once there is a picture the words are drawn into it.
         var over = _far?.Connected == false ? $"The connection to {Host}'s game broke. Trying again" : info?.Paused == true ? $"{Host} has paused the game" : null;
-        if (over != _over && _far is { } f) f.Says = (_over = over) is null ? null : PlayScreen.Drawn(this, over!, null);
+        if (over != _over && _far is { } f)
+        {
+            f.Says = (_over = over) is null ? null : PlayScreen.Drawn(this, over!, null);
+            if (_runner is { } r) r.Stays = over is null ? null : PlayScreen.Drawn(this, over, null);
+        }
         // Whoever becomes a player hears of it.
         var player = _far?.Mine.Select(s => s.Player).DefaultIfEmpty(-1).First() ?? -1;
         if (player == _player || info is null) return;
@@ -169,6 +277,10 @@ internal sealed class FarScreen : Room.Running
         if (_far is not { } f) return;
         f.Showing = Showing();
         (f.Filter, f.Mode) = (GameMenu.SoundNow(_retro, _game), GameMenu.ModeOf(_retro, _game));
+        if (_runner is not { } r) return;
+        r.Showing = f.Showing;
+        _ = r.Sound(f.Filter);
+        _ = r.Mode(f.Mode);
     }
 
     // ---- The menu ----
@@ -191,7 +303,7 @@ internal sealed class FarScreen : Room.Running
 
     private IEnumerable<MenuItem> Items()
     {
-        yield return new("Go on", () => { }) { Icon = MenuIcons.Play, Help = $"The game runs at {Host}'s and goes on while this menu is open." };
+        yield return new("Go on", () => { }) { Icon = MenuIcons.Play, Help = _runner is null ? $"The game runs at {Host}'s and goes on while this menu is open." : "The game goes on while this menu is open." };
         yield return new("Leave the game", Out, _leave is null ? Then.Leave : Then.Close) { Icon = MenuIcons.Leave, Help = "The others go on. You stay in the party, and can come back through Party." };
         yield return new("Leave the party", () => { ShareMenu.Ask(_retro, new(PartyDo.Leave)); Out(); }, _leave is null ? Then.Leave : Then.Close) { Icon = MenuIcons.Leave, Help = "Leaves the game too. The others go on without you." };
         if (_far is { } f)
@@ -204,7 +316,9 @@ internal sealed class FarScreen : Room.Running
         yield return GameMenu.Sound(_retro, _game, Refresh);
         yield return GameMenu.Mode(_retro, _game, Refresh);
         yield return new("Try and bind the buttons", () => _retro.Host.Open(new PadsScreen(_retro, _game.Console)), Then.Leave) { Icon = MenuIcons.Settings };
-        if (_far is { Delay: > 0 } d) yield return new("From button to picture", () => { }, Then.Stay) { Icon = MenuIcons.About, Value = () => $"{d.Delay} ms", Help = "How long it takes until you see what you pressed. Under 80 feels like at home. The way over the internet is most of it, and a cable helps more than Wi-Fi." };
+        if (_runner is not null) yield return new("Netplay", () => { }, Then.Stay) { Icon = MenuIcons.About, Value = () => "On", Help = $"The game runs on this PC too, and only the buttons go between you and {Host}." };
+        else if (_net is not null && _why is { } why) yield return new("Netplay", () => { }, Then.Stay) { Icon = MenuIcons.About, Value = () => "Streamed", Help = $"The picture comes from {Host}, because {why}." };
+        if (_runner is null && _far is { Delay: > 0 } d) yield return new("From button to picture", () => { }, Then.Stay) { Icon = MenuIcons.About, Value = () => $"{d.Delay} ms", Help = "How long it takes until you see what you pressed. Under 80 feels like at home. The way over the internet is most of it, and a cable helps more than Wi-Fi." };
     }
 
     private static string Mine(Joining f) => string.Join(", ", f.Mine.Select(s => s.Player < 0 ? "You look on" : $"Player {s.Player + 1}").Distinct()) is { Length: > 0 } s ? s : "You look on";
@@ -225,6 +339,19 @@ internal sealed class FarScreen : Room.Running
         (f.MenuWith, f.Deaf, _retro.Pads.Taken) = (_retro.Settings.MenuWith, false, true);
     }
 
+    /// <summary>First the game that runs here, for the line goes with the other.</summary>
+    private void End()
+    {
+        _end.Cancel();
+        if (_runner is { } r)
+        {
+            _runner = null;
+            r.Dispose();
+            _retro.Host.Log($"{_item.Title}: {_follow?.Describe()}; {r.Describe()}");
+        }
+        _far?.Dispose();
+    }
+
     private void Watch()
     {
         if (IsVisible && _began && !_gone) { if (_lent is null) _view.UpdateWindowPos(); SetThreadExecutionState(3); Beside(); }
@@ -239,7 +366,7 @@ internal sealed class FarScreen : Room.Running
         _retro.Host.Server.Changed -= OnParty;
         if (_far is { } f)
         {
-            f.Dispose();
+            End();
             _retro.Host.Log($"{_item.Title}: {f.Describe()}, {(DateTime.UtcNow - _since).TotalMinutes:0} minutes");
         }
         (_retro.Pads.Taken, _retro.Pads.For) = (false, null);

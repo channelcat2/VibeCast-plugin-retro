@@ -126,6 +126,11 @@ internal sealed class Leading(GameSystem console, NetGame game, Action<byte[]> s
     /// <summary>The number of the next picture. Each game begins with another one, so that nothing of the one before fits.</summary>
     public int Frame { get; private set; } = Interlocked.Add(ref _first, 1 << 16);
 
+    /// <summary>The place before the last picture, when one was kept.</summary>
+    public byte[]? State { get; set; }
+    /// <summary>The next step remembers it.</summary>
+    public bool Wanted { get; set; }
+
     /// <summary>Somebody needs a place to begin from.</summary>
     public void Ask(byte guest) { lock (_gate) _asked.Add(guest); }
 
@@ -153,6 +158,7 @@ internal sealed class Leading(GameSystem console, NetGame game, Action<byte[]> s
             core.Restore(_kept, size);
             size = Netplay.Keeps(core, console, Frame) ? core.Save(ref _kept) : 0;
         }
+        if (Wanted) (State, Wanted) = (size > 0 ? _kept.AsSpan(0, size).ToArray() : null, false);
         _touched = core.Touched;
         send(Msg.Turn(Frame, begins, leads, held));
         if (Frame % Netplay.Between == 0) send(Msg.Truth(Frame, Netplay.Truth(core, console, _kept.AsSpan(0, size))));
@@ -190,7 +196,9 @@ internal sealed class Following(GameSystem console, Func<Held[]> mine, Func<int[
     private int _skip, _hold, _jumped, _again, _misses, _slow, _steps;
     private long _asked, _missed;
     private readonly List<int> _window = [];
-    private double _took;
+    private double _took, _run, _load, _depth; // In seconds, but for the last, which is in pictures.
+    private int _delay; // So many pictures one's own buttons wait.
+    private Held[] _last = [];
 
     /// <summary>The game is needed twice.</summary>
     public bool Two => _guess;
@@ -203,7 +211,9 @@ internal sealed class Following(GameSystem console, Func<Held[]> mine, Func<int[
     /// <summary>It can't go on this way, and why, in the middle of a sentence.</summary>
     public Action<string>? Lost { get; set; }
     public (long Pictures, long Back, long Again, int Deepest, int Misses) Done { get; private set; }
-    public string Describe() => $"netplay, {Done.Pictures} pictures, begun again {Done.Back} times by {(Done.Back == 0 ? 0 : (double)Done.Again / Done.Back):0.0} pictures and at most {Done.Deepest}, out of step {Done.Misses} times";
+    public string Describe() => $"netplay, {Done.Pictures} pictures, begun again {Done.Back} times by {(Done.Back == 0 ? 0 : (double)Done.Again / Done.Back):0.0} pictures and at most {Done.Deepest}, out of step {Done.Misses} times, own buttons wait {_delay} pictures";
+    /// <summary>How long one's own buttons take, in pictures.</summary>
+    public int Delay => _delay;
 
     // ---- What comes over the line ----
 
@@ -282,6 +292,7 @@ internal sealed class Following(GameSystem console, Func<Held[]> mine, Func<int[
     {
         sure.Use();
         while (_sure <= known && Stopwatch.GetElapsedTime(began).TotalMilliseconds < 60) if (!Follow(sure)) return false;
+        Mean(ref _depth, _next - _sure);
         if (_sure <= known) { _next = Math.Max(_next, _sure); _wrong = true; } // Far behind, so it goes on the next time.
         Steer();
         if (_hold > 0 && !_wrong) { _hold--; return false; }
@@ -298,15 +309,23 @@ internal sealed class Following(GameSystem console, Func<Held[]> mine, Func<int[
             var at = _next > _sure || _kept[1].Frame != _sure - 1 ? 0 : 1;
             var k = _kept[at];
             loud(false);
+            var loads = Stopwatch.GetTimestamp();
             shown.Restore(k.State, k.Size);
+            Mean(ref _load, Stopwatch.GetElapsedTime(loads).TotalSeconds);
             for (var i = k.Frame; i < _next; i++) Guess(shown, i);
             loud(true);
             if (_next > _sure) Done = Done with { Back = Done.Back + 1, Again = Done.Again + _next - k.Frame, Deepest = Math.Max(Done.Deepest, _next - k.Frame) };
             (_wrong, _again) = (false, 0);
         }
+        var runs = Stopwatch.GetTimestamp();
         Shown = Guess(shown, _next++);
+        Mean(ref _run, Stopwatch.GetElapsedTime(runs).TotalSeconds);
+        _fps = shown.Fps;
         return Ended(shown, began);
     }
+
+    private static void Mean(ref double all, double now) => all = all == 0 ? now : all + (now - all) * 0.05;
+    private double _fps = 60;
 
     private bool Ended(Core core, long began)
     {
@@ -365,7 +384,7 @@ internal sealed class Following(GameSystem console, Func<Held[]> mine, Func<int[
         else
         {
             lock (_gate) held = _known >= 0 ? [.. _turns[_known % Ring].Held] : new Held[Msg.MostPads];
-            var own = _own[frame % Ring] is var o && o.Frame == frame ? o.Held : _own[_next % Ring].Held;
+            var own = _own[frame % Ring] is var o && o.Frame == frame ? o.Held : _last;
             var seat = seats();
             foreach (var s in seat) if (s >= 0 && s < held.Length) held[s] = default;
             for (var i = 0; i < Math.Min(own.Length, seat.Length); i++) if (seat[i] is var s && s >= 0 && s < held.Length) held[s] = Netplay.Both(held[s], own[i], sticks());
@@ -380,8 +399,8 @@ internal sealed class Following(GameSystem console, Func<Held[]> mine, Func<int[
     private void Tell(int frame)
     {
         Held[] own = [.. mine().Select(Msg.Round)];
-        _own[frame % Ring] = (frame, own);
-        send(Msg.Mine(frame, own));
+        _own[(frame + _delay) % Ring] = (frame + _delay, _last = own);
+        send(Msg.Mine(frame + _delay, own));
     }
 
     private void Ask()
@@ -470,6 +489,10 @@ internal sealed class Following(GameSystem console, Func<Held[]> mine, Func<int[
         var low = _window[_window.Count / 10];
         _window.Clear();
         (_steady, Speed) = (true, 1);
+        // Working out everything since then again has to fit between two pictures. When the way is too long for that, one's own buttons wait a little, so that less has to be guessed.
+        var fits = Math.Clamp((int)((0.8 / _fps - _load - 2 * _run) / Math.Max(_run, 0.0001)), 3, 12);
+        var wait = Math.Clamp((int)Math.Ceiling(_depth) + _delay - fits, 0, 8);
+        if (wait != _delay && (wait > _delay || wait < _delay - 1)) { (_delay, _jumped) = (wait, _next + wait); return; }
         if (low < -1) (_skip, _jumped) = (Math.Min(12, 1 - low), _next + Math.Min(12, 1 - low));
         else if (low > 6) (_hold, _jumped) = (low - 2, _next);
         else Speed = 1 + Math.Clamp((1.5 - low) * 0.006, -0.015, 0.015);

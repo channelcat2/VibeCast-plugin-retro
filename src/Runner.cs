@@ -9,7 +9,11 @@ namespace VibeCast.Retro;
 
 /// <summary>What a game needs to run.</summary>
 /// <param name="Memory">The file for what the cartridge remembers, without its ending. Null when the emulator writes it down itself.</param>
-internal sealed record Session(GameSystem Console, string? Memory, int Ahead, string Library, string Rom, string Saves, string System, IReadOnlyDictionary<string, string> Options, Device Port1, Device Port2, bool Hdr, int Volume, SoundFilter? Sound, int Finer = 0, float[]? Edges = null, float[]? Unswept = null);
+internal sealed record Session(GameSystem Console, string? Memory, int Ahead, string Library, string Rom, string Saves, string System, IReadOnlyDictionary<string, string> Options, Device Port1, Device Port2, bool Hdr, int Volume, SoundFilter? Sound, int Finer = 0, float[]? Edges = null, float[]? Unswept = null)
+{
+    /// <summary>For a game that somebody else runs, and that is run here as well: see <see cref="Far.Netplay"/>.</summary>
+    public Far.Following? Follow { get; init; }
+}
 
 /// <summary>
 /// Runs a game on a thread of its own: it reads the controllers, lets the emulator work out a picture, draws that through the filter and shows it.
@@ -71,7 +75,8 @@ internal sealed unsafe class Runner : IDisposable
         (_lent, _paused) = (lent, lent is not null);
         lent?.Bind(() => _wake.Set());
         (_session, _window, _pads, _showing, _log, _port1, _port2) = (session, window, pads, showing, log, session.Port1, session.Port2);
-        (_ahead, _finer) = (session.Ahead, session.Finer);
+        (_ahead, _finer, _options) = (session.Ahead, session.Finer, session.Options);
+        _follow = session.Follow;
         _edges = new(session.Unswept ?? session.Edges);
         _thread = new Thread(Run) { IsBackground = true, Name = "Game", Priority = ThreadPriority.AboveNormal };
         _thread.SetApartmentState(ApartmentState.MTA);
@@ -107,7 +112,7 @@ internal sealed unsafe class Runner : IDisposable
     /// <summary>Whoever asked too late hears that the game has ended.</summary>
     private void Drop() { while (_orders.TryDequeue(out var o)) o(null!); }
 
-    public Task<(byte[] State, BitmapSource? Picture)> Save() => Do(c => (c.Save(), Snapshot()));
+    public Task<(byte[] State, BitmapSource? Picture)> Save() => Do(c => { var state = c.Save(); c.Touch(); return (state, Snapshot()); });
     /// <summary>Goes to a saved place, and shows it at once, also while paused.</summary>
     public Task<bool> Restore(byte[] state, int disc = 0) => Do(c =>
     {
@@ -126,7 +131,7 @@ internal sealed unsafe class Runner : IDisposable
     public Task<bool> Change(IReadOnlyDictionary<string, string> options, Device one, Device two, int volume, int ahead) => Do(c =>
     {
         _ahead = ahead;
-        c.Options(options);
+        c.Options(_options = options);
         if (one != _port1) c.Plug(0, _port1 = one);
         if (two != _port2)
         {
@@ -139,6 +144,7 @@ internal sealed unsafe class Runner : IDisposable
 
     public Task<bool> Sound(SoundFilter? filter) => Do(_ => { _audio?.Filter(_sound = filter); return true; });
     private int _rate, _volume;
+    private IReadOnlyDictionary<string, string> _options = new Dictionary<string, string>();
     private SoundFilter? _sound;
     /// <summary>How the sound is spread over the speakers.</summary>
     public Task<bool> Mode(SoundChoice mode) => Do(_ => { _audio?.Mode(_mode = mode); return true; });
@@ -192,7 +198,7 @@ internal sealed unsafe class Runner : IDisposable
 
     private void Run()
     {
-        Core? core = null;
+        Core? core = null, twin = null;
         Stage? stage = null;
         var task = 0u;
         var mm = AvSetMmThreadCharacteristicsW("Games", ref task);
@@ -203,13 +209,16 @@ internal sealed unsafe class Runner : IDisposable
             core = Core.Load(_session.Library, _session.Rom, _session.Saves, _session.System, _session.Options, _session.Port1, _session.Port2);
             if (core is null && _end) return;
             if (core is null) { Failed?.Invoke(_session.Console.Id == "ps3" ? "This game can't be started. It is damaged, or it is locked: then the key that belongs to it, a file ending with .dkey, has to lie beside it with the same name." : "This file is not a game that can be played, or it is damaged."); return; }
+            if (_follow is { Two: true } && (twin = core.Twin(_session.Library, _session.Rom, _session.Saves, _session.System, _session.Options, _session.Port1, _session.Port2)) is null) { Failed?.Invoke("the game can't be started twice"); return; }
+            core.Use();
             _battery = _session.Memory is { } m ? new Battery(m, _log) : null;
             _battery?.Give(core);
             _audio = new Audio(_rate = core.SampleRate, _log);
             _audio.Volume(_volume = _session.Volume);
             _audio.Filter(_sound = _session.Sound);
             core.OnSound = Hear;
-            core.OnShake = (player, strong, weak) => { _pads.Shake(player, strong, weak); _shares?.Shake(player, strong, weak); };
+            // How others shake comes from where the game is run.
+            if (_follow is null) core.OnShake = (player, strong, weak) => { _pads.Shake(player, strong, weak); _shares?.Shake(player, strong, weak); };
             core.OnPicture = (data, w, h, pitch) =>
             {
                 if (_frame[0]?.Length != w * h * 4) _frame[0] = new byte[w * h * 4];
@@ -220,7 +229,7 @@ internal sealed unsafe class Runner : IDisposable
             };
             (_disc, _discs) = (core.Disc, core.Discs);
             stage = _lent?.Stage ?? new Stage(_window, _session.Hdr);
-            Loop(core, ref stage, timer);
+            Loop(core, twin, ref stage, timer);
         }
         catch (Exception e)
         {
@@ -231,11 +240,13 @@ internal sealed unsafe class Runner : IDisposable
         {
             _end = true;
             _pads.Calm();
+            core?.Use();
             while (_orders.TryDequeue(out var o)) o(core is { Ended: true } ? null! : core!);
-            _lent?.End();
+            if (!HandsOver) _lent?.End();
             if (_lent is null) try { stage?.Dispose(); } catch (Exception e) { _log($"{e.Message}"); }
             _audio?.Dispose();
             if (core is { Ended: false }) _battery?.Keep(core);
+            if (twin is not null) { twin.Use(); twin.Close(); core!.Use(); }
             core?.Close();
             CloseHandle(timer);
             if (mm != 0) AvRevertMmThreadCharacteristics(mm);
@@ -244,8 +255,14 @@ internal sealed unsafe class Runner : IDisposable
         }
     }
 
-    private void Loop(Core core, ref Stage stage, nint timer)
+    private readonly Far.Following? _follow;
+    /// <summary>Another one goes on with the screen that the room lends.</summary>
+    public volatile bool HandsOver;
+
+    private void Loop(Core core, Core? twin, ref Stage stage, nint timer)
     {
+        var (seen, heard) = (core.OnPicture, core.OnSound);
+        void Loud(bool on) => (core.OnPicture, core.OnSound) = on ? (seen, heard) : (null, null);
         var clock = Stopwatch.StartNew();
         double Now() => clock.Elapsed.TotalSeconds;
         var (due, looked, saved, started, sounding) = (Now(), -10.0, Now(), false, false);
@@ -275,8 +292,9 @@ internal sealed unsafe class Runner : IDisposable
             if (Now() - looked > 3) { looked = Now(); hz = Stage.RefreshOf(_window); }
             // A 60 Hz screen shows each picture once, a 120 Hz one twice. When the rates are further apart than sound can follow unheard, a clock sets the pace.
             var times = Math.Round(hz / core.Fps);
-            var locked = times is >= 1 and <= 4 && Math.Abs(hz / times / core.Fps - 1) < 0.005 && !core.FastForward && !away;
-            var period = locked ? times / hz : 1 / core.Fps;
+            var locked = times is >= 1 and <= 4 && Math.Abs(hz / times / core.Fps - 1) < 0.005 && !core.FastForward && !away && _follow is null;
+            var pace = _follow?.Speed ?? 1;
+            var period = locked ? times / hz : 1 / core.Fps / pace;
             _way = locked ? $"with the screen, {hz:0} Hz" : $"by the clock, screen {hz:0} Hz";
             if (!away) stage.Wait();
             var now = Now();
@@ -287,9 +305,29 @@ internal sealed unsafe class Runner : IDisposable
             if (now - due > period * 1.5) { if (started) _late++; due = now; }
             due += period;
             var began = Stopwatch.GetTimestamp();
-            Listen(core);
-            if (_ahead > 0 && !core.FastForward) RunAhead(core, _ahead);
-            else core.Run();
+            Far.Leading? lead = null;
+            if (_follow is { } follow)
+            {
+                var stepped = follow.Step(core, twin, Loud);
+                core.Use();
+                follow.Shown.AsSpan().CopyTo(_holds);
+                if (core.Ended || twin?.Ended == true) { Failed?.Invoke("the emulator can't go on with this game"); return; }
+                if (!stepped)
+                {
+                    // It waits for the others.
+                    _fresh = 0;
+                    if (!away) Draw(core, ref stage, _showing, now, 0);
+                    continue;
+                }
+            }
+            else
+            {
+                lead = _shares?.Lead;
+                Listen(core, lead);
+                if (lead is not null) core.Run();
+                else if (_ahead > 0 && !core.FastForward) RunAhead(core, _ahead);
+                else core.Run();
+            }
             if (core.Ended) { _log("the emulator gave this game up"); Failed?.Invoke("The emulator can't go on with this game."); return; }
             if (core.FastForward) { core.Run(); core.Run(); }
             Sound();
@@ -308,10 +346,18 @@ internal sealed unsafe class Runner : IDisposable
             if (_frame[0] is { } made) _shares?.Seen(made, _frameSize.W, _frameSize.H, core.Aspect, core.Fps);
             _worked += (long)Stopwatch.GetElapsedTime(began).TotalMicroseconds;
             if (!sounding) { _audio!.Play(sounding = true); }
-            _audio!.Steer(locked ? hz / times / core.Fps : 1);
+            _audio!.Steer(locked ? hz / times / core.Fps : pace);
             _pictures++;
             if (!started && _pictures >= 2 && _frameSize.W > 0) { started = true; Started?.Invoke(); }
-            if (now - saved > 60) { saved = now; _battery?.Keep(core); if (!_session.Console.Apart) Minute?.Invoke(core.Save(), Snapshot()); }
+            if (now - saved > 60)
+            {
+                _battery?.Keep(core);
+                // While others run the game too, it takes the place that was kept anyway.
+                if (Minute is null || _session.Console.Apart) saved = now;
+                else if (lead is null || !Far.Netplay.Guesses(_session.Console)) { saved = now; Minute(core.Save(), Snapshot()); }
+                else if (lead.State is { } state) { (saved, lead.State) = (now, null); Minute(state, Snapshot()); }
+                else lead.Wanted = true;
+            }
         }
     }
 
@@ -337,6 +383,10 @@ internal sealed unsafe class Runner : IDisposable
     /// <summary>Shows words over the picture for some seconds.</summary>
     public void Say(Words words) => _ = Do(_ => { _says = (words, 0); return true; });
     private (Words Words, double From)? _says;
+    /// <summary>Words over the picture, for as long as they are true.</summary>
+    public Words? Stays { set { _stays = value; _redraw = true; _wake.Set(); } }
+    private volatile Words? _stays;
+    private bool _stayed;
 
     /// <summary>The people beside the picture of a shared game.</summary>
     public Far.SideView? Sides { set { if (_sides == value) return; _sides = value; _redraw = true; _wake.Set(); } }
@@ -365,6 +415,8 @@ internal sealed unsafe class Runner : IDisposable
             stage.Say = _paused || at > 6 ? (null, 0) : (says.Words, (float)Math.Clamp(Math.Min(at / 0.3, (6 - at) / 0.7), 0, 1));
             if (at > 6 || _paused) _says = null;
         }
+        if (_stays is { } stays) (stage.Say, _stayed) = ((stays, 1), true);
+        else if (_stayed) (stage.Say, _stayed) = ((null, 0), false);
         stage.Sides = (_sides, _paused ? null : _holds);
         if (stage.Show(how, core.Aspect, time, refreshes)) return;
         _log("the graphics card was lost, starting it again");
@@ -392,7 +444,8 @@ internal sealed unsafe class Runner : IDisposable
     public volatile string MenuWith = MenuButton.Back;
     private float _restX, _restY;
 
-    private void Listen(Core core)
+    /// <param name="lead">When others run the game too: then what everybody holds goes out before the picture is worked out.</param>
+    private void Listen(Core core, Far.Leading? lead)
     {
         Span<int> now = stackalloc int[5];
         now[0] = Keys;
@@ -423,7 +476,7 @@ internal sealed unsafe class Runner : IDisposable
         }
         if (_shares is { } shares)
         {
-            shares.Read(now, core.Sticks);
+            shares.Read(now, core.Sticks, lead?.Frame);
             for (var i = 0; i < 5; i++) _holds[i] = new(now[i], core.Sticks[i].X, core.Sticks[i].Y, core.Sticks[i].OtherX, core.Sticks[i].OtherY);
             shares.Show(_holds);
         }
@@ -441,7 +494,15 @@ internal sealed unsafe class Runner : IDisposable
             core.Held[0] &= ~Cross;
             core.Sticks[0] = (Full(k, Button.Right) - Full(k, Button.Left), Full(k, Button.Down) - Full(k, Button.Up), core.Sticks[0].OtherX, core.Sticks[0].OtherY);
         }
-        core.FastForward = fast;
+        core.FastForward = fast && lead is null;
+        if (lead is not null)
+        {
+            var all = new Far.Held[5];
+            for (var i = 0; i < 5; i++) all[i] = Far.Msg.Round(new(now[i] & ~_held[i], core.Sticks[i].X, core.Sticks[i].Y, core.Sticks[i].OtherX, core.Sticks[i].OtherY));
+            if (_session.Console.Id == "n64" && (Keys & Cross) != 0) all[0] = all[0] with { Buttons = all[0].Buttons & ~Cross };
+            lead.Step(core, all, _shares?.Leads ?? [], (new(_options), _port1, _port2));
+            Far.Netplay.Put(core, _session.Console, all);
+        }
 
         var mouse = _port1 == Device.Mouse || _port2 == Device.Mouse;
         if (!mouse && _port2 != Device.SuperScope) return;

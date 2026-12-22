@@ -44,6 +44,8 @@ internal unsafe class Core
     public bool FastForward;
     /// <summary>Goes up with everything done to the game from outside but its buttons: a place, a disc, Reset, other settings.</summary>
     public int Touched { get; protected set; }
+    /// <summary>A place was kept on the side, which some emulators notice.</summary>
+    public void Touch() => Touched++;
 
     public double Fps { get; protected set; }
     public int SampleRate { get; protected set; }
@@ -127,6 +129,7 @@ internal unsafe class Core
             core.Plug(0, one);
             core.Plug(1, two);
             if (library.Contains("pcsx")) for (var i = 2; i < 5; i++) core.Plug(i, two);
+            core._own = _library;
             core.Measure();
             if (core._gl is not null) ((delegate* unmanaged[Cdecl]<void>)core._drawing.Begin)();
             return core;
@@ -140,15 +143,14 @@ internal unsafe class Core
     /// </summary>
     public Core? Twin(string library, string rom, string saves, string system, IReadOnlyDictionary<string, string> options, Device one, Device two)
     {
-        if (_own == 0) _own = _library;
         var copy = Path.Combine(saves, "twin", Path.GetFileName(library));
         Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
         if (!Libraries.ContainsKey(copy)) File.Copy(library, copy, true);
         Core? twin = null;
-        try { twin = Load(copy, rom, saves, system, options, one, two); if (twin is not null) twin._own = _library; return twin; }
+        try { twin = Load(copy, rom, saves, system, options, one, two); return twin; }
         finally { if (twin is null) Use(); }
     }
-    public void Use() => (_library, _now) = (_own, this);
+    public void Use() { if (_own != 0) (_library, _now) = (_own, this); }
 
     private static void Plain(string name) => ((delegate* unmanaged[Cdecl]<void>)Export(name))();
 
