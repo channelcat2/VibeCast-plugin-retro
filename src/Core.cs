@@ -42,6 +42,8 @@ internal unsafe class Core
     /// <summary>For the Super Scope: where it aims, from 0 to 1, and its buttons.</summary>
     public (float X, float Y, bool Fire, bool Cursor, bool Turbo, bool Pause) Aim = (0.5f, 0.5f, false, false, false, false);
     public bool FastForward;
+    /// <summary>Goes up with everything done to the game from outside but its buttons: a place, a disc, Reset, other settings.</summary>
+    public int Touched { get; protected set; }
 
     public double Fps { get; protected set; }
     public int SampleRate { get; protected set; }
@@ -49,6 +51,7 @@ internal unsafe class Core
 
     private readonly Dictionary<string, nint> _options = [];
     private readonly nint _saves, _system;
+    private nint _own; // Its library, when there are two.
     private bool _optionsNew;
     private int _format; // As libretro numbers them: 0 has 15 bits for a point, 1 has 32 and 2 has 16.
     private byte[] _wide = [];
@@ -131,6 +134,22 @@ internal unsafe class Core
         finally { if (!started) core.Free(); }
     }
 
+    /// <summary>
+    /// A second one of the same game beside this one, on the same thread, from a copy of the emulator: it keeps what it knows in its library, so
+    /// one library is one console. Before anything is done with either of them, <see cref="Use"/> says which it is. Closed before the first.
+    /// </summary>
+    public Core? Twin(string library, string rom, string saves, string system, IReadOnlyDictionary<string, string> options, Device one, Device two)
+    {
+        if (_own == 0) _own = _library;
+        var copy = Path.Combine(saves, "twin", Path.GetFileName(library));
+        Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+        if (!Libraries.ContainsKey(copy)) File.Copy(library, copy, true);
+        Core? twin = null;
+        try { twin = Load(copy, rom, saves, system, options, one, two); if (twin is not null) twin._own = _library; return twin; }
+        finally { if (twin is null) Use(); }
+    }
+    public void Use() => (_library, _now) = (_own, this);
+
     private static void Plain(string name) => ((delegate* unmanaged[Cdecl]<void>)Export(name))();
 
     private void Measure()
@@ -141,10 +160,10 @@ internal unsafe class Core
         if (_gl is not null && !_gl.Prepare((int)info.MaxWidth, (int)info.MaxHeight)) throw new InvalidOperationException("The graphics card has no room for the picture.");
     }
 
-    public virtual void Plug(int port, Device device) => ((delegate* unmanaged[Cdecl]<uint, uint, void>)Export("retro_set_controller_port_device"))((uint)port, (uint)device);
+    public virtual void Plug(int port, Device device) { Touched++; ((delegate* unmanaged[Cdecl]<uint, uint, void>)Export("retro_set_controller_port_device"))((uint)port, (uint)device); }
     /// <summary>Emulates one picture.</summary>
     public virtual void Run() => ((delegate* unmanaged[Cdecl]<void>)Export("retro_run"))();
-    public virtual void Reset() => Plain("retro_reset");
+    public virtual void Reset() { Touched++; Plain("retro_reset"); }
     /// <summary>How many lines the console sends just now, from the emulators that say so. Else 0.</summary>
     public virtual int Lines => NativeLibrary.TryGetExport(_library, "retro_console_lines", out var f) ? ((delegate* unmanaged[Cdecl]<int>)f)() : 0;
 
@@ -156,6 +175,7 @@ internal unsafe class Core
             if (_options.TryGetValue(k, out var old)) { if (Marshal.PtrToStringUTF8(old) == v) continue; Marshal.FreeCoTaskMem(old); }
             _options[k] = Marshal.StringToCoTaskMemUTF8(v);
             _optionsNew = true;
+            Touched++;
         }
     }
 
@@ -166,6 +186,7 @@ internal unsafe class Core
         set
         {
             if (_change.Take == 0 || value == Disc || value < 0 || value >= Discs) return;
+            Touched++;
             var lid = (delegate* unmanaged[Cdecl]<byte, byte>)_change.Open;
             lid(1);
             ((delegate* unmanaged[Cdecl]<uint, byte>)_change.Take)((uint)value);
@@ -186,6 +207,7 @@ internal unsafe class Core
     {
         // A shorter one would make the emulator read past its end.
         if (data.Length != (int)((delegate* unmanaged[Cdecl]<nuint>)Export("retro_serialize_size"))()) return false;
+        Touched++;
         fixed (byte* p = data) return ((delegate* unmanaged[Cdecl]<byte*, nuint, byte>)Export("retro_unserialize"))(p, (nuint)data.Length) != 0;
     }
 

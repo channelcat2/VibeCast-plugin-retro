@@ -1,91 +1,101 @@
+using System.Diagnostics;
 using System.IO;
 using System.IO.Hashing;
+using VibeCast.Retro.Far;
 using Xunit;
 using Xunit.Abstractions;
 
 namespace VibeCast.Retro.Tests;
 
-/// <summary>Whether two emulators that get the same buttons stay the same, however often one of them goes back.</summary>
+/// <summary>Netplay, with the emulators themselves and a line that takes its time. Only runs with games, see <see cref="CoreTests.Roms"/>.</summary>
 public unsafe class NetplayTests(ITestOutputHelper say)
 {
-    private enum How { Straight, Keeping, Settling, From, FromKeeping, FromSettling, Back, BackSettling }
-    private sealed record Seen(ulong Picture, ulong Memory, byte[] State);
-
     [Theory, MemberData(nameof(CoreTests.Roms), MemberType = typeof(CoreTests))]
-    public void Going_back_again_and_again_ends_in_the_same_place(string rom)
+    public void Whoever_joins_has_the_same_game(string rom)
     {
         if (rom == "") return;
-        var console = Game.Of(rom, null, 0, 0).Console;
-        ulong picture = 0;
-        Core Load()
+        var game = Game.Of(rom, null, 0, 0);
+        var console = game.Console;
+        if (!Netplay.Knows(console)) return;
+        var folder = Directory.CreateTempSubdirectory("net ").FullName;
+        string Folder(string name) => Directory.CreateDirectory(Path.Combine(folder, name)).FullName;
+        var library = Path.Combine(AppContext.BaseDirectory, console.Library);
+        var options = Netplay.Options(console, Fit.Options(game, new()));
+        const Device pad = Device.Controller;
+        var host = Core.Load(library, rom, Folder("host"), folder, options, pad, pad)!;
+        Core? sure = null, twin = null;
+        try
         {
-            var folder = Directory.CreateTempSubdirectory("net ").FullName;
-            var game = Game.Of(rom, null, 0, 0);
-            var core = Core.Load(Path.Combine(AppContext.BaseDirectory, game.Console.Library), rom, folder, folder, Fit.Options(game, new()), Device.Controller, Device.Controller)!;
-            core.OnPicture = (data, w, h, pitch) => { var x = new XxHash3(); for (var y = 0; y < h; y++) x.Append(new ReadOnlySpan<byte>((byte*)data + y * pitch, w * 4)); picture = x.GetCurrentHashAsUInt64(); };
-            return core;
-        }
-        int Press(int player, int frame) { var r = new Random(frame / 7 * 10 + player); return r.Next(3) == 0 ? console.Wire(1 << r.Next(16)) : 0; }
-        void Step(Core core, int frame, bool wrong = false)
-        {
-            for (var p = 0; p < 2; p++) core.Held[p] = Press(p, wrong ? frame + 7000 : frame);
-            core.Run();
-        }
-        const int from = 240, to = 1440;
-        byte[] place = [];
-        List<Seen> Of(How how)
-        {
-            var core = Load();
-            var seen = new List<Seen>();
-            try
+            sure = host.Twin(library, rom, Folder("sure"), folder, options, pad, pad)!;
+            if (Netplay.Guesses(console)) twin = host.Twin(library, rom, Folder("twin"), folder, options, pad, pad)!;
+            var shown = twin ?? sure;
+            var follows = twin is null ? null : sure;
+
+            // What each picture was, by its number.
+            Dictionary<int, ulong> there = [], here = [];
+            var seen = 0ul;
+            Core.Picture See() => (data, w, h, pitch) => { var x = new XxHash3(); for (var y = 0; y < h; y++) x.Append(new ReadOnlySpan<byte>((byte*)data + y * pitch, w * 4)); seen = x.GetCurrentHashAsUInt64(); };
+            host.OnPicture = See();
+            var eye = See();
+
+            // The line: everything takes some pictures long, and not always as many.
+            var (tick, chance) = (0, new Random(3));
+            Queue<(int At, byte[] What)> down = new(), slow = new(), up = new();
+            void Put(Queue<(int, byte[])> q, byte[] m, int least, int most) => q.Enqueue((Math.Max(q.Count > 0 ? q.Last().Item1 : 0, tick + chance.Next(least, most + 1)), m));
+            var lead = new Leading(console, new("x", "x"), m => Put(down, m, 2, 5), m => Put(slow, m, 4, 9));
+            Held Press(int player, int frame) { var r = new Random(frame / 9 * 10 + player); return new(r.Next(3) == 0 ? 1 << r.Next(16) : 0, console.Sticks ? r.Next(-9, 10) / 9f : 0, 0, 0, 0); }
+            var pads = new Queue<(int Frame, Held Held)>();
+            var (newest, held) = (0, default(Held));
+            var lost = "";
+            var log = new List<string>();
+            var follow = new Following(console, () => [Press(1, tick)], () => [1], () => 7, () => false, () => console.Sticks, m => Put(up, m, 2, 5), log.Add) { Lost = why => lost = why };
+            int asked = 0, first = -1;
+            double most = 0, all = 0;
+            byte[] place = [];
+            for (; tick < 1500; tick++)
             {
-                var n = 0;
-                if (how >= How.From) { while (n++ < 60 && !core.Restore(place)) core.Run(); say.WriteLine($"  there after {n - 1}"); n = from; }
-                else { for (; n < from; n++) Step(core, n); if (how == How.Straight) place = core.Save(); }
-                var chance = new Random(5);
-                var kept = new byte[to][];
-                void Keep(int at) { var a = Array.Empty<byte>(); core.Save(ref a); kept[at] = a; if (at > 20) kept[at - 20] = []; }
-                void Settle(int at) { Keep(at); if (how is How.Settling or How.FromSettling or How.BackSettling) core.Restore(kept[at], kept[at].Length); }
-                var known = from; // Up to here the buttons were the right ones.
-                for (; n < to; n++)
+                host.Use();
+                if (tick == 700) place = host.Save();
+                if (tick == 900) Assert.True(host.Restore(place));
+                if (tick == 1100) lead.Ask(9); // Somebody else joins.
+                while (up.TryPeek(out var u) && u.At <= tick)
                 {
-                    if (how is How.Back or How.BackSettling)
-                    {
-                        if (n - known > 8 || chance.Next(3) == 0 && known < n)
-                        {
-                            core.Restore(kept[known], kept[known].Length);
-                            for (var i = known; i < n; i++) { if (i > known) Settle(i); Step(core, i); }
-                            known = n;
-                        }
-                        // The buttons for this one are not known yet, or guessed right.
-                        var right = chance.Next(3) == 0 && known == n;
-                        Settle(n);
-                        // What is looked at has to be right.
-                        if (n % 60 == 59) { if (known < n) { core.Restore(kept[known], kept[known].Length); for (var i = known; i < n; i++) { if (i > known) Settle(i); Step(core, i); } Settle(n); } right = true; known = n; }
-                        Step(core, n, !right);
-                        if (right) known = n + 1;
-                    }
-                    else
-                    {
-                        if (how is How.Keeping or How.Settling or How.FromKeeping or How.FromSettling) Settle(n);
-                        Step(core, n);
-                    }
-                    if (n % 60 == 59) seen.Add(new(picture, XxHash3.HashToUInt64(core.Memory(2)), core.Save()));
+                    up.Dequeue();
+                    if (u.What[0] == Msg.Asks) { lead.Ask(7); asked++; }
+                    else if (Msg.TryPads(u.What, out var f, out _, out var p)) { pads.Enqueue(((int)f, p[0])); newest = (int)f; }
                 }
+                while (pads.TryPeek(out var q) && q.Frame <= lead.Frame) { held = q.Held; pads.Dequeue(); }
+                Held[] now = [Msg.Round(Press(0, tick)), held, default, default, default];
+                var frame = lead.Frame;
+                if (first < 0) first = frame;
+                lead.Step(host, now, [((byte)7, newest - frame)], (options, pad, pad));
+                Netplay.Put(host, console, now);
+                host.Run();
+                there[frame] = seen;
+
+                while (down.TryPeek(out var d) && d.At <= tick) { down.Dequeue(); follow.Take(d.What); }
+                while (slow.TryPeek(out var d) && d.At <= tick) { slow.Dequeue(); follow.Take(d.What); }
+                shown.Use();
+                var t = Stopwatch.GetTimestamp();
+                if (follow.Step(shown, follows, on => shown.OnPicture = on ? eye : null)) here[follow.At] = seen;
+                var took = Stopwatch.GetElapsedTime(t).TotalMilliseconds;
+                (most, all) = (Math.Max(most, tick > 100 ? took : 0), all + took);
+                shown.OnPicture = eye;
             }
-            finally { core.Close(); }
-            return seen;
+            // Those that were guessed can be wrong, but most of them are not, and nothing is wrong for long.
+            var same = here.Count(h => there.TryGetValue(h.Key, out var x) && x == h.Value);
+            say.WriteLine($"{Path.GetFileName(rom)}: {same} of {here.Count} pictures the same, {there.Values.Distinct().Count()} different ones. {all / tick:0.0} ms each and at most {most:0}. {follow.Describe()}. {lost} {string.Join("; ", log)}");
+            Assert.Equal("", lost);
+            Assert.Equal(0, follow.Done.Misses);
+            Assert.Equal(1, asked);
+            Assert.True(here.Count > 1200);
+            Assert.True(same > here.Count * 0.5);
         }
-        var all = new[] { How.Straight, How.FromKeeping, How.Back }.ToDictionary(h => h, Of);
-        void Tell(How a, How b)
+        finally
         {
-            var pairs = all[a].Zip(all[b]).ToList();
-            var apart = pairs.Select(p => p.First.State.Length != p.Second.State.Length ? -1 : p.First.State.Zip(p.Second.State).Count(x => x.First != x.Second)).ToList();
-            var where = pairs[^1] is var (x, y) && apart[^1] is > 0 and < 60 ? string.Join(",", Enumerable.Range(0, x.State.Length).Where(i => x.State[i] != y.State[i]).Take(12)) : "";
-            say.WriteLine($"  {a} and {b}: pictures {pairs.Count(p => p.First.Picture == p.Second.Picture)}, memory {pairs.Count(p => p.First.Memory == p.Second.Memory)} of {pairs.Count}, bytes apart {string.Join(" ", apart.Where((_, i) => i % 4 == 3))} {where}");
-            if (apart[^1] > 1000) { var i = Enumerable.Range(0, pairs[^1].First.State.Length).Where(i => pairs[^1].First.State[i] != pairs[^1].Second.State[i]).ToList(); say.WriteLine($"      from {i[20]} to {i[^20]}, {i[^1]}"); }
+            foreach (var c in new[] { twin, sure }) if (c is not null) { c.Use(); c.Close(); }
+            host.Use();
+            host.Close();
         }
-        say.WriteLine($"{Path.GetFileName(rom)}, {all[How.Straight].Select(s => s.Picture).Distinct().Count()} different pictures, {all[How.Straight].Select(s => s.Memory).Distinct().Count()} memories");
-        Tell(How.FromKeeping, How.Back);
     }
 }
