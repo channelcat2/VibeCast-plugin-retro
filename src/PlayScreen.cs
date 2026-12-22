@@ -95,7 +95,7 @@ internal sealed class PlayScreen : Screen
             runner.Minute += (s, picture) => Task.Run(() => Keep("auto", s, picture));
             runner.Sticks = Fit.Sticks(_game, settings);
             runner.MenuWith = _retro.Settings.MenuWith;
-            _tell = () => _retro.Host.Later(() => { if (!_closed && _runner == runner) runner.Say(Drawn(MenuButton.Say(_retro.Settings.MenuWith, _game.Console, _retro.Pads.All.FirstOrDefault()))); });
+            _tell = () => _retro.Host.Later(() => { if (!_closed && _runner == runner) runner.Say(Drawn(MenuButton.Say(_retro.Settings.MenuWith, _game.Console, _retro.Pads.Used))); });
             if (_lent is null) runner.Started += _tell;
             else if (_powered) runner.Paused = false;
             if (state is not null) _ = runner.Restore(state, _saves.Disc(_slot!)).ContinueWith(t => { if (!t.Result) _retro.Host.Log("a saved place could not be read"); }, TaskContinuationOptions.OnlyOnRanToCompletion);
@@ -195,7 +195,7 @@ internal sealed class PlayScreen : Screen
         _over = true;
         if (_lent is not null) { Failed?.Invoke(why); return; }
         _view.Visibility = Visibility.Collapsed;
-        _note.Text = why + "\n\nPress Back.";
+        _note.Text = why + "\n\n" + InHand.Say("Press Back.");
         _note.TextAlignment = TextAlignment.Center;
         _note.MaxWidth = 1100;
         _note.TextWrapping = TextWrapping.Wrap;
@@ -213,7 +213,7 @@ internal sealed class PlayScreen : Screen
         var scale = PresentationSource.FromVisual(this) is { CompositionTarget: { } t } ? TransformToAncestor((Visual)PresentationSource.FromVisual(this)!.RootVisual).TransformBounds(new Rect(0, 0, 100, 100)).Height / 100 * t.TransformToDevice.M22 : 1;
         var line = Pieces.OneLine(text, 27, bold: true);
         var row = new StackPanel { Orientation = Orientation.Horizontal };
-        if (_retro.Pads.All.FirstOrDefault() is { Known: true, Style: not PadStyle.Other } pad) row.Children.Add(new PadPicture(pad.Style) { Height = 58, Margin = new Thickness(0, -6, 20, -6) });
+        if (_retro.Pads.Used is { Known: true, Style: not PadStyle.Other } pad) row.Children.Add(new PadPicture(pad.Style) { Height = 58, Margin = new Thickness(0, -6, 20, -6) });
         line.VerticalAlignment = VerticalAlignment.Center;
         row.Children.Add(line);
         var box = new Border { Padding = new Thickness(30, 15, 30, 17), CornerRadius = new CornerRadius(33), Background = Pieces.Solid(Color.FromArgb(0xD8, 0x12, 0x13, 0x18)), Child = row };

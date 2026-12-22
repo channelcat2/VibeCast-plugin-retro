@@ -120,6 +120,7 @@ internal sealed class PadsScreen : Screen
         right.Width = 760;
         Children.Add(right);
         _list.Highlighted += _ => About();
+        InHand.While(this, () => { if (_binding is null) About(); });
         _list.Chosen += i => { if (i.Then != Then.Stay) i.Do(); };
         _tick.Tick += (_, _) => Tick();
         _retro.Pads.Changed += Fill;
@@ -202,7 +203,7 @@ internal sealed class PadsScreen : Screen
             _title.Text = _console?.Name ?? "Every console";
             _hint.Text = _console is null
                 ? "Left and Right show another console. What you bind here goes for all of them, except where a console has buttons of its own."
-                : "Left and Right show another console. What you bind now is only for this one: go up to a controller and press OK."
+                : "Left and Right show another console. What you bind now is only for this one: go up to a controller and " + InHand.Say("press OK.")
                 + (_console.Id == "n64" ? " The left stick is its stick, and the right one all four yellow C buttons." : _console.Sticks ? " Both sticks are its sticks, in games that know them. In the others the left one is the cross." : "");
             _keys.Text = "";
             Legend(_retro.Pads.All.FirstOrDefault());
@@ -216,7 +217,7 @@ internal sealed class PadsScreen : Screen
         }
         ShowOwn(p);
         _title.Text = p.Title;
-        _hint.Text = !p.Known && p.Bound.Count == 0 ? "This one is not known yet. Press OK and bind its buttons." : $"Press its buttons to try them. OK opens what can be changed.{(p.Battery is < 20 and var c ? $" Its battery is at {c} %." : "")}";
+        _hint.Text = !p.Known && p.Bound.Count == 0 ? InHand.Say("This one is not known yet. Press OK and bind its buttons.") : InHand.Say("Press its buttons to try them. OK opens what can be changed.") + $"{(p.Battery is < 20 and var c ? $" Its battery is at {c} %." : "")}";
         _keys.Text = "";
         Legend(p);
     }

@@ -4,6 +4,15 @@
         <name>VibeCast.Sdk</name>
     </assembly>
     <members>
+        <member name="T:VibeCast.Faces">
+            <summary>The icons people on a VibeCast server choose from, on a circle in a colour of their choice. All are drawn here, so nothing is ever loaded.</summary>
+        </member>
+        <member name="F:VibeCast.Faces.Drawn">
+            <summary>W is white, D dark, S a shade of the circle's colour, P pink, Y yellow. A trailing "2" draws the shape once more, mirrored.</summary>
+        </member>
+        <member name="M:VibeCast.Faces.Draw(System.String,System.Int32,System.Double,System.String)">
+            <summary>One that is not known, such as from a newer VibeCast, is only the circle with the first letter of the name.</summary>
+        </member>
         <member name="T:VibeCast.FilterSetting">
             <summary>One thing about a filter that can be turned, from Least to Most. With names it is a choice, and the value is the place in the list.</summary>
         </member>
@@ -144,6 +153,25 @@
             <param name="set">Takes the new choice. Called for each step, so that the picture follows.</param>
             <param name="off">What having no filter is called.</param>
         </member>
+        <member name="T:VibeCast.InHand">
+            <summary>What was used last: a keyboard, a remote, a controller or the mouse. Everything that names a button asks here. Since version 6.</summary>
+        </member>
+        <member name="P:VibeCast.InHand.Pad">
+            <summary>The controller, while it is one.</summary>
+        </member>
+        <member name="P:VibeCast.InHand.Holds">
+            <summary>A remote without a Menu button, where OK is held for that.</summary>
+        </member>
+        <member name="M:VibeCast.InHand.Name(VibeCast.Nav)">
+            <summary>What the button for this is called, such as "Enter", "OK" or "✕". Null when what is used has none.</summary>
+        </member>
+        <member name="M:VibeCast.InHand.Say(System.String,System.Boolean)">
+            <summary>A sentence written for a remote, such as "Press OK to add it", with the button of what is used.</summary>
+            <param name="clicks">False where a click does not do what OK does.</param>
+        </member>
+        <member name="M:VibeCast.InHand.While(System.Windows.FrameworkElement,System.Action)">
+            <summary>Runs this whenever something else is taken up, for as long as the element is on the screen.</summary>
+        </member>
         <member name="T:VibeCast.Look">
             <summary>How an app looks on the home page and in the menu: its name, its colours and its mark, which is drawn on a 24 by 24 square.</summary>
         </member>
@@ -188,6 +216,9 @@
         </member>
         <member name="P:VibeCast.MenuItem.Adjust">
             <summary>Left and Right change the value, with -1 and 1.</summary>
+        </member>
+        <member name="P:VibeCast.MenuItem.Shift">
+            <summary>Left and Right move the line itself up and down its list, with -1 and 1. So does dragging it. False when it can't go there.</summary>
         </member>
         <member name="P:VibeCast.MenuItem.Help">
             <summary>A sentence about it, shown while it is highlighted.</summary>
@@ -264,8 +295,11 @@
         <member name="P:VibeCast.PadInHand.Style">
             <summary>Null while a remote, a keyboard or a mouse is used.</summary>
         </member>
+        <member name="M:VibeCast.PadInHand.Follow">
+            <summary><see cref="T:VibeCast.InHand"/> has something else.</summary>
+        </member>
         <member name="M:VibeCast.PadInHand.Say(System.String)">
-            <summary>A sentence written for a remote, such as "Press OK", with the buttons of the controller in hand.</summary>
+            <summary>The same as <see cref="M:VibeCast.InHand.Say(System.String,System.Boolean)"/>, from before there was that.</summary>
         </member>
         <member name="T:VibeCast.PadGlyph">
             <summary>Draws the buttons of controllers as they look on them. Since version 4.</summary>
@@ -309,6 +343,9 @@
         </member>
         <member name="P:VibeCast.Option.Do">
             <summary>What OK does, when there is no choice to make.</summary>
+        </member>
+        <member name="P:VibeCast.Option.Picture">
+            <summary>Shown above the explanation in place of the icon, and drawn again after each change.</summary>
         </member>
         <member name="T:VibeCast.MenuCard">
             <summary>What a menu is about, at its top: a film with its picture and how far it is, or the page that is open.</summary>
@@ -525,6 +562,9 @@
         <member name="M:VibeCast.Screen.OnText(System.String)">
             <summary>Digits and other characters from a real keyboard. True when the page has a use for them.</summary>
         </member>
+        <member name="P:VibeCast.Screen.Writing">
+            <summary>Somebody is writing here on a real keyboard, so Space is a space and not OK.</summary>
+        </member>
         <member name="M:VibeCast.Screen.OnHidden">
             <summary>Another section of the settings takes its place. It may come back.</summary>
         </member>
@@ -533,6 +573,9 @@
         </member>
         <member name="P:VibeCast.Screen.Picture">
             <summary>Where the title in focus has its picture on this page, and that picture. Films grow out of it and shrink back into it.</summary>
+        </member>
+        <member name="P:VibeCast.Screen.PictureBehind">
+            <summary>That picture lies behind the page, so a film that ends fades into it instead of covering the words.</summary>
         </member>
         <member name="M:VibeCast.Screen.OnKey(System.Windows.Input.Key,System.Boolean,System.Boolean)">
             <summary>Keys of a real keyboard, before they become a <see cref="T:VibeCast.Nav"/>. True when the page used it. For games.</summary>
@@ -566,6 +609,15 @@
         </member>
         <member name="M:VibeCast.Chip.Show(System.Windows.Media.ImageSource)">
             <summary>A round picture before the words.</summary>
+        </member>
+        <member name="M:VibeCast.Chip.Show(System.Windows.FrameworkElement)">
+            <summary>A drawing before the words, such as somebody's icon.</summary>
+        </member>
+        <member name="M:VibeCast.Chip.Icon(System.String)">
+            <summary>A line drawing before the words, in their colour.</summary>
+        </member>
+        <member name="P:VibeCast.Chip.Rest">
+            <summary>What it is filled with while nothing is up with it.</summary>
         </member>
         <member name="P:VibeCast.Chip.Current">
             <summary>Marks the page that is open, or the choice in use, when the focus is elsewhere.</summary>

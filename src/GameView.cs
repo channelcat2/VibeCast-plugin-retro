@@ -16,6 +16,7 @@ internal sealed class GameView : HwndHost
     /// <summary>A click at a place, from -1 to 1 from the left and from below, and a turn of the wheel. For the room.</summary>
     public event Action<float, float>? Clicked;
     public event Action<int>? Wheel;
+    public event Action? RightClicked;
 
     protected override unsafe HandleRef BuildWindowCore(HandleRef parent)
     {
@@ -68,7 +69,12 @@ internal sealed class GameView : HwndHost
             return 1;
         }
         else if (msg == 0x200) Pointer.Moved();
-        else if (msg == 0x201 && Clicked is { } clicked && GetClientRect(hwnd, out var r)) clicked((short)l * 2f / Math.Max(1, r.R) - 1, 1 - (short)(l >> 16) * 2f / Math.Max(1, r.B));
+        else if (msg == 0x201 && Clicked is { } clicked && GetClientRect(hwnd, out var r))
+        {
+            Pointer.Show();
+            clicked((short)l * 2f / Math.Max(1, r.R) - 1, 1 - (short)(l >> 16) * 2f / Math.Max(1, r.B));
+        }
+        else if (msg == 0x204 && RightClicked is { } right) { Pointer.Show(); right(); }
         else if (msg == 0x20A && Wheel is { } wheel) { wheel((short)(w >> 16)); handled = true; }
         return 0;
     }

@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using VibeCast.Core;
 
 namespace VibeCast.Retro.Room;
 
@@ -31,10 +32,11 @@ internal sealed class RoomScreen : Screen
     public RoomScreen(Retro retro, GamesScreen around, bool swapped, Action broken)
     {
         (_retro, _around, _short, _broken) = (retro, around, swapped, broken);
-        around.SwapKeyChanged += Tell;
+        InHand.Changed += Tell;
         Background = Brushes.Black;
         _window.Visibility = Visibility.Hidden;
         _window.Clicked += (x, y) => { if (_play is null) _scene?.Pick(x, y, p => _retro.Host.Later(() => Click(p))); };
+        _window.RightClicked += () => { if (_play is null) _retro.Host.Later(() => { if (_play is null && !_closed) OnNav(Nav.Menu); }); };
         _window.Wheel += by => { if (_play is null) OnNav(by > 0 ? Nav.Left : Nav.Right); };
         Children.Add(_window);
         _retro.Library.Changed += OnLibrary;
@@ -131,8 +133,12 @@ internal sealed class RoomScreen : Screen
         var facts = string.Join("   ·   ", new[] { g.Console.Name, g.Fact?.Year?.ToString(), g.Fact?.Genre, g.Fact?.Developer ?? g.Fact?.Publisher, Pieces.PlayersText(g), record?.Played is { } when ? "Played " + Pieces.Ago(when.ToLocalTime()) : null }.Where(s => !string.IsNullOrEmpty(s)));
         var (title, about) = (starred ? "★  " + g.Title : g.Title, g.About.Text);
         scene.Say("info", $"{title}|{facts}", new Size(1080, 330), unit => Info(unit, title, facts, about));
-        var swap = _around.SwapKey;
-        scene.Say("keys", $"{resumes} {swap}", new Size(660, 60), unit => Keys(unit, ("OK", resumes ? "Carry on" : "Play"), (swap, "List"), ("Menu", "More")));
+        var play = resumes ? "Carry on" : "Play";
+        // Without a button for the list, the menu has it.
+        (Nav Does, string? Key, string Says)[] keys = InHand.With == Hand.Mouse ? [(Nav.Select, "Click", play), (Nav.Menu, "Right-click", "More")]
+            : [(Nav.Select, InHand.Name(Nav.Select), play), (Nav.PlayPause, _around.SwapKey, "List"), (Nav.Menu, InHand.Name(Nav.Menu), "More")];
+        PadStyle? pad = InHand.With == Hand.Controller ? InHand.Pad : null;
+        scene.Say("keys", $"{resumes} {pad} {string.Join(' ', keys.Select(k => k.Key))}", new Size(660, 60), unit => Keys(unit, pad, [.. keys.Where(k => k.Key is not null)]));
     }
 
     private static readonly Brush Dim = Pieces.Solid(Color.FromRgb(0xC4, 0xC8, 0xD0)), Bright = Pieces.Solid(Color.FromRgb(0xF4, 0xF5, 0xF7)), Shade = Pieces.Solid(Colors.Black, 0.55);
@@ -160,17 +166,25 @@ internal sealed class RoomScreen : Screen
         return v;
     }
 
-    private static DrawingVisual Keys(double unit, params (string Key, string Does)[] all)
+    private static DrawingVisual Keys(double unit, PadStyle? pad, (Nav Does, string? Key, string Says)[] all)
     {
         var v = new DrawingVisual();
         using var d = v.RenderOpen();
         d.PushTransform(new ScaleTransform(unit, unit));
         var x = 656.0;
-        foreach (var (key, does) in all.Reverse())
+        foreach (var (does, key, says) in all.Reverse())
         {
-            var (k, t) = (Ink.Text(key, 19, Bright, true), Ink.Text(does, 21, Bright));
+            var (k, t) = (Ink.Text(key!, 19, Bright, true), Ink.Text(says, 21, Bright));
             x -= t.Width;
             d.DrawText(t, new Point(x, 30 - t.Height / 2));
+            if (pad is { } style)
+            {
+                // The button as it looks on the controller.
+                x -= 50;
+                d.DrawImage(Pieces.Button(style, does switch { Nav.Select => PadButton.South, Nav.PlayPause => PadButton.West, _ => PadButton.North }, 40, unit), new Rect(x, 10, 40, 40));
+                x -= 34;
+                continue;
+            }
             x -= k.Width + 40;
             d.DrawRoundedRectangle(Pieces.Solid(Colors.Black, 0.45), new Pen(Pieces.Solid(Colors.White, 0.6), 1.5), new Rect(x, 12, k.Width + 26, 36), 10, 10);
             d.DrawText(k, new Point(x + 13, 30 - k.Height / 2));
@@ -331,7 +345,7 @@ internal sealed class RoomScreen : Screen
     {
         if (_closed) return;
         _closed = true;
-        _around.SwapKeyChanged -= Tell;
+        InHand.Changed -= Tell;
         _retro.Library.Changed -= OnLibrary;
         // The game first, for it may be drawing on what belongs to the room.
         _play?.Close();

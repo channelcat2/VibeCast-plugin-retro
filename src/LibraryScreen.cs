@@ -44,7 +44,7 @@ internal sealed class LibraryScreen : Screen
     private readonly GamesScreen _around;
     private string? _from;
     private readonly Chip _swap;
-    private void ShowSwap() => _swap.Label = $"Game room  ({_around.SwapKey})";
+    private void ShowSwap() => _swap.Label = _around.SwapKey is { } key ? $"Game room  ({key})" : "Game room";
     private Chip? _padChip, _consoles;
     private List<Game> _games = []; // Those that are shown: of all consoles or of one.
     private bool _several;
@@ -66,7 +66,7 @@ internal sealed class LibraryScreen : Screen
     public LibraryScreen(Retro retro, GamesScreen around, string? at = null)
     {
         (_around, _from) = (around, at);
-        around.SwapKeyChanged += ShowSwap;
+        InHand.Changed += ShowSwap;
         _retro = retro;
         Background = Ui.Background;
         Children.Add(_back);
@@ -104,7 +104,7 @@ internal sealed class LibraryScreen : Screen
 
     public override void Close()
     {
-        _around.SwapKeyChanged -= ShowSwap;
+        InHand.Changed -= ShowSwap;
         _retro.Library.Changed -= OnLibrary;
         _retro.Pads.Changed -= ShowPads;
         _retro.Boxes.Ready -= OnBox;

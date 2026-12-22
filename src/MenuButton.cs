@@ -20,7 +20,7 @@ internal sealed class MenuButton
     };
 
     /// <summary>What to do, in words, for a controller or the keyboard.</summary>
-    public static string Say(string way, GameSystem console, Pad? pad) => pad is null ? "Press Esc for the menu" : For(way, console, pad) switch
+    public static string Say(string way, GameSystem console, Pad? pad) => pad is null ? $"Press {InHand.Name(Nav.Back)} for the menu" : For(way, console, pad) switch
     {
         Back => $"Hold {(pad.Known ? pad.BackName : "Select")} for the menu",
         Trigger => "Press the left trigger for the menu",

@@ -53,6 +53,7 @@ internal sealed class SavesScreen : Screen
         var all = Ui.Stack(Ui.Label(title, 46, bold: true).Margin(8, 0, 0, 4), Ui.Label(what, 23, Ui.Dim).Margin(8, 0, 0, 26), _grid, _hint.Margin(8, 4, 0, 0));
         (all.VerticalAlignment, all.HorizontalAlignment) = (VerticalAlignment.Center, HorizontalAlignment.Center);
         Children.Add(new Viewbox { Child = all, StretchDirection = StretchDirection.DownOnly, Margin = new Thickness(60, 40, 60, 40) });
+        InHand.While(this, () => { if (!_busy) Paint(); });
         Fill();
         // An empty slot, so that pressing OK twice never costs a save.
         if (_save is not null) _at = Math.Max(0, _all.FindIndex(a => _saves.When(a.Slot) is null));
@@ -120,9 +121,9 @@ internal sealed class SavesScreen : Screen
     private void Paint()
     {
         for (var i = 0; i < _all.Count; i++) _all[i].Ring.BorderBrush = i == _at ? Ui.Accent : Brushes.Transparent;
-        if (_all.Count == 0) { _hint.Text = "Back: return"; return; }
+        if (_all.Count == 0) { _hint.Text = InHand.Say("Back: return"); return; }
         var name = Called(_all[_at].Slot);
-        _hint.Text = (_save is null ? $"OK: load {name}" : Filled ? $"OK: replace {name}" : $"OK: save in {name}") + (Filled && _all[_at].Slot != "auto" ? "     Menu: delete it" : "") + "     Back: return";
+        _hint.Text = InHand.Say((_save is null ? $"OK: load {name}" : Filled ? $"OK: replace {name}" : $"OK: save in {name}") + (Filled && _all[_at].Slot != "auto" ? "     Menu: delete it" : "") + "     Back: return");
     }
 
     private void Choose()

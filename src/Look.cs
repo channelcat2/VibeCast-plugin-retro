@@ -101,6 +101,19 @@ internal static class Pieces
         return g;
     }
 
+    /// <summary>A button as it looks on the controller, as a picture for what draws itself.</summary>
+    public static ImageSource Button(PadStyle style, PadButton b, double size, double unit)
+    {
+        var box = new Grid { Width = size, Height = size, Children = { PadGlyph.Draw(style, size, b) } };
+        box.Measure(new Size(size, size));
+        box.Arrange(new Rect(0, 0, size, size));
+        var pixels = (int)Math.Ceiling(size * unit);
+        var picture = new RenderTargetBitmap(pixels, pixels, 96 * unit, 96 * unit, PixelFormats.Pbgra32);
+        picture.Render(box);
+        picture.Freeze();
+        return picture;
+    }
+
     /// <summary>A line of words that are cut off with dots, and not wrapped.</summary>
     public static TextBlock OneLine(string text, double size, Brush? colour = null, bool bold = false, double maxWidth = double.PositiveInfinity)
     {

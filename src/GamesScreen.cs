@@ -1,3 +1,4 @@
+using VibeCast.Core;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -24,8 +25,6 @@ internal sealed class GamesScreen : Screen
         _retro = retro;
         Background = Ui.Background;
         _retro.Library.Changed += OnLibrary;
-        _retro.Pads.Pressed += OnPad;
-        if (_retro.Pads.All.Count > 0) _with = With.Pad;
         if (!_retro.Library.Looked) _ = _retro.Library.Look(_retro.Settings.Folder);
         Pick();
     }
@@ -57,18 +56,8 @@ internal sealed class GamesScreen : Screen
 
     private (string Id, string Name, string Icon, string Help) Other => Views[(Views.ToList().FindIndex(v => v.Id == _view) + 1) % Views.Length];
     public string OtherName => Other.Name;
-    /// <summary>What is pressed for that, on what the person has in the hands.</summary>
-    public string SwapKey => _with == With.Keyboard ? "Tab" : _with == With.Pad && _retro.Pads.All.Count > 0 ? _retro.Pads.All[0].WestName : "Play/Pause";
-    /// <summary>Somebody took the remote, a controller or the keyboard.</summary>
-    public event Action? SwapKeyChanged;
-    private enum With { Remote, Pad, Keyboard }
-    private With _with;
-    private void Uses(With what)
-    {
-        if (_with == what) return;
-        _with = what;
-        SwapKeyChanged?.Invoke();
-    }
+    /// <summary>What is pressed for that on what is used now. Null when it has nothing for it, and the menu does it.</summary>
+    public string? SwapKey => InHand.With == Hand.Keyboard ? "Tab" : InHand.Name(Nav.PlayPause);
 
     public void Swap()
     {
@@ -80,19 +69,15 @@ internal sealed class GamesScreen : Screen
         _retro.Host.Later(Pick);
     }
     /// <summary>The same as a line of a menu.</summary>
-    public MenuItem SwapItem => new(_view == Room ? "Show as a list" : "Go to the game room", Swap) { Icon = Other.Icon, Value = () => SwapKey, Help = Other.Help };
+    public MenuItem SwapItem => new(_view == Room ? "Show as a list" : "Go to the game room", Swap) { Icon = Other.Icon, Value = () => SwapKey ?? "", Help = Other.Help };
 
     // ---- Everything goes on to the one that is there ----
 
     public override bool OnNav(Nav key)
     {
-        // Controllers and the keyboard have said so just before.
-        if (Environment.TickCount64 - _told > 150) Uses(With.Remote);
         if (key == Nav.PlayPause && !Busy && _retro.Library.Games.Count > 0) { Swap(); return true; }
         return _inner?.OnNav(key) ?? key != Nav.Back;
     }
-    private long _told;
-    private void OnPad(Nav key) { _told = Environment.TickCount64; Uses(With.Pad); }
     public override void OnShown()
     {
         _shown = true;
@@ -109,8 +94,6 @@ internal sealed class GamesScreen : Screen
     {
         if (_inner?.OnKey(key, down, repeat) == true) return true;
         if (Busy || !down) return false;
-        // Some remotes type these as well.
-        if (key is not (Key.Up or Key.Down or Key.Left or Key.Right or Key.Enter or Key.Back or Key.MediaPlayPause or Key.BrowserBack or Key.Apps)) { _told = Environment.TickCount64; Uses(With.Keyboard); }
         if (key != Key.Tab || Keyboard.Modifiers != ModifierKeys.None) return false;
         if (!repeat) Swap();
         return true;
@@ -122,7 +105,6 @@ internal sealed class GamesScreen : Screen
     {
         _closed = true;
         _retro.Library.Changed -= OnLibrary;
-        _retro.Pads.Pressed -= OnPad;
         _inner?.Close();
     }
 }

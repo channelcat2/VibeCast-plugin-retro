@@ -30,8 +30,6 @@ internal abstract class Pad
     /// <summary>What is printed beside the two small buttons, for telling somebody to press them.</summary>
     public string BackName => Style == PadStyle.Switch ? "the − button" : PadNames.Of(Style, PadButton.View);
     public string StartName => Style == PadStyle.Switch ? "the + button" : PadNames.Of(Style, PadButton.Menu);
-    /// <summary>What stands on the left one of the four buttons, as a word.</summary>
-    public string WestName => Style is PadStyle.PlayStation5 or PadStyle.PlayStation4 or PadStyle.PlayStation3 ? "Square" : PadNames.Of(Style, PadButton.West);
     protected virtual PadStyle Says => PadStyle.Other;
     /// <summary>Which controller it is. Somebody may have said so in the settings, for what is behind an adapter.</summary>
     public PadStyle Style => PadLooks.Of(Kind, Says);
@@ -124,6 +122,8 @@ internal sealed unsafe class Pads : IDisposable
     public event Action? Changed;
     /// <summary>A button that moves through VibeCast. On the interface thread.</summary>
     public event Action<Nav>? Pressed;
+    /// <summary>The first controller, while controllers are what is used. Null for a keyboard, a remote or the mouse.</summary>
+    public Pad? Used => InHand.With == Hand.Controller ? All.FirstOrDefault() : null;
     /// <summary>A game or the page that binds buttons has the controllers for itself.</summary>
     public volatile bool Taken;
 
