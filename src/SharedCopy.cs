@@ -19,8 +19,6 @@ internal sealed partial class Shared
 
     /// <summary>Every game on the server, also those that are in one's own folder too.</summary>
     public List<Game> Theirs { get; set; } = [];
-    /// <summary>How long it waits for a server that went away while something was copied.</summary>
-    internal TimeSpan Patience { get; init; } = TimeSpan.FromMinutes(30);
 
     /// <summary>The room there and what may be done. Null when the server does not answer, or is too old for it.</summary>
     public async Task<(SharedRoom? Room, string? Why)> Room()
@@ -70,86 +68,11 @@ internal sealed partial class Shared
         return all;
     }
 
-    private sealed class Skipped(string why) : Exception(why);
+    /// <summary>What is on its way to the server.</summary>
+    public Copying Copy { get; }
 
-    /// <summary>Copies them to the server. They stay here as they are. What can't be copied is left out and named at the end.</summary>
-    public async Task Send(List<Parcel> parcels)
-    {
-        if (Working is not null) return;
-        if (!_server.Online) { Problem = "Copying can't start, since the VibeCast server does not answer. Check that it is on."; Changed?.Invoke(); return; }
-        var (total, before, now, away) = (parcels.Sum(p => p.Size), 0L, 0L, false);
-        var skipped = new List<(string Title, string Why)>();
-        await Work("Copying", parcels, p => p.Title, async (p, _, ct) =>
-        {
-            var done = 0L;
-            try
-            {
-                foreach (var (from, to) in p.Files)
-                {
-                    var start = done;
-                    await One(from, to, p.Replaces is not null, n => now = start + n, wait => away = wait, ct);
-                    done += new FileInfo(from).Length;
-                }
-                if (p.Replaces?.Except(p.Files.Select(f => f.To)).ToList() is { Count: > 0 } old) await _server.Ask<JsonElement>(HttpMethod.Post, "v1/games/remove", new RemoveAsk(old), ct);
-            }
-            catch (Skipped e) { skipped.Add((p.Title, e.Message)); _log($"{p.Title} was not copied: {e.Message}"); }
-            finally { (before, now) = (before + p.Size, 0); }
-        }, () => away ? "waiting for the server to come back" : $"{SharedScreen.Bytes(Math.Min(total, before + now))} of {SharedScreen.Bytes(total)}", async () =>
-        {
-            Working = "Copied. The server looks at them";
-            await Look(); // Before anybody asks what is new.
-        });
-        if (skipped.Count > 0 && Problem is null)
-        {
-            Problem = (skipped.Count == 1 ? $"{skipped[0].Title} was not copied. " : $"{skipped.Count} were not copied: {string.Join(", ", skipped.Take(4).Select(s => s.Title))}{(skipped.Count > 4 ? " and others" : "")}. ") + skipped[0].Why;
-            Changed?.Invoke();
-        }
-    }
-
-    /// <summary>One file, which goes on from where it broke off, also the next day.</summary>
-    private async Task One(string from, string to, bool replace, Action<long> tell, Action<bool> away, CancellationToken ct)
-    {
-        FileInfo file;
-        try { file = new FileInfo(from); using var _ = file.OpenRead(); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new Skipped($"{Path.GetFileName(from)} can't be read. It may be open in another program."); }
-        var (time, size) = (file.LastWriteTimeUtc.Ticks, file.Length);
-        if (size == 0) return;
-        var about = $"path={Uri.EscapeDataString(to)}&time={time}&size={size}";
-        var since = Environment.TickCount64;
-        for (var tries = 0; ; tries++)
-        {
-            Told? open = null;
-            try
-            {
-                var part = await _server.Ask<SharedPart>(HttpMethod.Get, "v1/games/part?" + about, null, ct);
-                away(false);
-                if (!replace && part.There is { } there) { if (there == size) return; throw new Skipped($"The server has another file called {Path.GetFileName(to)} already."); }
-                await using (open = new Told(from, n => { tell(n); since = Environment.TickCount64; }) { Position = part.Have })
-                    await _server.Write($"v1/games/file?{about}&at={part.Have}{(replace ? "&replace=true" : "")}", open, ct);
-                return;
-            }
-            catch (ServerRefused e) when (e.Status is HttpStatusCode.BadRequest or HttpStatusCode.Conflict or HttpStatusCode.RequestEntityTooLarge) { throw new Skipped($"{Path.GetFileName(to)}: {e.Message}"); }
-            // The server may still be at the piece from before the connection broke.
-            catch (Exception e) when (!ct.IsCancellationRequested && (e is ServerRefused { Status: HttpStatusCode.Locked or HttpStatusCode.RequestedRangeNotSatisfiable } || e is not ServerRefused && IsTrouble(e)))
-            {
-                if (open?.Broken == true) throw new Skipped($"{Path.GetFileName(from)} can't be read to its end.");
-                if (Environment.TickCount64 - since > Patience.TotalMilliseconds) throw e is HttpRequestException or ServerRefused ? e : new HttpRequestException(e.Message, e);
-                away(true);
-                await Task.Delay(Math.Min(15_000, 500 << Math.Min(tries, 5)), ct);
-            }
-        }
-    }
-
-    /// <summary>A file that says how far it was read, and whether it was its own fault when something breaks.</summary>
-    private sealed class Told(string path, Action<long> tell) : FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 17, true)
-    {
-        public bool Broken { get; private set; }
-        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
-        {
-            try { var n = await base.ReadAsync(buffer, ct).ConfigureAwait(false); tell(Position); return n; }
-            catch (IOException) { Broken = true; throw; }
-        }
-    }
+    /// <summary>Copies them to the server. They stay here as they are.</summary>
+    public Task Send(List<Parcel> parcels) => Copy.Add(parcels);
 
     // ---- What is there ----
 

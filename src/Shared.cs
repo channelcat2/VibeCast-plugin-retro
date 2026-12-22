@@ -41,6 +41,7 @@ internal sealed partial class Shared : IDisposable
         server.Changed += OnServer;
         server.Heard += OnHeard;
         DiscFile.Elsewhere = Open;
+        Copy = new(server, settings, data, log, Look);
         OnServer();
     }
 
@@ -432,6 +433,7 @@ internal sealed partial class Shared : IDisposable
 
     public void Dispose()
     {
+        Copy.Dispose();
         _end.Cancel();
         _server.Changed -= OnServer;
         _server.Heard -= OnHeard;

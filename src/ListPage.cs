@@ -12,6 +12,7 @@ internal abstract class ListPage : Screen
     protected MenuList List { get; } = new(62, 25) { Width = 1200, Height = 690 };
     private readonly TextBlock _title = Ui.Label("", 50, bold: true), _help = Ui.Label("", 24, Ui.Dim, maxWidth: 1200);
     private readonly string _name;
+    private readonly StackPanel _page;
     private int _from, _most = Step;
     protected bool Closed { get; private set; }
     /// <summary>The list that is open. Null is the first one.</summary>
@@ -23,12 +24,15 @@ internal abstract class ListPage : Screen
         Background = Ui.Background;
         _title.TextWrapping = TextWrapping.NoWrap;
         _help.MinHeight = 66;
-        var all = Ui.Stack(_title, _help.Margin(0, 8, 0, 22), List);
+        var all = _page = Ui.Stack(_title, _help.Margin(0, 8, 0, 22), List);
         (all.HorizontalAlignment, all.VerticalAlignment) = (HorizontalAlignment.Center, VerticalAlignment.Center);
         Children.Add(all);
         List.Chosen += i => i.Do();
         List.Highlighted += _ => Explain();
     }
+
+    /// <summary>Puts something between the title and the list, which gets lower by its height.</summary>
+    protected void Top(FrameworkElement what, double height) { _page.Children.Insert(1, what.Margin(0, 14, 0, 0)); List.Height -= height; }
 
     protected abstract IEnumerable<MenuItem> Items();
     /// <summary>What is said instead of what the line is for.</summary>

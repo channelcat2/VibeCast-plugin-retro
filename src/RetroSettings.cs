@@ -60,6 +60,8 @@ internal sealed class RetroSettings
     public bool Shared { get; set; } = true;
     /// <summary>How many GB of them may stay on this PC. Null for all.</summary>
     public int? SharedRoom { get; set; } = 50;
+    /// <summary>How fast games went to the server the last time, in bytes a second.</summary>
+    public double? CopySpeed { get; set; }
     /// <summary>How many GB discs may take that were unpacked from archives. Null for any number.</summary>
     public int? DiscRoom { get; set; } = 20;
     /// <summary>Those that were downloaded to stay, by <see cref="Game.Id"/>.</summary>

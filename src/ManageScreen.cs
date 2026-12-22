@@ -133,7 +133,7 @@ internal sealed class ManageScreen : ListPage
         var all = library.Games.Where(g => g.Console == old.Console && !Shared.IsFolder(g.Path)).OrderByDescending(g => g.Title == old.Title).ThenByDescending(g => g.Title.StartsWith(old.Title.Split(':')[0], StringComparison.CurrentCultureIgnoreCase)).ThenBy(g => g.Sort).Take(200).ToList();
         if (all.Count == 0) { _said = $"There is no game for the {old.Console.Name} in {folder}."; Explain(); return; }
         Explain();
-        Retro.Host.ShowMenu(() => all.Select(g => new MenuItem(g.Title, () => _ = Shared.Replace(old, g)) { Icon = MenuIcons.Pad, Help = $"{System.IO.Path.GetFileName(g.Path)}. The one on the server is removed once this one has arrived, and can be brought back for {RemovedFiles.Days} days." }), $"Instead of {old.Title}");
+        Retro.Host.ShowMenu(() => all.Select(g => new MenuItem(g.Title, () => { _ = Shared.Replace(old, g); Retro.Host.Open(new CopyScreen(Retro)); }, Then.Leave) { Icon = MenuIcons.Pad, Help = $"{System.IO.Path.GetFileName(g.Path)}. The one on the server is removed once this one has arrived, and can be brought back for {RemovedFiles.Days} days." }), $"Instead of {old.Title}");
     }
 
     private void Remove(List<Game> games)

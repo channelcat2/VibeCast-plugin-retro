@@ -59,6 +59,8 @@ internal sealed class SharedScreen : Screen
         {
             yield return MenuItem.Heading(s.Title);
             yield return new("Show its games", () => { set.Shared = !set.Shared; set.Save(); _ = s.Sync(); }, Then.Stay) { Icon = MenuIcons.Rows, On = () => set.Shared, Help = $"They are in the list beside your own. A game is fetched the first time you play it, and then stays on this PC as long as there is room." };
+            if (s.Copy.All.Count > 0) yield return new(s.Copy.Over ? "Copied games" : "Copying now", () => _retro.Host.Open(new CopyScreen(_retro)), Then.Open)
+                { Icon = MenuIcons.Folder, Value = () => s.Copy.Over ? CopyScreen.Result(s.Copy) : $"{s.Copy.Share:P0}", Progress = () => s.Copy.Over ? null : s.Copy.Share, Help = "How far it is, how long it takes, and what became of each game." };
             if (s.Working is not null) yield return new("Stop", s.Cancel, Then.Stay) { Icon = MenuIcons.Stop };
             else
             {

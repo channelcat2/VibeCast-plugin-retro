@@ -151,16 +151,17 @@ public sealed class SharedTests : IDisposable
 
         server.Online = false;
         await shared.Send([.. shared.Mine().Select(Shared.Pack)]);
-        Assert.Contains("does not answer", shared.Problem);
-        Assert.Null(shared.Working);
+        Assert.Contains("does not answer", shared.Copy.Problem);
+        Assert.False(shared.Copy.Running);
 
         // One of them got there the last time.
         server.Online = true;
         server.Put("Super Nintendo/One.sfc", Rom(1), 1000, Of(Rom(1)));
         server.SendsTo = 20_000; // Two goes on from there.
         await shared.Send([.. shared.Mine().Select(Shared.Pack)]);
-        Assert.Null(shared.Problem);
-        Assert.Null(shared.Working);
+        Assert.Null(shared.Copy.Problem);
+        Assert.True(shared.Copy.Over);
+        Assert.Equal((1.0, 3), (shared.Copy.Share, shared.Copy.All.Count(c => c.Done)));
         Assert.Equal(["Super Nintendo/One.sfc", "Super Nintendo/Three.sfc", "Super Nintendo/Two.sfc"], server.Files.Keys.Order(StringComparer.Ordinal));
         Assert.Equal(Rom(2), server.Files["Super Nintendo/Two.sfc"].Bytes);
         await shared.Sync();
@@ -168,6 +169,49 @@ public sealed class SharedTests : IDisposable
         Assert.Empty(shared.Mine());
         Assert.Equal(3, library.Games.Count);
     }
+
+    [Fact]
+    public async Task CopyingWaitsWhenToldToAndGoesOnAfterTheNextStart()
+    {
+        var (server, settings, library) = (new Pretend(), new RetroSettings(), new Library(_folder, _ => { }));
+        var own = Directory.CreateDirectory(Path.Combine(_folder, "own")).FullName;
+        foreach (var n in new[] { 1, 2, 3 }) File.WriteAllBytes(Path.Combine(own, $"Game {n}.sfc"), Rom((byte)n));
+        settings.Folder = own;
+        var kept = Path.Combine(_folder, "copying.json");
+        using (var shared = new Shared(server, settings, library, _folder, _ => { }))
+        {
+            await library.Look(own);
+            var copy = shared.Copy;
+            // The connection breaks in the first one, and it is told to wait before that comes back.
+            server.SendsTo = 9000;
+            copy.Changed += () => { if (copy.Away) copy.Pause(); };
+            var run = shared.Send([.. shared.Mine().Select(Shared.Pack)]);
+            await run.WaitAsync(TimeSpan.FromSeconds(20));
+            Assert.True(copy is { Paused: true, Running: false, Over: false, Problem: null });
+            Assert.Empty(server.Files);
+        }
+        Assert.True(File.Exists(kept));
+        using (var shared = new Shared(server, settings, library, _folder, _ => { }))
+        {
+            Assert.True(shared.Copy is { Paused: true, Running: false });
+            Assert.Equal(3, shared.Copy.All.Count);
+            // The same again is not copied twice, and what is gone by now is left out.
+            File.Delete(Path.Combine(own, "Game 3.sfc"));
+            await shared.Send([.. shared.Copy.All.Select(c => c.What)]).WaitAsync(TimeSpan.FromSeconds(20));
+            Assert.Equal((3, 2), (shared.Copy.All.Count, shared.Copy.All.Count(c => c.Done)));
+            Assert.Contains("not there any more", shared.Copy.All.Single(c => c.Why is not null).Why);
+            Assert.Equal(Rom(1), server.Files["Super Nintendo/Game 1.sfc"].Bytes);
+        }
+        Assert.False(File.Exists(kept));
+    }
+
+    [Theory]
+    [InlineData(20, "less than a minute")]
+    [InlineData(70, "about a minute")]
+    [InlineData(600, "about 10 minutes")]
+    [InlineData(4000, "about an hour")]
+    [InlineData(9000, "about 2.5 hours")]
+    public void TimesAreSaidInWords(int seconds, string said) => Assert.Equal(said, Copying.Say(TimeSpan.FromSeconds(seconds)));
 
     [Fact]
     public async Task GamesOfSeveralDiscsAreCopiedWholeAndLookedAfter()
@@ -191,7 +235,7 @@ public sealed class SharedTests : IDisposable
         var pack = Shared.Pack(elsewhere.Games[0]);
         Assert.Equal(5, pack.Files.Count);
         await shared.Send([.. elsewhere.Games.Select(Shared.Pack)]);
-        Assert.Null(shared.Problem);
+        Assert.True(shared.Copy.All.All(c => c.Done));
         Assert.Equal(["PlayStation/Long game/Long game (Disc 1).cue", "PlayStation/Long game/Long game (Disc 1).png", "PlayStation/Long game/Long game (Disc 2).cue", "PlayStation/Long game/track1.bin", "PlayStation/Long game/track2.bin", "Super Nintendo/One.sfc"],
             server.Files.Keys.Order(StringComparer.Ordinal));
         // The real server says what is in the lists.
@@ -223,7 +267,8 @@ public sealed class SharedTests : IDisposable
         File.WriteAllBytes(Path.Combine(_folder, "usb", "Zed.sfc"), Rom(12));
         await elsewhere.Look(null);
         await shared.Send([.. elsewhere.Games.Where(g => g.Title is "One" or "Zed").Select(Shared.Pack)]);
-        Assert.Contains("One was not copied", shared.Problem);
+        Assert.Equal("One", Assert.Single(shared.Copy.All, c => c.Why is not null).What.Title);
+        Assert.Equal("1 of 2 games copied", CopyScreen.Result(shared.Copy));
         Assert.Equal(9, server.Files["Super Nintendo/One.sfc"].Bytes.Length);
         Assert.True(server.Files.ContainsKey("Super Nintendo/Zed.sfc"));
     }
@@ -319,7 +364,7 @@ public sealed class SharedTests : IDisposable
         await elsewhere.Look(null);
         Assert.Equal(3, elsewhere.Games.Count);
         await shared.Send([.. elsewhere.Games.Select(Shared.Pack)]);
-        Assert.Null(shared.Problem);
+        Assert.True(shared.Copy.All.All(c => c.Done));
         Assert.Equal(["PlayStation/Long.7z", "PlayStation/Two.zip"], server.Files.Keys.Order(StringComparer.Ordinal));
         await shared.Sync();
         await library.Look(null);

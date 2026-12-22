@@ -14,7 +14,6 @@ internal sealed class AddScreen : ListPage
     private List<string> _from = [];
     private SharedRoom? _room;
     private string? _why, _looking;
-    private bool _worked;
     private int _turn;
 
     private Shared Shared => Retro.Shared;
@@ -25,22 +24,31 @@ internal sealed class AddScreen : ListPage
         Shared.Fresh();
         DragOver += (_, e) => { e.Effects = Dropped(e).Count > 0 ? DragDropEffects.Copy : DragDropEffects.None; e.Handled = true; };
         Drop += (_, e) => { if (Dropped(e) is { Count: > 0 } files) Take(files); e.Handled = true; };
-        Shared.Changed += OnShared;
+        Shared.Copy.Changed += OnCopy;
+        _ = Measure();
         if (retro.Settings.Folder is { } f) Take([f]); else { _ = Ask(); Fill(); }
     }
 
     private static List<string> Dropped(DragEventArgs e) => e.Data.GetData(DataFormats.FileDrop) is string[] all ? [.. all] : [];
 
-    private void OnShared()
+    private Copying Copy => Shared.Copy;
+    /// <summary>What is on its way is not new any more, nor what arrived.</summary>
+    private bool Gone(string id) => Copy.All.Any(c => c.Why is null && c.What.Id == id);
+    private int _seen;
+
+    private void OnCopy()
     {
-        var works = Shared.Working is not null;
-        if (works == _worked) { Explain(); return; }
-        _worked = works;
-        // What has arrived is not new any more.
-        if (works) { Fill(0); return; }
-        _chosen.Clear();
-        Take(_from);
+        var now = HashCode.Combine(Copy.All.Count, Copy.All.Count(c => c.Why is not null), Copy.Running, Copy.Over, Copy.Problem);
+        if (now == _seen) return;
+        _seen = now;
+        foreach (var c in Copy.All.Where(c => c.Why is null)) { _new.Remove(c.What.Id); _chosen.Remove(c.What.Id); }
+        Fill();
     }
+
+    /// <summary>How fast the way to the server is, for saying how long it will take.</summary>
+    private async Task Measure() { await Copy.Try(); if (!Closed) Fill(); }
+
+    private string About(IReadOnlyCollection<Parcel> all) => Copy.Estimate(all.Sum(p => p.Size), all.Sum(p => p.Files.Count)) is { } t ? $"{Sum(all)}, {Copying.Say(t)}" : Sum(all);
 
     private async Task Ask() { (_room, _why) = await Shared.Room(); if (!Closed) Fill(); }
 
@@ -70,6 +78,7 @@ internal sealed class AddScreen : ListPage
             return (packs, games.Where(g => known.Contains(g.Id)).ToList());
         });
         if (turn != _turn || Closed) return;
+        foreach (var id in fresh.Keys.Where(Gone).ToList()) fresh.Remove(id);
         (_new, _there, _looking, _why) = (fresh, there, null, library.Problem ?? _why);
         Fill(0);
     }
@@ -80,29 +89,28 @@ internal sealed class AddScreen : ListPage
     private static string Count(int n) => n == 1 ? "1 game" : $"{n:N0} games";
     private static string Sum(IEnumerable<Parcel> all) => SharedScreen.Bytes(all.Sum(p => p.Size));
 
-    protected override string? Said => Shared.Working is { } now ? now + "…" : Shared.Problem ?? _looking;
+    protected override string? Said => _looking ?? (Copy.Running ? null : Copy.All.Count == 0 ? Copy.Problem : null) ?? Shared.Problem;
     protected override string NameOf(string place) => place == Programs ? Shared.SystemFolder : GameSystem.Of(place)!.Name;
 
     protected override IEnumerable<MenuItem> Items() => Place is null ? First() : Inside(Place);
 
     private IEnumerable<MenuItem> First()
     {
-        if (Shared.Working is not null)
-        {
-            yield return new("Stop", Shared.Cancel, Then.Stay) { Icon = MenuIcons.Stop };
-            yield break;
-        }
+        if (Copy.All.Count > 0)
+            yield return new(Copy.Over ? "Copied games" : "Copying now", () => Retro.Host.Open(new CopyScreen(Retro)), Then.Open)
+                { Icon = MenuIcons.Folder, Value = () => Copy.Over ? CopyScreen.Result(Copy) : $"{Copy.Share:P0}", Progress = () => Copy.Over ? null : Copy.Share, Help = Copy.Over ? CopyScreen.Details(Copy) : "How far it is and how long it takes. What you choose here comes after it." };
         var may = _room is { Add: true };
         if (_looking is null && _new.Count > 0 && may)
         {
             var (all, chosen) = (Games.ToList(), _new.Values.Where(p => _chosen.Contains(p.Id)).ToList());
-            if (chosen.Count > 0) yield return new("Copy what you chose", () => Sure(chosen), Then.Stay) { Icon = MenuIcons.Check, Value = () => $"{chosen.Count:N0} chosen, {Sum(chosen)}", Help = Room() };
-            if (all.Count > 0) yield return new("Copy everything new", () => Sure(all), Then.Stay) { Icon = MenuIcons.Folder, Value = () => $"{Count(all.Count)}, {Sum(all)}", Help = "All games here that the server does not have. " + Room() };
+            if (chosen.Count > 0) yield return new("Copy what you chose", () => Sure(chosen), Then.Stay) { Icon = MenuIcons.Check, Value = () => $"{chosen.Count:N0} chosen, {About(chosen)}", Help = Room() };
+            if (all.Count > 0) yield return new("Copy everything new", () => Sure(all), Then.Stay) { Icon = MenuIcons.Folder, Value = () => $"{Count(all.Count)}, {About(all)}", Help = "All games here that the server does not have. " + Room() };
             yield return MenuItem.Heading("Or choose");
             foreach (var g in all.GroupBy(p => p.Console).OrderBy(g => g.Key.Name))
             {
                 var (n, there) = (g.Count(p => _chosen.Contains(p.Id)), _there.Count(t => t.Console == g.Key));
-                yield return new(g.Key.Name, () => Enter(g.Key.Id), Then.Stay) { Icon = MenuIcons.Pad, Value = () => (n > 0 ? $"{n:N0} chosen of {g.Count():N0}" : Count(g.Count())) + $", {Sum(g)}", Help = there == 0 ? "The server has none of these." : $"The server has {there:N0} more that are here too." };
+                yield return new(g.Key.Name, () => Enter(g.Key.Id), Then.Stay) { Icon = MenuIcons.Pad, Value = () => (n > 0 ? $"{n:N0} chosen of {g.Count():N0}" : Count(g.Count())) + $", {Sum(g)}", Adjust = way => Choose(g, way > 0),
+                    Help = "OK shows them one by one. Right chooses all, and Left none." + (there == 0 ? "" : $" The server has {there:N0} more that are here too.") };
             }
             if (Of(Programs) is { Count: > 0 } programs) yield return new(Shared.SystemFolder, () => Enter(Programs), Then.Stay) { Icon = MenuIcons.Chip, Value = () => $"{programs.Count}", Help = "What some consoles need to start, such as the BIOS of a PlayStation 2. With them on the server, no PC needs its own." };
         }
@@ -120,22 +128,31 @@ internal sealed class AddScreen : ListPage
     {
         var all = Of(place);
         var every = all.All(p => _chosen.Contains(p.Id));
-        yield return new(every ? "Choose none" : "Choose all", () => { foreach (var p in all) if (every) _chosen.Remove(p.Id); else _chosen.Add(p.Id); Fill(); }, Then.Stay) { Icon = MenuIcons.Check, Value = () => $"{all.Count(p => _chosen.Contains(p.Id)):N0} of {all.Count:N0}", Help = "Back returns to the consoles, where you copy what you chose." };
-        foreach (var p in all) yield return new(p.Title, () => { if (!_chosen.Remove(p.Id)) _chosen.Add(p.Id); }, Then.Stay) { On = () => _chosen.Contains(p.Id), Help = $"{Sum([p])}, {Path.GetFileName(p.Files[^1].From)}" };
+        var chosen = _new.Values.Where(p => _chosen.Contains(p.Id)).ToList();
+        var so = chosen.Count == 0 ? "" : $"Chosen so far: {chosen.Count:N0}, {About(chosen)}.";
+        yield return new(every ? "Choose none" : "Choose all", () => Choose(all, !every), Then.Stay) { Icon = MenuIcons.Check, Value = () => $"{all.Count(p => _chosen.Contains(p.Id)):N0} of {all.Count:N0}", Help = "Back returns to the consoles, where you copy what you chose." };
+        foreach (var p in all) yield return new(p.Title, () => Choose([p], !_chosen.Contains(p.Id)), Then.Stay)
+            { On = () => _chosen.Contains(p.Id), Value = () => Sum([p]), Help = $"{Path.GetFileName(p.Files[^1].From)}. {so}" };
         if (_there.Where(g => g.Console.Id == place).ToList() is not { Count: > 0 } there) yield break;
         yield return MenuItem.Heading("On the server already");
         foreach (var g in there) yield return new(g.Title, () => { }, Then.Stay) { Icon = MenuIcons.Check };
     }
 
+    private void Choose(IEnumerable<Parcel> what, bool on)
+    {
+        foreach (var p in what) if (on) _chosen.Add(p.Id); else _chosen.Remove(p.Id);
+        Fill();
+    }
+
     private void Sure(List<Parcel> what)
     {
-        var size = what.Sum(p => p.Size);
+        var size = what.Sum(p => p.Size) + (Copy.Total - Copy.Copied);
         var fits = _room is { } r && size <= r.Free;
         Retro.Host.ShowMenu(() => fits
-            ? [new(what.Count == 1 ? $"Copy {what[0].Title}" : $"Copy all {what.Count:N0}", () => _ = Shared.Send(what)) { Icon = MenuIcons.Check, Value = () => SharedScreen.Bytes(size), Help = $"Everybody who is connected to {Shared.Title} can play them then. Yours stay where they are. VibeCast has to stay open, and goes on by itself when the connection breaks." }, new("Not now", () => { }) { Icon = MenuIcons.Previous }]
+            ? [new(what.Count == 1 ? $"Copy {what[0].Title}" : $"Copy all {what.Count:N0}", () => { _ = Shared.Send(what); if (Copy.All.Count > 0) Retro.Host.Open(new CopyScreen(Retro)); }) { Icon = MenuIcons.Check, Value = () => About(what), Help = $"Everybody who is connected to {Shared.Title} can play them then. Yours stay where they are. It goes on while you watch or play, and a note says when it is done." }, new("Not now", () => { }) { Icon = MenuIcons.Previous }]
             : [new("Choose fewer", () => { }) { Icon = MenuIcons.Previous, Help = $"This needs {SharedScreen.Bytes(size)}. {Room()}" }], fits ? "Copy to the server" : "Not enough room");
     }
 
     public override void OnShown() => Fill();
-    public override void Close() { base.Close(); Shared.Changed -= OnShared; }
+    public override void Close() { base.Close(); Copy.Changed -= OnCopy; }
 }
