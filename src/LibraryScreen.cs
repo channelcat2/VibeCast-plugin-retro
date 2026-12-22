@@ -143,7 +143,7 @@ internal sealed class LibraryScreen : Screen
             _back.Show(Task.FromResult<BitmapSource?>(null));
             _all = [];
             if (lib.Looking || !lib.Looked) Say("Looking for games…", null);
-            else if (_retro.Settings.Folder is null) Say("Where are your games?", $"Choose one folder for all consoles. Games are found in it, in folders inside it and in .zip files: {GameSystem.Files}.", "Choose the folder");
+            else if (_retro.Settings.Folder is null) Say("Where are your games?", $"Choose one folder for all consoles. Games are found in it, in folders inside it and in .zip files: {GameSystem.Files}.", _retro.Shared.Joined ? ["Choose the folder"] : ["Choose the folder", "Connect to a server"]);
             else Say(lib.Problem is null ? "No games in this folder" : "The folder can't be opened", lib.Problem ?? $"There is no game that can be played in {_retro.Settings.Folder}, nor in the folders inside it. These are found: {GameSystem.Files}.", "Choose another folder", "Look again");
             return;
         }
@@ -209,7 +209,7 @@ internal sealed class LibraryScreen : Screen
     private void Say(string title, string? detail, params string[] actions)
     {
         var chips = new ChipRow { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 34, 0, 0), Active = !_onChips };
-        foreach (var a in actions) chips.Add(a, () => { if (a == "Look again") _ = _retro.Library.Look(_retro.Settings.Folder); else _retro.Host.Open(new FolderScreen(_retro)); });
+        foreach (var a in actions) chips.Add(a, () => { if (a == "Connect to a server") _retro.Host.ShowSettings("Server"); else if (a == "Look again") _ = _retro.Library.Look(_retro.Settings.Folder); else _retro.Host.Open(new FolderScreen(_retro)); });
         chips.Clicked += () => ToChips(false);
         var icon = MenuIcons.Draw(MenuIcons.Pad, 150, Ui.PanelHigh, 1.1);
         icon.HorizontalAlignment = HorizontalAlignment.Center;

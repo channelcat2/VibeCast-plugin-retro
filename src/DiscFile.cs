@@ -7,13 +7,19 @@ namespace VibeCast.Retro;
 /// <summary>Reads what a disc image is, without unpacking or loading it.</summary>
 internal static partial class DiscFile
 {
+    /// <summary>Files that are not on this PC, or null for one that is nowhere.</summary>
+    public static Func<string, Stream?>? Elsewhere { get; set; }
+    private static Stream Open(string path) => File.Exists(path) ? File.OpenRead(path) : Elsewhere?.Invoke(path) ?? File.OpenRead(path);
+    private static bool Exists(string path) { if (File.Exists(path)) return true; using var there = Elsewhere?.Invoke(path); return there is not null; }
+    private static string Text(string path) { using var r = new StreamReader(Open(path)); return r.ReadToEnd(); }
+
     /// <summary>The console a disc is for, and the number that is printed on it, such as SLUS-00594. Null when it is for none we know.</summary>
     public static (string System, string? Serial)? Look(string path)
     {
         switch (Path.GetExtension(path).ToLowerInvariant())
         {
-            case ".m3u": return Listed(path).FirstOrDefault(File.Exists) is { } first && !first.EndsWith(".m3u", StringComparison.OrdinalIgnoreCase) ? Look(first) : null;
-            case ".cue": return Tracks(path).FirstOrDefault() is { } bin && File.Exists(bin) ? Look(bin) : null;
+            case ".m3u": return Listed(path).FirstOrDefault(Exists) is { } first && !first.EndsWith(".m3u", StringComparison.OrdinalIgnoreCase) ? Look(first) : null;
+            case ".cue": return Tracks(path).FirstOrDefault() is { } bin && Exists(bin) ? Look(bin) : null;
             case ".pbp": return ("psx", Packed(path));
             case ".chd": return Packing(path) switch { "MComprHD" => (Large(path) ? "ps2" : ByName(path, "psx", "ps2"), null), _ => null }; // What is in it is packed. The name has to do.
             case ".zso": return Packing(path).StartsWith("ZISO", StringComparison.Ordinal) ? ("ps2", null) : null;
@@ -41,7 +47,7 @@ internal static partial class DiscFile
     [GeneratedRegex(@"([A-Z]{4})[_-](\d{3})\.?(\d{2})")] private static partial Regex Name();
     [GeneratedRegex(@"^\s*FILE\s+(?:""([^""]+)""|(\S+))", RegexOptions.IgnoreCase | RegexOptions.Multiline)] private static partial Regex Lines();
 
-    private static byte[] Head(string path, int count, long at = 0) { using var f = File.OpenRead(path); var b = new byte[count]; if (at < f.Length) { f.Position = at; f.ReadAtLeast(b, count, false); } return b; }
+    private static byte[] Head(string path, int count, long at = 0) { using var f = Open(path); var b = new byte[count]; if (at < f.Length) { f.Position = at; f.ReadAtLeast(b, count, false); } return b; }
     private static string Packing(string path) => Encoding.ASCII.GetString(Head(path, 8));
     private static bool Begins(string path, ReadOnlySpan<byte> with) => Head(path, with.Length).AsSpan().SequenceEqual(with);
     /// <summary>Whether a .chd holds more than a CD can.</summary>
@@ -61,7 +67,7 @@ internal static partial class DiscFile
         // In pieces that are packed each. The places of the pieces and their checksums come before them.
         if (BitConverter.ToInt32(head, 28) is not (> 0 and < 1 << 22 and var pieces)) return null;
         var first = new byte[0x20];
-        using var f = File.OpenRead(path);
+        using var f = Open(path);
         f.Position = 32 + 12L * pieces;
         if (BitConverter.ToInt64(head, 32) < 0) f.ReadAtLeast(first, first.Length, false);
         else using (var z = new System.IO.Compression.ZLibStream(f, System.IO.Compression.CompressionMode.Decompress)) z.ReadAtLeast(first, first.Length, false);
@@ -143,17 +149,17 @@ internal static partial class DiscFile
     [GeneratedRegex(@"\b([BNMX][CLP][A-Z]{2})-?(\d{5})(?!\d)")] private static partial Regex Numbers();
 
     /// <summary>The files a .cue is made of, in their order.</summary>
-    public static IEnumerable<string> Tracks(string cue) => Lines().Matches(File.ReadAllText(cue)).Select(m => Beside(cue, m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value));
+    public static IEnumerable<string> Tracks(string cue) => Lines().Matches(Text(cue)).Select(m => Beside(cue, m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value));
 
     /// <summary>The discs in a .m3u.</summary>
-    public static IEnumerable<string> Listed(string list) => File.ReadAllLines(list).Select(l => l.Trim()).Where(l => l.Length > 0 && l[0] != '#').Select(l => Beside(list, l));
+    public static IEnumerable<string> Listed(string list) => Text(list).Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0 && l[0] != '#').Select(l => Beside(list, l));
 
     // Names in such files come from anywhere, and some hold what no path can.
     private static string Beside(string file, string name) { try { return Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, name)); } catch (ArgumentException) { return ""; } }
 
     private static string? Packed(string pbp)
     {
-        using var f = File.OpenRead(pbp);
+        using var f = Open(pbp);
         var head = new byte[16];
         if (f.ReadAtLeast(head, 16, false) < 16 || !head.AsSpan().StartsWith("\0PBP"u8)) return null;
         var (from, to) = (BitConverter.ToUInt32(head, 8), BitConverter.ToUInt32(head, 12));
@@ -167,12 +173,12 @@ internal static partial class DiscFile
     /// <summary>A CD or DVD as a file, either only what is on it or with everything around each piece of it.</summary>
     private sealed class Image : IDisposable
     {
-        private readonly FileStream _file;
+        private readonly Stream _file;
         private readonly int _size = 2048, _skip, _piece, _shift;
 
         public Image(string path)
         {
-            _file = File.OpenRead(path);
+            _file = Open(path);
             var head = new byte[24];
             var all = _file.ReadAtLeast(head, 24, false) == 24;
             // Packed in pieces of a sector, mostly: .cso.

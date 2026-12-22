@@ -461,6 +461,9 @@
         <member name="M:VibeCast.IPluginHost.PlexAddresses">
             <summary>Every address the person's Plex servers have, at home and outside.</summary>
         </member>
+        <member name="P:VibeCast.IPluginHost.Server">
+            <summary>The VibeCast server this VibeCast is connected to, for what people share there. Always there, also without one. Since version 7.</summary>
+        </member>
         <member name="M:VibeCast.IPluginHost.Protect(System.String)">
             <summary>Encrypts a secret for this Windows user, so that a file with it is useless elsewhere.</summary>
         </member>
@@ -469,6 +472,39 @@
         </member>
         <member name="M:VibeCast.IPluginHost.Log(System.String)">
             <summary>Writes down a problem in plugins.log, in VibeCast's folder.</summary>
+        </member>
+        <member name="T:VibeCast.IServer">
+            <summary>
+            The VibeCast server. What it offers a plugin is asked for by its path, so that both can grow without this library. Anything but asking comes
+            on the interface thread. Asking throws a ServerRefused with a reason for the screen, or what a connection throws when it breaks.
+            </summary>
+        </member>
+        <member name="P:VibeCast.IServer.Joined">
+            <summary>This VibeCast belongs to a server, whether or not that answers now.</summary>
+        </member>
+        <member name="P:VibeCast.IServer.Id">
+            <summary>Tells servers apart. Null without one.</summary>
+        </member>
+        <member name="P:VibeCast.IServer.Me">
+            <summary>Whoever uses this VibeCast.</summary>
+        </member>
+        <member name="E:VibeCast.IServer.Changed">
+            <summary>Anything of the above is another one now.</summary>
+        </member>
+        <member name="E:VibeCast.IServer.Heard">
+            <summary>The server or somebody on it sent a message.</summary>
+        </member>
+        <member name="M:VibeCast.IServer.Say(VibeCast.Core.Live)">
+            <summary>Sends a message without waiting. Lost when the server is away.</summary>
+        </member>
+        <member name="M:VibeCast.IServer.Read(System.String,System.Int64,System.Nullable{System.Int64},System.Threading.CancellationToken)">
+            <summary>A file, or a part of it, as it arrives.</summary>
+        </member>
+        <member name="M:VibeCast.IServer.Write(System.String,System.IO.Stream,System.Threading.CancellationToken)">
+            <summary>Sends a file whose length is known.</summary>
+        </member>
+        <member name="M:VibeCast.IServer.Open(System.String,System.Threading.CancellationToken)">
+            <summary>A connection of its own, for what never stops.</summary>
         </member>
         <member name="T:VibeCast.PluginApp">
             <summary>An app that a plugin adds. Open makes its first page, each time it is chosen.</summary>

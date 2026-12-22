@@ -72,6 +72,7 @@ internal sealed class PlayScreen : Screen
         try
         {
             Sounds.Stop();
+            if (!await Fetched()) return;
             _retro.Pads.Taken = _lent is null;
             _retro.Pads.For = _game.Console.Id;
             var settings = _retro.Settings.Of(_game).Settings;
@@ -115,6 +116,31 @@ internal sealed class PlayScreen : Screen
             Fail("The file of this game can't be read. Check that its drive is connected.");
         }
     }
+
+    /// <summary>A game of the server comes here first, unless it did before. False when it did not, or nobody waits for it any more.</summary>
+    private async Task<bool> Fetched()
+    {
+        if (!_retro.Shared.Owns(_game)) return true;
+        var part = 0.0;
+        var task = _retro.Shared.Fetch(_game, p => part = p, _gone.Token);
+        // Small ones are here before anybody could read about it.
+        for (var wait = 500; await Task.WhenAny(task, Task.Delay(wait)) != task; wait = 250)
+        {
+            if (_closed) break;
+            _note.Text = $"Getting {_game.Title} from {_retro.Shared.Title}\n{part:P0}";
+            _note.TextAlignment = TextAlignment.Center;
+            Waiting?.Invoke(_note.Text);
+        }
+        try { await task; }
+        catch (OperationCanceledException) when (_gone.IsCancellationRequested) { }
+        catch (Exception e) when (Shared.IsTrouble(e)) { _retro.Host.Log($"{_game.Title} can't be fetched: {e.Message}"); Fail(Shared.Why(e)); return false; }
+        _note.Text = "";
+        Waiting?.Invoke(null);
+        return !_closed && !_leaving;
+    }
+    private readonly CancellationTokenSource _gone = new();
+    /// <summary>What it waits for, or null when that is over. The room says it.</summary>
+    public event Action<string?>? Waiting;
 
     private Action? _tell;
     private bool _told;
@@ -388,6 +414,7 @@ internal sealed class PlayScreen : Screen
     {
         if (_closed) return;
         _closed = true;
+        _gone.Cancel();
         _watch.Stop();
         _retro.Pads.Changed -= OnPads;
         if (_runner is { } r)

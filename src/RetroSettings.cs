@@ -52,6 +52,12 @@ internal sealed class RetroSettings
 
     public string? Folder { get; set; }
     public bool Covers { get; set; } = true;
+    /// <summary>The games of the VibeCast server are in the list, when there is one.</summary>
+    public bool Shared { get; set; } = true;
+    /// <summary>How many GB of them may stay on this PC. Null for all.</summary>
+    public int? SharedRoom { get; set; } = 50;
+    /// <summary>Those that were downloaded to stay, by <see cref="Game.Id"/>.</summary>
+    public HashSet<string> Kept { get; set; } = [];
     public bool PadsMove { get; set; } = true;
     /// <summary>Controllers shake when a game wants it.</summary>
     public bool Shakes { get; set; } = true;

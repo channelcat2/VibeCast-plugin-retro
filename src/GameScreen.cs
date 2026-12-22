@@ -60,6 +60,7 @@ internal sealed class GameScreen : Screen
         _chips.Clicked += () => _chips.Active = true;
         _retro.Pads.Changed += Paint;
         InHand.While(this, Paint);
+        _retro.Shared.Changed += Paint;
         Paint();
         Load(name);
     }
@@ -88,7 +89,7 @@ internal sealed class GameScreen : Screen
     }
 
     public override void OnShown() => Paint();
-    public override void Close() => _retro.Pads.Changed -= Paint;
+    public override void Close() { _retro.Pads.Changed -= Paint; _retro.Shared.Changed -= Paint; }
 
     private void Paint()
     {
@@ -102,11 +103,13 @@ internal sealed class GameScreen : Screen
         _chips.Add("Filters", () => _retro.Host.ShowMenu(() => [GameMenu.Filter(_retro, _game, Paint), GameMenu.Sound(_retro, _game, null), GameMenu.Mode(_retro, _game, null)], "Filters", LibraryScreen.CardOf(_retro, _game)), 26);
         _chips.Add("Settings", () => _retro.Host.ShowMenu(() => GameMenu.Settings(_retro, _game, null), "Settings of this game", LibraryScreen.CardOf(_retro, _game)), 26);
         _chips.Add(record?.Favourite == true ? "★" : "☆", () => { var r = _retro.Settings.Of(_game); r.Favourite = !r.Favourite; _retro.Settings.Save(); Paint(); }, 26);
+        if (GameMenu.FromServer(_retro, _game, Paint) is { Icon: MenuIcons.Update } fetch) _chips.Add(fetch.Label, fetch.Do, 26);
         _chips.Focus(at);
         var said = new List<string>();
         if (record?.Played is { } played) said.Add($"Last played {Pieces.Ago(played.ToLocalTime())}" + (Pieces.Played(record.Seconds) is { Length: > 0 } t ? $", {t} in all" : ""));
         said.Add($"Filter: {FilterMenu.Describe(_retro.Filters, GameMenu.FilterOf(_retro, _game)).Replace("Off", "plain")}" + (GameMenu.SoundNow(_retro, _game) is { } sound ? $"  ·  Sound: {sound.Name}" : ""));
         said.Add($"{MenuButton.Say(_retro.Settings.MenuWith, _game.Console, _retro.Pads.Used)} while you play.");
+        if (_retro.Shared.Owns(_game)) said.Add(_retro.Shared.Working is { } now ? now + "…" : $"From {_retro.Shared.Title}, " + (_retro.Shared.Here(_game) ? "and on this PC." : $"{SharedScreen.Bytes(_retro.Shared.Size(_game))}. It is fetched when you play."));
         _note.Text = string.Join("\n", said);
         _note.LineHeight = 31;
         _pads.Child = Pieces.PadsLine(_retro.Pads, 34);

@@ -19,11 +19,17 @@ internal static class GameMenu
         if (swap is not null) yield return swap;
         if (Slots(saves).Any()) yield return new("Load a save", () => r.Host.Open(new SavesScreen(r, g, saves, play)), Then.Leave) { Icon = MenuIcons.Update };
         yield return new("Favourite", () => { var rec = r.Settings.Of(g); rec.Favourite = !rec.Favourite; r.Settings.Save(); changed(); }, Then.Stay) { Icon = Star, On = () => r.Settings.Of(g).Favourite };
+        if (FromServer(r, g, changed) is { } server) yield return server;
         yield return Filter(r, g, null);
         yield return Sound(r, g, null);
         yield return Mode(r, g, null);
         yield return new("Settings of this game", () => { }) { Icon = MenuIcons.Settings, Sub = () => Settings(r, g, null) };
     }
+
+    /// <summary>Brings a game of the VibeCast server here to stay, or takes it off this PC. Null for one's own.</summary>
+    public static MenuItem? FromServer(Retro r, Game g, Action changed) => !r.Shared.Owns(g) ? null
+        : r.Shared.Here(g) ? new("Remove from this PC", () => { r.Shared.Keep(g, false); changed(); }) { Icon = MenuIcons.Trash, Value = () => SharedScreen.Bytes(r.Shared.Size(g)), Help = $"It stays on {r.Shared.Title}, and is fetched again when you play it. Your saves stay." }
+        : new("Download", () => { r.Shared.Keep(g, true); changed(); }) { Icon = MenuIcons.Update, Value = () => SharedScreen.Bytes(r.Shared.Size(g)), Help = "Brings it to this PC to stay. Without that, it is fetched when you play it." };
 
     public static IEnumerable<string> Slots(Saves s) => Enumerable.Range(1, Saves.Slots).Select(n => n.ToString()).Where(n => s.When(n) is not null);
 

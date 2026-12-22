@@ -17,6 +17,8 @@ internal sealed record Retro(IPluginHost Host, RetroSettings Settings, Library L
     /// <summary>What can be chosen for a game. The one above is there already, as Plain.</summary>
     public IReadOnlyList<VideoFilter> Filters => [.. Host.Filters.Where(f => f.Id != Plain)];
 
+    /// <summary>The games of the VibeCast server.</summary>
+    public Shared Shared { get; } = new(Host.Server, Settings, Library, Host.Data, Host.Log);
     public Art Art { get; } = new(Host, Settings);
     /// <summary>The boxes of the list. While a game runs, nothing is fetched.</summary>
     public Boxes Boxes { get; } = new(Host.Data, Settings, () => Pads.Taken, Host.Log);

@@ -154,23 +154,30 @@ internal sealed class Library(string data, Action<string> log)
     /// <summary>On whatever thread the search was started from.</summary>
     public event Action? Changed;
 
+    /// <summary>The games of the VibeCast server, which are in the list too.</summary>
+    public Shared? Shared { get; set; }
+    /// <summary>Games that are in the folder and on the server as well, by their id. The ones in the folder are played.</summary>
+    public HashSet<string> Twice { get; private set; } = [];
+    private bool _again;
+
     public static bool IsGame(string file) => GameSystem.OfFile(file) is not null;
 
     /// <summary>Looks through the folder. Only files that are new or have changed are read.</summary>
     public async Task Look(string? folder)
     {
-        if (Looking) return;
+        if (Looking) { _again = true; return; }
         Looking = true;
         Changed?.Invoke();
         var (games, problem) = await Task.Run(() => Search(folder));
+        while (_again) { _again = false; (games, problem) = await Task.Run(() => Search(folder)); }
         (Games, Problem, Looking, Looked) = (games, problem, false, true);
         Changed?.Invoke();
     }
 
     private (List<Game>, string?) Search(string? folder)
     {
-        if (folder is null) return ([], null);
-        if (!Directory.Exists(folder)) return ([], "The folder with the games is not there. If it is on another drive or computer, check that it is connected.");
+        string? problem = null;
+        if (folder is not null && !Directory.Exists(folder)) (folder, problem) = (null, "The folder with the games is not there. If it is on another drive or computer, check that it is connected.");
         try { if (_files.Count == 0 && File.Exists(_known)) _files = JsonSerializer.Deserialize<Dictionary<string, Known>>(File.ReadAllText(_known)) ?? []; }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { }
         var now = new Dictionary<string, Known>(StringComparer.OrdinalIgnoreCase);
@@ -178,7 +185,7 @@ internal sealed class Library(string data, Action<string> log)
         var discs = new List<(string Path, Known Known)>();
         var programs = new Dictionary<string, List<string>>();
         var how = new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 6, IgnoreInaccessible = true };
-        try
+        if (folder is not null) try
         {
             var files = new DirectoryInfo(folder).EnumerateFiles("*", how).OrderBy(f => f.FullName, StringComparer.OrdinalIgnoreCase).ToList();
             // Discs that a list names belong to that list.
@@ -196,7 +203,7 @@ internal sealed class Library(string data, Action<string> log)
                 try
                 {
                     var time = file.LastWriteTimeUtc.Ticks;
-                    if (!_files.TryGetValue(file.FullName, out var k) || k.Size != file.Length || k.Time != time) k = (GameSystem.OfFile(file.Name)?.Discs == true ? Disc(file) : Examine(file, zip)) with { Size = file.Length, Time = time };
+                    if (!_files.TryGetValue(file.FullName, out var k) || k.Size != file.Length || k.Time != time) k = (GameSystem.OfFile(file.Name)?.Discs == true ? Disc(file.FullName, file.Length) : Examine(file, zip)) with { Size = file.Length, Time = time };
                     now[file.FullName] = k;
                     if (k.Length == 0) continue; // A .zip with something else.
                     if (GameSystem.OfFile(file.Name)?.Discs == true) { discs.Add((file.FullName, k)); continue; }
@@ -205,7 +212,15 @@ internal sealed class Library(string data, Action<string> log)
                 catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException) { log($"{file.Name} can't be read: {e.Message}"); }
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ([], $"The folder can't be read: {e.Message}"); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { problem = $"The folder can't be read: {e.Message}"; }
+        var twice = new HashSet<string>();
+        foreach (var (path, k) in Shared?.Games(_files) ?? [])
+        {
+            now[path] = k;
+            if (k.Length == 0) continue;
+            if (GameSystem.OfFile(path)?.Discs == true) { if (discs.Any(d => d.Known.Crc == k.Crc)) twice.Add(k.Crc.ToString("x8")); discs.Add((path, k)); }
+            else if (!games.TryAdd(k.Crc, Game.Of(path, k.Inside, k.Crc, k.Length))) twice.Add(k.Crc.ToString("x8"));
+        }
         // Several discs are one game, which goes by its first.
         foreach (var g in discs.GroupBy(d => DiscFile.Part(Path.GetFileNameWithoutExtension(d.Path)) is { Number: > 0 } p ? $"{d.Known.System} {p.Name}" : d.Path, StringComparer.OrdinalIgnoreCase))
         {
@@ -213,17 +228,17 @@ internal sealed class Library(string data, Action<string> log)
             var (path, k) = all[0];
             games.TryAdd(k.Crc, Game.Of(path, null, k.Crc, k.Length, k.Serial, all.Count > 1 ? [.. all.Select(d => d.Path)] : null, k.System is { } s ? GameSystem.Of(s) : null));
         }
-        (_files, Programs) = (now, programs);
+        (_files, Programs, Twice) = (now, programs, twice);
         try { File.WriteAllText(_known, JsonSerializer.Serialize(now)); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        return ([.. games.Values.OrderBy(g => g.Sort, StringComparer.CurrentCultureIgnoreCase).ThenBy(g => g.Tags)], null);
+        return ([.. games.Values.OrderBy(g => g.Sort, StringComparer.CurrentCultureIgnoreCase).ThenBy(g => g.Tags)], problem);
     }
 
     /// <summary>A disc goes by its number, so that it is the same game in any kind of file. Without one it goes by its name.</summary>
-    private static Known Disc(FileInfo file)
+    internal static Known Disc(string path, long length)
     {
-        if (DiscFile.Look(file.FullName) is not ({ } system, var serial)) return new(0, 0, 0, null, 0);
-        return new(0, 0, Crc32.HashToUInt32(System.Text.Encoding.UTF8.GetBytes(serial ?? DiscFile.Called(file.FullName).ToLowerInvariant())), null, Math.Max(1, file.Length), serial, system);
+        if (DiscFile.Look(path) is not ({ } system, var serial)) return new(0, 0, 0, null, 0);
+        return new(0, 0, Crc32.HashToUInt32(System.Text.Encoding.UTF8.GetBytes(serial ?? DiscFile.Called(path).ToLowerInvariant())), null, Math.Max(1, length), serial, system);
     }
 
     private static Known Examine(FileInfo file, bool zip)
@@ -246,11 +261,14 @@ internal sealed class Library(string data, Action<string> log)
             else if (rom[0] == 0x40) for (var i = 0; i + 3 < rom.Length; i += 4) (rom[i], rom[i + 1], rom[i + 2], rom[i + 3]) = (rom[i + 3], rom[i + 2], rom[i + 1], rom[i]);
         }
         var crc = Crc32.HashToUInt32(rom);
-        // What stands before a NES game says how its cartridge was built, and is written in several ways. The game itself tells which one it is.
-        if (GameSystem.OfFile(name)?.Id == "nes" && rom.Length > 0x4000 && rom.AsSpan().StartsWith("NES\x1A"u8) && !Facts.Of(GameSystem.Of("nes")!).Games.ContainsKey(crc.ToString("X8"))
-            && Crc32.HashToUInt32(rom.AsSpan(16)) is var bare && Facts.Of(GameSystem.Of("nes")!).Games.ContainsKey(bare.ToString("X8"))) crc = bare;
+        if (GameSystem.OfFile(name)?.Id == "nes" && rom.Length > 0x4000 && rom.AsSpan().StartsWith("NES\x1A"u8)) crc = Sum(name, crc, Crc32.HashToUInt32(rom.AsSpan(16)));
         return new(0, 0, crc, inside, rom.Length);
     }
+
+    /// <summary>What stands before a NES game says how its cartridge was built, and is written in several ways. The game itself tells which one it is.</summary>
+    /// <param name="bare">The checksum without that.</param>
+    internal static uint Sum(string name, uint crc, uint bare) => bare != 0 && GameSystem.OfFile(name)?.Id == "nes" && Facts.Of(GameSystem.Of("nes")!).Games is var known
+        && !known.ContainsKey(crc.ToString("X8")) && known.ContainsKey(bare.ToString("X8")) ? bare : crc;
 }
 
 /// <summary>What fits a game by itself, and what was chosen instead.</summary>

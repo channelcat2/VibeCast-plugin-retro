@@ -297,6 +297,7 @@ internal sealed class RoomScreen : Screen
         (_coming, _arrived) = (false, false);
         var play = _play = new PlayScreen(_retro, at.Game, slot, (_window, lent, Leave, Restart));
         play.Failed += why => { if (_play != play) return; SayNote(why); Leave(); };
+        play.Waiting += what => { if (_play == play) _scene?.Say("note", what, new Size(880, 220), unit => Note(unit, what!)); };
         Children.Add(play);
     }
 
