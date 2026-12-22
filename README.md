@@ -49,6 +49,7 @@ The boxes and pictures come from [libretro-thumbnails](https://github.com/libret
 - **Controllers**: up to five. The page at the top shows how many there are and lets you bind each button, for all consoles or for one, choose who is which player, and change which button opens the menu in a game. The adapter for five players is plugged in when a third controller is there and the game knows it.
 - **Filters**: games for the television start on a Trinitron picture tube, those for a handheld on its small screen, and each can have another filter. Plain shows its pixels as they are. “Try them while you play” goes through the filters and their presets while the game goes on.
 - **Sound filters**: a television, an arcade cabinet, a tape and more. Off at first. “Match the picture” chooses the one that belongs to the picture filter.
+- **Sound modes**: Game, Cinema, Big hall and others fill surround speakers with the stereo or mono sound of a game. Off at first. They add about 12 ms of delay, or 16 with some consoles.
 - **Settings of a game**: shape, volume and less delay, and what its console has besides: edges, finer tilted ground, a faster console, less flicker, the colours of a handheld, and what is plugged in. Games made for the mouse or the Super Scope get those by themselves.
 
 ## Working on it

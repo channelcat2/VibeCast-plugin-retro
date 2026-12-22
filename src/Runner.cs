@@ -120,6 +120,11 @@ internal sealed unsafe class Runner : IDisposable
     public Task<bool> Sound(SoundFilter? filter) => Do(_ => { _audio?.Filter(_sound = filter); return true; });
     private int _rate, _volume;
     private SoundFilter? _sound;
+    /// <summary>How the sound is spread over the speakers.</summary>
+    public Task<bool> Mode(SoundChoice mode) => Do(_ => { _audio?.Mode(_mode = mode); return true; });
+    private SoundChoice _mode = new();
+    /// <summary>How many speakers Windows has for the game.</summary>
+    public int Speakers => _audio?.Speakers ?? 2;
 
     /// <summary>The last picture, as the game made it.</summary>
     private BitmapSource? Snapshot()
@@ -131,7 +136,7 @@ internal sealed unsafe class Runner : IDisposable
     }
 
     /// <summary>For checks and the log.</summary>
-    public string Describe() => $"{_frameSize.W}x{_frameSize.H}, {_pictures} pictures, {_late} late, {_worked / Math.Max(1.0, _pictures) / 1000:0.00} ms each, {_way}, sound {_audio?.State.Waiting * 1000:0} ms waiting at {_audio?.State.Ratio:0.0000}";
+    public string Describe() => $"{_frameSize.W}x{_frameSize.H}, {_pictures} pictures, {_late} late, {_worked / Math.Max(1.0, _pictures) / 1000:0.00} ms each, {_way}, sound {_audio?.State.Waiting * 1000:0} ms waiting at {_audio?.State.Ratio:0.0000}, {_mode.Name} for {Speakers} speakers";
 
     private void Hear(short* data, int frames) => _audio?.Add(data, frames);
 
@@ -235,6 +240,7 @@ internal sealed unsafe class Runner : IDisposable
                 _audio = new Audio(_rate = core.SampleRate, _log);
                 _audio.Volume(_volume);
                 _audio.Filter(_sound);
+                _audio.Mode(_mode);
                 sounding = false;
             }
             if (_lent is not null && !away) stage.Ahead = 1;

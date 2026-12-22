@@ -58,6 +58,11 @@ public sealed class RetroPlugin : IPlugin
         {
             Value = () => GameMenu.SoundName(s.Sound), Choices = () => [.. sounds.Select(GameMenu.SoundName)], At = () => Math.Max(0, Array.IndexOf(sounds, s.Sound)), Pick = i => { s.Sound = sounds[i]; s.Save(); },
         };
+        string[] modes = [SoundMode.Off, .. SoundMode.All.Select(m => m.Id)];
+        yield return new("Sound", SoundMenu.Icon, "Sound mode for every game", () => "Fills your surround speakers with games in stereo or mono. Each game can have another one, and clearer voices or Night, in its menu. Windows has to be set up for 5.1 or 7.1.")
+        {
+            Value = () => s.Mode.Name, Choices = () => [.. modes.Select(m => SoundMode.Of(m)?.Name ?? "Off")], At = () => Math.Max(0, Array.IndexOf(modes, s.Mode.Mode)), Pick = i => { s.Mode = s.Mode with { Mode = modes[i] }; s.Save(); },
+        };
         yield return new("Picture", MenuIcons.Sun, "Use HDR for games", () => r.Host.Hdr.Supported
             ? "Switches the screen to HDR while you play. The dots of the picture tube can then shine as bright as real ones, so the picture is not darker for having them. When Windows is in HDR already, this happens by itself."
             : "The screen says that it can't show HDR.")

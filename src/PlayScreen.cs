@@ -86,6 +86,7 @@ internal sealed class PlayScreen : Screen
             var library = Path.Combine(_retro.Host.Folder, _game.Console.Library);
             var session = new Session(_game.Console, _game.Console.Hands ? Path.Combine(saves, Path.GetFileNameWithoutExtension(rom)) : null, Fit.Ahead(_game, settings), library, rom, saves, _retro.Host.Data, Fit.Options(_game, settings), Fit.First(_game, settings), Fit.Second(_game, settings, _retro.Pads.All.Count), _retro.Host.Hdr.On, settings.Volume ?? 100, GameMenu.SoundNow(_retro, _game));
             var runner = _runner = new Runner(session, _view.Handle, _retro.Pads, Showing(), _retro.Host.Log, _lent) { Deaf = _lent is not null };
+            _ = runner.Mode(GameMenu.ModeOf(_retro, _game));
             runner.Failed += why => _retro.Host.Later(() => Fail(why));
             runner.MenuAsked += () => _retro.Host.Later(OpenMenu);
             runner.Minute += (s, picture) => Task.Run(() => Keep("auto", s, picture));
@@ -228,6 +229,7 @@ internal sealed class PlayScreen : Screen
         yield return new("Load", () => _retro.Host.Open(new SavesScreen(_retro, _game, _saves, GoTo, running: true)), Then.Leave) { Icon = MenuIcons.Update, Help = "Goes back to a moment you saved." };
         yield return GameMenu.Filter(_retro, _game, Refresh, TryFilters);
         yield return GameMenu.Sound(_retro, _game, Refresh);
+        yield return GameMenu.Mode(_retro, _game, Refresh, _runner?.Speakers ?? 0);
         yield return new("Settings of this game", () => { }) { Icon = MenuIcons.Settings, Sub = () => GameMenu.Settings(_retro, _game, Apply) };
         yield return new("Controllers", () => { }) { Icon = MenuIcons.Pad, Value = () => _retro.Pads.All.Count.ToString(), Sub = () => GameMenu.Controllers(_retro, _game.Console) };
         yield return new("Start again", () => { }) { Icon = MenuIcons.Restart, Sub = () => [new("Yes, press Reset", () => _ = _runner?.Do(c => { c.Reset(); return true; })) { Icon = MenuIcons.Restart, Help = "Like the Reset button of the console. What the game itself has saved stays." }] };
@@ -264,6 +266,7 @@ internal sealed class PlayScreen : Screen
         if (_runner is not { } r) return;
         r.Showing = Showing();
         _ = r.Sound(GameMenu.SoundNow(_retro, _game));
+        _ = r.Mode(GameMenu.ModeOf(_retro, _game));
     }
 
     /// <summary>Brings changed settings into the game that runs.</summary>

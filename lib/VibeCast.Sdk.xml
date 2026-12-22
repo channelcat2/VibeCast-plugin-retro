@@ -441,6 +441,17 @@
         <member name="M:VibeCast.Pointer.Moved">
             <summary>The mouse seems to have moved. Shows the pointer if that is so, and says whether it shows.</summary>
         </member>
+        <member name="T:VibeCast.SoundMenu">
+            <summary>The menu for the sound modes, for films and for plugins that play sound. Since version 3.</summary>
+        </member>
+        <member name="M:VibeCast.SoundMenu.Build(System.Func{VibeCast.Core.SoundChoice},System.Action{VibeCast.Core.SoundChoice},System.String)">
+            <param name="get">What is chosen now.</param>
+            <param name="set">Takes the new choice. Called for each step, so that the sound follows.</param>
+            <param name="off">What it means to have no mode.</param>
+        </member>
+        <member name="M:VibeCast.SoundMenu.Short(System.Func{VibeCast.Core.SoundChoice},System.Action{VibeCast.Core.SoundChoice})">
+            <summary>The same in few lines, where Left and Right go through the modes.</summary>
+        </member>
         <member name="T:VibeCast.Sounds">
             <summary>
             Short, quiet sounds for the menus. They are worked out when first needed, so there are no sound files. Windows plays one at a time,
