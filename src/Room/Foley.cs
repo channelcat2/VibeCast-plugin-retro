@@ -140,6 +140,20 @@ internal sealed unsafe class Foley : IDisposable
         Wake();
     }
 
+    /// <summary>What plays, and how many bytes still wait to be heard: for checks.</summary>
+    public string State
+    {
+        get
+        {
+            SDL_AudioSpec spec;
+            int samples;
+            var known = SDL_GetAudioDeviceFormat(_device, &spec, &samples);
+            var (waits, on) = (0, 0);
+            foreach (var s in _streams) if (s is not null) { waits += SDL_GetAudioStreamQueued(s); if (SDL_GetAudioStreamDevice(s) != 0) on++; }
+            return $"{SDL_GetCurrentAudioDriver()}, output {(uint)_device}{(known ? $", {spec.channels} speakers at {spec.freq} Hz, {samples} at a time" : ", unknown")}, {(SDL_AudioDevicePaused(_device) ? "rests" : "runs")}, {waits} bytes wait, {on} of {_streams.Length} connected";
+        }
+    }
+
     private bool _rests;
     private float _air;
     private string? _in;

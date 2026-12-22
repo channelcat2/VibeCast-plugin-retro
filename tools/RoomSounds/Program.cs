@@ -3,6 +3,7 @@
 // "all" writes each sound with all its takes, and a table with how loud, how long and how bright each one is.
 // "visit" writes a whole visit: along the shelf, a game into its console and back, as it is heard in the room.
 // "rooms" writes the background of each room.
+// "device" plays some of them on the real sound output, so quietly that nobody hears it, to see that this works.
 using System.IO;
 using VibeCast.Retro;
 using VibeCast.Retro.Room;
@@ -15,7 +16,28 @@ internal static class Program
         var kits = Kit.All.Values.Where(k => !args.Skip(1).Any(Kit.All.ContainsKey) || args.Contains(k.Id)).ToList();
         if (args.Contains("all")) All(folder, kits);
         if (args.Contains("visit")) Parallel.ForEach(kits, new() { MaxDegreeOfParallelism = 6 }, k => Visit(folder, k));
+        if (args.Contains("device")) Device(kits[0]);
         if (args.Contains("rooms")) foreach (var e in Era.All) { var s = Quiet.Of(e.Id); Write(Path.Combine(folder, $"room_{e.Id}.wav"), [.. s.Select(v => v / 32768f)], 2, Quiet.Rate); }
+    }
+
+    private static void Device(Kit k)
+    {
+        using var f = new Foley(Console.WriteLine, () => Foley.All);
+        var names = Ears.Needed(k, In(k, false)).ToList();
+        Console.WriteLine($"{f.State}, last error: {SDL.SDL3.SDL_GetError()}");
+        SDL.SDL3.SDL_ClearError();
+        f.Ready(names, "80s");
+        Thread.Sleep(3500);
+        foreach (var n in names) { f.Play(new(n, 0.004f, 0, 1, 0)); f.Tend(0.05, 0.1f, "80s"); Thread.Sleep(50); }
+        Console.WriteLine(f.State);
+        Thread.Sleep(3500);
+        Console.WriteLine(f.State);
+        for (var i = 0; i < 70; i++) { f.Tend(0.1, 0, "80s"); Thread.Sleep(20); }
+        Console.WriteLine(f.State);
+        f.Play(new(names[0], 0.004f, 0, 1, 0)); // Out of its rest.
+        Thread.Sleep(1500);
+        Console.WriteLine(f.State);
+        Console.WriteLine($"{names.Count} sounds went to the sound output, last error: {SDL.SDL3.SDL_GetError()}");
     }
 
     private static World In(Kit k, bool blow)
