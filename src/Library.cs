@@ -139,7 +139,7 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
 /// <summary>Finds the games in the folder that was chosen, also in folders inside it and in .zip files.</summary>
 internal sealed class Library(string data, Action<string> log)
 {
-    private readonly string _known = Path.Combine(data, "library3.json"); // The ones before knew fewer consoles.
+    private readonly string _known = Path.Combine(data, "library4.json"); // The ones before knew fewer consoles.
     private Dictionary<string, Known> _files = [];
 
     internal sealed record Known(long Size, long Time, uint Crc, string? Inside, long Length, string? Serial = null, string? System = null);
@@ -310,6 +310,10 @@ internal static class Fit
         {
             ["pcsx2_upscale_multiplier"] = Math.Clamp(s.Sharper ?? 4, 1, 8) switch { 1 => "1x (Native)", < 4 => "2x", < 8 => "4x", _ => "8x" }, ["pcsx2_shared_memory_cards"] = "disabled", ["pcsx2_fastboot"] = "enabled",
             ["pcsx2_analog_mode1"] = "enabled", ["pcsx2_analog_mode2"] = "enabled", ["pcsx2_multitap"] = players > 2 && g.Players > 2 ? "port 1" : "disabled",
+        },
+        "xemu" => new()
+        {
+            ["xemu_renderer"] = "opengl", ["xemu_surface_scale"] = Math.Clamp(s.Sharper ?? 3, 1, 10).ToString(), ["xemu_anisotropic_filtering"] = s.Sharper == 1 ? "1" : "8", ["xemu_skip_boot_anim"] = "enabled",
         },
         "dolphin" => new()
         {

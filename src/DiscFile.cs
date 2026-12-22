@@ -23,6 +23,7 @@ internal static partial class DiscFile
             case ".elf": return Begins(path, [0x7F, 0x45, 0x4C, 0x46, 1, 1]) ? ("ps2", null) : null;
         }
         if (Cube(path) is { } cube) return cube;
+        if (Box(path) is { } box) return box;
         using var disc = new Image(path);
         if (disc.Find("SYSTEM.CNF") is { } start && Encoding.ASCII.GetString(start) is var text)
         {
@@ -69,6 +70,41 @@ internal static partial class DiscFile
         if (!disc.Slice(0x1C, 4).SequenceEqual((ReadOnlySpan<byte>)[0xC2, 0x33, 0x9F, 0x3D])) return null;
         var id = Encoding.ASCII.GetString(disc[..4]);
         return ("gc", id.All(char.IsAsciiLetterOrDigit) ? id : null);
+    }
+
+    /// <summary>A disc of the Xbox, whose files are in a tree of its maker's own. Null when it is another one, such as of the Xbox 360, which begins with a different program.</summary>
+    private static (string, string?)? Box(string path)
+    {
+        using var f = File.OpenRead(path);
+        // Copies of whole discs have a film for DVD players before the game, whose length has changed over the years.
+        foreach (var from in (ReadOnlySpan<long>)[0, 0x18300000, 0xFD90000, 0x2080000])
+        {
+            if (Part(from + 0x10000, 28) is not { } about || !about.AsSpan().StartsWith("MICROSOFT*XBOX*MEDIA"u8)) continue;
+            var size = BitConverter.ToInt32(about, 24);
+            if (size is <= 0 or > 1 << 20 || Part(from + BitConverter.ToUInt32(about, 20) * 2048L, size) is not { } folder) return null;
+            // Names that come before this one are at the left, others at the right.
+            for (int at = 0, steps = 0; at + 14 <= folder.Length && at + 14 + folder[at + 13] <= folder.Length && steps < 64; steps++)
+            {
+                var order = string.Compare("default.xbe", Encoding.ASCII.GetString(folder, at + 14, folder[at + 13]), StringComparison.OrdinalIgnoreCase);
+                if (order == 0) return ("xbox", Title(from + BitConverter.ToUInt32(folder, at + 4) * 2048L));
+                var next = BitConverter.ToUInt16(folder, at + (order < 0 ? 0 : 2));
+                if (next is 0 or 0xFFFF) return null;
+                at = next * 4;
+            }
+            return null;
+        }
+        return null;
+
+        byte[]? Part(long at, int count) { var b = new byte[count]; if (at + count > f.Length) return null; f.Position = at; f.ReadExactly(b); return b; }
+        // Two letters for the maker and a number, as they are printed on the disc.
+        string? Title(long program)
+        {
+            if (Part(program, 0x120) is not { } head || !head.AsSpan().StartsWith("XBEH"u8)) return null;
+            var at = (long)BitConverter.ToUInt32(head, 0x118) - BitConverter.ToUInt32(head, 0x104);
+            if (at < 0 || Part(program + at, 12) is not { } about) return null;
+            var (number, second, first) = (BitConverter.ToUInt16(about, 8), (char)about[10], (char)about[11]);
+            return char.IsAsciiLetterOrDigit(first) && char.IsAsciiLetterOrDigit(second) ? $"{first}{second}-{number:000}" : null;
+        }
     }
 
     /// <summary>The files a .cue is made of, in their order.</summary>

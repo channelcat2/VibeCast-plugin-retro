@@ -25,11 +25,12 @@ SYSTEMS = {
     'psx': ('Sony - PlayStation', ['List of PlayStation games (A–L)', 'List of PlayStation games (M–Z)']),
     'ps2': ('Sony - PlayStation 2', ['List of PlayStation 2 games (A–K)', 'List of PlayStation 2 games (L–Z)']),
     'gc': ('Nintendo - GameCube', ['List of GameCube games']),
+    'xbox': ('Microsoft - Xbox', ['List of Xbox games']),
 }
 NAME, LISTS = SYSTEMS[ID]
 SYSTEM = NAME + '.dat'
-DISCS = ID in ('psx', 'ps2', 'gc')  # Their games are known by the number on the disc, not by a checksum.
-NUMBER = r'\bserial "(?:DL-)?DOL-([A-Z0-9]{4})\b' if ID == 'gc' else r'\bserial "([A-Z]{4}-\d{5})'
+DISCS = ID in ('psx', 'ps2', 'gc', 'xbox')  # Their games are known by the number on the disc, not by a checksum.
+NUMBER = r'\bserial "(?:DL-)?DOL-([A-Z0-9]{4})\b' if ID == 'gc' else r'\bserial "([A-Z0-9]{2}-\d{3})\b' if ID == 'xbox' else r'\bserial "([A-Z]{4}-\d{5})'
 
 
 def api(**q):
@@ -123,7 +124,7 @@ for folder in ('redump', 'no-intro', 'libretro-dats', 'homebrew', 'tosec'):
     if os.path.exists(f'{db}/metadat/{folder}/{SYSTEM}'):
         for crc, f in read(folder):
             # Two countries can share a number.
-            if 'name' in f and (crc not in games or '(Korea)' in games[crc]['n']): games[crc] = {'n': f['name']}
+            if 'name' in f and (crc not in games or '(Korea)' in games[crc]['n'] or ID == 'xbox' and '(USA' in f['name'] and '(USA' not in games[crc]['n']): games[crc] = {'n': f['name']}
 for folder, field, key in (('developer', 'developer', 'd'), ('publisher', 'publisher', 'p'), ('genre', 'genre', 'g'), ('releaseyear', 'releaseyear', 'y'),
                            ('maxusers', 'users', 'u'), ('franchise', 'franchise', 's'), ('enhancement_hw', 'enhancement_hw', 'h'),
                            *([('', k, k[0]) for k in ('developer', 'publisher', 'genre', 'releaseyear', 'users')] if DISCS else [])):
@@ -135,8 +136,8 @@ for folder, field, key in (('developer', 'developer', 'd'), ('publisher', 'publi
             if key in 'yu': value = int(value) if value.isdigit() else None
             if value: games[crc].setdefault(key, value)
 
-if ID == 'gc':
-    # The database has only names for this one. Makers and years are in the list on Wikipedia, kinds and some numbers of players in Wikidata (CC0). A game that
+if ID in ('gc', 'xbox'):
+    # The database has only names for these. Makers and years are in the list on Wikipedia, kinds and some numbers of players in Wikidata (CC0). A game that
     # came out for the PlayStation 2 as well has as many players there, and the rest is written down here.
     KINDS = [('fighter', 'Fighting'), ('action role-playing', 'Role-playing'), ('role-playing', 'Role-playing'), ('fighting', 'Fighting'), ("beat 'em up", "Beat 'em up"), ('hack and slash', "Beat 'em up"), ("shoot 'em up", "Shoot 'em up"), ('shooter', 'Shooter'), ('racing', 'Racing'),
              ('racer', 'Racing'), ('driving', 'Racing'), ('vehicular', 'Racing'), ('party', 'Party'), ('puzzle', 'Puzzle'), ('maze', 'Puzzle'), ('platform', 'Platform'), ('football', 'Sports'), ('sports', 'Sports'), ('basketball', 'Sports'), ('baseball', 'Sports'), ('hockey', 'Sports'),
@@ -148,6 +149,10 @@ if ID == 'gc':
                'Donkey Konga': 4, 'Donkey Kong Jungle Beat': 1, 'Fire Emblem: Path of Radiance': 1, 'Eternal Darkness': 1, 'Super Monkey Ball': 4, 'Super Monkey Ball 2': 4, 'Chibi-Robo!': 1, 'Pokémon Colosseum': 4, 'Pokémon XD: Gale of Darkness': 2,
                'Final Fantasy Crystal Chronicles': 4, 'Tales of Symphonia': 4, 'Skies of Arcadia': 1, 'Baten Kaitos: Eternal Wings and the Lost Ocean': 1, 'Baten Kaitos Origins': 1, 'Phantasy Star Online': 4, 'Star Wars Rogue Squadron II: Rogue Leader': 1,
                'Star Wars Rogue Squadron III: Rebel Strike': 2, 'Custom Robo': 4, 'WarioWare, Inc.: Mega Party Games!': 4, 'Wario World': 1, 'Resident Evil': 1, 'Resident Evil 4': 1, 'Resident Evil Zero': 1, 'Metal Gear Solid: The Twin Snakes': 1, 'Battalion Wars': 1, 'Geist': 4}
+    if ID == 'xbox':
+        PLAYERS = {'Halo: Combat Evolved': 4, 'Halo 2': 4, 'Fable': 1, 'Ninja Gaiden': 1, 'Ninja Gaiden Black': 1, 'Jade Empire': 1, 'Star Wars: Knights of the Old Republic': 1, 'Panzer Dragoon Orta': 1, 'Jet Set Radio Future': 4,
+                   'Project Gotham Racing': 4, 'Project Gotham Racing 2': 4, 'Forza Motorsport': 2, 'RalliSport Challenge': 4, 'RalliSport Challenge 2': 4, 'Crimson Skies: High Road to Revenge': 4, 'MechAssault': 2, 'Dead or Alive 3': 2, 'Dead or Alive Ultimate': 4,
+                   'Fuzion Frenzy': 4, 'Psychonauts': 1, 'Conker: Live & Reloaded': 4, 'The Elder Scrolls III: Morrowind': 1}
     more = {}
     for row in text.split('\n|-'):
         lines = [re.sub(r'<ref.*?(</ref>|/>)|<!--.*?-->', '', l) for l in row.strip().split('\n|')]
@@ -161,9 +166,9 @@ if ID == 'gc':
         year = re.findall(r'\b(200\d)\b', lines[3])
         article_ = re.search(r'\[\[([^\]|]+)', name[1])
         more[(article_ or name)[1]] = dict(d=cell(lines[1]), p=cell(lines[2]), y=int(min(year)) if year else None)
-    answer = f'{cache}/wikidata_gc'
+    answer = f'{cache}/wikidata_{ID}'
     if not os.path.exists(answer):
-        q = 'SELECT ?t ?max ?g WHERE { ?i wdt:P400 wd:Q182172 . ?a schema:about ?i ; schema:isPartOf <https://en.wikipedia.org/> ; schema:name ?t . OPTIONAL { ?i wdt:P1873 ?max } OPTIONAL { ?i wdt:P136 ?gi . ?gi rdfs:label ?g . FILTER(lang(?g)="en") } }'
+        q = 'SELECT ?t ?max ?g WHERE { ?i wdt:P400 wd:' + ('Q182172' if ID == 'gc' else 'Q132020') + ' . ?a schema:about ?i ; schema:isPartOf <https://en.wikipedia.org/> ; schema:name ?t . OPTIONAL { ?i wdt:P1873 ?max } OPTIONAL { ?i wdt:P136 ?gi . ?gi rdfs:label ?g . FILTER(lang(?g)="en") } }'
         with urllib.request.urlopen(urllib.request.Request('https://query.wikidata.org/sparql', urllib.parse.urlencode(dict(query=q)).encode(), {'User-Agent': 'retro-games-facts/1.0', 'Accept': 'application/sparql-results+json'}), timeout=90) as r: open(answer, 'wb').write(r.read())
     kinds = {}
     for x in json.load(open(answer, encoding='utf8'))['results']['bindings']:
@@ -237,6 +242,7 @@ def tree(sha):
 folders = {t['path']: t['sha'] for t in tree('master')}
 pictures, index = [], {}
 for key, folder in (('b', 'Named_Boxarts'), ('c', 'Named_Snaps'), ('i', 'Named_Titles'), ('l', 'Named_Logos')):
+    if folder not in folders: continue
     files = {t['path'][:-4] for t in tree(folders[folder]) if t['path'].endswith('.png') and t['mode'] == '100644' and t.get('size', 0) > 300}
     by = {}
     for f in sorted(files): by.setdefault(plain(turned(title(f))), []).append(f)

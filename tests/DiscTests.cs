@@ -162,6 +162,54 @@ public class DiscTests : IDisposable
         Assert.Equal(library.Games.Select(g => (g.Console.Id, g.Title)), again.Games.Select(g => (g.Console.Id, g.Title)));
     }
 
+    /// <summary>A disc of the Xbox: a tree with one name left of the first and the game's program right of that.</summary>
+    private static byte[] Box(int from, string program, string title = "MS", ushort number = 4)
+    {
+        var all = new byte[from + 0x10000 + 4 * 2048];
+        void Number(int at, uint n) => BitConverter.GetBytes(n).CopyTo(all, from + at);
+        void Entry(int at, ushort left, ushort right, uint sector, string name)
+        {
+            BitConverter.GetBytes(left).CopyTo(all, from + at);
+            BitConverter.GetBytes(right).CopyTo(all, from + at + 2);
+            Number(at + 4, sector);
+            Number(at + 8, 2048);
+            all[from + at + 13] = (byte)name.Length;
+            Encoding.ASCII.GetBytes(name).CopyTo(all, from + at + 14);
+        }
+        "MICROSOFT*XBOX*MEDIA"u8.CopyTo(all.AsSpan(from + 0x10000));
+        Number(0x10014, 33);
+        Number(0x10018, 2048);
+        Entry(33 * 2048, 0, 8, 35, "data.bin");
+        Entry(33 * 2048 + 32, 0, 0, 34, program);
+        "XBEH"u8.CopyTo(all.AsSpan(from + 34 * 2048));
+        Number(34 * 2048 + 0x104, 0x10000);
+        Number(34 * 2048 + 0x118, 0x10180);
+        Number(34 * 2048 + 0x188, (uint)title[0] << 24 | (uint)title[1] << 16 | number);
+        return all;
+    }
+
+    [Fact]
+    public void Discs_of_the_Xbox_tell_their_number()
+    {
+        File.WriteAllBytes(At("halo.iso"), Box(0, "default.xbe"));
+        File.WriteAllBytes(At("whole.xiso"), Box(0x2080000, "Default.xbe", "EA", 13));
+        File.WriteAllBytes(At("later.iso"), Box(0, "default.xex"));
+        Assert.Equal(("xbox", "MS-004"), DiscFile.Look(At("halo.iso")));
+        Assert.Equal(("xbox", "EA-013"), DiscFile.Look(At("whole.xiso")));
+        Assert.Null(DiscFile.Look(At("later.iso")));
+        Assert.Contains("Halo", Facts.Of(GameSystem.Of("xbox")!).Games["MS-004"].Name);
+    }
+
+    [Fact]
+    public void The_BIOS_of_the_Xbox_is_known_by_name_and_size()
+    {
+        string? Kind(string name, int size) { File.WriteAllBytes(At(name), new byte[size]); return ConsoleFiles.Of(new(At(name))); }
+        Assert.Equal("xbox", Kind("Complex_4627.bin", 256 << 10));
+        Assert.Equal("xbox", Kind("my xbox.bin", 1 << 20));
+        Assert.Null(Kind("something.bin", 1 << 20));
+        Assert.Null(Kind("mcpx_1.0.bin", 512)); // Only the name is right.
+    }
+
     [Fact]
     public async Task The_starting_program_of_the_PlayStation_2_is_known()
     {

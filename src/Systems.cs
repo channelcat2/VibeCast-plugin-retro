@@ -91,6 +91,11 @@ internal sealed record GameSystem(string Id, string Name, string Emulator, strin
             Players = 5, Sticks = true, Discs = true, Solid = true, Hands = false, Apart = true, Largest = 9L << 30, Colour = Look.Rgb(0x2F4FA8),
             Buttons = Cross((Button.B, "✕"), (Button.A, "○"), (Button.Y, "□"), (Button.X, "△"), (Button.L, "L1"), (Button.R, "R1"), (Button.L2, "L2"), (Button.R2, "R2"), (Button.L3, "L3"), (Button.R3, "R3"), (Button.Start, "Start"), (Button.Select, "Select")),
         },
+        new("xbox", "Xbox", "xemu", "Microsoft - Xbox", ".iso", ".xiso")
+        {
+            Players = 4, Sticks = true, Discs = true, Solid = true, Hands = false, Apart = true, Largest = 9L << 30, Colour = Look.Rgb(0x5FA024),
+            Buttons = Cross((Button.B, "A"), (Button.A, "B"), (Button.Y, "X"), (Button.X, "Y"), (Button.L, "White"), (Button.R, "Black"), (Button.L2, "L"), (Button.R2, "R"), (Button.L3, "L3"), (Button.R3, "R3"), (Button.Start, "Start"), (Button.Select, "Back")),
+        },
         new("gc", "GameCube", "dolphin", "Nintendo - GameCube", ".rvz", ".iso", ".gcm", ".ciso", ".gcz", ".dol", ".m3u")
         {
             Players = 4, Sticks = true, Discs = true, Solid = true, Hands = false, Apart = true, Largest = 2L << 30, Colour = Look.Rgb(0x6A5ACD),

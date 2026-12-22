@@ -13,6 +13,7 @@
 #include <avrt.h>
 #include <d3d11.h>
 #include <d3dcompiler.h>
+#include <GL/gl.h>
 #include <wrl/client.h>
 #include <algorithm>
 #include <cstdarg>
@@ -106,6 +107,102 @@ static bool Card()
     return SUCCEEDED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels + plainCard, 2 - plainCard, D3D11_SDK_VERSION, &device, nullptr, &context));
 }
 
+// OpenGL, for those that draw with nothing else we have. It wants a window, which nobody ever sees.
+typedef HGLRC (WINAPI *CreateContext)(HDC, HGLRC, const int*);
+typedef void (APIENTRY *MakeSome)(GLsizei, GLuint*);
+typedef void (APIENTRY *BindOne)(GLenum, GLuint);
+typedef void (APIENTRY *Attach)(GLenum, GLenum, GLenum, GLuint, GLint);
+typedef void (APIENTRY *AttachBuffer)(GLenum, GLenum, GLenum, GLuint);
+typedef void (APIENTRY *StoreBuffer)(GLenum, GLenum, GLsizei, GLsizei);
+typedef void (APIENTRY *FillBuffer)(GLenum, ptrdiff_t, const void*, GLenum);
+typedef void* (APIENTRY *MapBuffer)(GLenum, ptrdiff_t, ptrdiff_t, GLbitfield);
+typedef GLboolean (APIENTRY *UnmapBuffer)(GLenum);
+constexpr GLenum FrameBuffer = 0x8D40, ReadFrameBuffer = 0x8CA8, RenderBuffer = 0x8D41, PackBuffer = 0x88EB;
+static HDC canvas;
+static HGLRC gl;
+static GLuint sheet, packed; // What it draws on, and where that is read from.
+static ptrdiff_t packedSize;
+static BindOne bindFrame, bindBuffer;
+static FillBuffer fillBuffer;
+static MapBuffer mapBuffer;
+static UnmapBuffer unmapBuffer;
+
+static retro_proc_address_t FindGl(const char* name)
+{
+    auto f = (void*)wglGetProcAddress(name);
+    if (!f || (intptr_t)f == -1 || (intptr_t)f <= 3) f = (void*)GetProcAddress(GetModuleHandleW(L"opengl32"), name); // The oldest ones are only there.
+    return (retro_proc_address_t)f;
+}
+static uintptr_t Sheet() { return sheet; }
+
+static bool OpenGl(retro_hw_render_callback* d)
+{
+    if (!gl)
+    {
+        auto window = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 16, 16, nullptr, nullptr, nullptr, nullptr);
+        canvas = GetDC(window);
+        PIXELFORMATDESCRIPTOR p = { sizeof p, 1, PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER, PFD_TYPE_RGBA, 32 };
+        p.cDepthBits = 24; p.cStencilBits = 8;
+        if (!SetPixelFormat(canvas, ChoosePixelFormat(canvas, &p), &p)) return false;
+        auto first = wglCreateContext(canvas); // Only somebody with a context can ask for a newer one.
+        wglMakeCurrent(canvas, first);
+        const int wanted[] = { 0x2091, (int)d->version_major, 0x2092, (int)d->version_minor, 0x9126, 1, 0 };
+        if (auto create = (CreateContext)wglGetProcAddress("wglCreateContextAttribsARB")) gl = create(canvas, nullptr, wanted);
+        wglMakeCurrent(canvas, gl);
+        wglDeleteContext(first);
+        if (!gl) return false;
+    }
+    d->get_proc_address = FindGl;
+    d->get_current_framebuffer = Sheet;
+    return true;
+}
+
+/// Something to draw on, as large as its pictures can become.
+static void MakeSheet(unsigned w, unsigned h)
+{
+    GLuint colour, depth;
+    glGenTextures(1, &colour);
+    glBindTexture(GL_TEXTURE_2D, colour);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexImage2D(GL_TEXTURE_2D, 0, 0x8058, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    bindFrame = (BindOne)FindGl("glBindFramebuffer");
+    bindBuffer = (BindOne)FindGl("glBindBuffer");
+    fillBuffer = (FillBuffer)FindGl("glBufferData");
+    mapBuffer = (MapBuffer)FindGl("glMapBufferRange");
+    unmapBuffer = (UnmapBuffer)FindGl("glUnmapBuffer");
+    ((MakeSome)FindGl("glGenFramebuffers"))(1, &sheet);
+    ((MakeSome)FindGl("glGenRenderbuffers"))(1, &depth);
+    ((MakeSome)FindGl("glGenBuffers"))(1, &packed);
+    ((BindOne)FindGl("glBindRenderbuffer"))(RenderBuffer, depth);
+    ((StoreBuffer)FindGl("glRenderbufferStorage"))(RenderBuffer, 0x88F0, w, h);
+    bindFrame(FrameBuffer, sheet);
+    ((Attach)FindGl("glFramebufferTexture2D"))(FrameBuffer, 0x8CE0, GL_TEXTURE_2D, colour, 0);
+    ((AttachBuffer)FindGl("glFramebufferRenderbuffer"))(FrameBuffer, 0x821A, RenderBuffer, depth);
+    bindFrame(FrameBuffer, 0);
+}
+
+static bool FromGl(unsigned w, unsigned h)
+{
+    ptrdiff_t size = (ptrdiff_t)w * h * 4;
+    bindFrame(ReadFrameBuffer, sheet);
+    glReadBuffer(0x8CE0);
+    bindBuffer(PackBuffer, packed);
+    if (packedSize < size) fillBuffer(PackBuffer, packedSize = size, nullptr, 0x88E1);
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+    glReadPixels(0, 0, w, h, GL_BGRA_EXT, GL_UNSIGNED_BYTE, nullptr);
+    auto from = (const uint8_t*)mapBuffer(PackBuffer, 0, size, 1);
+    if (from)
+    {
+        for (unsigned y = 0; y < h; y++) memcpy(data_ + (size_t)(drawing.bottom_left_origin ? h - 1 - y : y) * w * 4, from + (size_t)y * w * 4, (size_t)w * 4);
+        unmapBuffer(PackBuffer);
+    }
+    bindBuffer(PackBuffer, 0);
+    bindFrame(ReadFrameBuffer, 0);
+    return from != nullptr;
+}
+
 static bool Environment(unsigned what, void* data)
 {
     switch (what)
@@ -121,10 +218,11 @@ static bool Environment(unsigned what, void* data)
         case RETRO_ENVIRONMENT_SET_HW_RENDER:
         {
             auto d = (retro_hw_render_callback*)data;
-            if (d->context_type != RETRO_HW_CONTEXT_D3D11 || !Card()) return false;
+            if (d->context_type == RETRO_HW_CONTEXT_OPENGL_CORE ? !OpenGl(d) : d->context_type != RETRO_HW_CONTEXT_D3D11 || !Card()) return false;
             drawing = *d;
             return draws = true;
         }
+        case RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT: return true; // Ours is only used while the emulator has its turn.
         case RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE:
             if (!device) return false;
             shown = {};
@@ -207,7 +305,7 @@ static bool FromCard(unsigned& w, unsigned& h)
 static void Video(const void* data, unsigned w, unsigned h, size_t pitch)
 {
     if (!data || !w || !h || head->blind || (size_t)w * h * 4 > room) return;
-    if (data == RETRO_HW_FRAME_BUFFER_VALID) { if (!device || !FromCard(w, h)) return; }
+    if (data == RETRO_HW_FRAME_BUFFER_VALID) { if (gl ? !FromGl(w, h) : !device || !FromCard(w, h)) return; }
     else if (format == 1) Lines((const uint8_t*)data, pitch, w, h, false);
     else
         for (unsigned y = 0; y < h; y++)
@@ -289,9 +387,10 @@ static bool Start()
     retro_game_info game = { parts[1].c_str(), nullptr, 0, nullptr }; // All that run here open the file themselves.
     if (!FIND(retro_load_game)(&game)) return false;
     for (int i = 0; i < Players - 1; i++) FIND(retro_set_controller_port_device)(i, head->devices[i]);
-    if (draws && drawing.context_reset) drawing.context_reset();
     retro_system_av_info info = {};
     FIND(retro_get_system_av_info)(&info);
+    if (gl) MakeSheet(info.geometry.max_width, info.geometry.max_height);
+    if (draws && drawing.context_reset) drawing.context_reset();
     Measure(info);
     return true;
 }

@@ -50,5 +50,5 @@ if ($Which -contains 'pcsx2') { # PlayStation 2. GPL 3 or later.
 if ($Which -contains 'player') { # The program they run in. It takes libretro.h from the source of the PlayStation 2.
     $from = Get-Source 'pcsx2' 'https://github.com/libretro/ps2.git' 'c2bee450175649a117eeae0435bb87a852a94ca4'
     Invoke-Compiler '[17.0,18.0)' @(
-        "cl /nologo /std:c++20 /O2 /MT /EHsc /W3 /utf-8 /I `"$from\libretro\libretro-common\include`" /Fo:`"$build\player.obj`" /Fe:`"$here\retro_player.exe`" `"$here\player\player.cpp`" user32.lib avrt.lib d3d11.lib d3dcompiler.lib ole32.lib /link /SUBSYSTEM:WINDOWS")
+        "cl /nologo /std:c++20 /O2 /MT /EHsc /W3 /utf-8 /I `"$from\libretro\libretro-common\include`" /Fo:`"$build\player.obj`" /Fe:`"$here\retro_player.exe`" `"$here\player\player.cpp`" user32.lib avrt.lib d3d11.lib d3dcompiler.lib ole32.lib opengl32.lib gdi32.lib /link /SUBSYSTEM:WINDOWS")
 }
