@@ -307,12 +307,14 @@ internal sealed class PlayScreen : Screen
     }
 
     /// <summary>A line of text as the game's thread can draw it, in the pixels of this screen.</summary>
-    private Words Drawn(string text)
+    private Words Drawn(string text) => Drawn(this, text, _retro.Pads.Used);
+
+    internal static Words Drawn(Visual at, string text, Pad? used)
     {
-        var scale = PresentationSource.FromVisual(this) is { CompositionTarget: { } t } ? TransformToAncestor((Visual)PresentationSource.FromVisual(this)!.RootVisual).TransformBounds(new Rect(0, 0, 100, 100)).Height / 100 * t.TransformToDevice.M22 : 1;
+        var scale = PresentationSource.FromVisual(at) is { CompositionTarget: { } t } s ? at.TransformToAncestor(s.RootVisual).TransformBounds(new Rect(0, 0, 100, 100)).Height / 100 * t.TransformToDevice.M22 : 1;
         var line = Pieces.OneLine(text, 27, bold: true);
         var row = new StackPanel { Orientation = Orientation.Horizontal };
-        if (_retro.Pads.Used is { Known: true, Style: not PadStyle.Other } pad) row.Children.Add(new PadPicture(pad.Style) { Height = 58, Margin = new Thickness(0, -6, 20, -6) });
+        if (used is { Known: true, Style: not PadStyle.Other } pad) row.Children.Add(new PadPicture(pad.Style) { Height = 58, Margin = new Thickness(0, -6, 20, -6) });
         line.VerticalAlignment = VerticalAlignment.Center;
         row.Children.Add(line);
         var box = new Border { Padding = new Thickness(30, 15, 30, 17), CornerRadius = new CornerRadius(33), Background = Pieces.Solid(Color.FromArgb(0xD8, 0x12, 0x13, 0x18)), Child = row };

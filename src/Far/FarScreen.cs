@@ -19,6 +19,7 @@ internal sealed class FarScreen : Screen
     private Game _game; // Stands for it in the settings, for this PC may not have it. One for each console.
     private bool _closed, _began, _hdr, _gone;
     private int _keys, _pulses, _player = -2;
+    private string? _over;
     private DateTime _since = DateTime.UtcNow;
 
     public FarScreen(Retro retro, PartyItem item)
@@ -99,12 +100,12 @@ internal sealed class FarScreen : Screen
 
     private void Say()
     {
-        // The window of the game lies over the words, so while it shows they are in the menu.
         var info = _far?.Info;
         _note.Text = _gone ? $"{Host} has ended the game.\n\n{InHand.Say("Press Back.")}"
-            : info is { Paused: true } ? $"{Host} has paused {_item.Title}" : _began ? "" : $"Joining {Host}'s game\n{_item.Title}";
-        if (_began && !_gone) _view.Visibility = info?.Paused == true || _far?.Connected == false ? Visibility.Hidden : Visibility.Visible;
-        if (_began && !_gone && _far?.Connected == false) _note.Text = $"The connection to {Host}'s game broke.\nTrying again.";
+            : info is { Paused: true } ? $"{Host} has paused {_item.Title}" : $"Joining {Host}'s game\n{_item.Title}";
+        // The window of the game lies over the page, so once there is a picture the words are drawn into it.
+        var over = _far?.Connected == false ? $"The connection to {Host}'s game broke. Trying again" : info?.Paused == true ? $"{Host} has paused the game" : null;
+        if (over != _over && _far is { } f) f.Says = (_over = over) is null ? null : PlayScreen.Drawn(this, over!, null);
         // Whoever becomes a player hears of it.
         var player = _far?.Mine.Select(s => s.Player).DefaultIfEmpty(-1).First() ?? -1;
         if (player == _player || info is null) return;

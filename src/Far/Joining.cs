@@ -60,6 +60,9 @@ internal sealed class Joining : IDisposable
     /// <summary>From a button here to the picture that answers it, in milliseconds. 0 while that is not known.</summary>
     public int Delay => _delay;
 
+    private volatile Words? _says;
+    /// <summary>Words over the picture, for as long as they are true.</summary>
+    public Words? Says { set { _says = value; _redraw = true; _wake.Set(); } }
     public string Describe() => $"{_pictures} pictures from afar, {_delay} ms from a button to its picture, {_behind} pictures not shown in time";
 
     private void Take(byte[] m)
@@ -146,6 +149,7 @@ internal sealed class Joining : IDisposable
                 if (fresh == 0 && !how.Filter.Moves && !_redraw && stage.Size == box) continue;
                 _redraw = false;
                 unsafe { fixed (byte* p = picture) stage.Take((nint)p, size.W, size.H, size.W * 4); }
+                stage.Say = (_says, 1);
                 stage.Wait();
                 if (!stage.Show(how, aspect, clock.Elapsed.TotalSeconds, 0))
                 {
