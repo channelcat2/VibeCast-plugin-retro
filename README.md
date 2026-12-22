@@ -1,6 +1,6 @@
 # Retro games for VibeCast
 
-A plugin for [VibeCast](https://github.com/channelcat2/VibeCast) that plays your old console games from the couch: NES, Super Nintendo, Game Boy, Game Boy Color, Game Boy Advance, Nintendo 64, Genesis, Master System, Game Gear, PlayStation, PlayStation 2, GameCube, Xbox and PlayStation 3. It plays games for DOS too.
+A plugin for [VibeCast](https://github.com/channelcat2/VibeCast) that plays your old console games from the couch: NES, Super Nintendo, Game Boy, Game Boy Color, Game Boy Advance, Nintendo 64, Genesis, Master System, Game Gear, PlayStation, PlayStation 2, GameCube, Xbox and PlayStation 3. It plays games for DOS and for the first Macintosh computers too.
 
 ![A cartridge on its way into the console](https://channelcat2.github.io/VibeCast/pictures/room.webp)
 
@@ -22,6 +22,7 @@ Add it under **Settings > Plugins**, which also adds the [video filters](https:/
 | Xbox | `.iso` `.xiso`, not inside `.zip` | xemu |
 | PlayStation 3 | `.iso`, or a folder with `PS3_DISC.SFB` or `PARAM.SFO` in it, not inside `.zip` | RPCS3 |
 | DOS PC | A folder for each game, or a `.zip` or `.dosz` for each | DOSBox Pure |
+| Macintosh | Disk images: `.dsk` `.img` `.image` `.dc42` `.hfv` `.hda` `.toast` `.cdr` `.iso` | Mini vMac |
 
 Games of the PlayStation can stay in their `.zip` and `.7z` files. Which of the two it is, its first bytes tell, not its name. They are listed without being unpacked. The first start of a game unpacks it, with a screen that says how far it is, and from then on it starts at once. Unpacked discs may take 20 GB, or what you choose under **Room for unpacked discs**: those not played for the longest time go first. Several discs can be in one archive or in one each. Saves go by the game, so they are the same for a packed and an unpacked copy.
 
@@ -46,6 +47,25 @@ Each game is a folder with all its files, or a `.zip` file of that folder, in th
 - Quit the game in the game itself, and you are back in VibeCast. Leave it by the menu, and you carry on from the same moment next time.
 
 The programs in a folder tell which game it is, by the list of libretro. Else its name does. See `src/Dos.cs`.
+
+### Games for the Macintosh
+
+Each game is an image of its disk: `.dsk`, `.img`, `.image`, `.dc42`, `.hfv`, `.hda`, `.toast`, `.cdr` or `.iso`, on its own or in a `.zip` file. What is in it tells that it is for a Macintosh, not its name. Several disks of a game are one game in the list, when their files are named “… Disk 1” and “… Disk 2”. Files packed with StuffIt (`.sit`) have to be unpacked onto a disk image on a Mac first.
+
+Two things belong to Apple, so they do not come with VibeCast. Put both into the folder with the games, under any name:
+
+- **The ROM of a Mac.** The one of a Macintosh Plus, 128 KB large, plays the games in black and white. The one of a Macintosh II, 256 KB large, plays those in colour. With both, each game gets the one that fits its year, and **Which Mac**, in the settings of a game, chooses the other.
+- **An image of a startup disk**, such as System 6 or System 7. It goes into the Mac before every game that has no system on its own disk. With several, **Starts from** chooses one for a game.
+
+When one of them is missing, the game says so. The Mac shows its desktop, as it did back then: open the disk of the game and then the game itself. Save there with **Save** in the menu, and next time you carry on from that moment. What is written on a disk is kept apart, so your files stay as they are.
+
+- **Keyboard and mouse** go to the Mac. Alt is its Option key. Hold Esc for the menu of VibeCast.
+- **Controller**: the sticks move the mouse, the left one quickly and the right one slowly, and B, the lower button, or the right trigger clicks. Y holds the mouse button until you press it again, for the menus of the Mac. A is the space bar, X is Tab, Start is Return, Back is Esc, and the cross is the arrow keys.
+- **Remote**: the arrows move the mouse and OK clicks. Play/Pause holds the mouse button until you press it again. **Arrows of a remote**, in the settings of a game, makes them the arrow keys instead.
+- **Type something**, in the menu, sends words to the Mac without a keyboard, and **Quit the program on the Mac** ends the program that runs.
+- **Speed of the Mac**, in the settings of a game, makes it faster than it was.
+
+See `src/Mac.cs`, and `core/mac` for how Mini vMac became a library. `tools/facts_mac.py` makes the list of known games.
 
 ## Browsing
 
@@ -108,7 +128,7 @@ dotnet build src -c Release
 ```
 
 - `core/build.sh` builds the emulators in `core` from their source, each at a fixed version. `core/build.sh mesen` builds one.
-- `core/build-heavy.ps1` builds the emulators of the PlayStation 2, the GameCube and DOS, and `retro_player.exe`, with Visual Studio. The first two, the Xbox and the PlayStation 3 run in that program of their own (`core/player`, and `src/Apart.cs` on this side), since they want a whole process for themselves. Pictures, sound and buttons go through shared memory. `RETRO_PLAYER_LOG=1` writes down all that they say.
+- `core/build-heavy.ps1` builds the emulators of the PlayStation 2, the GameCube, DOS and the Macintosh, and `retro_player.exe`, with Visual Studio. All but the one for DOS, and those of the Xbox and the PlayStation 3, run in that program of their own (`core/player`, and `src/Apart.cs` on this side), since they want a whole process for themselves. Pictures, sound and buttons go through shared memory. `RETRO_PLAYER_LOG=1` writes down all that they say.
 - `core/build-xemu.sh` builds the emulator of the Xbox, inside the image that xemu is built in for Windows.
 - `core/build-rpcs3.sh` builds the emulator of the PlayStation 3, with MSYS2.
 - `src/Packed.cs` looks into archives, `src/Unpacked.cs` keeps what was unpacked. SharpCompress stays at 0.50: its version 1.0.0 starts from the beginning for every file of a `.7z`, which takes minutes for a disc with many tracks. `tools/archives.py` makes the archives for the tests.
@@ -137,9 +157,10 @@ GNU General Public License, version 3 or any later version. See [LICENSE](LICENS
   - [xemu](https://xemu.app) by the xemu project, made from QEMU, in the [version for libretro](https://github.com/WizzardSK/xemu-libretro) by WizzardSK, GPL-2.0.
   - [RPCS3](https://rpcs3.net) by the RPCS3 team, in the [version for libretro](https://github.com/WizzardSK/rpcs3-libretro) by WizzardSK, GPL-2.0.
   - [DOSBox Pure](https://codeberg.org/schelling/dosbox-pure) by Bernhard Schelling, made from [DOSBox](https://www.dosbox.com) by the DOSBox team, GPL-2.0-or-later.
+  - [Mini vMac](https://www.gryphel.com/c/minivmac/) by Paul C. Pratt, made from vMac by Philip Cummins and others, version 36.04, GPL-2.0. `core/mac` has what makes it a library, under the same licence, and `core/build-heavy.ps1` its settings.
   - [mGBA](https://github.com/libretro/mgba) by Jeffrey Pfau, [MPL-2.0](https://mozilla.org/MPL/2.0/).
-- `core/player/player.cpp`, the program that runs LRPS2, Dolphin, xemu and RPCS3, may also be used under version 2 of the GNU General Public License, which xemu and RPCS3 want.
-- The files in `src/data` are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Names, makers, years, genres and players are from [libretro-database](https://github.com/libretro/libretro-database). The descriptions are the shortened beginnings of articles on [Wikipedia](https://en.wikipedia.org), by its authors. Each game's page names its article.
+- `core/player/player.cpp`, the program that runs LRPS2, Dolphin, xemu, RPCS3 and Mini vMac, may also be used under version 2 of the GNU General Public License, which the last three want.
+- The files in `src/data` are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Names, makers, years, genres and players are from [libretro-database](https://github.com/libretro/libretro-database). The descriptions are the shortened beginnings of articles on [Wikipedia](https://en.wikipedia.org), by its authors. Each game's page names its article. For the Macintosh, makers, years and genres are from [Wikidata](https://www.wikidata.org) (CC0).
 - SDL (Zlib), SDL3-CS and Vortice.Windows (MIT), and [SharpCompress](https://github.com/adamhathcock/sharpcompress) by Adam Hathcock (MIT), which reads the archives.
 
-The names of the consoles are trademarks of Nintendo, Sega, Sony and Microsoft, who have nothing to do with this.
+The names of the consoles are trademarks of Nintendo, Sega, Sony, Microsoft and Apple, who have nothing to do with this.
