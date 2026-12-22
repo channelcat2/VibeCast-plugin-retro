@@ -65,6 +65,47 @@ internal sealed class Facts
         return _like.GetValueOrDefault(Dos.Plain(name));
     }
 
+    private Dictionary<string, List<Fact>>? _loose;
+    /// <summary>
+    /// The cartridge game with this name, for a copy whose contents are in no list. Other releases and changed copies are often named
+    /// "Mario Party (U) [!]" where the list says "Mario Party (USA)". The name has to be the whole name, so a sequel is never taken for the first part.
+    /// </summary>
+    public Fact? Alike(string file)
+    {
+        if (_loose is null)
+        {
+            var all = new Dictionary<string, List<Fact>>();
+            foreach (var f in Games.Values.Concat(More).DistinctBy(f => f.Name))
+                foreach (var key in Keys(Game.Split(f.Name).Title)) (all.TryGetValue(key, out var there) ? there : all[key] = []).Add(f);
+            _loose = all;
+        }
+        var (title, tags) = Game.Split(file);
+        var land = Regions(tags);
+        // Of several versions, the one for the same country, then a finished one, then the one most is known about.
+        return Keys(title).Select(_loose.GetValueOrDefault).FirstOrDefault(l => l is not null)?
+            .OrderByDescending(f => Regions(Game.Split(f.Name).Tags) is var of && land.Length > 0 ? of.Intersect(land).Count() : of.Contains("USA") ? 1 : 0)
+            .ThenBy(f => Regex.IsMatch(f.Name, @"\((Proto|Beta|Demo|Sample|Pirate|Unl)", RegexOptions.IgnoreCase))
+            .ThenBy(f => f.Box is null).ThenBy(f => f.Text is null).ThenBy(f => f.Name.Length).First();
+    }
+
+    /// <summary>The ways to look a title up, the surest first: as it is written, without "Disney's" or the 1 of a first part, and with its words in any order.</summary>
+    private static IEnumerable<string> Keys(string title)
+    {
+        var plain = Dos.Plain(title);
+        if (plain.Length == 0) yield break;
+        yield return plain.Replace(" ", "");
+        var bare = Regex.Replace(Regex.Replace(plain, "^disney ?s ", ""), "(?<=[a-z]) 1$", "");
+        if (bare != plain) yield return bare.Replace(" ", "");
+        yield return "~" + string.Join(' ', bare.Split(' ').Order(StringComparer.Ordinal));
+    }
+
+    private static string[] Regions(string tags) => [.. tags.Split(',', StringSplitOptions.TrimEntries).SelectMany<string, string>(t => t switch
+    {
+        "U" => ["USA"], "E" => ["Europe"], "J" => ["Japan"], "JU" or "UJ" => ["Japan", "USA"], "UE" or "EU" => ["USA", "Europe"], "W" or "JUE" or "World" => ["USA", "Europe", "Japan"],
+        "G" => ["Germany"], "F" => ["France"], "S" => ["Spain"], "I" => ["Italy"], "A" => ["Australia"], "K" => ["Korea"], "B" => ["Brazil"],
+        "USA" or "Europe" or "Japan" or "Germany" or "France" or "Spain" or "Italy" or "Australia" or "Korea" or "Brazil" => [t], _ => [],
+    })];
+
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<Facts>> Read = [];
     /// <summary>Read when it is first asked for, which takes a moment, and then kept.</summary>
     public static Facts Of(GameSystem system) => Read.GetOrAdd(system.Id, id => new(() =>
@@ -88,6 +129,8 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
     /// <summary>It is a folder with files of any kind, or a file that the server doesn't take.</summary>
     public bool Stays => Shared.IsFolder(Path) || Console.Id == Dos.Id && !Path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase);
     public Fact? Fact { get; init; }
+    /// <summary>Only its name says which game it is, its contents are in no list.</summary>
+    public bool ByName { get; init; }
     /// <summary>The host of the party has it. Here nothing more is known than what it is.</summary>
     public bool Theirs { get; init; }
     public string Title { get; init; } = "";
@@ -113,10 +156,22 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
         // Games for both handhelds go by either ending.
         if (fact is null && system.Id is "gb" or "gbc" && GameSystem.Of(system.Id == "gb" ? "gbc" : "gb")! is var other && Facts.Of(other).Games.TryGetValue(crc.ToString("X8"), out var there))
             (system, facts, fact) = (other, Facts.Of(other), there);
+        var byName = false;
+        if (fact is null && !system.Discs && system.Id != Dos.Id)
+        {
+            var file = called ?? DiscFile.Called(inside ?? path);
+            fact = facts.Alike(file);
+            if (fact is null && system.Id is "gb" or "gbc" && GameSystem.Of(system.Id == "gb" ? "gbc" : "gb")! is var twin && Facts.Of(twin).Alike(file) is { } same)
+                (system, facts, fact) = (twin, Facts.Of(twin), same);
+            byName = fact is not null;
+        }
         var name = fact?.Name ?? called ?? DiscFile.Called(inside ?? path);
         if (discs is { Count: > 1 }) name = DiscFile.Part(name).Name;
         var (title, tags) = Split(name);
-        var g = new Game(crc.ToString("x8"), path, inside, crc, size) { Console = system, Discs = discs ?? [], Fact = fact, Title = title, Tags = tags, Sort = Regex.Replace(title, @"^(The|A|An) ", "", RegexOptions.IgnoreCase) };
+        // Which version it is, its file says better than the list.
+        if (byName && Split(called ?? DiscFile.Called(inside ?? path)).Tags is { Length: > 0 } own)
+            tags = string.Join(", ", own.Split(", ").Select(t => t switch { "U" => "USA", "E" => "Europe", "J" => "Japan", _ => t }));
+        var g = new Game(crc.ToString("x8"), path, inside, crc, size) { Console = system, Discs = discs ?? [], Fact = fact, ByName = byName, Title = title, Tags = tags, Sort = Regex.Replace(title, @"^(The|A|An) ", "", RegexOptions.IgnoreCase) };
         return g with { About = fact?.Text is { } t && t < facts.Texts.Length ? (facts.Texts[t][1], facts.Texts[t][0]) : (Sentence(g), null) };
     }
 

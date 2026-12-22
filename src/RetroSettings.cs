@@ -119,6 +119,8 @@ internal sealed class RetroSettings
     public string? Shown { get; set; }
     /// <summary>How the games are shown: one of <see cref="GamesScreen.Views"/>.</summary>
     public string View { get; set; } = GamesScreen.List;
+    /// <summary>What is heard in the game room: one of <see cref="Room.Foley.Ways"/>.</summary>
+    public string RoomSound { get; set; } = Room.Foley.All;
     public string Sound { get; set; } = SoundFilter.Off;
     public SoundChoice Mode { get; set; } = new();
     /// <summary>By the kind of controller. For one console only, its id follows after a slash.</summary>

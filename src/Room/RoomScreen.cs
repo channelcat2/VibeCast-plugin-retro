@@ -78,7 +78,7 @@ internal sealed class RoomScreen : Screen
         Spread();
         UpdateLayout();
         Settle();
-        var scene = _scene = new Scene(_window.Handle, _retro.Host.Hdr.On, _retro.Host.Data, g => _retro.Art.Cover(g, 640), _retro.Art.Scan, () => _retro.Pads.Taken, _retro.Host.Log) { Short = _short };
+        var scene = _scene = new Scene(_window.Handle, _retro.Host.Hdr.On, _retro.Host.Data, g => _retro.Art.Cover(g, 640), _retro.Art.Scan, () => _retro.Pads.Taken, _retro.Host.Log) { Short = _short, Hears = () => _retro.Settings.RoomSound };
         scene.Opened += () => _retro.Host.Later(() => { if (!_closed) _ready(); });
         scene.Switched += () => _retro.Host.Later(() => { _play?.Power(); SayWait(); });
         scene.Pressed += () => _retro.Host.Later(() => _play?.Reset());
@@ -315,7 +315,7 @@ internal sealed class RoomScreen : Screen
         switch (key)
         {
             case var _ when Moves(key):
-                if (_shelf.Next(at, key) is var next && next != at) { Sounds.Play(Cue.Move); To(next); }
+                if (_shelf.Next(at, key) is var next && next != at) { Tick(); To(next); }
                 else if (key == Nav.Up) Open();
                 return true;
             case Nav.Select or Nav.Play or Nav.PlayPause: if (at.Game.Theirs) _retro.Theirs.Suggest(at.Game); else Play(HasPlace(at.Game) ? "auto" : null); return true;
@@ -406,6 +406,9 @@ internal sealed class RoomScreen : Screen
     /// <summary>Where somebody wants to go next, who did not wait until the box was back on the shelf.</summary>
     private Nav? _then;
 
+    /// <summary>The boxes are heard themselves. Without them, it is the sound of any other list.</summary>
+    private void Tick() { if (_retro.Settings.RoomSound == Foley.None) Sounds.Play(Cue.Move); }
+
     private void To(Place p)
     {
         // A menu may still show places from before the wall changed.
@@ -420,7 +423,7 @@ internal sealed class RoomScreen : Screen
         if (_play is not null || _shelf?.Places.Contains(p) != true) return;
         if (_bar is not null) Shut(p);
         else if (p == _focus) OnNav(Nav.Select);
-        else { Sounds.Play(Cue.Move); To(p); }
+        else { Tick(); To(p); }
     }
 
     public override void OnLetter(char c)
@@ -472,7 +475,7 @@ internal sealed class RoomScreen : Screen
     private void Run(Scene scene, Showing how, bool dusty, Func<Lent, Running> make)
     {
         if (scene.Go(how, dusty) is not { } lent) return;
-        Sounds.Play(Cue.Select);
+        if (_retro.Settings.RoomSound == Foley.None) Sounds.Play(Cue.Select);
         _notes++;
         scene.Say("note", null);
         (_coming, _arrived) = (false, false);
