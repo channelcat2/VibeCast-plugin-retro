@@ -1,5 +1,6 @@
 // Draws the game room into pictures, without a window: for looking at a model or a moment while working on it.
 //   dotnet run --project tools/RoomShots -- <a folder for the pictures> <1920x1080> <shot> <shot> ...
+// With "bar" instead of a shot: the bar with the consoles, as it is on a 4K screen, for each part of it.
 // A shot is console:time[:zoom[:wide]], such as snes:3.2, gb:6.35:1 or nes:0. With "look=x,y,z,x,y,z" instead of the time, the camera is there.
 using System.IO;
 using System.Net.Http;
@@ -33,6 +34,27 @@ internal static class Shots
         var games = GameSystem.All.Where(s => Kit.All.ContainsKey(s.Id)).SelectMany(s => Facts.Of(s).Games.Where(f => f.Value.Box is not null && f.Value.Name.Contains("(USA") && f.Value.Text is not null).Take(many)
             .Select(f => Game.Example(s, f.Key)).DistinctBy(g => g.Title).OrderBy(g => g.Sort)).ToList();
         if (args.Length > 2 && args[2] == "list") { foreach (var g in games) Console.WriteLine($"{g.Console.Id} {g.Crc:X8} {g.Console.Endings[0]}"); return; }
+        if (args.Length > 2 && args[2] == "bar")
+        {
+            var all = new Browse(new Shelf(games, games.Take(3), games.Take(5)), new Shelf(games).Places[0]).Tabs;
+            Console.WriteLine($"{all.All.Count} choices, {all.Wide} wide");
+            for (var part = 0; part * 1920 < all.Wide; part++)
+            {
+                var v = new DrawingVisual();
+                using (var d = v.RenderOpen())
+                {
+                    d.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x2A, 0x20, 0x1A)), null, new(0, 0, 3840, 116));
+                    d.PushTransform(new TranslateTransform(-part * 3840, 0));
+                    foreach (var c in all.All.Where((_, i) => i % 2 == 1)) { d.PushTransform(new TranslateTransform(c.X * 2, 0)); d.DrawDrawing(((DrawingVisual)Browse.Mark(c.Wide, Browse.TabsHigh, true, 2)).Drawing); d.Pop(); }
+                    d.DrawDrawing(((DrawingVisual)Browse.Paint(all, Browse.TabsHigh, true, 2)).Drawing);
+                }
+                using var f = File.Create(Path.Combine(folder, $"bar{part}.png"));
+                var png = new PngBitmapEncoder();
+                png.Frames.Add(BitmapFrame.Create(BitmapSource.Create(3840, 116, 96, 96, PixelFormats.Pbgra32, null, Ink.Pixels(v, 3840, 116), 3840 * 4)));
+                png.Save(f);
+            }
+            return;
+        }
         var some = games.Where(g => g.Crc % 7 == 0).OrderBy(g => g.Crc * 2654435761u).ToList();
         var shelf = new Shelf(games, some, some.Skip(5).Take(20));
         using var pictures = new Pictures(folder, g => Environment.GetEnvironmentVariable("ROOM_PLAIN") is null ? Fetch(g, kept) : Task.FromResult<BitmapSource?>(null), () => false, Console.WriteLine) { Now = 2000 };
