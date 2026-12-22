@@ -103,9 +103,10 @@ internal sealed class AddScreen : ListPage
         if (_looking is null && _new.Count > 0 && may)
         {
             var (all, chosen) = (Games.ToList(), _new.Values.Where(p => _chosen.Contains(p.Id)).ToList());
-            if (chosen.Count > 0) yield return new("Copy what you chose", () => Sure(chosen), Then.Stay) { Icon = MenuIcons.Check, Value = () => $"{chosen.Count:N0} chosen, {About(chosen)}", Help = Room() };
             if (all.Count > 0) yield return new("Copy everything new", () => Sure(all), Then.Stay) { Icon = MenuIcons.Folder, Value = () => $"{Count(all.Count)}, {About(all)}", Help = "All games here that the server does not have. " + Room() };
-            yield return MenuItem.Heading("Or choose");
+            // Always there, so that the lines below stay where they are while one chooses.
+            yield return new("Copy what you chose", () => { if (chosen.Count > 0) Sure(chosen); }, Then.Stay) { Icon = MenuIcons.Check, Value = () => chosen.Count == 0 ? "Nothing yet" : $"{chosen.Count:N0} chosen, {About(chosen)}", Help = "Choose consoles or single games below. " + Room() };
+            yield return MenuItem.Heading("Choose");
             foreach (var g in all.GroupBy(p => p.Console).OrderBy(g => g.Key.Name))
             {
                 var (n, there) = (g.Count(p => _chosen.Contains(p.Id)), _there.Count(t => t.Console == g.Key));
@@ -149,7 +150,7 @@ internal sealed class AddScreen : ListPage
         var size = what.Sum(p => p.Size) + (Copy.Total - Copy.Copied);
         var fits = _room is { } r && size <= r.Free;
         Retro.Host.ShowMenu(() => fits
-            ? [new(what.Count == 1 ? $"Copy {what[0].Title}" : $"Copy all {what.Count:N0}", () => { _ = Shared.Send(what); if (Copy.All.Count > 0) Retro.Host.Open(new CopyScreen(Retro)); }) { Icon = MenuIcons.Check, Value = () => About(what), Help = $"Everybody who is connected to {Shared.Title} can play them then. Yours stay where they are. It goes on while you watch or play, and a note says when it is done." }, new("Not now", () => { }) { Icon = MenuIcons.Previous }]
+            ? [new(what.Count == 1 ? $"Copy {what[0].Title}" : $"Copy all {what.Count:N0}", () => { _ = Shared.Send(what); if (Copy.All.Count > 0) Retro.Host.Open(new CopyScreen(Retro)); }) { Icon = MenuIcons.Check, Value = () => About(what), Help = $"Everybody who is connected to {Shared.Title} can play them then. You can go on using VibeCast, and a note says when it is done." }, new("Not now", () => { }) { Icon = MenuIcons.Previous }]
             : [new("Choose fewer", () => { }) { Icon = MenuIcons.Previous, Help = $"This needs {SharedScreen.Bytes(size)}. {Room()}" }], fits ? "Copy to the server" : "Not enough room");
     }
 
