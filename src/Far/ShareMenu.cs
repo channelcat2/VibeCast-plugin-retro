@@ -46,7 +46,7 @@ internal static class ShareMenu
                 Value = () => inside ? "In the party" : server.Party?.Invited.Contains(p.Id) == true ? "Invited" : p.Online ? "Here now" : "Away",
             };
         }
-        if (others.Count == 0 && pads.Count == 0) yield return new("Nobody else yet", () => { }, Then.Stay) { Icon = MenuIcons.Person, Help = "Let others in to your server first: Settings, Server, Invite somebody." };
+        if (others.Count == 0 && pads.Count == 0) yield return new("Nobody else yet", () => { }, Then.Stay) { Icon = MenuIcons.Person, Help = "Let others in to your server first: Settings, VibeCast, Server, Invite somebody." };
         yield return MenuItem.Heading("This game");
         yield return Beside(r, () => { });
         yield return new("Stop playing together", stop) { Icon = MenuIcons.Stop, Help = "The game goes on here, for you alone. The party stays." };
