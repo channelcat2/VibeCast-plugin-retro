@@ -519,8 +519,7 @@ internal sealed class Scene : IDisposable
                 Dark();
                 if (w.Off is 0 or >= 1) w.Warm = 0;
                 if (w.Z > 0) break;
-                var back = 1.55f * (_hurry ? 1.5f : 1);
-                _rate += (back - _rate) * Math.Min(1, seconds * 9);
+                _rate += (World.Homeward(w.T, _hurry) - _rate) * Math.Min(1, seconds * 9);
                 w.T = Math.Max(0, w.T - seconds * _rate);
                 Heard(before, w.T);
                 if (w.T > 0) break;

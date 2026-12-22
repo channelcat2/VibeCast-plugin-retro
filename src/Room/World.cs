@@ -76,6 +76,8 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
     public float Switch => OverSlot + 0.60f;
     public float On => OverSlot + 0.72f;
     public float End => OverSlot + 1.00f;
+    /// <summary>How fast the play runs on the way back, and how it slows down while the box goes home to its shelf, so that it settles there instead of stopping. Not for somebody in a hurry.</summary>
+    public static float Homeward(float t, bool hurry) => hurry ? 1.55f * 1.5f : 1.55f * Ease.Mix(0.55f, 1, Ease.Part(t, 0, Arrive));
     public const float Lens = 0.315f;
     /// <summary>When a game is started again: the camera comes to the console, the button goes down and up again, and the camera goes back to the game.</summary>
     public const float Near = 0.55f, Down = 0.47f, Cut = 0.57f, Up = 0.74f, Again = 0.84f, Away = 0.82f, Done = 1.42f;
