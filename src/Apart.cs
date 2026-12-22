@@ -70,7 +70,7 @@ internal sealed unsafe class Apart : Core
         var a = new Apart(Path.Combine(Path.GetDirectoryName(library)!, Player));
         for (var i = 0; i < Players; i++) a._head->Devices[i] = (int)(i == 0 ? one : two);
         a.Write(string.Join('\0', library, rom, saves, system) + "\0" + Listed(options));
-        if (a.Do(Order.Load, 60_000)) return a;
+        if (a.Do(Order.Load, Math.Max(60, Patience) * 1000)) return a;
         a.Free();
         return null;
     }
@@ -97,7 +97,10 @@ internal sealed unsafe class Apart : Core
         }
         var pictures = _head->Pictures;
         _go.Set();
-        var which = WaitHandle.WaitAny(_wait, patience);
+        var which = WaitHandle.WaitTimeout;
+        // A long start can be given up at any moment.
+        for (var since = Environment.TickCount64; which == WaitHandle.WaitTimeout && Environment.TickCount64 - since < patience && !(order == Order.Load && Unwanted?.Invoke() == true);)
+            which = WaitHandle.WaitAny(_wait, order == Order.Load ? 200 : patience);
         if (_head->Log[0] != 0)
         {
             foreach (var line in Marshal.PtrToStringUTF8((nint)_head->Log)!.Split('\n', StringSplitOptions.RemoveEmptyEntries)) OnTrouble?.Invoke(line);
@@ -105,7 +108,7 @@ internal sealed unsafe class Apart : Core
         }
         if (which != 0)
         {
-            if (order != Order.Close) OnTrouble?.Invoke(which == 1 ? $"The emulator's program ended ({_process.ExitCode:X8})." : $"The emulator does not answer ({order}).");
+            if (order != Order.Close && !(order == Order.Load && Unwanted?.Invoke() == true)) OnTrouble?.Invoke(which == 1 ? $"The emulator's program ended ({_process.ExitCode:X8})." : $"The emulator does not answer ({order}).");
             Ended = true;
             return false;
         }

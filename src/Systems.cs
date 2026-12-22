@@ -11,6 +11,8 @@ internal sealed record GameSystem(string Id, string Name, string Emulator, strin
     public int Players { get; init; } = 2;
     /// <summary>It had a screen of its own, and no television.</summary>
     public bool Handheld { get; init; }
+    /// <summary>It was made for flat screens with many lines, so its picture is shown plainly at first.</summary>
+    public bool Flat { get; init; }
     /// <summary>The emulator leaves it to us to write down what a cartridge remembers.</summary>
     public bool Hands { get; init; } = true;
     /// <summary>Its controllers have sticks, so that those don't stand for the cross.</summary>
@@ -21,6 +23,10 @@ internal sealed record GameSystem(string Id, string Name, string Emulator, strin
     public bool Solid { get; init; }
     /// <summary>Its emulator runs in a program of its own. All that such a console holds is a lot, so it is only written down when the game is paused or left.</summary>
     public bool Apart { get; init; }
+    /// <summary>Its emulator can keep a moment and go back to it. Without that there is only what the games save by themselves.</summary>
+    public bool Moments { get; init; } = true;
+    /// <summary>How many seconds it may take until a game is there. Some translate all of a game into the language of this computer first.</summary>
+    public int Patience { get; init; } = 60;
     /// <summary>What is printed on its buttons, by where they lie on a controller of today.</summary>
     public required IReadOnlyDictionary<Button, string> Buttons { get; init; }
     /// <summary>Buttons that the emulator wants in another place than the hand does.</summary>
@@ -95,6 +101,11 @@ internal sealed record GameSystem(string Id, string Name, string Emulator, strin
         {
             Players = 4, Sticks = true, Discs = true, Solid = true, Hands = false, Apart = true, Largest = 9L << 30, Colour = Look.Rgb(0x5FA024),
             Buttons = Cross((Button.B, "A"), (Button.A, "B"), (Button.Y, "X"), (Button.X, "Y"), (Button.L, "White"), (Button.R, "Black"), (Button.L2, "L"), (Button.R2, "R"), (Button.L3, "L3"), (Button.R3, "R3"), (Button.Start, "Start"), (Button.Select, "Back")),
+        },
+        new("ps3", "PlayStation 3", "rpcs3", "Sony - PlayStation 3", ".iso", ".sfb", ".sfo")
+        {
+            Players = 5, Sticks = true, Discs = true, Solid = true, Hands = false, Apart = true, Moments = false, Flat = true, Patience = 3600, Largest = 60L << 30, Colour = Look.Rgb(0x3A3F4B),
+            Buttons = Cross((Button.B, "✕"), (Button.A, "○"), (Button.Y, "□"), (Button.X, "△"), (Button.L, "L1"), (Button.R, "R1"), (Button.L2, "L2"), (Button.R2, "R2"), (Button.L3, "L3"), (Button.R3, "R3"), (Button.Start, "Start"), (Button.Select, "Select")),
         },
         new("gc", "GameCube", "dolphin", "Nintendo - GameCube", ".rvz", ".iso", ".gcm", ".ciso", ".gcz", ".dol", ".m3u")
         {

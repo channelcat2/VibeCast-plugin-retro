@@ -201,6 +201,33 @@ public class DiscTests : IDisposable
     }
 
     [Fact]
+    public async Task Games_of_the_PlayStation_3_are_discs_or_folders()
+    {
+        var disc = new byte[0x9000];
+        "PlayStation3\0\0\0\0BLUS-30443      "u8.CopyTo(disc.AsSpan(0x800));
+        Directory.CreateDirectory(At("My game/PS3_GAME/USRDIR"));
+        Directory.CreateDirectory(At("Small one/USRDIR"));
+        Directory.CreateDirectory(At("Saved/data"));
+        File.WriteAllBytes(At("locked.iso"), disc);
+        File.WriteAllBytes(At("My game/PS3_DISC.SFB"), [.. ".SFB\0\x1\0\0TITLE_ID\0"u8, .. "BLES-99999\0"u8]);
+        File.WriteAllBytes(At("My game/PS3_GAME/PARAM.SFO"), [.. "\0PSF"u8, .. "BLES99999\0"u8]);
+        File.WriteAllBytes(At("My game/PS3_GAME/USRDIR/EBOOT.BIN"), new byte[0x8000]);
+        File.WriteAllBytes(At("My game/PS3_GAME/USRDIR/music.gba"), new byte[0x8000]);
+        File.WriteAllBytes(At("Small one/PARAM.SFO"), [.. "\0PSF"u8, .. "UP0001-NPUB99998_00-X\0"u8]);
+        File.WriteAllBytes(At("Small one/USRDIR/EBOOT.BIN"), new byte[0x8000]);
+        File.WriteAllBytes(At("Saved/PARAM.SFO"), "\0PSFBLES99999\0"u8.ToArray());
+        Assert.Equal(("ps3", "BLUS-30443"), DiscFile.Look(At("locked.iso")));
+        Assert.Equal(("ps3", "BLES-99999"), DiscFile.Look(At("My game/PS3_DISC.SFB")));
+        Assert.Equal(("ps3", "NPUB-99998"), DiscFile.Look(At("Small one/PARAM.SFO")));
+        Assert.Null(DiscFile.Look(At("Saved/PARAM.SFO")));
+        var library = new Library(Directory.CreateDirectory(At("data")).FullName, _ => { });
+        await library.Look(_folder);
+        Assert.Equal(["Demon's Souls", "My game", "Small one"], library.Games.Select(g => g.Title));
+        Assert.All(library.Games, g => Assert.Equal("ps3", g.Console.Id));
+        Assert.Null(ConsoleFiles.Of(new(At("locked.iso"))));
+    }
+
+    [Fact]
     public void The_BIOS_of_the_Xbox_is_known_by_name_and_size()
     {
         string? Kind(string name, int size) { File.WriteAllBytes(At(name), new byte[size]); return ConsoleFiles.Of(new(At(name))); }

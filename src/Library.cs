@@ -85,11 +85,11 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
     {
         var system = of ?? GameSystem.OfFile(inside ?? path) ?? GameSystem.Snes;
         var facts = Facts.Of(system);
-        var fact = !system.Discs ? facts.Games.GetValueOrDefault(crc.ToString("X8")) : (serial is null ? null : facts.Games.GetValueOrDefault(serial)) ?? facts.Named(System.IO.Path.GetFileNameWithoutExtension(path));
+        var fact = !system.Discs ? facts.Games.GetValueOrDefault(crc.ToString("X8")) : (serial is null ? null : facts.Games.GetValueOrDefault(serial)) ?? facts.Named(DiscFile.Called(path));
         // Games for both handhelds go by either ending.
         if (fact is null && system.Id is "gb" or "gbc" && GameSystem.Of(system.Id == "gb" ? "gbc" : "gb")! is var other && Facts.Of(other).Games.TryGetValue(crc.ToString("X8"), out var there))
             (system, facts, fact) = (other, Facts.Of(other), there);
-        var name = fact?.Name ?? System.IO.Path.GetFileNameWithoutExtension(inside ?? path);
+        var name = fact?.Name ?? DiscFile.Called(inside ?? path);
         if (discs is { Count: > 1 }) name = DiscFile.Part(name).Name;
         var (title, tags) = Split(name);
         var g = new Game(crc.ToString("x8"), path, inside, crc, size) { Console = system, Discs = discs ?? [], Fact = fact, Title = title, Tags = tags, Sort = Regex.Replace(title, @"^(The|A|An) ", "", RegexOptions.IgnoreCase) };
@@ -139,7 +139,7 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
 /// <summary>Finds the games in the folder that was chosen, also in folders inside it and in .zip files.</summary>
 internal sealed class Library(string data, Action<string> log)
 {
-    private readonly string _known = Path.Combine(data, "library4.json"); // The ones before knew fewer consoles.
+    private readonly string _known = Path.Combine(data, "library5.json"); // The ones before knew fewer consoles.
     private Dictionary<string, Known> _files = [];
 
     internal sealed record Known(long Size, long Time, uint Crc, string? Inside, long Length, string? Serial = null, string? System = null);
@@ -184,8 +184,11 @@ internal sealed class Library(string data, Action<string> log)
             // Discs that a list names belong to that list.
             var listed = files.Where(f => f.Extension.Equals(".m3u", StringComparison.OrdinalIgnoreCase) && f.Length < 1 << 16).SelectMany(f => { try { return DiscFile.Listed(f.FullName).ToList(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; } })
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            // So do all the files of a game that is a folder.
+            var whole = files.Where(f => f.Name.Equals("PS3_DISC.SFB", StringComparison.OrdinalIgnoreCase) || f.Name.Equals("PARAM.SFO", StringComparison.OrdinalIgnoreCase)).Select(f => f.DirectoryName!).ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (var file in files)
             {
+                if (whole.Count > 0 && DiscFile.Within(whole.Contains(file.DirectoryName!) && file.Extension.ToLowerInvariant() is ".sfb" or ".sfo" ? Path.GetDirectoryName(file.DirectoryName!)! : file.DirectoryName!, whole)) continue;
                 if (listed.Contains(file.FullName)) continue;
                 if (ConsoleFiles.Of(file) is { } console) { (programs.TryGetValue(console, out var p) ? p : programs[console] = []).Add(file.FullName); continue; }
                 var zip = file.Extension.Equals(".zip", StringComparison.OrdinalIgnoreCase);
@@ -220,7 +223,7 @@ internal sealed class Library(string data, Action<string> log)
     private static Known Disc(FileInfo file)
     {
         if (DiscFile.Look(file.FullName) is not ({ } system, var serial)) return new(0, 0, 0, null, 0);
-        return new(0, 0, Crc32.HashToUInt32(System.Text.Encoding.UTF8.GetBytes(serial ?? Path.GetFileNameWithoutExtension(file.Name).ToLowerInvariant())), null, Math.Max(1, file.Length), serial, system);
+        return new(0, 0, Crc32.HashToUInt32(System.Text.Encoding.UTF8.GetBytes(serial ?? DiscFile.Called(file.FullName).ToLowerInvariant())), null, Math.Max(1, file.Length), serial, system);
     }
 
     private static Known Examine(FileInfo file, bool zip)
@@ -314,6 +317,11 @@ internal static class Fit
         "xemu" => new()
         {
             ["xemu_renderer"] = "opengl", ["xemu_surface_scale"] = Math.Clamp(s.Sharper ?? 3, 1, 10).ToString(), ["xemu_anisotropic_filtering"] = s.Sharper == 1 ? "1" : "8", ["xemu_skip_boot_anim"] = "enabled",
+        },
+        "rpcs3" => new()
+        {
+            ["rpcs3_renderer"] = "vulkan", ["rpcs3_resolution_scale"] = Math.Clamp(s.Sharper ?? 2, 1, 4) * 100 + "", ["rpcs3_shader_mode"] = "async_interpreter", ["rpcs3_anisotropic_filter"] = "16", ["rpcs3_perf_overlay"] = "disabled", ["rpcs3_show_trophy_popups"] = "enabled",
+            ["rpcs3_network_enabled"] = "disabled", ["rpcs3_show_rpcn_popups"] = "disabled",
         },
         "dolphin" => new()
         {

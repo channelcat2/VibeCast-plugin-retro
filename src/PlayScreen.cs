@@ -24,6 +24,7 @@ internal sealed class PlayScreen : Screen
     private readonly DispatcherTimer _watch = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private string? _slot;
     private Runner? _runner;
+    private bool _wait; // A long start, during which there is nothing but the way back.
     private bool _closed, _starting, _hdr, _front = true, _over;
     private int _keys, _pulses;
     private DateTime _since = DateTime.UtcNow;
@@ -82,7 +83,10 @@ internal sealed class PlayScreen : Screen
             if (_closed) return;
             if (_lent is null)
             {
-                _view.Visibility = Visibility.Visible;
+                // The window of a game would cover what is written here.
+                if (_wait = _game.Console.Patience > 60) _retro.Pads.Taken = false;
+                if (_wait) (_note.Text, _note.TextAlignment, _note.MaxWidth, _note.TextWrapping) = ($"Starting the {_game.Console.Name}…\n\nThe first time a game is started, all of it is made ready for this computer, which can take many minutes. After that it is quick.\nPress Back to leave.", TextAlignment.Center, 1100, TextWrapping.Wrap);
+                else _view.Visibility = Visibility.Visible;
                 UpdateLayout();
                 Settle();
             }
@@ -96,6 +100,7 @@ internal sealed class PlayScreen : Screen
             runner.Sticks = Fit.Sticks(_game, settings);
             runner.MenuWith = _retro.Settings.MenuWith;
             _tell = () => _retro.Host.Later(() => { if (!_closed && _runner == runner) runner.Say(Drawn(MenuButton.Say(_retro.Settings.MenuWith, _game.Console, _retro.Pads.Used))); });
+            if (_lent is null) runner.Started += () => _retro.Host.Later(() => { if (_closed || _over || _runner != runner) return; _note.Text = ""; if (_wait) _retro.Pads.Taken = !runner.Paused; _wait = false; _view.Visibility = Visibility.Visible; Settle(); });
             if (_lent is null) runner.Started += _tell;
             else if (_powered) runner.Paused = false;
             if (state is not null) _ = runner.Restore(state, _saves.Disc(_slot!)).ContinueWith(t => { if (!t.Result) _retro.Host.Log("a saved place could not be read"); }, TaskContinuationOptions.OnlyOnRanToCompletion);
@@ -205,6 +210,7 @@ internal sealed class PlayScreen : Screen
 
     private bool Keep(string slot, byte[] state, BitmapSource? picture)
     {
+        if (!_game.Console.Moments) return false;
         try { _saves.Write(slot, state, picture, _runner?.Disc ?? 0); return true; }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { _retro.Host.Log($"a save could not be written: {e.Message}"); return false; }
     }
@@ -253,7 +259,7 @@ internal sealed class PlayScreen : Screen
 
     private void OpenMenu()
     {
-        if (!OnTop || _over || _runner is null || _retro.Host.MenuOpen) return;
+        if (!OnTop || _over || _wait || _runner is null || _retro.Host.MenuOpen) return;
         Pause(true);
         _retro.Host.ShowMenu(Items, "Paused", LibraryScreen.CardOf(_retro, _game), () => { if (OnTop) Pause(false); });
     }
@@ -261,8 +267,8 @@ internal sealed class PlayScreen : Screen
     private IEnumerable<MenuItem> Items()
     {
         yield return new("Go on", () => { }) { Icon = MenuIcons.Play };
-        yield return new("Save", () => _retro.Host.Open(new SavesScreen(_retro, _game, _saves, SaveTo, Resume)), Then.Leave) { Icon = MenuIcons.Save, Help = $"Keeps this exact moment, in one of {Saves.Slots} slots." };
-        yield return new("Load", () => _retro.Host.Open(new SavesScreen(_retro, _game, _saves, GoTo, running: true)), Then.Leave) { Icon = MenuIcons.Update, Help = "Goes back to a moment you saved." };
+        if (_game.Console.Moments) yield return new("Save", () => _retro.Host.Open(new SavesScreen(_retro, _game, _saves, SaveTo, Resume)), Then.Leave) { Icon = MenuIcons.Save, Help = $"Keeps this exact moment, in one of {Saves.Slots} slots." };
+        if (_game.Console.Moments) yield return new("Load", () => _retro.Host.Open(new SavesScreen(_retro, _game, _saves, GoTo, running: true)), Then.Leave) { Icon = MenuIcons.Update, Help = "Goes back to a moment you saved." };
         yield return GameMenu.Filter(_retro, _game, Refresh, TryFilters);
         yield return GameMenu.Sound(_retro, _game, Refresh);
         yield return GameMenu.Mode(_retro, _game, Refresh, _runner?.Speakers ?? 0);
@@ -271,7 +277,7 @@ internal sealed class PlayScreen : Screen
             Sub = () => Enumerable.Range(0, _runner?.Discs ?? 0).Select(i => new MenuItem($"Disc {i + 1}", () => { _ = _runner?.Insert(i); }, Then.Close, _runner?.Disc == i) { Radio = true }) };
         yield return new("Controllers", () => { }) { Icon = MenuIcons.Pad, Value = () => _retro.Pads.All.Count.ToString(), Sub = () => GameMenu.Controllers(_retro, _game.Console) };
         yield return new("Start again", () => { }) { Icon = MenuIcons.Restart, Sub = () => [new("Yes, press Reset", StartAgain) { Icon = MenuIcons.Restart, Help = "Like the Reset button of the console. What the game itself has saved stays." }] };
-        yield return new("Leave the game", () => { if (_leave is null) _retro.Host.CloseScreen(); else _leave(); }, _leave is null ? Then.Leave : Then.Close) { Icon = MenuIcons.Leave, Help = "You can carry on from here next time." };
+        yield return new("Leave the game", () => { if (_leave is null) _retro.Host.CloseScreen(); else _leave(); }, _leave is null ? Then.Leave : Then.Close) { Icon = MenuIcons.Leave, Help = _game.Console.Moments ? "You can carry on from here next time." : "Save in the game itself first. Moments can't be kept on this console." };
     }
 
     /// <summary>The game goes on while the buttons change its filter.</summary>
@@ -419,14 +425,14 @@ internal sealed class PlayScreen : Screen
         return true;
     }
 
-    public override bool OnEscape() { if (_over) return false; OpenMenu(); return _runner is not null; }
+    public override bool OnEscape() { if (_over || _wait) return false; OpenMenu(); return _runner is not null; }
 
     /// <summary>A remote can only tell that a button was pressed, so the game sees a short press.</summary>
     public override bool OnNav(Nav key)
     {
         if (_lent is not null && !_arrived) return false;
         if (_over) return key != Nav.Back && key != Nav.Menu;
-        if (_runner is null) return key != Nav.Back;
+        if (_runner is null || _wait) return key != Nav.Back;
         if (key is Nav.Back or Nav.Menu or Nav.Pause or Nav.Stop) { OpenMenu(); return true; }
         Button? b = key switch { Nav.Up => Button.Up, Nav.Down => Button.Down, Nav.Left => Button.Left, Nav.Right => Button.Right, Nav.Select => Button.A, Nav.PlayPause or Nav.Play => Button.Start, Nav.PageUp => Button.L, Nav.PageDown => Button.R, _ => null };
         if (b is { } press) Pulse(press);

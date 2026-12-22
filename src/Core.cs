@@ -75,11 +75,16 @@ internal unsafe class Core
         foreach (var (k, v) in options) _options[k] = Marshal.StringToCoTaskMemUTF8(v);
     }
 
+    /// <summary>For the thread that starts one: whether it is still wanted, since some take minutes.</summary>
+    [ThreadStatic] public static Func<bool>? Unwanted;
+    /// <summary>How long it may take, in seconds.</summary>
+    [ThreadStatic] public static int Patience;
+
     /// <summary>Starts a game. Null when the file is not a game that works. Waits for another one that is still ending.</summary>
     public static Core? Load(string library, string rom, string saves, string system, IReadOnlyDictionary<string, string> options, Device one, Device two)
     {
         // The emulators say yes to nearly anything. The smallest cartridges had 8 KB, and those of the SNES 32. For a disc the file only names others.
-        if (new FileInfo(rom) is not { Exists: true } file || file.Length < (library.Contains("bsnes") ? 0x8000 : library.Contains("pcsx") ? 1 : 0x1000)) return null;
+        if (new FileInfo(rom) is not { Exists: true } file || file.Length < (library.Contains("bsnes") ? 0x8000 : library.Contains("pcsx") || library.Contains("rpcs3") ? 1 : 0x1000)) return null;
         if (Apart.Wants(library)) return Apart.Start(library, rom, saves, system, options, one, two);
         // A game that hangs would never leave its place.
         if (!One.TryEnter(10_000)) throw new InvalidOperationException("The game before this one never ended.");

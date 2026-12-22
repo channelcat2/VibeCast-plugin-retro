@@ -65,7 +65,10 @@ internal sealed class RetroSettings
     public FilterChoice Filter { get; set; } = new() { Filter = "crt", Preset = "trinitron" };
     /// <summary>The same for handhelds, which had no picture tube.</summary>
     public FilterChoice Handheld { get; set; } = new() { Filter = "handheld" };
-    public FilterChoice FilterFor(GameSystem s) => s.Handheld ? Handheld : Filter;
+    /// <summary>The same for consoles made for flat screens.</summary>
+    public FilterChoice Flat { get; set; } = new();
+    public FilterChoice FilterFor(GameSystem s) => s.Handheld ? Handheld : s.Flat ? Flat : Filter;
+    public void FilterFor(GameSystem s, FilterChoice to) { if (s.Handheld) Handheld = to; else if (s.Flat) Flat = to; else Filter = to; }
     /// <summary>The console whose games are shown, or null for all.</summary>
     public string? Shown { get; set; }
     /// <summary>How the games are shown: one of <see cref="GamesScreen.Views"/>.</summary>

@@ -20,10 +20,13 @@ internal static partial class DiscFile
             case ".rvz" or ".gcz" or ".ciso" or ".gcm": return Cube(path);
             // Programs that people made for these consoles, without a disc.
             case ".dol": return Begins(path, [0, 0, 1, 0]) ? ("gc", null) : null;
+            // Games of the PlayStation 3 as folders: one of these files stands for all of it.
+            case ".sfb" or ".sfo": return Folder(path);
             case ".elf": return Begins(path, [0x7F, 0x45, 0x4C, 0x46, 1, 1]) ? ("ps2", null) : null;
         }
         if (Cube(path) is { } cube) return cube;
         if (Box(path) is { } box) return box;
+        if (Third(path) is { } third) return third;
         using var disc = new Image(path);
         if (disc.Find("SYSTEM.CNF") is { } start && Encoding.ASCII.GetString(start) is var text)
         {
@@ -106,6 +109,38 @@ internal static partial class DiscFile
             return char.IsAsciiLetterOrDigit(first) && char.IsAsciiLetterOrDigit(second) ? $"{first}{second}-{number:000}" : null;
         }
     }
+
+    /// <summary>A disc of the PlayStation 3. Its name and number stand before everything else, also when the rest is locked. Null when it is another one.</summary>
+    private static (string, string?)? Third(string path)
+    {
+        var head = Head(path, 0x20, 0x800);
+        return head.AsSpan().StartsWith("PlayStation3\0"u8) ? ("ps3", Number(Encoding.ASCII.GetString(head, 0x10, 0x10))) : null;
+    }
+
+    /// <summary>Whether a file belongs to a game that is a folder, and isn't the one that stands for it.</summary>
+    public static bool Within(string folder, IReadOnlySet<string> games)
+    {
+        for (var at = folder; at is not null; at = Path.GetDirectoryName(at)) if (games.Contains(at)) return true;
+        return false;
+    }
+
+    /// <summary>What a game is called that is in no list: by its file, or by its folder when it is one.</summary>
+    public static string Called(string path)
+    {
+        if (Path.GetExtension(path).ToLowerInvariant() is not (".sfb" or ".sfo") || Path.GetDirectoryName(path) is not { } folder) return Path.GetFileNameWithoutExtension(path);
+        return Path.GetFileName(folder) is { Length: > 0 } name ? name : "PlayStation 3";
+    }
+
+    private static (string, string?)? Folder(string path)
+    {
+        var all = Head(path, (int)Math.Min(new FileInfo(path).Length, 1 << 16));
+        if (all.AsSpan().StartsWith(".SFB"u8)) return ("ps3", Number(Encoding.ASCII.GetString(all)));
+        if (!all.AsSpan().StartsWith("\0PSF"u8) || !File.Exists(Path.Combine(Path.GetDirectoryName(path)!, "USRDIR", "EBOOT.BIN"))) return null;
+        return ("ps3", Number(Encoding.ASCII.GetString(all)));
+    }
+
+    private static string? Number(string text) => Numbers().Match(text) is { Success: true } m ? $"{m.Groups[1].Value}-{m.Groups[2].Value}" : null;
+    [GeneratedRegex(@"\b([BNMX][CLP][A-Z]{2})-?(\d{5})(?!\d)")] private static partial Regex Numbers();
 
     /// <summary>The files a .cue is made of, in their order.</summary>
     public static IEnumerable<string> Tracks(string cue) => Lines().Matches(File.ReadAllText(cue)).Select(m => Beside(cue, m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value));

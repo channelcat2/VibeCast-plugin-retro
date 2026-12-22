@@ -186,8 +186,10 @@ internal sealed unsafe class Runner : IDisposable
         var timer = CreateWaitableTimerExW(0, 0, 2, 0x1F0003);
         try
         {
+            (Core.Unwanted, Core.Patience) = (() => _end, _session.Console.Patience);
             core = Core.Load(_session.Library, _session.Rom, _session.Saves, _session.System, _session.Options, _session.Port1, _session.Port2);
-            if (core is null) { Failed?.Invoke("This file is not a game that can be played, or it is damaged."); return; }
+            if (core is null && _end) return;
+            if (core is null) { Failed?.Invoke(_session.Console.Id == "ps3" ? "This game can't be started. It is damaged, or it is locked: then the key that belongs to it, a file ending with .dkey, has to lie beside it with the same name." : "This file is not a game that can be played, or it is damaged."); return; }
             _battery = _session.Memory is { } m ? new Battery(m, _log) : null;
             _battery?.Give(core);
             _audio = new Audio(_rate = core.SampleRate, _log);
@@ -292,7 +294,7 @@ internal sealed unsafe class Runner : IDisposable
             if (!sounding) { _audio!.Play(sounding = true); }
             _audio!.Steer(locked ? hz / times / core.Fps : 1);
             _pictures++;
-            if (!started && _pictures >= 2) { started = true; Started?.Invoke(); }
+            if (!started && _pictures >= 2 && _frameSize.W > 0) { started = true; Started?.Invoke(); }
             if (now - saved > 60) { saved = now; _battery?.Keep(core); if (!_session.Console.Apart) Minute?.Invoke(core.Save(), Snapshot()); }
         }
     }

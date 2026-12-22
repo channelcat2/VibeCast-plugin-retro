@@ -97,8 +97,8 @@ internal static class GameMenu
         Sub = () => (live is null ? [] : new[] { new MenuItem("Try them while you play", live) { Icon = MenuIcons.Play, Help = "The game goes on. Up and Down change the filter, Left and Right its preset." } })
             .Concat(FilterMenu.Build(r.Filters, () => FilterOf(r, g), c => SetFilter(r, g, c, changed), "Plain"))
             .Append(MenuItem.Heading("Which games"))
-            .Append(new(g.Console.Handheld ? "Use this for every handheld" : "Use this for every console", () => { if (g.Console.Handheld) r.Settings.Handheld = FilterOf(r, g).Copy(); else r.Settings.Filter = FilterOf(r, g).Copy(); r.Settings.Of(g).Settings.Filter = null; r.Settings.Save(); changed?.Invoke(); }, Then.Stay)
-                { Icon = MenuIcons.Check, Help = (g.Console.Handheld ? "Every game of a handheld gets this filter" : "Every game of a console on a television gets this filter") + ", except those that have one of their own.", Value = () => r.Settings.Games.GetValueOrDefault(g.Id)?.Settings.Filter is null ? "It is" : "" })
+            .Append(new(g.Console.Handheld ? "Use this for every handheld" : g.Console.Flat ? $"Use this for every {g.Console.Name} game" : "Use this for every console", () => { r.Settings.FilterFor(g.Console, FilterOf(r, g).Copy()); r.Settings.Of(g).Settings.Filter = null; r.Settings.Save(); changed?.Invoke(); }, Then.Stay)
+                { Icon = MenuIcons.Check, Help = (g.Console.Handheld ? "Every game of a handheld gets this filter" : g.Console.Flat ? "Every game of this console gets this filter" : "Every game of a console on a television gets this filter") + ", except those that have one of their own.", Value = () => r.Settings.Games.GetValueOrDefault(g.Id)?.Settings.Filter is null ? "It is" : "" })
             .Append(new("Back to the usual one", () => { r.Settings.Of(g).Settings.Filter = null; r.Settings.Save(); changed?.Invoke(); }, Then.Stay) { Icon = MenuIcons.Restart }),
     };
 
@@ -130,6 +130,8 @@ internal static class GameMenu
             [(1, "As on the console"), (2, "Twice as fine"), (3, "3 times"), (4, "4 times"), (6, "6 times"), (8, "8 times")], () => s.Sharper ?? 3, v => s.Sharper = v == 3 ? null : v);
         if (of.Id == "xbox") yield return Choice("Fineness", MenuIcons.Sun, "How many points figures and landscapes are drawn with. More want a stronger graphics card. Counts from the next start of the game.",
             [(1, "As on the console"), (2, "Twice as fine"), (3, "3 times"), (4, "4 times"), (6, "6 times")], () => s.Sharper ?? 3, v => s.Sharper = v == 3 ? null : v);
+        if (of.Id == "ps3") yield return Choice("Fineness", MenuIcons.Sun, "How many points figures and landscapes are drawn with. More want a stronger graphics card. Counts from the next start of the game.",
+            [(1, "As on the console"), (2, "Twice as fine"), (3, "3 times"), (4, "4 times")], () => s.Sharper ?? 2, v => s.Sharper = v == 2 ? null : v);
         if (of.Id == "ps2") yield return Choice("Fineness", MenuIcons.Sun, "How many points figures and landscapes are drawn with. More want a stronger graphics card. Counts from the next start of the game.",
             [(1, "As on the console"), (2, "Twice as fine"), (4, "4 times"), (8, "8 times")], () => s.Sharper ?? 4, v => s.Sharper = v == 4 ? null : v);
         if (of.Id == "psx") yield return Choice("Controller", MenuIcons.Pad, "Early games only know the one without sticks. The left stick is the cross then.",
