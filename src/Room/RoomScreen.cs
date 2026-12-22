@@ -269,7 +269,7 @@ internal sealed class RoomScreen : Screen
         if (_closed || _play is not null || _scene is not { } scene || _focus is not { } at) return;
         if (!IsVisible) { _next = (slot, true); _retro.Host.CloseScreen(); return; } // From the page of the saves.
         // Nobody blows on what was played not long ago.
-        var dusty = Dusty(_retro.Settings.Games.GetValueOrDefault(at.Game.Id)?.Played, DateTime.UtcNow);
+        var dusty = at.Kit.Blown && Dusty(_retro.Settings.Games.GetValueOrDefault(at.Game.Id)?.Played, DateTime.UtcNow);
         if (scene.Go(PlayScreen.ShowingOf(_retro, at.Game), dusty) is not { } lent) return;
         Sounds.Play(Cue.Select);
         scene.Say("note", null);

@@ -141,7 +141,7 @@ internal sealed unsafe class Renderer : IDisposable
             new InputElementDescription("POSITION", 0, Format.R32G32B32_Float, 0, 0), new InputElementDescription("NORMAL", 0, Format.R32G32B32_Float, 12, 0),
             new InputElementDescription("TEXCOORD", 0, Format.R32G32_Float, 24, 0), new InputElementDescription("TEXCOORD", 1, Format.R32_Float, 32, 0)], code);
         ID3D11Buffer Constants(int size) => device.CreateBuffer(new BufferDescription((uint)(size + 15 & ~15), BindFlags.ConstantBuffer, ResourceUsage.Dynamic, CpuAccessFlags.Write));
-        (_frame, _draw, _finishes, _panel) = (Constants(sizeof(FrameValues)), Constants(16), Constants(128 * 16), Constants(32));
+        (_frame, _draw, _finishes, _panel) = (Constants(sizeof(FrameValues)), Constants(16), Constants(256 * 16), Constants(32));
         _things = device.CreateBuffer(new BufferDescription((uint)(MostThings * sizeof(ObjectValues)), BindFlags.ShaderResource, ResourceUsage.Dynamic, CpuAccessFlags.Write, ResourceOptionFlags.BufferStructured, (uint)sizeof(ObjectValues)));
         _thingsView = device.CreateShaderResourceView(_things);
         _motes = device.CreateBuffer(new BufferDescription((uint)(256 * sizeof(Mote)), BindFlags.ShaderResource, ResourceUsage.Dynamic, CpuAccessFlags.Write, ResourceOptionFlags.BufferStructured, (uint)sizeof(Mote)));
@@ -167,14 +167,14 @@ internal sealed unsafe class Renderer : IDisposable
         _fronts = device.CreateTexture2D(new Texture2DDescription(Format.BC1_UNorm_SRgb, CoverSize, CoverSize, FrontSlots, 0, BindFlags.ShaderResource));
         (_coversView, _spinesView, _frontsView) = (device.CreateShaderResourceView(_covers), device.CreateShaderResourceView(_spines), device.CreateShaderResourceView(_fronts));
         for (var i = 0; i < _clocks.Length; i++) _clocks[i] = (device.CreateQuery(QueryType.TimestampDisjoint), device.CreateQuery(QueryType.Timestamp), device.CreateQuery(QueryType.Timestamp), false);
-        var finish = stackalloc Vector4[128];
+        var finish = stackalloc Vector4[256];
         for (var i = 0; i < Matters.All.Length; i++)
         {
             var m = Matters.All[i];
             finish[i * 2] = new(Linear(m.Colour), m.Rough);
             finish[i * 2 + 1] = new(m.Metal, m.Kind, m.Grain, m.Coat);
         }
-        Write(_finishes, finish, 128 * 16);
+        Write(_finishes, finish, 256 * 16);
 
         ID3D11BlendState Blend(Blend from, Blend to, ColorWriteEnable mask)
         {

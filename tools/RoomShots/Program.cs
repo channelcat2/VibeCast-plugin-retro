@@ -31,7 +31,7 @@ internal static class Shots
         var kept = Directory.CreateDirectory(Path.Combine(folder, "covers")).FullName;
         var many = int.Parse(Environment.GetEnvironmentVariable("ROOM_GAMES") ?? "230");
         var games = GameSystem.All.Where(s => Kit.All.ContainsKey(s.Id)).SelectMany(s => Facts.Of(s).Games.Where(f => f.Value.Box is not null && f.Value.Name.Contains("(USA") && f.Value.Text is not null).Take(many)
-            .Select(f => Game.Of($"C:\\none\\x{s.Endings[0]}", null, Convert.ToUInt32(f.Key, 16), 1)).DistinctBy(g => g.Title).OrderBy(g => g.Sort)).ToList();
+            .Select(f => Game.Example(s, f.Key)).DistinctBy(g => g.Title).OrderBy(g => g.Sort)).ToList();
         if (args.Length > 2 && args[2] == "list") { foreach (var g in games) Console.WriteLine($"{g.Console.Id} {g.Crc:X8} {g.Console.Endings[0]}"); return; }
         var some = games.Where(g => g.Crc % 7 == 0).OrderBy(g => g.Crc * 2654435761u).ToList();
         var shelf = new Shelf(games, some, some.Skip(5).Take(20));
@@ -61,7 +61,7 @@ internal static class Shots
             world.Step(0.001f);
             world.Z = float.Parse(p.ElementAtOrDefault(2) is { Length: > 0 } z ? z : "0");
             world.Wide = float.Parse(p.ElementAtOrDefault(3) is { Length: > 0 } ww ? ww : "0");
-            world.Blow = true;
+            world.Blow = place.Kit.Blown;
             world.Warm = world.T >= World.On ? 1 : 0;
             world.Off = float.Parse(p.ElementAtOrDefault(5) is { Length: > 0 } off ? off : "0");
             world.Show(things, motes);

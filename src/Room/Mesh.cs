@@ -245,6 +245,31 @@ internal sealed class Mesh
         return this;
     }
 
+    /// <summary>A disc, seen from its printed side: the picture around the hole, and the side that is read behind it.</summary>
+    public Mesh Disc(float radius, float hole, float thick)
+    {
+        const int n = 72;
+        void Ring(float outer, float inner, float z, bool front, Matter m)
+        {
+            var first = Vertices.Count;
+            foreach (var r in new[] { outer, inner })
+                foreach (var p in Circle(r, n)) Add(new(p, z), front ? Vector3.UnitZ : -Vector3.UnitZ, new(0.5f + p.X / radius * 0.44f, 0.5f - p.Y / radius * 0.5f), m);
+            for (var i = 0; i < n; i++)
+            {
+                var (a, b) = (first + i, first + (i + 1) % n);
+                if (front) { Tri(a, b, b + n); Tri(a, b + n, a + n); } else { Tri(a, b + n, b); Tri(a, a + n, b + n); }
+            }
+        }
+        var (label, hub) = (radius - 0.0010f, hole + 0.0100f);
+        Ring(radius, label, thick / 2, true, Matter.DiscEdge);
+        Ring(label, hub, thick / 2, true, Matter.Label);
+        Ring(hub, hole, thick / 2, true, Matter.DiscEdge);
+        Ring(radius, hub + 0.004f, -thick / 2, false, Matter.DiscBack);
+        Ring(hub + 0.004f, hole, -thick / 2, false, Matter.DiscEdge);
+        Skin([(Circle(radius, n), -thick / 2), (Circle(radius, n), thick / 2)], Matter.DiscEdge);
+        return Skin([(Circle(hole, n), thick / 2), (Circle(hole, n), -thick / 2)], Matter.DiscEdge);
+    }
+
     /// <summary>A soft line through these points.</summary>
     public static List<Vector3> Curve(int steps, params Vector3[] p)
     {
@@ -298,6 +323,7 @@ internal enum Matter
     Wall, Floor, Wood, DarkWood, Rug, Skirting, Cover, Spine, BoxSide, BoxBack, Inside, Label, Tube, TvShell, TvFront, TvTrim, Rubber, Metal, Gold, Hole,
     Led, SnesLight, SnesDark, SnesPurple, SnesPale, CartGrey, NesLight, NesDark, NesRed, NesBlack, GenBlack, GenGloss, GenRed, SmsBlack, SmsRed, CaseBlack, CaseWhite,
     DmgGrey, DmgDark, DmgMagenta, DmgGlass, GbcShell, GbaShell, GbaGlass, GgShell, GgGlass, GbCart, ButtonGrey, ButtonWhite, Decal, LampShade, LampFoot, Cable, Sign, Leaf, Pot, Cardboard, Board, White, LampBulb, GbcCart, Panel, Strip, Star,
+    N64Shell, N64Grey, N64Cart, PadYellow, PadBlue, PadGreen, PsxGrey, PsxDark, DiscBack, DiscEdge, Jewel,
     Count,
 }
 
@@ -327,6 +353,8 @@ internal static class Matters
         Is(Matter.Decal, new(0xFFFFFF, 0.5f, Kind: 9)); Is(Matter.LampShade, new(0xFFD9A0, 0.9f, Kind: 8)); Is(Matter.LampBulb, new(0xFFE2B4, 0.9f, Kind: 8)); Is(Matter.LampFoot, new(0xA98A58, 0.42f, 1)); Is(Matter.Cable, new(0x121214, 0.55f)); Is(Matter.Sign, new(0xC9A25A, 0.3f, 1));
         Is(Matter.Leaf, new(0x2F5A2C, 0.45f, Grain: 0.5f)); Is(Matter.Pot, new(0x9A5A3C, 0.8f)); Is(Matter.Cardboard, new(0xA98C68, 0.9f, Kind: 0)); Is(Matter.Board, new(0x1E4D2B, 0.35f)); Is(Matter.White, new(0xE6E4DE, 0.5f));
         Is(Matter.Panel, new(0x4A4E57, 0.85f, Kind: 3)); Is(Matter.Strip, new(0xFFDCA8, 0.9f, Kind: 8)); Is(Matter.Star, new(0xFFC23A, 0.30f, 0.25f, 0, Coat: 0.5f));
+        Is(Matter.N64Shell, new(0x25262A, 0.42f, Grain: 0.35f)); Is(Matter.N64Grey, new(0x8E8D90, 0.42f)); Is(Matter.N64Cart, new(0x77787C, 0.50f)); Is(Matter.PadYellow, new(0xE3AE1E, 0.32f)); Is(Matter.PadBlue, new(0x2147A6, 0.32f)); Is(Matter.PadGreen, new(0x1F8A4C, 0.32f));
+        Is(Matter.PsxGrey, new(0x97979A, 0.50f)); Is(Matter.PsxDark, new(0x5E5E63, 0.50f)); Is(Matter.DiscBack, new(0x0B0B12, 0.10f, 0.35f, 0, Coat: 0.8f)); Is(Matter.DiscEdge, new(0x9A9DA6, 0.18f, 0.8f, 0)); Is(Matter.Jewel, new(0x3A3B40, 0.12f, Kind: 0, Coat: 0.6f));
         return all;
     }
 }

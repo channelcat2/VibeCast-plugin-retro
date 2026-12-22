@@ -38,6 +38,8 @@ internal abstract class Kit
     public abstract Vector3 Box { get; }
     public virtual BoxKind Kind => BoxKind.Carton;
     public virtual Matter Shell => Matter.Cardboard;
+    /// <summary>The inside of the lid of a case.</summary>
+    protected virtual Matter Lining => Shell;
     /// <summary>The colour of the band at the top of a spine.</summary>
     public abstract uint Band { get; }
 
@@ -46,6 +48,10 @@ internal abstract class Kit
     /// <summary>Standing, its sticker to the front and its contacts down, around its middle.</summary>
     public abstract Mesh Media(Ink ink);
     public abstract Vector3 MediaSize { get; }
+    /// <summary>Somebody blows on it when it is dusty. Nobody does that with a disc.</summary>
+    public virtual bool Blown => true;
+    /// <summary>What holds the game in its open box.</summary>
+    protected virtual void Tray(Mesh body) { }
 
     // ---- The console ----
 
@@ -65,7 +71,7 @@ internal abstract class Kit
     public virtual (Vector3 At, Vector3 To) Ready => (new(0.030f, 0.930f, 0.98f), new(0.0f, 0.690f, -0.15f));
     public virtual (Vector3 At, Vector3 To) Close => (new(0.10f, 0.92f, 0.62f), new(0.0f, 0.60f, -0.05f));
 
-    public static IReadOnlyDictionary<string, Kit> All { get; } = new Kit[] { new Kits.Snes(), new Kits.Nes(), new Kits.Genesis(), new Kits.MasterSystem(), new Kits.GameBoy(), new Kits.GameBoyColor(), new Kits.GameBoyAdvance(), new Kits.GameGear() }.ToDictionary(k => k.Id);
+    public static IReadOnlyDictionary<string, Kit> All { get; } = new Kit[] { new Kits.Snes(), new Kits.Nes(), new Kits.Genesis(), new Kits.MasterSystem(), new Kits.GameBoy(), new Kits.GameBoyColor(), new Kits.GameBoyAdvance(), new Kits.GameGear(), new Kits.PlayStation(), new Kits.Nintendo64() }.ToDictionary(k => k.Id);
 
     // ---- Boxes ----
 
@@ -98,12 +104,13 @@ internal abstract class Kit
             {
                 var (dx, z) = (front ? w / 2 : 0, front ? half / 2 : -half / 2);
                 var plate = front ? half - p / 2 : -half + p / 2;
-                m.Block(new(dx, 0, plate), new(w, h, p), 0.0008f, Shell, 2, [Shell, Shell, Shell, Shell, front ? Matter.Cover : Shell, front ? Shell : Matter.BoxBack]);
+                m.Block(new(dx, 0, plate), new(w, h, p), 0.0008f, Shell, 2, [Shell, Shell, Shell, Shell, front ? Matter.Cover : Shell, front ? Lining : Matter.BoxBack]);
                 m.Block(new(dx, h / 2 - p / 2, z), new(w, p, half), 0.0006f, Shell, 1);
                 m.Block(new(dx, -h / 2 + p / 2, z), new(w, p, half), 0.0006f, Shell, 1);
                 m.Block(new(dx + w / 2 - p / 2, 0, z), new(p, h, half), 0.0006f, Shell, 1);
                 if (!front) m.Block(new(dx - w / 2 + p / 2, 0, 0), new(p, h, t * 0.97f), 0.0006f, Shell, 1, [Shell, Matter.Spine, Shell, Shell, Shell, Shell]);
             }
+            Tray(body);
         }
         return (body, door);
     }
