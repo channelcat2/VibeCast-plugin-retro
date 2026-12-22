@@ -86,6 +86,13 @@ internal sealed class Scene : IDisposable
     public Showing[] Warm { set => _warm = value; }
     private volatile Showing[] _warm = [];
 
+    /// <summary>
+    /// A menu lies over the room. It is drawn by the same graphics card, and copied from there for each of its pictures, so the room holds still for
+    /// it: what little moves in the dark behind a menu is not missed, but a menu that stutters is seen.
+    /// </summary>
+    public bool Under { set { if (_under == value) return; _under = value; _touched = Environment.TickCount64; _wake.Set(); } }
+    private volatile bool _under;
+
     /// <summary>Somebody is there.</summary>
     public void Touch() { _touched = Environment.TickCount64; _wake.Set(); }
     public void Pick(float x, float y, Action<Place> found) => Do(() => { if (_way == Way.Shelf && _world?.Pick(x, y) is { } p) found(p); });
@@ -171,6 +178,9 @@ internal sealed class Scene : IDisposable
             _wake.Set();
         }
     }
+
+    /// <summary>All words are there, or gone.</summary>
+    private bool Said => _slots.Values.All(s => s.Seen is 0 or 1 && s.Shown == s.Wanted);
 
     private void Words(Renderer r, List<Panel> panels, float seconds, float seen, int width, int height)
     {
@@ -299,6 +309,7 @@ internal sealed class Scene : IDisposable
             // Nobody is there: everything stands still, and the graphics card rests.
             var idle = Environment.TickCount64 - _touched > 9000 && _way == Way.Shelf;
             if (idle && still > 30) { _wake.WaitOne(250); last = Now(); if (Environment.TickCount64 - _touched > 9000 && _orders.IsEmpty && _painted.IsEmpty && _pictures!.Settled) continue; still = 0; }
+            if (_under && opened && _revealed && _way == Way.Shelf && _world.Still && _orders.IsEmpty && Said) { _wake.WaitOne(30); last = Now(); still = 0; continue; }
             // Without its light there is nothing to draw, and the computer has enough to do.
             if (!opened && !Renderer.Known(_world.Room))
             {
@@ -370,7 +381,7 @@ internal sealed class Scene : IDisposable
             r.Draw(stage.Target!, w, h, scale, _world.Camera(), _world.Screen(), _world.Dark, things, motes, panels, game, stage.Hdr, white, now, _world.Room, seconds);
             if (!stage.Present(1)) { Lost(); continue; }
             pictures++;
-            still = _world.Life <= 0 && _world.Still && _pictures!.Settled && _slots.Values.All(s => s.Seen is 0 or 1 && s.Shown == s.Wanted) ? still + 1 : 0;
+            still = _world.Life <= 0 && _world.Still && _pictures!.Settled && Said ? still + 1 : 0;
 
             // A graphics card that can't keep up draws fewer points.
             var before = Sharp.Scale;

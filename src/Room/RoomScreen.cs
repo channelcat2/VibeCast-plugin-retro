@@ -45,6 +45,21 @@ internal sealed class RoomScreen : Screen
         Loaded += (_, _) => Start();
         SizeChanged += (_, _) => Spread();
         IsVisibleChanged += (_, _) => { if (_scene is { } s) s.Visible = IsVisible; };
+        _peek.Tick += (_, _) => Peek();
+        _peek.Start();
+    }
+
+    // ---- Behind a menu ----
+
+    private readonly System.Windows.Threading.DispatcherTimer _peek = new() { Interval = TimeSpan.FromMilliseconds(50) };
+    private int _free;
+
+    /// <summary>The room holds still behind any menu, also one that VibeCast opened itself, until that has slid away.</summary>
+    private void Peek()
+    {
+        if (_scene is not { } scene) return;
+        _free = _retro.Host.MenuOpen ? 0 : _free + 1;
+        if (_free is 0 or 5) scene.Under = _free == 0;
     }
 
     /// <summary>From taking the box to putting it back.</summary>
@@ -292,7 +307,11 @@ internal sealed class RoomScreen : Screen
                 if (_shelf.Next(at, key) is var next && next != at) { Sounds.Play(Cue.Move); To(next); }
                 return true;
             case Nav.Select or Nav.Play or Nav.PlayPause: Play(HasPlace(at.Game) ? "auto" : null); return true;
-            case Nav.Menu: _retro.Host.ShowMenu(Items, at.Game.Title, LibraryScreen.CardOf(_retro, at.Game)); return true;
+            case Nav.Menu:
+                _scene.Under = true; // Before it is made, not when it is there.
+                _free = 0;
+                _retro.Host.ShowMenu(Items, at.Game.Title, LibraryScreen.CardOf(_retro, at.Game));
+                return true;
             default: return false;
         }
     }
@@ -418,6 +437,7 @@ internal sealed class RoomScreen : Screen
     {
         if (_closed) return;
         _closed = true;
+        _peek.Stop();
         InHand.Changed -= Tell;
         _retro.Library.Changed -= OnLibrary;
         // The game first, for it may be drawing on what belongs to the room.
