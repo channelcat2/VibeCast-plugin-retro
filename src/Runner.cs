@@ -235,12 +235,14 @@ internal sealed unsafe class Runner : IDisposable
             core.OnSound = Hear;
             // How others shake comes from where the game is run.
             if (_follow is null) core.OnShake = (player, strong, weak) => { _pads.Shake(player, strong, weak); _shares?.Shake(player, strong, weak); };
+            var rim = _session.Console.Id == "n64" && _session.Unswept is null ? new Rim() : null;
             core.OnPicture = (data, w, h, pitch) =>
             {
                 if (_frame[0]?.Length != w * h * 4) _frame[0] = new byte[w * h * 4];
                 _frameSize = (w, h);
                 fixed (byte* to = _frame[0]) for (var y = 0; y < h; y++) Buffer.MemoryCopy((byte*)data + y * pitch, to + y * w * 4, w * 4, w * 4);
-                if (_session.Unswept is { } u) fixed (byte* p = _frame[0]) VibeCast.Retro.Edges.Sweep(p, w, h, u);
+                if (rim is not null) fixed (byte* p = _frame[0]) rim.See(MemoryMarshal.Cast<byte, uint>(core.Memory(2)), p, w, h); // 2: what the console works with.
+                if ((_session.Unswept ?? rim?.Found) is { } u) fixed (byte* p = _frame[0]) VibeCast.Retro.Edges.Sweep(p, w, h, u);
                 if (_showing.NoEdges) fixed (byte* p = _frame[0]) _edges.See(p, w, h);
             };
             (_disc, _discs) = (core.Disc, core.Discs);
