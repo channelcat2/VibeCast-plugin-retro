@@ -149,6 +149,23 @@ public sealed class PartsTests : IDisposable
         Assert.Equal(1 << (int)Button.B, pad.Buttons);
     }
 
+    [Theory]
+    [InlineData(Pad.Start, Nav.Escape), InlineData(Pad.North, Nav.Menu)]
+    public void OpensMenus(int button, Nav nav)
+    {
+        var pad = new Pads.Pretended(0);
+        pad.Down1.Add(button);
+        Assert.Equal([nav], new PadMenu().Next([pad], 0, true));
+    }
+
+    [Fact]
+    public void LeavesTheLogoToVibeCast()
+    {
+        var pad = new Pads.Pretended(0);
+        pad.Down1.Add(Pad.Guide);
+        Assert.Empty(new PadMenu().Next([pad], 0, true)); // Or the press that opens the menu of a game would close it again.
+    }
+
     [Fact]
     public void RepeatsWhileHeld()
     {

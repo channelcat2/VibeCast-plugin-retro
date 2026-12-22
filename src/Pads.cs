@@ -378,10 +378,11 @@ internal sealed unsafe class Pads : IDisposable
 /// <summary>Turns the buttons of controllers into moves through menus. A held direction repeats.</summary>
 internal sealed class PadMenu
 {
+    // The button with the logo is missing here, because VibeCast itself takes it.
     private static readonly (int[] Inputs, Nav Nav, bool Repeats)[] Moves =
     [
         ([Pad.Up, Pad.StickUp], Nav.Up, true), ([Pad.Down, Pad.StickDown], Nav.Down, true), ([Pad.Left, Pad.StickLeft], Nav.Left, true), ([Pad.Right, Pad.StickRight], Nav.Right, true),
-        ([Pad.South], Nav.Select, false), ([Pad.East], Nav.Back, false), ([Pad.North, Pad.Start], Nav.Menu, false), ([Pad.Guide], Nav.Escape, false), ([Pad.West], Nav.PlayPause, false),
+        ([Pad.South], Nav.Select, false), ([Pad.East], Nav.Back, false), ([Pad.North], Nav.Menu, false), ([Pad.Start], Nav.Escape, false), ([Pad.West], Nav.PlayPause, false),
         ([Pad.LeftShoulder], Nav.PageUp, true), ([Pad.RightShoulder], Nav.PageDown, true),
     ];
     private readonly long[] _next = new long[Moves.Length]; // 0 while it is up.
