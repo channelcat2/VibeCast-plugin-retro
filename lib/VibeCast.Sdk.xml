@@ -241,6 +241,9 @@
         <member name="P:VibeCast.MenuItem.Radio">
             <summary>One of several choices. Choosing it takes the mark off its neighbours.</summary>
         </member>
+        <member name="P:VibeCast.MenuItem.Pictured">
+            <summary>It changes the moving picture under the menu, so a list with it leaves that picture bright and covers little of it.</summary>
+        </member>
         <member name="T:VibeCast.MenuIcons">
             <summary>Line drawings on a 24 by 24 square.</summary>
         </member>
