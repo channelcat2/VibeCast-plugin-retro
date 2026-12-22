@@ -140,6 +140,7 @@ internal sealed class FarScreen : Screen
     private IEnumerable<MenuItem> Items()
     {
         yield return new("Go on", () => { }) { Icon = MenuIcons.Play, Help = $"The game runs at {Host}'s and goes on while this menu is open." };
+        yield return new("Leave the game", _retro.Host.CloseScreen, Then.Leave) { Icon = MenuIcons.Leave, Help = "The others go on. You stay in the party, and can come back through Together." };
         if (_far is { } f)
         {
             yield return new("You play as", () => { }, Then.Stay) { Icon = MenuIcons.Pad, Value = () => Mine(f), Help = $"{Host} chooses who plays with which controller." };
@@ -150,7 +151,6 @@ internal sealed class FarScreen : Screen
         yield return GameMenu.Mode(_retro, _game, Refresh);
         yield return new("Try and bind the buttons", () => _retro.Host.Open(new PadsScreen(_retro, _game.Console)), Then.Leave) { Icon = MenuIcons.Settings };
         if (_far is { Delay: > 0 } d) yield return new("From button to picture", () => { }, Then.Stay) { Icon = MenuIcons.About, Value = () => $"{d.Delay} ms", Help = "How long it takes until you see what you pressed. Under 80 feels like at home. The way over the internet is most of it, and a cable helps more than Wi-Fi." };
-        yield return new("Leave the game", _retro.Host.CloseScreen, Then.Leave) { Icon = MenuIcons.Leave, Help = "The others go on. You stay in the party, and can come back through Together." };
     }
 
     private static string Mine(Joining f) => string.Join(", ", f.Mine.Select(s => s.Player < 0 ? "You look on" : $"Player {s.Player + 1}").Distinct()) is { Length: > 0 } s ? s : "You look on";
