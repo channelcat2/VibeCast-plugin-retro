@@ -1,3 +1,4 @@
+using System.Numerics;
 using VibeCast.Retro.Room;
 using Xunit;
 
@@ -46,6 +47,37 @@ public sealed class RoomTests
         lent.ToGame();
         lent.End();
         Assert.True(lent.Room);
+    }
+
+    /// <summary>From every line of the shelf, down to the lowest: the box is above the words, and never behind the table on its way.</summary>
+    [Fact]
+    public void TheBoxIsAlwaysInSight()
+    {
+        var shelf = new Shelf(Games(230));
+        var world = new World(null!, shelf, null!) { Wide = 0, Life = 0 };
+        var bad = new List<string>();
+        foreach (var place in shelf.Places.GroupBy(p => (p.Kit, p.Bay, p.Row)).Select(g => g.Skip(g.Count() / 2).First()))
+        {
+            world.T = 0;
+            world.Look(place);
+            for (var i = 0; i < 400; i++) world.Step(0.02f);
+            for (var t = 0f; t <= World.Arrive; t += 0.05f)
+            {
+                world.T = t;
+                world.Step(0.0001f);
+                var eye = world.Camera();
+                var box = world.Box(place).At;
+                var z = Vector3.Normalize(eye.To - eye.At);
+                var right = Vector3.Normalize(Vector3.Cross(z, Vector3.UnitY));
+                var to = box - eye.At;
+                var deep = Vector3.Dot(to, z);
+                var (x, y) = (Vector3.Dot(to, right) / deep / eye.Lens / (16f / 9), Vector3.Dot(to, Vector3.Cross(right, z)) / deep / eye.Lens);
+                if (Math.Abs(x) > 0.8f || y > 0.75f || y < (t < 0.3f ? -0.05f : -0.5f)) bad.Add($"{place.Kit.Id} line {place.Row} at {t:0.00}: {x:0.00} {y:0.00}");
+                for (var u = 0f; u <= 1; u += 0.02f)
+                    if (eye.At + to * u is var p && p.X is > -1.06f and < 0.76f && p.Y < Plan.TableY && p.Z is > -0.78f and < Plan.TableFront) { bad.Add($"{place.Kit.Id} line {place.Row} at {t:0.00}: behind the table"); break; }
+            }
+        }
+        Assert.True(bad.Count == 0, $"{bad.Count}\n" + string.Join('\n', bad.Take(40)));
     }
 
     [Fact]

@@ -114,8 +114,8 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
     }
 
     private float WantX => Focus!.At.X;
-    /// <summary>The camera follows only part of the way up and down.</summary>
-    private float WantY => Math.Clamp(Focus!.At.Y, 0.42f, 1.18f) - 0.075f;
+    /// <summary>The camera follows down to the lowest line, so that no box is behind the words. Only at the top it stops sooner.</summary>
+    private float WantY => Math.Min(Focus!.At.Y, 1.18f) - 0.075f;
 
     public void Step(float seconds)
     {
@@ -165,6 +165,9 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
     private Pose Rest(Kit k) => new(0.545f, Plan.TableY + k.Box.Y / 2 * 0.995f + 0.001f, -0.115f, -7, -24);
 
     private Way BoxWay(Place p) => new Way().Key(0, Leaned(p, _out.TryGetValue(p, out var s) ? Math.Min(1, s.Now) : 1)).Key(Arrive, Shown, true).Key(TakeOut + 0.75f, new(0.20f, 0.80f, 0.32f, -10, -12)).Key(BlowFrom + 0.85f, Rest(p.Kit));
+
+    /// <summary>Where the box of a game is now.</summary>
+    public Pose Box(Place p) => p == Focus && T > 0 ? BoxWay(p)[T] : Leaned(p, _out.TryGetValue(p, out var s) ? Math.Min(1, s.Now) : 0);
 
     private static float Lid(float t) => t < 2.2f ? Ease.Soft(t, OpenBox, OpenBox + 0.5f) : 1 - Ease.Soft(t, 2.45f, 2.95f);
 
