@@ -1,0 +1,330 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+
+namespace VibeCast.Retro.Room;
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct Vertex(Vector3 at, Vector3 normal, Vector2 uv, float matter)
+{
+    public Vector3 At = at, Normal = normal;
+    public Vector2 Uv = uv;
+    /// <summary>The number of a <see cref="Matter"/>.</summary>
+    public float Matter = matter;
+    public const int Size = 36;
+}
+
+/// <summary>
+/// A shape that is made of numbers and not read from a file. Everything in the room is built here, in metres, with x to the right, y up and z
+/// towards whoever looks. Triangles go counterclockwise when seen from outside.
+/// </summary>
+internal sealed class Mesh
+{
+    public readonly List<Vertex> Vertices = [];
+    public readonly List<int> Indices = [];
+
+    private int Add(Vector3 p, Vector3 n, Vector2 uv, Matter m) { Vertices.Add(new(p, n, uv, (int)m)); return Vertices.Count - 1; }
+    private void Tri(int a, int b, int c) { Indices.Add(a); Indices.Add(b); Indices.Add(c); }
+
+    /// <summary>A flat piece with a picture on it. Right and up are its whole width and height.</summary>
+    public Mesh Quad(Vector3 middle, Vector3 right, Vector3 up, Matter m, float u0 = 0, float v0 = 0, float u1 = 1, float v1 = 1)
+    {
+        var n = Vector3.Normalize(Vector3.Cross(right, up));
+        var a = Add(middle - right / 2 - up / 2, n, new(u0, v1), m);
+        Add(middle + right / 2 - up / 2, n, new(u1, v1), m);
+        Add(middle + right / 2 + up / 2, n, new(u1, v0), m);
+        Add(middle - right / 2 + up / 2, n, new(u0, v0), m);
+        Tri(a, a + 1, a + 2);
+        Tri(a, a + 2, a + 3);
+        return this;
+    }
+
+    /// <summary>A block with round edges.</summary>
+    /// <param name="faces">What is on each side, in the order right, left, top, bottom, front, back. Null for the same everywhere.</param>
+    public Mesh Block(Vector3 middle, Vector3 size, float round, Matter m, int steps = 3, Matter[]? faces = null)
+    {
+        var h = size / 2;
+        round = Math.Min(round, Math.Min(h.X, Math.Min(h.Y, h.Z)) * 0.999f);
+        if (round <= 0) steps = 0;
+        for (var f = 0; f < 6; f++)
+        {
+            var (n, r, u) = f switch
+            {
+                0 => (Vector3.UnitX, -Vector3.UnitZ, Vector3.UnitY), 1 => (-Vector3.UnitX, Vector3.UnitZ, Vector3.UnitY), 2 => (Vector3.UnitY, Vector3.UnitX, -Vector3.UnitZ),
+                3 => (-Vector3.UnitY, Vector3.UnitX, Vector3.UnitZ), 4 => (Vector3.UnitZ, Vector3.UnitX, Vector3.UnitY), _ => (-Vector3.UnitZ, -Vector3.UnitX, Vector3.UnitY),
+            };
+            var (hr, hu, hn) = (Math.Abs(Vector3.Dot(h, r)), Math.Abs(Vector3.Dot(h, u)), Math.Abs(Vector3.Dot(h, n)));
+            float[] Along(float half)
+            {
+                if (steps == 0) return [-half, half];
+                var all = new float[2 * steps + 2];
+                for (var i = 0; i <= steps; i++)
+                {
+                    var t = round * MathF.Tan(MathF.PI / 4 * i / steps);
+                    all[steps + 1 + i] = half - round + t;
+                    all[steps - i] = -(half - round + t);
+                }
+                return all;
+            }
+            var (xs, ys) = (Along(hr), Along(hu));
+            var first = Vertices.Count;
+            foreach (var y in ys)
+                foreach (var x in xs)
+                {
+                    var p = r * x + u * y + n * hn;
+                    var inner = Vector3.Clamp(p, -h + new Vector3(round), h - new Vector3(round));
+                    var way = round > 0 ? Vector3.Normalize(p - inner) : n;
+                    Add(middle + (round > 0 ? inner + way * round : p), way, new(x / hr / 2 + 0.5f, 0.5f - y / hu / 2), faces?[f] ?? m);
+                }
+            for (var y = 0; y < ys.Length - 1; y++)
+                for (var x = 0; x < xs.Length - 1; x++)
+                {
+                    var a = first + y * xs.Length + x;
+                    Tri(a, a + 1, a + xs.Length + 1);
+                    Tri(a, a + xs.Length + 1, a + xs.Length);
+                }
+        }
+        return this;
+    }
+
+    /// <summary>The outline of a rectangle with round corners, counterclockwise, in the plane of x and y.</summary>
+    public static Vector2[] Round(float width, float height, float radius, int steps = 6, float x = 0, float y = 0)
+    {
+        radius = Math.Clamp(radius, 0.00001f, Math.Min(width, height) / 2);
+        var all = new List<Vector2>();
+        for (var c = 0; c < 4; c++)
+        {
+            var (cx, cy) = c switch { 0 => (1, 1), 1 => (-1, 1), 2 => (-1, -1), _ => (1, -1) };
+            for (var i = 0; i <= steps; i++)
+            {
+                var a = MathF.PI / 2 * (c + (float)i / steps);
+                all.Add(new(x + cx * (width / 2 - radius) + radius * MathF.Cos(a), y + cy * (height / 2 - radius) + radius * MathF.Sin(a)));
+            }
+        }
+        return [.. all];
+    }
+
+    public static Vector2[] Circle(float radius, int steps = 32, float x = 0, float y = 0) =>
+        [.. Enumerable.Range(0, steps).Select(i => new Vector2(x + radius * MathF.Cos(MathF.Tau * i / steps), y + radius * MathF.Sin(MathF.Tau * i / steps)))];
+
+    /// <summary>
+    /// A skin over outlines that lie one behind the other, each with as many points as the next. Where the skin turns by less than 40 degrees it is
+    /// round, elsewhere it has an edge.
+    /// </summary>
+    public Mesh Skin(IReadOnlyList<(Vector2[] Line, float Z)> rings, Matter m, bool front = false, bool back = false, Func<int, Matter>? each = null)
+    {
+        var n = rings[0].Line.Length;
+        Vector3 At(int ring, int i) => new(rings[ring].Line[(i + n) % n], rings[ring].Z);
+        // The rings go from back to front.
+        Vector3 Facet(int ring, int i)
+        {
+            var (a, b, c, d) = (At(ring, i), At(ring, i + 1), At(ring + 1, i + 1), At(ring + 1, i));
+            var v = Vector3.Cross(c - a, d - b);
+            return v.LengthSquared() < 1e-16f ? Vector3.Zero : Vector3.Normalize(v);
+        }
+        var facets = new Vector3[rings.Count - 1, n];
+        for (var r = 0; r < rings.Count - 1; r++) for (var i = 0; i < n; i++) facets[r, i] = Facet(r, i);
+        Vector3 Smooth(int facetRing, int facetI, int ring, int i)
+        {
+            var own = facets[facetRing, (facetI + n) % n];
+            var sum = Vector3.Zero;
+            for (var r = ring - 1; r <= ring; r++)
+                for (var k = i - 1; k <= i; k++)
+                    if (r >= 0 && r < rings.Count - 1 && facets[r, (k + n) % n] is var f && Vector3.Dot(f, own) > 0.77f) sum += f;
+            return sum.LengthSquared() < 1e-12f ? (own == Vector3.Zero ? Vector3.UnitZ : own) : Vector3.Normalize(sum);
+        }
+        for (var r = 0; r < rings.Count - 1; r++)
+            for (var i = 0; i < n; i++)
+            {
+                if (facets[r, i] == Vector3.Zero) continue;
+                var matter = each?.Invoke(r) ?? m;
+                var (u0, u1) = ((float)i / n, (i + 1f) / n);
+                var a = Add(At(r, i), Smooth(r, i, r, i), new(u0, r), matter);
+                Add(At(r, i + 1), Smooth(r, i, r, i + 1), new(u1, r), matter);
+                Add(At(r + 1, i + 1), Smooth(r, i, r + 1, i + 1), new(u1, r + 1), matter);
+                Add(At(r + 1, i), Smooth(r, i, r + 1, i), new(u0, r + 1), matter);
+                Tri(a, a + 1, a + 2);
+                Tri(a, a + 2, a + 3);
+            }
+        if (front) Fill(rings[^1].Line, rings[^1].Z, true, each?.Invoke(rings.Count - 2) ?? m);
+        if (back) Fill(rings[0].Line, rings[0].Z, false, each?.Invoke(0) ?? m);
+        return this;
+    }
+
+    /// <summary>A flat piece with this outline, which goes counterclockwise.</summary>
+    public Mesh Fill(Vector2[] line, float z, bool front, Matter m, Vector2[]? like = null)
+    {
+        var (low, high) = (line.Aggregate(Vector2.Min), line.Aggregate(Vector2.Max));
+        var size = Vector2.Max(high - low, new(1e-6f));
+        var first = Vertices.Count;
+        foreach (var p in line) Add(new(p, z), front ? Vector3.UnitZ : -Vector3.UnitZ, new((p.X - low.X) / size.X, 1 - (p.Y - low.Y) / size.Y), m);
+        // An outline that was pushed inwards may cross itself at a small corner. It is cut up like the one it came from.
+        line = like ?? line;
+        // Ears are cut off one after the other until nothing is left.
+        var left = Enumerable.Range(0, line.Length).ToList();
+        static float Cross(Vector2 a, Vector2 b, Vector2 c) => (b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X);
+        for (var guard = 0; left.Count > 2 && guard < 20000; guard++)
+        {
+            var cut = false;
+            for (var i = 0; i < left.Count; i++)
+            {
+                var (ia, ib, ic) = (left[(i + left.Count - 1) % left.Count], left[i], left[(i + 1) % left.Count]);
+                var (a, b, c) = (line[ia], line[ib], line[ic]);
+                var area = Cross(a, b, c);
+                if (area < -1e-12f) continue;
+                if (area > 1e-12f && left.Any(k => k != ia && k != ib && k != ic && Cross(a, b, line[k]) > 1e-12f && Cross(b, c, line[k]) > 1e-12f && Cross(c, a, line[k]) > 1e-12f)) continue;
+                if (area > 1e-12f) { if (front) Tri(first + ia, first + ib, first + ic); else Tri(first + ia, first + ic, first + ib); }
+                left.RemoveAt(i);
+                cut = true;
+                break;
+            }
+            if (!cut) break;
+        }
+        return this;
+    }
+
+    /// <summary>The outline pushed inwards, or outwards when negative.</summary>
+    public static Vector2[] Inset(Vector2[] line, float by)
+    {
+        var n = line.Length;
+        var all = new Vector2[n];
+        for (var i = 0; i < n; i++)
+        {
+            Vector2 Side(Vector2 a, Vector2 b) { var d = b - a; return d.LengthSquared() < 1e-14f ? Vector2.Zero : Vector2.Normalize(new(-d.Y, d.X)); }
+            var (j, k) = ((i + n - 1) % n, (i + 1) % n);
+            for (var g = 0; g < n && Side(line[j], line[i]) == Vector2.Zero; g++) j = (j + n - 1) % n;
+            for (var g = 0; g < n && Side(line[i], line[k]) == Vector2.Zero; g++) k = (k + 1) % n;
+            var (a, b) = (Side(line[j], line[i]), Side(line[i], line[k]));
+            var mid = a + b;
+            mid = mid.LengthSquared() < 1e-6f ? a : Vector2.Normalize(mid);
+            all[i] = line[i] + mid * by / Math.Max(0.35f, Vector2.Dot(mid, a));
+        }
+        return all;
+    }
+
+    /// <summary>An outline made thick, with round edges at the front and at the back. It is centred on z = 0.</summary>
+    public Mesh Plate(Vector2[] line, float thick, float round, Matter m, int steps = 3, Matter? face = null)
+    {
+        round = Math.Min(round, thick / 2);
+        var rings = new List<(Vector2[], float)>();
+        for (var i = 0; i <= steps; i++) { var a = MathF.PI / 2 * i / steps; rings.Add((Inset(line, round * (1 - MathF.Sin(a))), -thick / 2 + round * (1 - MathF.Cos(a)))); }
+        for (var i = steps; i >= 0; i--) { var a = MathF.PI / 2 * i / steps; rings.Add((Inset(line, round * (1 - MathF.Sin(a))), thick / 2 - round * (1 - MathF.Cos(a)))); }
+        Skin(rings, m, back: true);
+        return Fill(rings[^1].Item1, thick / 2, true, face ?? m, line);
+    }
+
+    /// <summary>A round thing about the z axis, by its radius at each depth, from back to front.</summary>
+    public Mesh Turned(Matter m, bool front, bool back, int around, params (float Radius, float Z)[] line) =>
+        Skin([.. line.Select(l => (Circle(Math.Max(l.Radius, 0.00001f), around), l.Z))], m, front, back);
+
+    /// <summary>A round cord along a line of points.</summary>
+    public Mesh Cord(IReadOnlyList<Vector3> way, float radius, Matter m, int around = 10)
+    {
+        var up = Vector3.UnitY;
+        var first = Vertices.Count;
+        for (var i = 0; i < way.Count; i++)
+        {
+            var d = Vector3.Normalize(way[Math.Min(i + 1, way.Count - 1)] - way[Math.Max(i - 1, 0)]);
+            var side = Vector3.Cross(up, d);
+            side = side.LengthSquared() < 1e-6f ? Vector3.UnitX : Vector3.Normalize(side);
+            var top = Vector3.Normalize(Vector3.Cross(d, side));
+            up = top;
+            for (var k = 0; k < around; k++)
+            {
+                var n = side * MathF.Cos(MathF.Tau * k / around) + top * MathF.Sin(MathF.Tau * k / around);
+                Add(way[i] + n * radius, n, new((float)k / around, i), m);
+            }
+        }
+        for (var i = 0; i < way.Count - 1; i++)
+            for (var k = 0; k < around; k++)
+            {
+                var (a, b) = (first + i * around + k, first + i * around + (k + 1) % around);
+                Tri(a, b, b + around);
+                Tri(a, b + around, a + around);
+            }
+        return this;
+    }
+
+    /// <summary>A soft line through these points.</summary>
+    public static List<Vector3> Curve(int steps, params Vector3[] p)
+    {
+        var all = new List<Vector3>();
+        for (var i = 0; i < p.Length - 1; i++)
+        {
+            var (a, b, c, d) = (p[Math.Max(0, i - 1)], p[i], p[i + 1], p[Math.Min(p.Length - 1, i + 2)]);
+            for (var s = 0; s < steps; s++)
+            {
+                var t = (float)s / steps;
+                all.Add(0.5f * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t));
+            }
+        }
+        all.Add(p[^1]);
+        return all;
+    }
+
+    /// <summary>Adds another shape, put where it belongs.</summary>
+    public Mesh Put(Mesh other, Matrix4x4 where)
+    {
+        var first = Vertices.Count;
+        foreach (var v in other.Vertices) Vertices.Add(v with { At = Vector3.Transform(v.At, where), Normal = Vector3.Normalize(Vector3.TransformNormal(v.Normal, where)) });
+        foreach (var i in other.Indices) Indices.Add(first + i);
+        return this;
+    }
+    public Mesh Put(Mesh other) => Put(other, Matrix4x4.Identity);
+    public Mesh Put(Mesh other, float x, float y, float z) => Put(other, Matrix4x4.CreateTranslation(x, y, z));
+
+    /// <summary>Bends everything. The normals follow.</summary>
+    public Mesh Bend(Func<Vector3, Vector3> how)
+    {
+        const float e = 0.0005f;
+        for (var i = 0; i < Vertices.Count; i++)
+        {
+            var v = Vertices[i];
+            var side = Vector3.Normalize(Vector3.Cross(v.Normal, Math.Abs(v.Normal.Y) < 0.9f ? Vector3.UnitY : Vector3.UnitX));
+            var up = Vector3.Cross(v.Normal, side);
+            var (a, b) = (how(v.At + side * e) - how(v.At - side * e), how(v.At + up * e) - how(v.At - up * e));
+            Vertices[i] = v with { At = how(v.At), Normal = Vector3.Normalize(Vector3.Cross(a, b)) };
+        }
+        return this;
+    }
+
+    /// <summary>Makes one that lies on its back stand up: what was z becomes y, and what was up points away.</summary>
+    public static readonly Matrix4x4 Lying = Matrix4x4.CreateRotationX(-MathF.PI / 2);
+}
+
+/// <summary>What something is made of. The numbers are those in room.hlsl, and Matters.All says how each looks.</summary>
+internal enum Matter
+{
+    Wall, Floor, Wood, DarkWood, Rug, Skirting, Cover, Spine, BoxSide, BoxBack, Inside, Label, Tube, TvShell, TvFront, TvTrim, Rubber, Metal, Gold, Hole,
+    Led, SnesLight, SnesDark, SnesPurple, SnesPale, CartGrey, NesLight, NesDark, NesRed, NesBlack, GenBlack, GenGloss, GenRed, SmsBlack, SmsRed, CaseBlack, CaseWhite,
+    DmgGrey, DmgDark, DmgMagenta, DmgGlass, GbcShell, GbaShell, GbaGlass, GgShell, GgGlass, GbCart, ButtonGrey, ButtonWhite, Decal, LampShade, LampFoot, Cable, Sign, Leaf, Pot, Cardboard, Board, White, LampBulb, GbcCart,
+    Count,
+}
+
+/// <param name="Kind">0 plain, 1 grained plastic, 2 wood, 3 plaster, 4 cloth, 5 cover, 6 spine, 7 picture tube, 8 light, 9 writing, 10 label, 11 side of a box, 12 floor boards.</param>
+/// <param name="Grain">How rough the surface is to the eye, as small bumps.</param>
+internal readonly record struct Finish(uint Colour, float Rough, float Metal = 0, int Kind = 1, float Grain = 0.25f, float Coat = 0);
+
+internal static class Matters
+{
+    public static readonly Finish[] All = Make();
+
+    private static Finish[] Make()
+    {
+        var all = new Finish[(int)Matter.Count];
+        void Is(Matter m, Finish f) => all[(int)m] = f;
+        Is(Matter.Wall, new(0x6F7B78, 0.92f, Kind: 3)); Is(Matter.Floor, new(0x6E5038, 0.45f, Kind: 12)); Is(Matter.Wood, new(0x7B5638, 0.42f, Kind: 2)); Is(Matter.DarkWood, new(0x523626, 0.48f, Kind: 2));
+        Is(Matter.Rug, new(0x54252A, 0.98f, Kind: 4)); Is(Matter.Skirting, new(0xD8D2C4, 0.5f)); Is(Matter.Cover, new(0xFFFFFF, 0.34f, Kind: 5)); Is(Matter.Spine, new(0xFFFFFF, 0.36f, Kind: 6));
+        Is(Matter.BoxSide, new(0xFFFFFF, 0.42f, Kind: 11)); Is(Matter.BoxBack, new(0xFFFFFF, 0.42f, Kind: 11)); Is(Matter.Inside, new(0xA8937A, 0.95f, Kind: 0)); Is(Matter.Label, new(0xFFFFFF, 0.30f, Kind: 10));
+        Is(Matter.Tube, new(0x15181A, 0.05f, Kind: 7)); Is(Matter.TvShell, new(0x1D1D1F, 0.62f, Grain: 0.6f)); Is(Matter.TvFront, new(0x242427, 0.46f, Grain: 0.4f)); Is(Matter.TvTrim, new(0x0C0C0D, 0.30f));
+        Is(Matter.Rubber, new(0x17171A, 0.75f)); Is(Matter.Metal, new(0xB9BCC2, 0.32f, 1)); Is(Matter.Gold, new(0xE8B860, 0.28f, 1, 0)); Is(Matter.Hole, new(0x050506, 0.9f, Kind: 0)); Is(Matter.Led, new(0xFF2A18, 0.3f, Kind: 8));
+        Is(Matter.SnesLight, new(0xA19FA6, 0.50f)); Is(Matter.SnesDark, new(0x6F6D76, 0.52f)); Is(Matter.SnesPurple, new(0x5B4B9B, 0.40f)); Is(Matter.SnesPale, new(0x9E97C6, 0.40f)); Is(Matter.CartGrey, new(0x858489, 0.55f));
+        Is(Matter.NesLight, new(0xA8A6A1, 0.52f)); Is(Matter.NesDark, new(0x4A4949, 0.52f)); Is(Matter.NesRed, new(0xA9211C, 0.4f)); Is(Matter.NesBlack, new(0x1B1B1C, 0.42f));
+        Is(Matter.GenBlack, new(0x19191B, 0.50f, Grain: 0.5f)); Is(Matter.GenGloss, new(0x0D0D0F, 0.14f, Grain: 0)); Is(Matter.GenRed, new(0xB01C1C, 0.4f)); Is(Matter.SmsBlack, new(0x1C1C1E, 0.42f)); Is(Matter.SmsRed, new(0xB5211B, 0.35f));
+        Is(Matter.CaseBlack, new(0x141416, 0.32f, Grain: 0.35f)); Is(Matter.CaseWhite, new(0xDADADA, 0.35f)); Is(Matter.DmgGrey, new(0xA3A097, 0.48f)); Is(Matter.DmgDark, new(0x5C5B66, 0.34f)); Is(Matter.DmgMagenta, new(0x8E1F56, 0.32f));
+        Is(Matter.DmgGlass, new(0x5A5966, 0.12f, Grain: 0)); Is(Matter.GbcShell, new(0x3B9FA6, 0.28f, Coat: 0.4f)); Is(Matter.GbaShell, new(0x4B449C, 0.30f, Coat: 0.4f)); Is(Matter.GbaGlass, new(0x111116, 0.08f, Grain: 0));
+        Is(Matter.GgShell, new(0x1C1D21, 0.45f)); Is(Matter.GgGlass, new(0x0C0C10, 0.08f, Grain: 0)); Is(Matter.GbCart, new(0x7A7978, 0.5f)); Is(Matter.GbcCart, new(0x34343A, 0.35f)); Is(Matter.ButtonGrey, new(0x4C4C52, 0.45f)); Is(Matter.ButtonWhite, new(0xCFCFD2, 0.4f));
+        Is(Matter.Decal, new(0xFFFFFF, 0.5f, Kind: 9)); Is(Matter.LampShade, new(0xFFD9A0, 0.9f, Kind: 8)); Is(Matter.LampBulb, new(0xFFE2B4, 0.9f, Kind: 8)); Is(Matter.LampFoot, new(0xA98A58, 0.42f, 1)); Is(Matter.Cable, new(0x121214, 0.55f)); Is(Matter.Sign, new(0xC9A25A, 0.3f, 1));
+        Is(Matter.Leaf, new(0x2F5A2C, 0.45f, Grain: 0.5f)); Is(Matter.Pot, new(0x9A5A3C, 0.8f)); Is(Matter.Cardboard, new(0xA98C68, 0.9f, Kind: 0)); Is(Matter.Board, new(0x1E4D2B, 0.35f)); Is(Matter.White, new(0xE6E4DE, 0.5f));
+        return all;
+    }
+}

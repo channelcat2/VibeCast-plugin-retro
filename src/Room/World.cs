@@ -1,0 +1,355 @@
+using System.Numerics;
+
+namespace VibeCast.Retro.Room;
+
+/// <summary>Every shape there is, built once, and the numbers they have on the graphics card.</summary>
+internal sealed class Models
+{
+    private readonly List<Mesh> _all = [];
+    private readonly byte[] _writing;
+    internal sealed record Set(Kit Kit, int Closed, int Body, int Door, int Media, (Part Part, int Shape)[] Console);
+    public readonly Dictionary<string, Set> Kits = [];
+    public readonly int Shell, Table, Tv, TvGlass, TvLed, Lamp, Plant, Sign;
+    public readonly int[] Prints;
+    private readonly Dictionary<(int, float), (int, int)> _bays = [];
+
+    /// <summary>Takes a moment, so not on the interface thread. Needs a thread that WPF can draw on.</summary>
+    public Models()
+    {
+        var ink = new Ink();
+        int Take(Mesh m) { _all.Add(m); return _all.Count - 1; }
+        (Shell, Table, Lamp, Plant, Sign) = (Take(Furniture.Shell()), Take(Furniture.Table()), Take(Furniture.Lamp()), Take(Furniture.Plant()), Take(Furniture.Sign()));
+        Tv = Take(Furniture.Television(ink));
+        TvGlass = Take(Furniture.Pane(Plan.TvHalfW, Plan.TvHalfH, 1.05f, 24));
+        TvLed = Take(Furniture.Light(0.0024f));
+        Prints = [Take(Furniture.Print(ink, 0)), Take(Furniture.Print(ink, 1))];
+        foreach (var k in Kit.All.Values)
+        {
+            var (body, door) = k.Open();
+            Kits[k.Id] = new(k, Take(k.Closed()), Take(body), Take(door), Take(k.Media(ink)), [.. k.Console(ink).Select(p => (p, Take(p.Shape)))]);
+            var rows = (int)((Plan.ShelfHigh - Plan.ShelfLow) / k.Pitch);
+            var pitch = (Plan.ShelfHigh - Plan.ShelfLow) / rows;
+            if (!_bays.ContainsKey((rows, pitch))) _bays[(rows, pitch)] = (Take(Furniture.Bay(rows, pitch)), Take(Furniture.BayEnd(rows, pitch)));
+        }
+        _writing = ink.Finish();
+    }
+
+    public (int Bay, int End) BayOf(Bay b) => _bays[(b.Rows, b.Pitch)];
+
+    /// <summary>Onto the graphics card, in the same order, so that the numbers are right.</summary>
+    public void Give(Renderer r) { foreach (var m in _all) r.Add(m); r.Writing(_writing); }
+}
+
+/// <summary>What is known about the pictures of a game right now, for drawing it.</summary>
+internal interface ICovers
+{
+    /// <summary>Puts the pictures of a game on its box or its sticker, as far as they are there.</summary>
+    void Dress(ref Thing thing, Place place, bool near);
+    void Dress(ref Thing thing, Bay sign);
+}
+
+/// <summary>
+/// What happens in the room, as a play that can be stopped and run backwards at any point. <see cref="T"/> is the time in it: 0 is the box in
+/// front of the shelf, <see cref="End"/> the console running. <see cref="Z"/> is how far the camera has gone from there to the screen. Everything is
+/// worked out from these numbers and from which game is in focus, so nothing can get out of step.
+/// </summary>
+internal sealed class World(Models models, Shelf shelf, ICovers covers)
+{
+    // The hours of the play, in seconds.
+    public const float Arrive = 1.25f, OpenBox = 1.15f, TakeOut = 1.45f, BlowFrom = 2.75f, BlowTo = 3.95f, OverSlot = 4.75f, In = 5.20f, Pushed = 5.55f, Switch = 5.80f, On = 5.95f, End = 6.35f, Zoom = 1.9f;
+    public const float Lens = 0.315f;
+
+    public Shelf Shelf { get; private set; } = shelf;
+    public Models Models => models;
+    public Place? Focus { get; private set; }
+    public float T, Z;
+    /// <summary>From the whole room to the shelf when it opens: 1 is the whole room.</summary>
+    public float Wide = 1;
+    private readonly Dictionary<Place, Spring> _out = [];
+    private Spring _x, _y, _quick;
+    private bool _placed;
+    /// <summary>The kit whose console stands on the table. Changes only when nobody sees it.</summary>
+    public Kit? Station { get; private set; }
+
+    // What the engine says about the picture.
+    public float Bright, Flash, Snow, High = 1, Across = 1;
+    /// <summary>The width of the picture against its height.</summary>
+    public float Shape = 4f / 3;
+    /// <summary>How much of the height of the screen the picture has at the end.</summary>
+    public float Fill = 1;
+    public float Aspect = 16f / 9;
+    public float Clock;
+
+    /// <summary>Another set of games. The same game stays in focus when it is still there.</summary>
+    public void Change(Shelf shelf)
+    {
+        var old = Focus;
+        Shelf = shelf;
+        _out.Clear();
+        Focus = null;
+        if (shelf.Places.Count == 0) return;
+        var same = old is null ? null : shelf.Places.FirstOrDefault(p => p.Game.Id == old.Game.Id);
+        Look(same ?? shelf.Places[Math.Min(old?.Index ?? 0, shelf.Places.Count - 1)]);
+        if (same is not null && old is not null) _out[same] = new() { Now = 1 };
+        if (Station is null || !shelf.Bays.Any(b => b.Kit == Station)) Station = Focus!.Kit;
+    }
+
+    public void Look(Place at)
+    {
+        Focus = at;
+        Station ??= at.Kit;
+        if (!_out.ContainsKey(at)) _out[at] = default;
+    }
+
+    private float WantX => Focus!.At.X;
+    /// <summary>The camera follows only part of the way up and down.</summary>
+    private float WantY => Math.Clamp(Focus!.At.Y, 0.42f, 1.12f) - 0.035f;
+
+    public void Step(float seconds)
+    {
+        Clock += seconds;
+        if (Focus is null) return;
+        if (!_placed) { _x.Jump(WantX); _y.Jump(WantY); _placed = true; }
+        _x.Step(WantX, 0.13f, seconds);
+        _y.Step(WantY, 0.13f, seconds);
+        // While somebody runs along the shelf, boxes only lean out a little.
+        _quick.Step(Math.Clamp(Math.Abs(_x.Speed) / 1.1f - 0.35f, 0, 1), 0.06f, seconds);
+        foreach (var p in _out.Keys.ToList())
+        {
+            var s = _out[p];
+            var to = p == Focus ? T > 0 ? 1 : 1 - 0.75f * _quick.Now : 0;
+            s.Step(to, p == Focus ? 0.085f : 0.065f, seconds);
+            if (p != Focus && s.Now < 0.002f) _out.Remove(p); else _out[p] = s;
+        }
+        // The console is exchanged while the table is out of sight.
+        if (Station != Focus.Kit && Wide <= 0 && (T > 0 || _x.Now - (Lens * Aspect * 1.25f) > 0.55f)) Station = Focus.Kit;
+    }
+
+    /// <summary>Nothing moves by itself just now.</summary>
+    public bool Still => Focus is null || _x.Rests(WantX) && _y.Rests(WantY) && _out.All(o => o.Value.Rests(o.Key == Focus ? 1 : 0));
+
+    // ---- The box ----
+
+    /// <summary>A box on its way out of the shelf: first forward, then it turns its cover to whoever looks.</summary>
+    private static Pose Leaned(Place p, float s)
+    {
+        var slide = Ease.Soft(s, 0, 0.62f);
+        var turn = Ease.Soft(s, 0.34f, 1);
+        var home = p.Home;
+        var z = Ease.Mix(home.At.Z, Plan.ShelfFront + p.Kit.Box.X / 2 + 0.030f, slide);
+        z = Ease.Mix(z, Plan.ShelfFront + 0.235f, turn);
+        return new(new(home.At.X, home.At.Y + 0.012f * turn, z), Pose.Turned(-3 * turn, 90 - 82 * turn));
+    }
+
+    private static readonly Pose Shown = new(0.185f, 0.815f, 0.335f, -12, -9);
+    private Pose Rest(Kit k) => new(0.545f, Plan.TableY + k.Box.Y / 2 * 0.995f + 0.001f, -0.115f, -7, -24);
+
+    private Way BoxWay(Place p) => new Way().Key(0, Leaned(p, _out.TryGetValue(p, out var s) ? Math.Min(1, s.Now) : 1)).Key(Arrive, Shown, true).Key(TakeOut + 0.75f, new(0.20f, 0.80f, 0.32f, -10, -12)).Key(BlowFrom + 0.85f, Rest(p.Kit));
+
+    private static float Lid(float t) => t < 2.2f ? Ease.Soft(t, OpenBox, OpenBox + 0.5f) : 1 - Ease.Soft(t, 2.45f, 2.95f);
+
+    // ---- The game out of it ----
+
+    private static readonly Vector3 Mouth = new(0.150f, 0.985f, 0.960f);
+
+    private Pose MediaAt(Place p, float t)
+    {
+        var k = p.Kit;
+        var table = k.At;
+        var box = BoxWay(p);
+        // Small ones are held nearer.
+        var blown = new Pose(0.105f, 0.875f, 0.50f, -64, -6);
+        blown = blown with { At = Vector3.Lerp(Mouth, blown.At, Math.Clamp(k.MediaSize.X / 0.120f, 0.52f, 1)) };
+        if (t <= TakeOut) return k.Kept.In(box[t]);
+        var way = new Way().Key(TakeOut, k.Kept.In(box[TakeOut]), true).Key(TakeOut + 0.52f, k.Taken.In(box[TakeOut + 0.52f])).Key(BlowFrom, blown, true).Key(BlowTo, blown, true).Key(OverSlot, k.Above.In(table), true);
+        if (k.Between is { } between) way.Key(In, between.In(table), true).Key(Pushed, k.Slot.In(table));
+        else way.Key(In + 0.12f, k.Slot.In(table));
+        var pose = way[t];
+        if (t > BlowFrom && t < BlowTo)
+        {
+            // It is moved along in front of the mouth, there and back, and trembles in the breath.
+            var u = Ease.Part(t, BlowFrom, BlowTo);
+            var swing = MathF.Sin(MathF.Tau * u) * Ease.Soft(u, 0, 0.2f) * Ease.Soft(1 - u, 0, 0.2f);
+            var breath = Breath(t);
+            pose = pose with { At = pose.At + new Vector3(-swing * k.MediaSize.X * 0.30f, 0, 0), Turn = Quaternion.Normalize(pose.Turn * Pose.Turned(breath * 1.2f * MathF.Sin(t * 61), swing * 5, breath * 0.8f * MathF.Sin(t * 47))) };
+        }
+        return pose;
+    }
+
+    /// <summary>How hard is blown: two breaths.</summary>
+    public static float Breath(float t)
+    {
+        var u = Ease.Part(t, BlowFrom, BlowTo);
+        float One(float a, float b) => Ease.Soft(u, a, a + 0.08f) * (1 - Ease.Soft(u, b - 0.10f, b));
+        return u is <= 0 or >= 1 ? 0 : One(0.12f, 0.48f) + One(0.55f, 0.90f);
+    }
+
+    private static Act Moves(Kit k, float t)
+    {
+        var on = Ease.Soft(t, Switch, Switch + 0.14f);
+        var lid = k.HasLid ? Ease.Soft(t, BlowTo - 0.05f, BlowTo + 0.45f) * (1 - Ease.Soft(t, Pushed - 0.02f, Pushed + 0.28f)) : 0;
+        return new(on, lid, Ease.Soft(t, OverSlot, In));
+    }
+
+    // ---- The camera ----
+
+    private Eye Browsing()
+    {
+        var (x, y) = (_x.Now, _y.Now);
+        var at = new Vector3(x + 0.02f, y + 0.10f, Plan.ShelfFront + 0.955f + 0.10f * _quick.Now);
+        var to = new Vector3(x + 0.02f, y - 0.005f, Plan.ShelfFront);
+        // From the whole room at the beginning.
+        var w = Ease.Soft(Wide);
+        return new() { At = Vector3.Lerp(at, new(0.62f, 1.12f, 2.15f), w), To = Vector3.Lerp(to, new(0.52f, 0.76f, -0.4f), w), Lens = Lens };
+    }
+
+    /// <summary>The middle of the picture, half its size and where it looks.</summary>
+    public (Vector3 At, Vector3 X, Vector3 Y, Vector3 Z, float HalfW, float HalfH) Glass
+    {
+        get
+        {
+            if (Station?.Own is { } own)
+            {
+                var p = own.Middle.In(Station.At);
+                return (p.At, Vector3.Transform(Vector3.UnitX, p.Turn), Vector3.Transform(Vector3.UnitY, p.Turn), Vector3.Transform(Vector3.UnitZ, p.Turn), own.HalfW, own.HalfH);
+            }
+            return (Plan.TvScreen, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, Plan.TvHalfW, Plan.TvHalfH);
+        }
+    }
+
+    /// <summary>How much of the glass the picture has, in width and height.</summary>
+    public (float W, float H) Part { get { var g = Glass; var room = g.HalfW / g.HalfH; return Shape > room ? (1, room / Shape) : (Shape / room, 1); } }
+
+    public Eye Camera()
+    {
+        var eye = Browsing();
+        if (T > 0 && Focus is { } p)
+        {
+            var close = p.Kit.Close;
+            static Pose P(Vector3 v) => new(v, Quaternion.Identity);
+            var show = (At: new Vector3(0.215f, 0.985f, 1.02f), To: new Vector3(0.115f, 0.745f, -0.05f));
+            var blow = (At: Mouth, To: new Vector3(0.095f, 0.815f, 0.10f));
+            var back = p.Kit.Ready;
+            var at = new Way().Key(0, P(eye.At)).Key(Arrive + 0.10f, P(show.At), true).Key(BlowFrom + 0.1f, P(blow.At), true).Key(BlowTo - 0.05f, P(Vector3.Lerp(blow.At, blow.To, 0.06f)), true).Key(OverSlot - 0.05f, P(close.At)).Key(Switch, P(Vector3.Lerp(close.At, back.At, 0.35f))).Key(End, P(back.At));
+            var to = new Way().Key(0, P(eye.To)).Key(Arrive + 0.02f, P(show.To), true).Key(BlowFrom, P(blow.To), true).Key(BlowTo - 0.05f, P(blow.To), true).Key(OverSlot - 0.15f, P(close.To)).Key(Switch, P(Vector3.Lerp(close.To, back.To, 0.35f))).Key(End, P(back.To));
+            (eye.At, eye.To) = (at[T].At, to[T].At);
+        }
+        if (Z > 0)
+        {
+            var g = Glass;
+            var far = g.HalfH * Part.H / (Lens * Fill);
+            var z = Ease.Soft(Z);
+            // The look goes to the glass sooner than the camera does, so that the way is a gentle bend.
+            eye.To = Vector3.Lerp(eye.To, g.At, Ease.Soft(Z, 0, 0.75f));
+            eye.At = Vector3.Lerp(eye.At, g.At + g.Z * far, z);
+            if (Z >= 1) (eye.At, eye.To) = (g.At + g.Z * far, g.At);
+        }
+        // Never quite still, as if somebody stood there.
+        var life = (1 - Ease.Soft(Z)) * 0.0022f;
+        eye.At += new Vector3(MathF.Sin(Clock * 0.53f) + 0.5f * MathF.Sin(Clock * 0.91f), MathF.Sin(Clock * 0.71f + 1), 0) * life;
+        eye.Lens = Lens;
+        return eye;
+    }
+
+    public Glass Screen()
+    {
+        var g = Glass;
+        var (w, h) = Part;
+        return new()
+        {
+            At = g.At, X = g.X * g.HalfW, Y = g.Y * g.HalfH, Z = g.Z, Bulge = Station?.Own is null ? Plan.TvBulge * (1 - Ease.Soft(Z, 0.15f, 0.92f)) : 0,
+            Bright = Bright, Wide = w * Across, High = h * High, Flash = Flash, Snow = Snow,
+        };
+    }
+    /// <summary>Around the picture it gets dark at the very end.</summary>
+    public float Dark => Ease.Soft(Z, 0.80f, 1);
+
+    // ---- Everything that is there ----
+
+    public void Show(List<Thing> things, List<Mote> motes)
+    {
+        things.Clear();
+        motes.Clear();
+        var eye = Camera();
+        var one = Matrix4x4.Identity;
+        static Matrix4x4 At(float x, float y, float z, float turn = 0) => Matrix4x4.CreateRotationY(turn) * Matrix4x4.CreateTranslation(x, y, z);
+        things.Add(new(models.Shell, one) { NoShadow = true });
+        // What is seen in the width of the picture. Things outside of it are left out, with some room for their shadows.
+        var reach = (Vector3.Distance(eye.At, new(eye.At.X, eye.At.Y, Plan.WallZ)) + 0.1f) * Lens * Aspect;
+        var way = eye.To - eye.At;
+        var middle = eye.At.X + (way.Z < -0.05f ? way.X / -way.Z * (eye.At.Z - Plan.WallZ) : 0);
+        var (left, right) = (Math.Min(middle, eye.At.X) - reach - 0.45f, Math.Max(middle, eye.At.X) + reach + 0.45f);
+        if (left < 1.0f)
+        {
+            things.Add(new(models.Table, one));
+            var tv = At(Plan.TvScreen.X, Plan.TvScreen.Y, Plan.TvZ);
+            things.Add(new(models.Tv, tv));
+            var own = Station?.Own is not null;
+            things.Add(new(models.TvGlass, At(Plan.TvScreen.X, Plan.TvScreen.Y, Plan.TvScreen.Z)) { Screen = !own });
+            things.Add(new(models.TvLed, Matrix4x4.CreateTranslation(Furniture.TvLed) * tv) { Led = own ? 0 : Math.Min(1, Snow * 40 + Bright + Flash) });
+            things.Add(new(models.Lamp, At(-0.80f, Plan.TableY, -0.47f)) { Bulb = 1.5f, NoShadow = true });
+            things.Add(new(models.Plant, At(-1.42f, 0, -0.38f)));
+            things.Add(new(models.Prints[0], At(-0.66f, 1.42f, Plan.WallZ)));
+            things.Add(new(models.Prints[1], At(0.52f, 1.46f, Plan.WallZ)));
+            if (Station is { } k)
+            {
+                var act = k == Focus?.Kit ? Moves(k, T) : default;
+                foreach (var (part, shape) in models.Kits[k.Id].Console)
+                    things.Add(new(shape, (part.Moves?.Invoke(act) ?? one) * k.At.Matrix) { Led = part.Led ? act.On : 0, Screen = part.Screen });
+            }
+        }
+        foreach (var bay in Shelf.Bays)
+        {
+            if (bay.X + Plan.BayStep < left || bay.X > right) continue;
+            var (shape, end) = models.BayOf(bay);
+            things.Add(new(shape, At(bay.X, 0, 0)));
+            if (bay == Shelf.Bays[^1]) things.Add(new(end, At(bay.X + Plan.BayStep, 0, 0)));
+            var sign = new Thing(models.Sign, At(bay.X + Plan.BayStep / 2, Plan.ShelfHigh + 0.032f, Plan.ShelfFront + 0.0215f)) { Tint = Renderer.Linear(0xB08A48) };
+            covers.Dress(ref sign, bay);
+            things.Add(sign);
+            foreach (var line in bay.Lines)
+                foreach (var p in line)
+                {
+                    if (p.At.X < left || p.At.X > right || _out.ContainsKey(p)) continue;
+                    var box = new Thing(models.Kits[p.Kit.Id].Closed, p.Home.Matrix);
+                    covers.Dress(ref box, p, false);
+                    things.Add(box);
+                }
+        }
+        foreach (var (p, s) in _out)
+        {
+            var set = models.Kits[p.Kit.Id];
+            var active = p == Focus && T > 0;
+            var pose = active ? BoxWay(p)[T] : Leaned(p, Math.Min(1, s.Now));
+            var open = active ? Lid(T) : 0;
+            var body = new Thing(open > 0 ? set.Body : set.Closed, pose.Matrix);
+            covers.Dress(ref body, p, true);
+            things.Add(body);
+            if (open > 0) things.Add(body with { Shape = set.Door, At = p.Kit.Door(open) * pose.Matrix });
+            if (active && T > OpenBox) things.Add(body with { Shape = set.Media, At = MediaAt(p, T).Matrix });
+            if (active) Dust(motes, MediaAt(p, T), p.Kit);
+        }
+    }
+
+    /// <summary>Dust that comes out of the contacts and drifts off in the light. Each speck knows where it is at any time, so that this too can run backwards.</summary>
+    private void Dust(List<Mote> motes, Pose media, Kit k)
+    {
+        if (T < BlowFrom || T > BlowTo + 1.4f) return;
+        var chance = new Random(5);
+        for (var i = 0; i < 110; i++)
+        {
+            var (r0, r1, r2, r3, r4) = ((float)chance.NextDouble(), (float)chance.NextDouble(), (float)chance.NextDouble(), (float)chance.NextDouble(), (float)chance.NextDouble());
+            var born = Ease.Mix(BlowFrom + 0.16f, BlowTo - 0.20f, r0);
+            var age = T - born;
+            var life = 0.7f + 0.8f * r3;
+            if (age < 0 || age > life || Breath(born) < 0.4f) continue;
+            // Fast at first and soon slowed down by the air; then it sinks.
+            var gone = (1 - MathF.Exp(-age * 5.5f)) / 5.5f;
+            var from = Vector3.Transform(new((r1 - 0.5f) * k.MediaSize.X * 0.75f, -k.MediaSize.Y / 2, 0), MediaAt(Focus!, born).Turn) + MediaAt(Focus!, born).At;
+            var speed = new Vector3((r1 - 0.5f) * 0.9f + (r2 - 0.5f) * 0.5f, 0.25f + 0.65f * r4, 0.10f - 0.75f * r2);
+            var at = from + speed * gone + new Vector3(0.010f * MathF.Sin(age * 5 + r1 * 9), -0.018f * age * age, 0.010f * MathF.Cos(age * 4 + r2 * 9));
+            var u = age / life;
+            motes.Add(new() { At = at, Size = 0.0007f + 0.0016f * r4 * r4, Colour = new(1.0f, 0.88f, 0.70f), Strength = 0.75f * (1 - u) * Ease.Clamp(age * 14) });
+        }
+    }
+}

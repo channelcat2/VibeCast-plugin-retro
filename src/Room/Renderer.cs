@@ -1,0 +1,528 @@
+using System.Collections.Concurrent;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using Vortice.Direct3D;
+using Vortice.Direct3D11;
+using Vortice.DXGI;
+using Vortice.Mathematics;
+
+namespace VibeCast.Retro.Room;
+
+/// <summary>One thing in the room: which shape, where, and what is on it.</summary>
+internal struct Thing(int shape, Matrix4x4 at)
+{
+    public int Shape = shape;
+    public Matrix4x4 At = at;
+    public Vector3 Tint = new(0.5f);
+    /// <summary>The places of its cover and its spine in the arrays of pictures, or -1, and how far each has come in.</summary>
+    public int Cover = -1, Spine = -1;
+    public float CoverIn, SpineIn;
+    /// <summary>How bright its small lamp is, and its bulb.</summary>
+    public float Led, Bulb;
+    /// <summary>Its glass shows the picture.</summary>
+    public bool Screen;
+    /// <summary>The grain of its wood runs upwards.</summary>
+    public bool Upright;
+    public bool NoShadow;
+}
+
+internal struct Mote { public Vector3 At; public float Size; public Vector3 Colour; public float Strength; }
+
+/// <summary>Something drawn flat over the picture: words, or a dark veil.</summary>
+internal readonly record struct Panel(ID3D11ShaderResourceView? Picture, Vector4 Where, float Seen, bool Veil = false);
+
+internal struct Eye
+{
+    public Vector3 At, To;
+    /// <summary>Half the height of what is seen at a distance of 1.</summary>
+    public float Lens;
+    public float Lean;
+}
+
+/// <summary>The screen in the room that shows the game: its middle, half its width and height, where it looks, and its glass.</summary>
+internal struct Glass
+{
+    public Vector3 At, X, Y, Z;
+    public float Bulge;
+    /// <summary>0 when it is off. The picture can be squeezed to a line, and light added to it.</summary>
+    public float Bright, Wide, High, Flash, Snow;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct FrameValues
+{
+    public Matrix4x4 View, ViewProj, LightProj;
+    public Vector4 Eye, RayX, RayY, RayZ, Sun, SunColour, Lamp, LampColour, ScreenAt, ScreenX, ScreenY, ScreenZ, Picture, Glass, Size, Output, Way;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct ObjectValues { public Vector4 X, Y, Z, Tint, Slots, More; }
+
+/// <summary>A texture that one step draws and the next one reads.</summary>
+internal sealed class Sheet : IDisposable
+{
+    public readonly int Width, Height;
+    public readonly ID3D11Texture2D Texture;
+    public readonly ID3D11RenderTargetView Target;
+    public readonly ID3D11ShaderResourceView? View;
+
+    public Sheet(ID3D11Device device, int width, int height, Format format, int samples = 1, bool mips = false)
+    {
+        (Width, Height) = (width, height);
+        Texture = device.CreateTexture2D(new Texture2DDescription(format, (uint)width, (uint)height, 1, mips ? 0u : 1u, BindFlags.RenderTarget | (samples > 1 ? 0 : BindFlags.ShaderResource),
+            sampleCount: (uint)samples, miscFlags: mips ? ResourceOptionFlags.GenerateMips : ResourceOptionFlags.None));
+        Target = device.CreateRenderTargetView(Texture);
+        if (samples == 1) View = device.CreateShaderResourceView(Texture);
+    }
+
+    public void Dispose() { View?.Dispose(); Target.Dispose(); Texture.Dispose(); }
+}
+
+/// <summary>Draws the room. Belongs to the thread that has the graphics device.</summary>
+internal sealed unsafe class Renderer : IDisposable
+{
+    public const int CoverSize = 512, CoverSlots = 40, SpineW = 128, SpineH = 512, SpineSlots = 1024, WritingSize = 2048;
+    private const int CastSize = 1536, MostThings = 4096;
+    private static readonly ConcurrentDictionary<string, byte[]> Code = [];
+
+    private readonly ID3D11Device _device;
+    private readonly ID3D11DeviceContext _context;
+    private readonly ID3D11VertexShader _place, _castPlace, _whole, _motePlace, _panelPlace;
+    private readonly Dictionary<string, ID3D11PixelShader> _pixel = [];
+    private readonly ID3D11InputLayout _layout;
+    private readonly ID3D11Buffer _frame, _draw, _finishes, _panel, _things, _motes;
+    private readonly ID3D11ShaderResourceView _thingsView, _motesView;
+    private readonly ID3D11SamplerState _smooth, _fine, _border;
+    private readonly ID3D11RasterizerState _solid, _cast, _flat;
+    private readonly ID3D11DepthStencilState _deep, _see, _no;
+    private readonly ID3D11BlendState _over, _add, _panelOver;
+    private readonly ID3D11Texture2D _castDepth, _covers, _spines;
+    private readonly ID3D11DepthStencilView _castDepthView;
+    private readonly ID3D11ShaderResourceView _coversView, _spinesView;
+    private readonly Sheet _shadow, _shadowWay;
+    private ID3D11ShaderResourceView? _writing;
+    private ID3D11Buffer? _points, _corners;
+    private readonly List<Vertex> _allPoints = [];
+    private readonly List<int> _allCorners = [];
+    private readonly List<(int First, int Count, int Seen, int SeenCount)> _shapes = []; // The second pair is what is seen through, such as writing.
+    private bool _changed;
+
+    private (int W, int H) _size;
+    private Sheet? _scene, _flatScene, _near, _dark, _darkWay;
+    private ID3D11Texture2D? _depth, _nearDepth;
+    private ID3D11DepthStencilView? _depthView, _nearDepthView;
+    private readonly List<Sheet> _shine = [];
+    private readonly ObjectValues[] _values = new ObjectValues[MostThings];
+    private FrameValues _f;
+    private long _number;
+
+    // How long the graphics card takes, to draw fewer points when it can't keep up.
+    private readonly (ID3D11Query Frame, ID3D11Query From, ID3D11Query To, bool Asked)[] _clocks = new (ID3D11Query, ID3D11Query, ID3D11Query, bool)[4];
+    private int _clock;
+    /// <summary>Milliseconds of the graphics card for one picture, some pictures ago.</summary>
+    public double Took { get; private set; }
+
+    public Renderer(ID3D11Device device, ID3D11DeviceContext context)
+    {
+        (_device, _context) = (device, context);
+        var code = Bytes("Place");
+        _place = device.CreateVertexShader(code);
+        _castPlace = device.CreateVertexShader(Bytes("CastPlace"));
+        _whole = device.CreateVertexShader(Bytes("Whole"));
+        _motePlace = device.CreateVertexShader(Bytes("MotePlace"));
+        _panelPlace = device.CreateVertexShader(Bytes("PanelPlace"));
+        foreach (var n in new[] { "Cast", "CastBlur", "Near", "Dark", "DarkBlur", "Solid", "MoteLight", "Down", "Up", "Final", "PanelShow" }) _pixel[n] = device.CreatePixelShader(Bytes(n));
+        _layout = device.CreateInputLayout([
+            new InputElementDescription("POSITION", 0, Format.R32G32B32_Float, 0, 0), new InputElementDescription("NORMAL", 0, Format.R32G32B32_Float, 12, 0),
+            new InputElementDescription("TEXCOORD", 0, Format.R32G32_Float, 24, 0), new InputElementDescription("TEXCOORD", 1, Format.R32_Float, 32, 0)], code);
+        ID3D11Buffer Constants(int size) => device.CreateBuffer(new BufferDescription((uint)(size + 15 & ~15), BindFlags.ConstantBuffer, ResourceUsage.Dynamic, CpuAccessFlags.Write));
+        (_frame, _draw, _finishes, _panel) = (Constants(sizeof(FrameValues)), Constants(16), Constants(128 * 16), Constants(32));
+        _things = device.CreateBuffer(new BufferDescription((uint)(MostThings * sizeof(ObjectValues)), BindFlags.ShaderResource, ResourceUsage.Dynamic, CpuAccessFlags.Write, ResourceOptionFlags.BufferStructured, (uint)sizeof(ObjectValues)));
+        _thingsView = device.CreateShaderResourceView(_things);
+        _motes = device.CreateBuffer(new BufferDescription((uint)(256 * sizeof(Mote)), BindFlags.ShaderResource, ResourceUsage.Dynamic, CpuAccessFlags.Write, ResourceOptionFlags.BufferStructured, (uint)sizeof(Mote)));
+        _motesView = device.CreateShaderResourceView(_motes);
+        _smooth = device.CreateSamplerState(new SamplerDescription(Filter.MinMagMipLinear, TextureAddressMode.Clamp));
+        _fine = device.CreateSamplerState(new SamplerDescription(Filter.Anisotropic, TextureAddressMode.Clamp, 0, 8));
+        _border = device.CreateSamplerState(new SamplerDescription(Filter.MinMagMipPoint, TextureAddressMode.Border));
+        _solid = device.CreateRasterizerState(new RasterizerDescription(CullMode.Back, FillMode.Solid) { FrontCounterClockwise = true, MultisampleEnable = true, DepthClipEnable = true });
+        _cast = device.CreateRasterizerState(new RasterizerDescription(CullMode.None, FillMode.Solid) { FrontCounterClockwise = true, DepthClipEnable = false });
+        _flat = device.CreateRasterizerState(new RasterizerDescription(CullMode.None, FillMode.Solid));
+        _deep = device.CreateDepthStencilState(new DepthStencilDescription(true, DepthWriteMask.All, ComparisonFunction.GreaterEqual));
+        _see = device.CreateDepthStencilState(new DepthStencilDescription(true, DepthWriteMask.Zero, ComparisonFunction.GreaterEqual));
+        _no = device.CreateDepthStencilState(DepthStencilDescription.None);
+        // The mark of the glass in alpha stays as it is.
+        _over = Blend(Vortice.Direct3D11.Blend.SourceAlpha, Vortice.Direct3D11.Blend.InverseSourceAlpha, ColorWriteEnable.Red | ColorWriteEnable.Green | ColorWriteEnable.Blue);
+        _add = Blend(Vortice.Direct3D11.Blend.One, Vortice.Direct3D11.Blend.One, ColorWriteEnable.Red | ColorWriteEnable.Green | ColorWriteEnable.Blue);
+        _panelOver = Blend(Vortice.Direct3D11.Blend.One, Vortice.Direct3D11.Blend.InverseSourceAlpha, ColorWriteEnable.All);
+        (_shadow, _shadowWay) = (new(device, CastSize, CastSize, Format.R32G32B32A32_Float, mips: true), new(device, CastSize, CastSize, Format.R32G32B32A32_Float));
+        _castDepth = device.CreateTexture2D(new Texture2DDescription(Format.D32_Float, CastSize, CastSize, 1, 1, BindFlags.DepthStencil));
+        _castDepthView = device.CreateDepthStencilView(_castDepth);
+        _covers = device.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm_SRgb, CoverSize, CoverSize, CoverSlots, 0, BindFlags.ShaderResource));
+        _spines = device.CreateTexture2D(new Texture2DDescription(Format.BC1_UNorm_SRgb, SpineW, SpineH, SpineSlots, 0, BindFlags.ShaderResource));
+        (_coversView, _spinesView) = (device.CreateShaderResourceView(_covers), device.CreateShaderResourceView(_spines));
+        for (var i = 0; i < _clocks.Length; i++) _clocks[i] = (device.CreateQuery(QueryType.TimestampDisjoint), device.CreateQuery(QueryType.Timestamp), device.CreateQuery(QueryType.Timestamp), false);
+        var finish = stackalloc Vector4[128];
+        for (var i = 0; i < Matters.All.Length; i++)
+        {
+            var m = Matters.All[i];
+            finish[i * 2] = new(Linear(m.Colour), m.Rough);
+            finish[i * 2 + 1] = new(m.Metal, m.Kind, m.Grain, m.Coat);
+        }
+        Write(_finishes, finish, 128 * 16);
+
+        ID3D11BlendState Blend(Blend from, Blend to, ColorWriteEnable mask)
+        {
+            var b = new BlendDescription(from, to);
+            b.RenderTarget[0].RenderTargetWriteMask = mask;
+            return device.CreateBlendState(b);
+        }
+    }
+
+    public static Vector3 Linear(uint rgb)
+    {
+        static float L(uint v) => MathF.Pow((v & 255) / 255f, 2.2f);
+        return new(L(rgb >> 16), L(rgb >> 8), L(rgb));
+    }
+
+    private static byte[] Bytes(string name) => Code.GetOrAdd(name, static n =>
+    {
+        using var s = typeof(Renderer).Assembly.GetManifestResourceStream("Room." + n)!;
+        var b = new byte[s.Length];
+        s.ReadExactly(b);
+        return b;
+    });
+
+    private void Write(ID3D11Buffer to, void* from, int size)
+    {
+        var map = _context.Map(to, MapMode.WriteDiscard);
+        Buffer.MemoryCopy(from, (void*)map.DataPointer, size, size);
+        _context.Unmap(to);
+    }
+
+    // ---- What there is ----
+
+    /// <summary>Takes a shape. The answer is its number.</summary>
+    public int Add(Mesh m)
+    {
+        var points = _allPoints.Count;
+        _allPoints.AddRange(m.Vertices);
+        bool Through(int i) => Matters.All[(int)m.Vertices[i].Matter].Kind == 9;
+        var first = _allCorners.Count;
+        for (var pass = 0; pass < 2; pass++)
+        {
+            for (var i = 0; i < m.Indices.Count; i += 3)
+                if (Through(m.Indices[i]) == (pass == 1)) for (var k = 0; k < 3; k++) _allCorners.Add(points + m.Indices[i + k]);
+            if (pass == 0) _shapes.Add((first, _allCorners.Count - first, _allCorners.Count, 0));
+        }
+        _shapes[^1] = _shapes[^1] with { SeenCount = _allCorners.Count - _shapes[^1].Seen };
+        _changed = true;
+        return _shapes.Count - 1;
+    }
+
+    private void Upload()
+    {
+        _changed = false;
+        _points?.Dispose();
+        _corners?.Dispose();
+        _points = _device.CreateBuffer<Vertex>(CollectionsMarshal.AsSpan(_allPoints), BindFlags.VertexBuffer, ResourceUsage.Immutable);
+        _corners = _device.CreateBuffer<int>(CollectionsMarshal.AsSpan(_allCorners), BindFlags.IndexBuffer, ResourceUsage.Immutable);
+    }
+    public int Triangles => _allCorners.Count / 3;
+
+    /// <summary>All small writing in the room, on one sheet. Premultiplied.</summary>
+    public void Writing(byte[] pixels)
+    {
+        _writing?.Dispose();
+        using var t = _device.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm_SRgb, WritingSize, WritingSize, 1, 0, BindFlags.ShaderResource | BindFlags.RenderTarget, miscFlags: ResourceOptionFlags.GenerateMips));
+        fixed (byte* p = pixels) _context.UpdateSubresource(t, 0, null, (nint)p, WritingSize * 4, 0);
+        _writing = _device.CreateShaderResourceView(t);
+        _context.GenerateMips(_writing);
+    }
+
+    /// <summary>Puts a cover into its place, with all its smaller sizes.</summary>
+    public void Cover(int slot, byte[][] sizes)
+    {
+        for (var i = 0; i < sizes.Length; i++) fixed (byte* p = sizes[i]) _context.UpdateSubresource(_covers, (uint)(slot * sizes.Length + i), null, (nint)p, (uint)(Math.Max(1, CoverSize >> i) * 4), 0);
+    }
+
+    public void Spine(int slot, byte[][] sizes)
+    {
+        for (var i = 0; i < sizes.Length; i++) fixed (byte* p = sizes[i]) _context.UpdateSubresource(_spines, (uint)(slot * sizes.Length + i), null, (nint)p, (uint)(Math.Max(1, (SpineW >> i) + 3 >> 2) * 8), 0);
+    }
+
+    /// <summary>A picture for a <see cref="Panel"/>. Premultiplied.</summary>
+    public ID3D11ShaderResourceView Words(byte[] pixels, int width, int height)
+    {
+        fixed (byte* p = pixels)
+        {
+            using var t = _device.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm, (uint)width, (uint)height, 1, 1, BindFlags.ShaderResource, ResourceUsage.Immutable), [new SubresourceData((nint)p, (uint)width * 4)]);
+            return _device.CreateShaderResourceView(t);
+        }
+    }
+
+    // ---- Drawing ----
+
+    private void Fit(int w, int h)
+    {
+        if (_size == (w, h)) return;
+        Let();
+        _size = (w, h);
+        _scene = new(_device, w, h, Format.R16G16B16A16_Float, 4);
+        _flatScene = new(_device, w, h, Format.R16G16B16A16_Float);
+        _depth = _device.CreateTexture2D(new Texture2DDescription(Format.D32_Float, (uint)w, (uint)h, 1, 1, BindFlags.DepthStencil, sampleCount: 4));
+        _depthView = _device.CreateDepthStencilView(_depth);
+        int nw = Math.Max(8, w / 2), nh = Math.Max(8, h / 2);
+        _near = new(_device, nw, nh, Format.R16G16B16A16_Float);
+        _nearDepth = _device.CreateTexture2D(new Texture2DDescription(Format.D32_Float, (uint)nw, (uint)nh, 1, 1, BindFlags.DepthStencil));
+        _nearDepthView = _device.CreateDepthStencilView(_nearDepth);
+        (_dark, _darkWay) = (new(_device, nw, nh, Format.R16G16_Float), new(_device, nw, nh, Format.R16G16_Float));
+        for (int i = 0, bw = w / 2, bh = h / 2; i < 6 && Math.Min(bw, bh) >= 8; i++, bw /= 2, bh /= 2) _shine.Add(new(_device, bw, bh, Format.R16G16B16A16_Float));
+    }
+
+    /// <summary>Lets go of everything that depends on the size of the window.</summary>
+    public void Let()
+    {
+        foreach (var s in new IDisposable?[] { _scene, _flatScene, _near, _dark, _darkWay, _depthView, _depth, _nearDepthView, _nearDepth }) s?.Dispose();
+        foreach (var s in _shine) s.Dispose();
+        _shine.Clear();
+        _size = default;
+    }
+
+    /// <param name="scale">How many points are drawn for each of the screen, in each direction.</param>
+    /// <param name="game">The picture on the glass, as light with all its smaller sizes. Null for none.</param>
+    public void Draw(ID3D11RenderTargetView target, int width, int height, float scale, in Eye eye, in Glass glass, float dark, List<Thing> things, List<Mote> motes, List<Panel> panels,
+        ID3D11ShaderResourceView? game, bool pq, float white, double time, float lamp, float exposure = 1)
+    {
+        if (_changed) Upload();
+        Fit(Math.Max(16, (int)(width * scale) & ~1), Math.Max(16, (int)(height * scale) & ~1));
+        Read();
+        ref var clock = ref _clocks[_clock];
+        if (!clock.Asked) { _context.Begin(clock.Frame); _context.End(clock.From); }
+
+        var (z, x, y) = (Vector3.Normalize(eye.To - eye.At), Vector3.Zero, Vector3.Zero);
+        x = Vector3.Normalize(Vector3.Cross(z, Vector3.UnitY));
+        y = Vector3.Cross(x, z);
+        if (eye.Lean != 0) { var q = Quaternion.CreateFromAxisAngle(z, eye.Lean); (x, y) = (Vector3.Transform(x, q), Vector3.Transform(y, q)); }
+        var aspect = (float)width / height;
+        var view = new Matrix4x4(x.X, y.X, -z.X, 0, x.Y, y.Y, -z.Y, 0, x.Z, y.Z, -z.Z, 0, -Vector3.Dot(x, eye.At), -Vector3.Dot(y, eye.At), Vector3.Dot(z, eye.At), 1);
+        const float near = 0.02f; // Nothing is too far: depth goes from 1 here to 0 at the end of the world.
+        var lens = new Matrix4x4(1 / (eye.Lens * aspect), 0, 0, 0, 0, 1 / eye.Lens, 0, 0, 0, 0, 0, -1, 0, 0, near, 0);
+        var sun = Vector3.Normalize(new(-0.42f, 0.92f, 0.72f));
+        _f.View = Matrix4x4.Transpose(view);
+        _f.ViewProj = Matrix4x4.Transpose(view * lens);
+        _f.LightProj = Matrix4x4.Transpose(Light(sun, eye, z));
+        _f.Eye = new(eye.At, (float)(time % 3600));
+        (_f.RayX, _f.RayY, _f.RayZ) = (new(x * eye.Lens * aspect, 0), new(y * eye.Lens, 0), new(z, 0));
+        (_f.Sun, _f.SunColour) = (new(sun, 1), new(new Vector3(1.70f, 1.48f, 1.20f) * 0.72f, 0));
+        (_f.Lamp, _f.LampColour) = (new(LampAt, 0), new(new Vector3(1.0f, 0.62f, 0.30f) * 0.16f * lamp, 0));
+        (_f.ScreenAt, _f.ScreenX, _f.ScreenY, _f.ScreenZ) = (new(glass.At, 0), new(glass.X, 0), new(glass.Y, 0), new(glass.Z, glass.Bulge));
+        _f.Picture = new(game is null ? 0 : glass.Bright, glass.Wide, glass.High, glass.Flash);
+        _f.Glass = new(0, 0, dark, glass.Snow);
+        _f.Size = new(_size.W, _size.H, 1f / _size.W, 1f / _size.H);
+        _f.Output = new(pq ? 1 : 0, white, exposure, _number++ % 4096);
+
+        // Things of the same shape are drawn at once.
+        things.Sort(static (a, b) => a.Shape.CompareTo(b.Shape));
+        var count = Math.Min(things.Count, MostThings);
+        for (var i = 0; i < count; i++)
+        {
+            var t = things[i];
+            var m = t.At;
+            _values[i] = new()
+            {
+                X = new(m.M11, m.M21, m.M31, m.M41), Y = new(m.M12, m.M22, m.M32, m.M42), Z = new(m.M13, m.M23, m.M33, m.M43),
+                Tint = new(t.Tint, 0), Slots = new(t.Cover, t.Spine, t.CoverIn, t.SpineIn), More = new(t.Led, t.Screen ? 1 : 0, t.Bulb, t.Upright ? 1 : 0),
+            };
+        }
+        fixed (ObjectValues* v = _values) Write(_things, v, count * sizeof(ObjectValues));
+
+        _context.ClearState();
+        _context.IASetInputLayout(_layout);
+        _context.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
+        _context.IASetVertexBuffer(0, _points!, Vertex.Size);
+        _context.IASetIndexBuffer(_corners, Format.R32_UInt, 0);
+        foreach (var (slot, b) in new[] { (0u, _frame), (1u, _draw), (2u, _finishes), (3u, _panel) }) { _context.VSSetConstantBuffer(slot, b); _context.PSSetConstantBuffer(slot, b); }
+        _context.VSSetShaderResource(0, _thingsView);
+        _context.PSSetShaderResource(0, _thingsView);
+        _context.VSSetShaderResource(9, _motesView);
+        _context.PSSetSampler(0, _smooth);
+        _context.PSSetSampler(1, _fine);
+        _context.PSSetSampler(2, _border);
+        _context.PSSetShaderResource(3, game!);
+        _context.PSSetShaderResource(4, _coversView);
+        _context.PSSetShaderResource(5, _spinesView);
+        _context.PSSetShaderResource(6, _writing!);
+        Values();
+
+        // Shadows.
+        _context.RSSetState(_cast);
+        _context.OMSetDepthStencilState(_deep);
+        _context.ClearRenderTargetView(_shadow.Target, new Color4(3.585e9f, 1.285e19f, -0.0024788f, 6.1442e-6f)); // The moments of the farthest place.
+        _context.ClearDepthStencilView(_castDepthView, DepthStencilClearFlags.Depth, 0, 0);
+        _context.OMSetRenderTargets(_shadow.Target, _castDepthView);
+        _context.RSSetViewport(new Viewport(0, 0, CastSize, CastSize));
+        Things(things, count, _castPlace, "Cast", static t => !t.NoShadow);
+        Step("CastBlur", _shadowWay, _shadow.View!, null, new(1f / CastSize, 0, 0, 0));
+        Step("CastBlur", _shadow, _shadowWay.View!, null, new(0, 1f / CastSize, 0, 0));
+        _context.OMSetRenderTargets((ID3D11RenderTargetView)null!);
+        _context.GenerateMips(_shadow.View!);
+
+        // The dark in corners.
+        _context.RSSetState(_solid);
+        _context.OMSetDepthStencilState(_deep);
+        _context.ClearRenderTargetView(_near!.Target, new Color4(0, 0, 0, 0));
+        _context.ClearDepthStencilView(_nearDepthView!, DepthStencilClearFlags.Depth, 0, 0);
+        _context.OMSetRenderTargets(_near.Target, _nearDepthView);
+        _context.RSSetViewport(new Viewport(0, 0, _near.Width, _near.Height));
+        Mesh();
+        Things(things, count, _place, "Near", static _ => true);
+        Step("Dark", _dark!, _near.View!, null, new(eye.Lens * aspect, eye.Lens, 0, 0));
+        Step("DarkBlur", _darkWay!, null, _dark!.View!, new(1f / _dark.Width, 0, 0, 0));
+        Step("DarkBlur", _dark, null, _darkWay!.View!, new(0, 1f / _dark.Height, 0, 0));
+
+        // Everything.
+        _context.PSSetShaderResource(1, _shadow.View!);
+        _context.PSSetShaderResource(2, _dark.View!);
+        _context.RSSetState(_solid);
+        _context.OMSetDepthStencilState(_deep);
+        _context.ClearRenderTargetView(_scene!.Target, new Color4(0.01f, 0.009f, 0.008f, 0));
+        _context.ClearDepthStencilView(_depthView!, DepthStencilClearFlags.Depth, 0, 0);
+        _context.OMSetRenderTargets(_scene.Target, _depthView);
+        _context.RSSetViewport(new Viewport(0, 0, _size.W, _size.H));
+        Mesh();
+        Things(things, count, _place, "Solid", static _ => true);
+        _context.OMSetDepthStencilState(_see);
+        _context.OMSetBlendState(_over);
+        Things(things, count, _place, "Solid", static _ => true, true);
+        if (motes.Count > 0)
+        {
+            var n = Math.Min(256, motes.Count);
+            fixed (Mote* m = CollectionsMarshal.AsSpan(motes)) Write(_motes, m, n * sizeof(Mote));
+            _context.OMSetBlendState(_add);
+            _context.RSSetState(_flat);
+            _context.IASetInputLayout(null);
+            _context.VSSetShader(_motePlace);
+            _context.PSSetShader(_pixel["MoteLight"]);
+            _context.Draw((uint)n * 6, 0);
+        }
+        _context.OMSetBlendState(null);
+        _context.OMSetRenderTargets((ID3D11RenderTargetView)null!);
+        _context.PSUnsetShaderResource(1);
+        _context.PSUnsetShaderResource(2);
+        _context.ResolveSubresource(_flatScene!.Texture, 0, _scene.Texture, 0, Format.R16G16B16A16_Float);
+
+        // What shines brightly spreads a little.
+        for (var i = 0; i < _shine.Count; i++)
+        {
+            var from = i == 0 ? _flatScene : _shine[i - 1];
+            Step("Down", _shine[i], from.View!, null, new(0.5f / from.Width, 0.5f / from.Height, i == 0 ? 1 : 0, (float)from.Width / _shine[i].Width));
+        }
+        _context.OMSetBlendState(_add);
+        for (var i = _shine.Count - 1; i > 0; i--) Step("Up", _shine[i - 1], _shine[i].View!, null, new(1f / _shine[i].Width, 1f / _shine[i].Height, 0, 0), true);
+        _context.OMSetBlendState(null);
+
+        _f.Size = new(width, height, 1f / width, 1f / height);
+        Step("Final", target, width, height, _flatScene.View!, _shine.Count > 0 ? _shine[0].View : null, default);
+        _context.OMSetBlendState(_panelOver);
+        _context.VSSetShader(_panelPlace);
+        _context.PSSetShader(_pixel["PanelShow"]);
+        var place = stackalloc Vector4[2];
+        foreach (var p in panels)
+        {
+            if (p.Seen <= 0.002f || p.Picture is null && !p.Veil) continue;
+            (place[0], place[1]) = (p.Where, new(p.Seen, p.Veil ? 1 : 0, 0, 0));
+            Write(_panel, place, 32);
+            _context.PSSetShaderResource(7, p.Picture!);
+            _context.Draw(6, 0);
+        }
+        _context.ClearState();
+        if (!clock.Asked) { _context.End(clock.To); _context.End(clock.Frame); clock.Asked = true; _clock = (_clock + 1) % _clocks.Length; }
+    }
+
+    /// <summary>In the lamp's shade, on the table.</summary>
+    public Vector3 LampAt = new(-0.78f, 0.98f, -0.45f);
+
+    private void Read()
+    {
+        for (var i = 0; i < _clocks.Length; i++)
+        {
+            ref var c = ref _clocks[i];
+            if (!c.Asked || !_context.GetData(c.Frame, AsyncGetDataFlags.DoNotFlush, out QueryDataTimestampDisjoint d) || !_context.GetData(c.From, AsyncGetDataFlags.DoNotFlush, out ulong from) || !_context.GetData(c.To, AsyncGetDataFlags.DoNotFlush, out ulong to)) continue;
+            c.Asked = false;
+            if (!d.Disjoint && d.Frequency > 0) Took = (to - from) * 1000.0 / d.Frequency;
+        }
+    }
+
+    /// <summary>The light looks at what the camera sees near by. It moves in whole points of the shadow, so that edges stand still.</summary>
+    private static Matrix4x4 Light(Vector3 sun, in Eye eye, Vector3 way)
+    {
+        const float deep = 5;
+        var half = Math.Clamp(Vector3.Distance(eye.At, eye.To) * 0.6f + 0.55f, 1.2f, 2.2f);
+        var focus = eye.At + way * Math.Min(Vector3.Distance(eye.At, eye.To), 1.9f);
+        var x = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, sun));
+        var y = Vector3.Cross(sun, x);
+        var step = 2 * half / CastSize;
+        var (cx, cy, cz) = (MathF.Floor(Vector3.Dot(focus, x) / step) * step, MathF.Floor(Vector3.Dot(focus, y) / step) * step, Vector3.Dot(focus, sun));
+        // 1 is nearest to the light.
+        return new(x.X / half, y.X / half, sun.X / deep, 0, x.Y / half, y.Y / half, sun.Y / deep, 0, x.Z / half, y.Z / half, sun.Z / deep, 0, -cx / half, -cy / half, -cz / deep + 0.5f, 1);
+    }
+
+    private void Values() { fixed (FrameValues* f = &_f) Write(_frame, f, sizeof(FrameValues)); }
+
+    private void Mesh()
+    {
+        _context.IASetInputLayout(_layout);
+        _context.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
+    }
+
+    private void Things(List<Thing> things, int count, ID3D11VertexShader place, string look, Func<Thing, bool> which, bool through = false)
+    {
+        _context.VSSetShader(place);
+        _context.PSSetShader(_pixel[look]);
+        var d = stackalloc uint[4];
+        for (var i = 0; i < count;)
+        {
+            var shape = things[i].Shape;
+            var n = 1;
+            while (i + n < count && things[i + n].Shape == shape) n++;
+            var s = _shapes[shape];
+            var (first, corners) = through ? (s.Seen, s.SeenCount) : (s.First, s.Count);
+            if (corners > 0 && which(things[i]))
+            {
+                d[0] = (uint)i;
+                Write(_draw, d, 16);
+                _context.DrawIndexedInstanced((uint)corners, (uint)n, (uint)first, 0, 0);
+            }
+            i += n;
+        }
+    }
+
+    private void Step(string look, Sheet to, ID3D11ShaderResourceView? a, ID3D11ShaderResourceView? b, Vector4 way, bool blend = false) => Step(look, to.Target, to.Width, to.Height, a, b, way, blend);
+    private void Step(string look, ID3D11RenderTargetView to, int width, int height, ID3D11ShaderResourceView? a, ID3D11ShaderResourceView? b, Vector4 way, bool blend = false)
+    {
+        _f.Way = way;
+        Values();
+        _context.PSUnsetShaderResource(7);
+        _context.PSUnsetShaderResource(8);
+        _context.OMSetRenderTargets(to);
+        _context.OMSetDepthStencilState(_no);
+        if (!blend) _context.OMSetBlendState(null);
+        _context.RSSetState(_flat);
+        _context.RSSetViewport(new Viewport(0, 0, width, height));
+        _context.IASetInputLayout(null);
+        if (a is not null) _context.PSSetShaderResource(7, a);
+        if (b is not null) _context.PSSetShaderResource(8, b);
+        _context.VSSetShader(_whole);
+        _context.PSSetShader(_pixel[look]);
+        _context.Draw(3, 0);
+    }
+
+    public void Dispose()
+    {
+        Let();
+        foreach (var p in _pixel.Values) p.Dispose();
+        foreach (var c in _clocks) { c.Frame.Dispose(); c.From.Dispose(); c.To.Dispose(); }
+        foreach (var d in new IDisposable?[] { _place, _castPlace, _whole, _motePlace, _panelPlace, _layout, _frame, _draw, _finishes, _panel, _thingsView, _things, _motesView, _motes, _smooth, _fine, _border, _solid, _cast, _flat,
+            _deep, _see, _no, _over, _add, _panelOver, _shadow, _shadowWay, _castDepthView, _castDepth, _coversView, _covers, _spinesView, _spines, _writing, _points, _corners }) d?.Dispose();
+    }
+}

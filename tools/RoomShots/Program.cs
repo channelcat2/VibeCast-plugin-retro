@@ -1,0 +1,121 @@
+// Draws the game room into pictures, without a window: for looking at a model or a moment while working on it.
+//   dotnet run --project tools/RoomShots -- <a folder for the pictures> <1920x1080> <shot> <shot> ...
+// A shot is console:time[:zoom[:wide]], such as snes:3.2, gb:6.35:1 or nes:0. With "look=x,y,z,x,y,z" instead of the time, the camera is there.
+using System.IO;
+using System.Net.Http;
+using System.Numerics;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using VibeCast.Retro;
+using VibeCast.Retro.Room;
+using Vortice.Direct3D;
+using Vortice.Direct3D11;
+using Vortice.DXGI;
+
+internal static class Shots
+{
+    private static readonly HttpClient Client = new();
+
+    [STAThread]
+    private static unsafe void Main(string[] args)
+    {
+        var folder = Directory.CreateDirectory(args[0]).FullName;
+        var (w, h) = args[1].Split('x') is [var a, var b] ? (int.Parse(a), int.Parse(b)) : (1920, 1080);
+        D3D11.D3D11CreateDevice(null, DriverType.Hardware, DeviceCreationFlags.BgraSupport, [FeatureLevel.Level_11_0], out ID3D11Device? device, out ID3D11DeviceContext? context).CheckError();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var models = new Models();
+        var r = new Renderer(device!, context!);
+        models.Give(r);
+        Console.WriteLine($"{r.Triangles} triangles, built in {clock.ElapsedMilliseconds} ms");
+        // Known games stand in for a collection. Their covers are fetched as the app does it, and kept.
+        var kept = Directory.CreateDirectory(Path.Combine(folder, "covers")).FullName;
+        var many = int.Parse(Environment.GetEnvironmentVariable("ROOM_GAMES") ?? "230");
+        var games = GameSystem.All.Where(s => Kit.All.ContainsKey(s.Id)).SelectMany(s => Facts.Of(s).Games.Where(f => f.Value.Box is not null && f.Value.Name.Contains("(USA") && f.Value.Text is not null).Take(many)
+            .Select(f => Game.Of($"C:\\none\\x{s.Endings[0]}", null, Convert.ToUInt32(f.Key, 16), 1)).DistinctBy(g => g.Title).OrderBy(g => g.Sort)).ToList();
+        var shelf = new Shelf(games);
+        using var pictures = new Pictures(folder, g => Fetch(g, kept), () => false, Console.WriteLine);
+        var world = new World(models, shelf, pictures) { Aspect = (float)w / h, Wide = 0 };
+        using var target = new Sheet(device!, w, h, Format.B8G8R8A8_UNorm);
+        using var read = device!.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm, (uint)w, (uint)h, 1, 1, BindFlags.None, ResourceUsage.Staging, CpuAccessFlags.Read));
+        using var game = Pretend(device, context!);
+        var (things, motes, panels) = (new List<Thing>(), new List<Mote>(), new List<Panel>());
+        foreach (var shot in args.Skip(2))
+        {
+            var p = shot.Split(':');
+            var kit = p[0];
+            var place = shelf.Places.Where(q => q.Kit.Id == kit).Take(1 + int.Parse(p.ElementAtOrDefault(4) ?? "33")).Last();
+            world.Look(place);
+            (world.T, world.Z, world.Wide) = (0, 0, 0);
+            for (var i = 0; i < 400; i++) world.Step(0.02f);
+            pictures.Around(shelf, place);
+            Thread.Sleep(100);
+            for (var i = 0; i < 900 && !pictures.Settled; i++) { pictures.Take(r, 1, 50); Thread.Sleep(30); }
+            pictures.Take(r, 1, 500);
+            pictures.AllIn();
+            var look = p[1].StartsWith("look=") ? p[1][5..].Split(',').Select(float.Parse).ToArray() : null;
+            world.T = look is null ? float.Parse(p[1]) : World.End;
+            world.Step(0.001f);
+            world.Z = float.Parse(p.ElementAtOrDefault(2) is { Length: > 0 } z ? z : "0");
+            world.Wide = float.Parse(p.ElementAtOrDefault(3) is { Length: > 0 } ww ? ww : "0");
+            world.Bright = world.T >= World.On ? 1 : 0;
+            world.Snow = world.T is > 4 and < World.On ? 0.012f : 0;
+            world.Show(things, motes);
+            var eye = look is null ? world.Camera() : new Eye { At = new(look[0], look[1], look[2]), To = new(look[3], look[4], look[5]), Lens = World.Lens };
+            for (var i = 0; i < 6; i++) r.Draw(target.Target, w, h, 1, eye, world.Screen(), world.Dark, things, motes, panels, game, false, 80, 1.5, 1);
+            context!.CopyResource(read, target.Texture);
+            var map = context.Map(read, 0, MapMode.Read);
+            var bytes = new byte[w * h * 4];
+            for (var y = 0; y < h; y++) new ReadOnlySpan<byte>((byte*)map.DataPointer + y * map.RowPitch, w * 4).CopyTo(bytes.AsSpan(y * w * 4));
+            context.Unmap(read, 0);
+            var file = Path.Combine(folder, shot.Replace(':', '_').Replace(',', ' ') + ".png");
+            using (var f = File.Create(file)) { var png = new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, bytes, w * 4))); png.Save(f); }
+            Console.WriteLine($"{Path.GetFileName(file)}: {place.Game.Title}, {things.Count} things, {r.Took:0.00} ms on the graphics card");
+        }
+    }
+
+    private static async Task<BitmapSource?> Fetch(Game g, string kept)
+    {
+        if (Art.Address(g.Console, "Named_Boxarts", g.Fact?.Box) is not { } url) return null;
+        var file = Path.Combine(kept, $"{g.Console.Id}-{g.Id}.png");
+        if (!File.Exists(file))
+            try
+            {
+                // The box and its spine may ask for the same picture at once.
+                var part = $"{file}.{Guid.NewGuid():N}";
+                await File.WriteAllBytesAsync(part, await Client.GetByteArrayAsync(url).ConfigureAwait(false)).ConfigureAwait(false);
+                File.Move(part, file, true);
+            }
+            catch (HttpRequestException) { return null; }
+        var bytes = await File.ReadAllBytesAsync(file).ConfigureAwait(false);
+        var b = new BitmapImage();
+        b.BeginInit();
+        (b.CacheOption, b.DecodePixelWidth, b.StreamSource) = (BitmapCacheOption.OnLoad, 640, new MemoryStream(bytes));
+        b.EndInit();
+        b.Freeze();
+        return b;
+    }
+
+    /// <summary>Something bright and colourful in place of a game.</summary>
+    private static unsafe ID3D11ShaderResourceView Pretend(ID3D11Device device, ID3D11DeviceContext context)
+    {
+        const int w = 1024, h = 768;
+        var p = new Half[w * h * 4];
+        for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
+            {
+                var (cx, cy) = (x / 32, y / 32);
+                var sky = new Vector3(0.10f, 0.28f, 0.85f) * (1 - y / 1400f);
+                if ((cx * 7 + cy * 13) % 11 == 0 && cy < 14) sky = new(0.9f);
+                if (cy > 17) sky = (cx + cy) % 2 == 0 ? new(0.55f, 0.22f, 0.05f) : new(0.10f, 0.55f, 0.08f);
+                if (cx is > 12 and < 16 && cy is > 13 and < 18) sky = new(0.9f, 0.06f, 0.04f);
+                sky *= y % 4 < 3 ? 1.1f : 0.25f;
+                for (var c = 0; c < 3; c++) p[(y * w + x) * 4 + c] = (Half)sky[c];
+                p[(y * w + x) * 4 + 3] = (Half)1;
+            }
+        var t = device.CreateTexture2D(new Texture2DDescription(Format.R16G16B16A16_Float, w, h, 1, 0, BindFlags.RenderTarget | BindFlags.ShaderResource, miscFlags: ResourceOptionFlags.GenerateMips));
+        fixed (Half* q = p) context.UpdateSubresource(t, 0, null, (nint)q, w * 8, 0);
+        var v = device.CreateShaderResourceView(t);
+        context.GenerateMips(v);
+        return v;
+    }
+}
