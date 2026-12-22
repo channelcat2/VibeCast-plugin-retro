@@ -2,7 +2,7 @@
   "id": "retro",
   "name": "Retro games",
   "description": "Plays your NES, Super Nintendo, Nintendo 64, Game Boy, Genesis, Master System, Game Gear, PlayStation, PlayStation 2, GameCube, Xbox, PlayStation 3 and DOS games: browse them by cover, or take them from the shelf of a game room with the real consoles, use any controller, keep saves for each game, and see them on a picture tube.",
-  "version": "1.31.1",
+  "version": "1.31.2",
   "api": 13,
   "assembly": "VibeCast.Retro.dll",
   "requires": { "filters": "1.0.1" },
