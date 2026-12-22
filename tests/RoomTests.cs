@@ -129,6 +129,35 @@ public sealed class RoomTests
             }
     }
 
+    /// <summary>A game that is put away slows down before its shelf, takes hardly longer for it, and not at all when somebody is in a hurry.</summary>
+    [Fact]
+    public void AGamePutAwaySettlesSoftly()
+    {
+        var shelf = new Shelf(Games(40));
+        foreach (var place in shelf.Places.GroupBy(p => p.Kit).Select(g => g.ElementAt(g.Count() / 2)))
+        {
+            var world = new World(null!, shelf, null!) { Wide = 0, Life = 0 };
+            world.Look(place);
+            for (var i = 0; i < 600; i++) world.Step(1 / 60f);
+            // As the room does it, 120 times a second. How long it takes, and how far the box still is from its place 0.1 seconds before the end.
+            (float Took, float Left) Run(Func<float, float> speed)
+            {
+                var (t, rate, seen) = (world.End, 0.5f, new List<Vector3>());
+                while (t > 0)
+                {
+                    rate += (speed(t) - rate) * 9 / 120;
+                    world.T = t = Math.Max(0, t - rate / 120);
+                    seen.Add(world.Box(place).At);
+                }
+                return (seen.Count / 120f, Vector3.Distance(seen[^13], seen[^1]));
+            }
+            var (even, soft, hurried) = (Run(_ => 1.55f), Run(t => World.Homeward(t, false)), Run(t => World.Homeward(t, true)));
+            Assert.InRange(soft.Left, 0, even.Left * 0.6f);
+            Assert.InRange(soft.Took - even.Took, 0.03f, 0.2f);
+            Assert.True(hurried.Took < even.Took);
+        }
+    }
+
     /// <summary>From every line of the shelf, down to the lowest: the box is above the words, and never behind the table on its way.</summary>
     [Fact]
     public void TheBoxIsAlwaysInSight()
