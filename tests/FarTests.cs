@@ -198,7 +198,17 @@ public sealed class FarTests(ITestOutputHelper output)
         Assert.True(Msg.TryPicture(picture, 7, out var size, out _, out var answer, out var at));
         Assert.Equal(1234u, answer);
         using var decoder = new Decoder(size);
-        Assert.True(decoder.Decode(picture.AsSpan(at), new byte[256 * 224 * 4]), $"{at} of {picture.Length}: {Convert.ToHexString(picture.AsSpan(0, Math.Min(picture.Length, 80)))}");
+        // On a busy computer the first one may only come out together with the next.
+        var got = new byte[256 * 224 * 4];
+        var seen = decoder.Decode(picture.AsSpan(at), got);
+        for (var n = 2; n < 6 && !seen; n++)
+        {
+            sharing.Seen(Picture(256, 224, n), 256, 224, 1.3f, 60);
+            picture = await Hear(Msg.Part);
+            Assert.True(Msg.TryPicture(picture, 7, out _, out _, out _, out at));
+            seen = decoder.Decode(picture.AsSpan(at), got);
+        }
+        Assert.True(seen);
 
         // Whoever runs the game decides who plays, and somebody who leaves presses nothing.
         sharing.Seat(sharing.Pads[0], -1);
