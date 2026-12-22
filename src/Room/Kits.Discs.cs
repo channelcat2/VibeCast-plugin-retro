@@ -70,8 +70,7 @@ internal sealed class PlayStation2 : Kit
         var tray = Tray(TrayZ, f, bayR - bayL + 0.0008f, 0.0222f, Matter.GenBlack);
         for (var i = 0; i < 2; i++) tray.Block(new(0, -0.0035f + i * 0.0090f, f + 0.0021f), new(bayR - bayL - 0.006f, 0.0014f, 0.0004f), 0, Matter.Hole);
         yield return new(tray, a => Move(TrayX, TrayY, 0) * Matrix4x4.CreateTranslation(Slides * a.Lid));
-        yield return new(PlayStation.Pad(ink, Matter.GenBlack, Matter.GenGloss, 0x9A9AA2, true), _ => Matrix4x4.CreateRotationY(-0.22f) * Move(0.272f, 0.0150f, 0.085f));
-        yield return new(Lead(new(0.281f, 0.014f, 0.048f), new(-0.1080f, 0.0140f, f - 0.003f), 0.010f));
+        foreach (var part in Wired(PlayStation.Pad(ink, Matter.GenBlack, Matter.GenGloss, 0x9A9AA2, true), -0.22f, new(0.272f, 0.0150f, 0.085f), W / 2, new(-0.1080f, 0.0140f, f - 0.003f))) yield return part;
         yield return new(new Mesh().Put(new Mesh().Plate(Mesh.Round(0.0400f, 0.0110f, 0.0030f), 0.0200f, 0.0020f, Matter.Rubber), -0.1080f, 0.0140f, f + 0.0040f));
     }
 
@@ -185,8 +184,7 @@ internal sealed class GameCube : Kit
         ink.Write(lid, "GAMECUBE", 0x3A3A44, new(0, 0.0060f, far), X, -Z, 0.0100f, true, "Arial", true);
         lid.Put(new Mesh().Turned(Matter.PsxDark, true, false, 30, (0.0130f, 0), (0.0130f, 0.0014f), (0.0110f, 0.0018f)), Matrix4x4.CreateRotationX(MathF.PI / 2) * Move(0, -0.0036f, far));
         yield return new(lid, a => Matrix4x4.CreateRotationX(-1.25f * a.Lid) * Move(0, Roof + 0.0038f, Hinge));
-        yield return new(Pad(ink), _ => Matrix4x4.CreateRotationY(-0.24f) * Move(0.205f, 0.0160f, 0.090f));
-        yield return new(Lead(new(0.216f, 0.015f, 0.050f), new(-0.0480f, 0.0550f, f + 0.004f), 0.006f));
+        foreach (var part in Wired(Pad(ink), -0.24f, new(0.205f, 0.0160f, 0.090f), W / 2, new(-0.0480f, 0.0550f, f + 0.004f))) yield return part;
         yield return new(new Mesh().Turned(Matter.GbcCart, true, false, 28, (0.0088f, 0), (0.0088f, 0.0150f), (0.0072f, 0.0190f), (0.0040f, 0.0210f)), _ => Move(-0.0480f, 0.0550f, f + 0.0020f));
     }
 
@@ -286,8 +284,7 @@ internal sealed class Xbox : Kit
         var tray = PlayStation2.Tray(TrayZ, f, bayR - bayL + 0.0008f, 0.0252f, Matter.GenBlack);
         tray.Block(new(0, -0.0060f, f + 0.0021f), new(bayR - bayL - 0.012f, 0.0012f, 0.0006f), 0, Matter.Silver);
         yield return new(tray, a => Move(TrayX, TrayY, 0) * Matrix4x4.CreateTranslation(Slides * a.Lid));
-        yield return new(Pad(ink), _ => Matrix4x4.CreateRotationY(-0.22f) * Move(0.276f, 0.0160f, 0.085f));
-        yield return new(Lead(new(0.286f, 0.015f, 0.046f), new(0.0945f, 0.0265f, f), 0.008f));
+        foreach (var part in Wired(Pad(ink), -0.22f, new(0.276f, 0.0160f, 0.085f), W / 2, new(0.0945f, 0.0265f, f))) yield return part;
         yield return new(new Mesh().Put(new Mesh().Plate(Mesh.Round(0.0250f, 0.0115f, 0.0034f), 0.0200f, 0.0020f, Matter.Rubber), 0.0945f, 0.0265f, f + 0.0080f));
     }
 
