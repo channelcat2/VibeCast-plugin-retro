@@ -71,12 +71,12 @@ internal static class Noises
             // Somebody runs along: a finger over the edges of many boxes.
             case "brush": return New(0.10f).Of(Box(kind), t => t.Hit(0.003f, 0.55f, 1).Rub(0, 0.035f, 1100, 0.3f, 0.3f)).Of(Board, t => t.Hit(0.003f, 1.4f, 0.6f)).Dull(8000).At(-36);
             // Far along the wall, to another letter or console.
-            // Turned round between two hands.
-            case "turn": return New(0.30f).Of(Box(kind), t => t.Rub(0, 0.20f, 520, 0.45f, 0.45f, 0.4f).Hit(0.215f, 1.1f, 0.6f)).Air(620, 0.9f, t => 0.12f * Swell(t, 0, 0.26f)).Dull(6500).At(-32);
+            // Turned round between two hands: air, and a soft touch at its end. No rubbing, which sounds creaky when it comes often.
+            case "turn": return New(0.30f).Of(Box(kind), t => t.Hit(0.170f, 1.6f, 0.7f)).Air(t => 480 + 420 * Swell(t, 0, 0.24f), 1.2f, t => 0.6f * Swell(t, 0, 0.24f, 0.45f)).Dull(5200).At(-33, 0.2f);
             // A booklet slides out of its box, or into it.
-            case "slide": return New(0.42f).Of(Card, t => t.Rub(0, 0.30f, 1500, 0.16f, 0.5f, 0.5f)).Air(t => 1700 + 900 * Swell(t, 0, 0.36f), 1.0f, t => 0.5f * Swell(t, 0, 0.36f, 0.45f)).Dull(7500).At(-30, 0.15f);
+            case "slide": return New(0.42f).Air(t => 1500 + 1100 * Swell(t, 0, 0.36f), 1.2f, t => 0.7f * Swell(t, 0, 0.36f, 0.45f)).Of(Card, t => t.Hit(0.300f, 1.3f, 0.25f)).Dull(6500).At(-31, 0.15f);
             // A leaf is lifted, goes through the air and lies down.
-            case "leaf": return New(0.40f).Of(Card, t => t.Rub(0, 0.10f, 2300, 0.10f, 0.4f, 0.3f).Hit(0.225f, 0.7f, 0.35f)).Air(t => 2600 - 1500 * Swell(t, 0.02f, 0.34f), 1.1f, t => 0.55f * Swell(t, 0, 0.13f, 0.3f) + 0.7f * Swell(t, 0.07f, 0.34f, 0.72f)).Dull(8500).At(-30, 0.1f);
+            case "leaf": return New(0.40f).Air(t => 2700 - 1600 * Swell(t, 0.02f, 0.34f), 1.2f, t => 0.55f * Swell(t, 0, 0.13f, 0.3f) + 0.75f * Swell(t, 0.07f, 0.34f, 0.72f)).Of(Card, t => t.Hit(0.250f, 1.5f, 0.2f)).Dull(7500).At(-31, 0.1f);
             case "glide": return New(0.75f).Air(t => 260 + 620 * Swell(t, 0, 0.7f, 0.4f), 1.4f, t => 0.7f * Swell(t, 0, 0.72f, 0.36f)).Of(Board, t => t.Rub(0.03f, 0.6f, 260, 1.6f, 0.8f, 0.4f)).Dull(2600).At(-35, 0.4f);
 
             // ---- The box ----

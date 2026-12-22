@@ -13,6 +13,9 @@ internal sealed class Sheets : ISheets, IDisposable
 {
     /// <summary>So many pages are there at once: the open ones, and those of the next leaves both ways.</summary>
     public const int Around = 8;
+    /// <summary>The front is always there too, for a manual that is closed.</summary>
+    private const int Places = Around + 1;
+    private static int PlaceOf(int number) => number == 0 ? Around : number % Around;
     /// <summary>The longer side of a picture.</summary>
     private const int Long = 2048;
 
@@ -33,13 +36,13 @@ internal sealed class Sheets : ISheets, IDisposable
     private Task<BitmapSource?>[] _sides = [];
     private bool[] _sideDone = new bool[3];
     private Booklet? _pages;
-    private readonly int[] _painted = new int[Around];
+    private readonly int[] _painted = new int[Places];
 
     // What the graphics card has. Only for the thread that draws.
     private Renderer? _on;
     private int _shownBox, _shownBook;
-    private readonly float[] _sideIn = new float[3], _pageIn = new float[Around];
-    private readonly int[] _pageAt = new int[Around];
+    private readonly float[] _sideIn = new float[3], _pageIn = new float[Places];
+    private readonly int[] _pageAt = new int[Places];
     private volatile bool _busy;
 
     public Sheets(Func<Game, BoxSide, Task<BitmapSource?>> scan, Func<Game, Task<BitmapSource?>> cover, Func<Game, Task<BitmapSource?>> scene, Action<string> log)
@@ -90,7 +93,7 @@ internal sealed class Sheets : ISheets, IDisposable
     // ---- For drawing ----
 
     public float Side(int which) => _shownBox == _box ? Ease.Soft(_sideIn[which]) : 0;
-    public (int Place, float In) Page(int number) => _shownBook == _book && _pageAt[number % Around] == number ? (number % Around, Ease.Soft(_pageIn[number % Around])) : (-1, 0);
+    public (int Place, float In) Page(int number) => _shownBook == _book && PlaceOf(number) is var p && _pageAt[p] == number ? (p, Ease.Soft(_pageIn[p])) : (-1, 0);
 
     /// <summary>Brings on what was painted: some of it for each picture on the screen.</summary>
     public void Give(Renderer r, float seconds, int most = 3 << 20)
@@ -112,12 +115,12 @@ internal sealed class Sheets : ISheets, IDisposable
             if (_held is null) r.Room(false, 0, 0, 0);
             if (_pages is null) r.Room(true, 0, 0, 0);
             for (var i = 0; i < 3; i++) if (_sideIn[i] > 0) _sideIn[i] = Math.Min(1, _sideIn[i] + seconds / 0.3f);
-            for (var i = 0; i < Around; i++) if (_pageIn[i] > 0) _pageIn[i] = Math.Min(1, _pageIn[i] + seconds / 0.16f);
+            for (var i = 0; i < Places; i++) if (_pageIn[i] > 0) _pageIn[i] = Math.Min(1, _pageIn[i] + seconds / 0.16f);
             while (most > 0 && _ready.TryPeek(out var j))
             {
-                if (j.Turn == (j.IsPage ? _book : _box) && (!j.IsPage || Math.Abs(j.Number - _leaf * 2) <= Around))
+                if (j.Turn == (j.IsPage ? _book : _box) && (!j.IsPage || (j.Number == 0 || Math.Abs(j.Number - _leaf * 2) <= Around)))
                 {
-                    r.Room(j.IsPage, j.Width, j.Height, j.IsPage ? Around : 3);
+                    r.Room(j.IsPage, j.Width, j.Height, j.IsPage ? Places : 3);
                     if (j.IsPage && j.Done == 0) _pageAt[j.Place] = -1; // The one that was there before.
                     var to = Math.Min(j.Height, j.Done + Math.Max(64, most / (j.Width * 4)));
                     (j.IsPage ? r.Pages : r.Sides)!.Give(j.Place, j.Pixels, j.Done, to);
@@ -138,7 +141,7 @@ internal sealed class Sheets : ISheets, IDisposable
     public bool Rests { get { lock (_lock) return !_busy && _ready.Count == 0 && _sideIn.All(i => i is 0 or 1) && _pageIn.All(i => i is 0 or 1); } }
 
     /// <summary>Everything that is there is there at once. For pictures of a moment.</summary>
-    public void AllIn() { for (var i = 0; i < 3; i++) if (_sideIn[i] > 0) _sideIn[i] = 1; for (var i = 0; i < Around; i++) if (_pageIn[i] > 0) _pageIn[i] = 1; }
+    public void AllIn() { for (var i = 0; i < 3; i++) if (_sideIn[i] > 0) _sideIn[i] = 1; for (var i = 0; i < Places; i++) if (_pageIn[i] > 0) _pageIn[i] = 1; }
 
     // ---- Painting ----
 
@@ -147,8 +150,8 @@ internal sealed class Sheets : ISheets, IDisposable
     {
         if (_pages is not { } book) return null;
         foreach (var off in (ReadOnlySpan<int>)[0, -1, 1, 2, -2, 3, -3, 4])
-            if (_leaf * 2 + off is var n && n >= 0 && n < book.Count && _painted[n % Around] != n) return n;
-        return null;
+            if (_leaf * 2 + off is var n && n >= 0 && n < book.Count && _painted[PlaceOf(n)] != n) return n;
+        return _painted[Around] != 0 ? 0 : null;
     }
 
     private void Work()
@@ -171,7 +174,7 @@ internal sealed class Sheets : ISheets, IDisposable
                     }
                     else if (Missing() is { } n)
                     {
-                        _painted[n % Around] = n;
+                        _painted[PlaceOf(n)] = n;
                         var (turn, book) = (_book, _pages!);
                         job = () => Paint(turn, book, n);
                     }
@@ -200,7 +203,7 @@ internal sealed class Sheets : ISheets, IDisposable
     {
         var (w, h) = SizeOf(book.Shape);
         var page = book.Page(number, w, h).GetAwaiter().GetResult();
-        return new(turn, true, number, number % Around, Copy(page, w, h), w, h);
+        return new(turn, true, number, PlaceOf(number), Copy(page, w, h), w, h);
     }
 
     private byte[] Copy(BitmapSource b, int w, int h)

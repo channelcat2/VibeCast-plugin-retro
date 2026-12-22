@@ -593,8 +593,8 @@ float3 CoverOf(Object o, float2 uv, float3 plain)
     return plain;
 }
 
-/// The room steps back behind what is held in front of the eyes.
-float4 Behind(Object o, float4 c) { return float4(o.Held.w > 0 ? c.rgb : c.rgb * (1 - Glass.x), c.a); }
+/// The room steps back behind what is held in front of the eyes. That has -1 where the glass has 1, so that no game is seen on it.
+float4 Behind(Object o, float4 c) { return o.Held.w > 0 ? float4(c.rgb, -1) : float4(c.rgb * (1 - Glass.x), c.a); }
 
 float4 Solid(V v) : SV_Target
 {
@@ -716,7 +716,16 @@ float4 Solid(V v) : SV_Target
         return Behind(o, float4((base + mirror) * (1 - Glass.z), o.More.y > 0.5 ? 1 : 0));
     }
     // The covers on the shelf get some of that light as well.
-    return Behind(o, float4(Shade(v.At, s, geo, ao, o.Front, kind == 5 ? max(o.Extra.z, 0.65 * o.Front.w) : o.Extra.z) + glow, 0));
+    float3 seen = Shade(v.At, s, geo, ao, o.Front, kind == 5 ? max(o.Extra.z, 0.65 * o.Front.w) : o.Extra.z);
+    if (o.Held.w > 0)
+    {
+        // Held near the lamp it would be glaring, and in a warm room paper would be pink: nobody can read that.
+        float3 lum = float3(0.3, 0.6, 0.1);
+        float has = dot(seen, lum) / max(dot(s.Colour, lum), 0.02);
+        seen *= min(1, 1.25 / Output.z / max(has, 0.001));
+        if (kind == 16) seen = lerp(seen, s.Colour * (0.94 / Output.z) * (0.45 + 0.55 * abs(dot(s.Normal, normalize(Eye.xyz - v.At)))) * float3(1.02, 1.0, 0.96), 0.80);
+    }
+    return Behind(o, float4(seen + glow, 0));
 }
 
 // ---- What is seen through ----
@@ -810,7 +819,7 @@ float4 Down(W v) : SV_Target
         // The first step: the picture on the glass shines too.
         float2 g = OnGlass(v.Pos.xy * Way.w);
         c.rgb = max(0, c.rgb * Output.z - 0.9);
-        if (all(abs(g) < 1.1)) c.rgb += c.a * Shown(float2(0.5 + g.x * 0.5, 0.5 - g.y * 0.5), 4) * 0.55;
+        if (all(abs(g) < 1.1)) c.rgb += saturate(c.a) * (1 - Glass.x) * Shown(float2(0.5 + g.x * 0.5, 0.5 - g.y * 0.5), 4) * 0.55;
         c.rgb = min(c.rgb, 6);
     }
     return c;
@@ -832,9 +841,10 @@ float4 Final(W v) : SV_Target
 {
     float4 c = A.SampleLevel(Smooth, v.Uv, 0);
     float2 g = v.Uv * 2 - 1;
-    float3 room = Tone(c.rgb) * (1 - 0.30 * dot(g, g) * 0.5) * (1 - Glass.z);
-    float3 light = room + B.SampleLevel(Smooth, v.Uv, 0).rgb * 0.16 * (1 - Glass.z);
-    if (Picture.x + Picture.w + Glass.w > 0) light += OnTube(v.Pos.xy) * max(c.a, Glass.z); // The frame around the glass gives way at the very end.
+    float dark = Glass.z * (1 - saturate(-c.a));
+    float3 room = Tone(c.rgb) * (1 - 0.30 * dot(g, g) * 0.5) * (1 - dark);
+    float3 light = room + B.SampleLevel(Smooth, v.Uv, 0).rgb * 0.16 * (1 - dark);
+    if (Picture.x + Picture.w + Glass.w > 0) light += OnTube(v.Pos.xy) * max(saturate(c.a), dark) * (1 - Glass.x); // The frame around the glass gives way at the very end.
     float n = Hash(float3(v.Pos.xy, Output.w % 64)) - Hash(float3(v.Pos.xy + 71.7, Output.w % 64 + 3));
     return float4(Out(light) + n / (Output.x > 0.5 ? 1023 : 255), 1);
 }
