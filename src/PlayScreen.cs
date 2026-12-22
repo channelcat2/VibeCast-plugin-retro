@@ -52,6 +52,7 @@ internal sealed class PlayScreen : Screen
         _view.Mouse += OnMouse;
         _watch.Tick += (_, _) => Watch();
         _count = retro.Pads.All.Count;
+        _crowd = new(retro);
         retro.Pads.Changed += OnPads;
         Loaded += (_, _) => Start();
     }
@@ -341,9 +342,12 @@ internal sealed class PlayScreen : Screen
     /// <summary>A line of text as the game's thread can draw it, in the pixels of this screen.</summary>
     private Words Drawn(string text) => Drawn(this, text, _retro.Pads.Used);
 
+    /// <summary>Pixels of the screen for each of the 1080 that a page is high.</summary>
+    internal static double ScaleOf(Visual at) => PresentationSource.FromVisual(at) is { CompositionTarget: { } t } s ? at.TransformToAncestor(s.RootVisual).TransformBounds(new Rect(0, 0, 100, 100)).Height / 100 * t.TransformToDevice.M22 : 1;
+
     internal static Words Drawn(Visual at, string text, Pad? used)
     {
-        var scale = PresentationSource.FromVisual(at) is { CompositionTarget: { } t } s ? at.TransformToAncestor(s.RootVisual).TransformBounds(new Rect(0, 0, 100, 100)).Height / 100 * t.TransformToDevice.M22 : 1;
+        var scale = ScaleOf(at);
         var line = Pieces.OneLine(text, 27, bold: true);
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         if (used is { Known: true, Style: not PadStyle.Other } pad) row.Children.Add(new PadPicture(pad.Style) { Height = 58, Margin = new Thickness(0, -6, 20, -6) });
@@ -434,7 +438,11 @@ internal sealed class PlayScreen : Screen
 
     private int _playing;
     /// <summary>Somebody came, went or changed places. A third player plugs the adapter in.</summary>
-    private void OnShared() { if (Playing is var now && now != _playing) { _playing = now; Apply(); } }
+    private void OnShared() { if (Playing is var now && now != _playing) { _playing = now; Apply(); } Beside(); }
+
+    /// <summary>The people beside the picture, as they are now.</summary>
+    private void Beside() { if (_runner is { } r) r.Sides = _crowd.Of(this, _game.Console, _sharing?.Sides); }
+    private readonly Far.Crowd _crowd;
 
     /// <summary>The party went on to something else.</summary>
     private void OnParty()
@@ -478,7 +486,7 @@ internal sealed class PlayScreen : Screen
         var (before, now) = (_count, _retro.Pads.All.Count);
         if (!_retro.Host.InFront) return;
         _count = now;
-        if (now != before) Apply();
+        if (now != before) { Apply(); _sharing?.Tell(); }
         if (now < before) OpenMenu();
     }
     private int _count;
@@ -544,6 +552,7 @@ internal sealed class PlayScreen : Screen
     private void Watch()
     {
         if (IsVisible && !_over && _lent is null) _view.UpdateWindowPos(); // Costs nothing when it is right already.
+        if (_sharing is not null) Beside(); // Somebody may have another face, and the window another size.
         // In a check VibeCast is never in front.
         var front = _retro.Host.InFront;
         if (_front && !front && _wasFront) { if (OnTop && _runner is { Paused: false }) { Pause(true); Autosave(); } }
@@ -569,6 +578,7 @@ internal sealed class PlayScreen : Screen
         if (_closed) return;
         _closed = true;
         Unshare(true);
+        _crowd.Gone();
         _gone.Cancel();
         _watch.Stop();
         _retro.Pads.Changed -= OnPads;

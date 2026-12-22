@@ -75,6 +75,8 @@ internal sealed class RetroSettings
     /// <summary>The person who has the saves in the folder "games", and the server that knows them.</summary>
     public string? SavesOf { get; set; }
     public string? SavesServer { get; set; }
+    /// <summary>The people of a shared game are beside its picture, with what they press.</summary>
+    public bool Beside { get; set; } = true;
     public bool PadsMove { get; set; } = true;
     /// <summary>Games of the PlayStation start with the console's own intro, when its starting program is there.</summary>
     public bool Intro { get; set; } = true;

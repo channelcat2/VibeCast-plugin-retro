@@ -15,6 +15,7 @@ internal sealed class FarScreen : Screen
     private readonly GameView _view = new();
     private readonly TextBlock _note = Ui.Label("", 30, Ui.Dim);
     private readonly DispatcherTimer _watch = new() { Interval = TimeSpan.FromMilliseconds(400) };
+    private readonly Crowd _crowd;
     private Joining? _far;
     private Game _game; // Stands for it in the settings, for this PC may not have it. One for each console.
     private bool _closed, _began, _hdr, _gone;
@@ -24,7 +25,7 @@ internal sealed class FarScreen : Screen
 
     public FarScreen(Retro retro, PartyItem item)
     {
-        (_retro, _item) = (retro, item);
+        (_retro, _item, _crowd) = (retro, item, new(retro));
         _game = Stand(GameSystem.Snes);
         Background = Brushes.Black;
         _note.HorizontalAlignment = HorizontalAlignment.Center;
@@ -83,8 +84,11 @@ internal sealed class FarScreen : Screen
             if (_game.Console != console || _retro.Pads.For != console.Id) { _game = Stand(console); _retro.Pads.For = console.Id; Refresh(); }
             _retro.Pads.Sticks = info.Sticks;
         }
+        Beside();
         Say();
     }
+
+    private void Beside() { if (_far is { } f && !_gone) f.Sides = _crowd.Of(this, _game.Console, f.Info?.People); }
 
     /// <summary>The party has something else on, or nothing: the game is over.</summary>
     private void OnParty()
@@ -92,6 +96,7 @@ internal sealed class FarScreen : Screen
         if (_closed || _gone || !_retro.Host.Server.Online) return;
         if (_retro.Host.Server.Party?.Now?.Item.Id == _item.Id) return;
         _gone = true;
+        _crowd.Gone();
         _far?.Dispose();
         _view.Visibility = Visibility.Collapsed;
         _retro.Pads.Taken = false;
@@ -140,12 +145,14 @@ internal sealed class FarScreen : Screen
     private IEnumerable<MenuItem> Items()
     {
         yield return new("Go on", () => { }) { Icon = MenuIcons.Play, Help = $"The game runs at {Host}'s and goes on while this menu is open." };
-        yield return new("Leave the game", _retro.Host.CloseScreen, Then.Leave) { Icon = MenuIcons.Leave, Help = "The others go on. You stay in the party, and can come back through Together." };
+        yield return new("Leave the game", _retro.Host.CloseScreen, Then.Leave) { Icon = MenuIcons.Leave, Help = "The others go on. You stay in the party, and can come back through Party." };
+        yield return new("Leave the party", () => { ShareMenu.Ask(_retro, new(PartyDo.Leave)); _retro.Host.CloseScreen(); }, Then.Leave) { Icon = MenuIcons.Leave, Help = "Leaves the game too. The others go on without you." };
         if (_far is { } f)
         {
             yield return new("You play as", () => { }, Then.Stay) { Icon = MenuIcons.Pad, Value = () => Mine(f), Help = $"{Host} chooses who plays with which controller." };
             yield return new("Who plays", () => { }) { Icon = MenuIcons.People, Sub = () => Everybody(f), Value = () => $"{f.Info?.Seats.Count(s => s.Player >= 0) ?? 0}" };
         }
+        yield return ShareMenu.Beside(_retro, Beside);
         yield return GameMenu.Filter(_retro, _game, Refresh);
         yield return GameMenu.Sound(_retro, _game, Refresh);
         yield return GameMenu.Mode(_retro, _game, Refresh);
@@ -173,7 +180,7 @@ internal sealed class FarScreen : Screen
 
     private void Watch()
     {
-        if (IsVisible && _began && !_gone) { _view.UpdateWindowPos(); SetThreadExecutionState(3); }
+        if (IsVisible && _began && !_gone) { _view.UpdateWindowPos(); SetThreadExecutionState(3); Beside(); }
     }
 
     public override void Close()
@@ -181,6 +188,7 @@ internal sealed class FarScreen : Screen
         if (_closed) return;
         _closed = true;
         _watch.Stop();
+        _crowd.Gone();
         _retro.Host.Server.Changed -= OnParty;
         if (_far is { } f)
         {

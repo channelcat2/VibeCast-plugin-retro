@@ -4,6 +4,21 @@
         <name>VibeCast.Sdk</name>
     </assembly>
     <members>
+        <member name="T:VibeCast.Emoji">
+            <summary>
+            Emojis in colour. WPF only draws them in one, but the font of Windows holds each as a pile of plain shapes with a colour for every one, which
+            are read from it here.
+            </summary>
+        </member>
+        <member name="M:VibeCast.Emoji.Of(System.Int32)">
+            <summary>The picture in a square of 1 by 1, or null when the font has none in colour.</summary>
+        </member>
+        <member name="M:VibeCast.Emoji.Draw(System.String,System.Double)">
+            <summary>One emoji. Without a font that has it in colour it is drawn as text.</summary>
+        </member>
+        <member name="M:VibeCast.Emoji.Words(System.String,System.Double,System.Windows.Media.Brush,System.Double)">
+            <summary>Words as <see cref="M:VibeCast.Ui.Label(System.String,System.Double,System.Windows.Media.Brush,System.Boolean,System.Double)"/> writes them, with the emojis among them in colour.</summary>
+        </member>
         <member name="T:VibeCast.Faces">
             <summary>The icons people on a VibeCast server choose from, on a circle in a colour of their choice. All are drawn here, so nothing is ever loaded.</summary>
         </member>
@@ -468,6 +483,12 @@
             controllers itself takes nothing from them then. May be asked from any thread. Since version 9.
             </summary>
         </member>
+        <member name="M:VibeCast.IPluginHost.PlacePeople(System.Collections.Generic.IReadOnlyDictionary{System.String,System.Windows.Point})">
+            <summary>
+            The page in front shows people of the party itself, with the middle of each face here on a page of 1920 by 1080. Their reactions and messages
+            come out of there then, and nobody is shown twice. Null when it no longer does. Since version 11.
+            </summary>
+        </member>
         <member name="P:VibeCast.IPluginHost.InFront">
             <summary>VibeCast is in front, so that a device it reads itself is meant for it.</summary>
         </member>
@@ -655,6 +676,12 @@
         </member>
         <member name="P:VibeCast.Screen.Busy">
             <summary>Something runs that must not be disturbed, such as a game: nothing is downloaded, and no notice comes up.</summary>
+        </member>
+        <member name="P:VibeCast.Screen.Behind">
+            <summary>
+            The page stands behind the window of another program, such as a game it has started. While that is in front, the buttons of remotes are left to
+            it, and only Home brings VibeCast back. So the page need not minimize the window, and nobody sees the desktop between the two. Since version 10.
+            </summary>
         </member>
         <member name="M:VibeCast.Screen.OnLeaving">
             <summary>VibeCast is about to be in the background or closing, so save what matters and stand still.</summary>

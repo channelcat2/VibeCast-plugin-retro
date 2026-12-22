@@ -46,7 +46,7 @@ internal sealed class Joining : IDisposable
     public Joining(IServer server, string key, nint window, bool hdr, Pads pads, Showing showing, Action<string> log)
     {
         (_window, _hdr, _pads, _showing, _log) = (window, hdr, pads, showing, log);
-        _wire = new(server, $"v1/game?watch={key}", Take, on => { _ready = on; if (on) _titles = null; Changed?.Invoke(); }, log);
+        _wire = new(server, $"v1/game?watch={key}", Take, on => { _ready = on; if (on) _titles = null; else _held = []; Changed?.Invoke(); }, log);
         _screen = new(Draw) { IsBackground = true, Name = "Game from afar", Priority = ThreadPriority.AboveNormal };
         _screen.SetApartmentState(ApartmentState.MTA);
         _screen.Start();
@@ -61,6 +61,11 @@ internal sealed class Joining : IDisposable
     public IEnumerable<Seat> Mine => _info?.Seats.Where(s => s.Who == _who) ?? [];
     /// <summary>From a button here to the picture that answers it, in milliseconds. 0 while that is not known.</summary>
     public int Delay => _delay;
+
+    private volatile Held[] _held = [];
+    private volatile SideView? _sides;
+    /// <summary>The people beside the picture.</summary>
+    public SideView? Sides { set { if (_sides == value) return; _sides = value; _redraw = true; _wake.Set(); } }
 
     private volatile Words? _says;
     /// <summary>Words over the picture, for as long as they are true.</summary>
@@ -79,6 +84,7 @@ internal sealed class Joining : IDisposable
         {
             foreach (var s in Mine) if (s.Player == m[1] && s.Player >= 0) _pads.Shake(Order(s.Index), m[2] / 255f, m[3] / 255f);
         }
+        else if (m[0] == Msg.Holds) { if (Msg.TryPads(m, out _, out _, out var held)) _held = held; } // It comes just before the picture it belongs to.
         else if (m[0] is Msg.Whole or Msg.Part or Msg.Sound) { _came.Enqueue(m); _wake.Set(); }
     }
 
@@ -159,7 +165,7 @@ internal sealed class Joining : IDisposable
                         stage.Take((nint)p, size.W, size.H, size.W * 4, 0, edges.Now);
                     }
                 }
-                stage.Say = (_says, 1);
+                (stage.Say, stage.Sides) = ((_says, 1), (_sides, _held));
                 stage.Wait();
                 if (!stage.Show(how, aspect, clock.Elapsed.TotalSeconds, 0))
                 {

@@ -13,7 +13,8 @@ internal sealed record Seat(string Who, int Index, string Person, string Title, 
 
 /// <summary>What is played, and who plays.</summary>
 /// <param name="Numbers">What stands for each VibeCast in the pictures.</param>
-internal sealed record Info(string Title, string Console, bool Sticks, bool Paused, List<Seat> Seats, Dictionary<string, byte> Numbers);
+/// <param name="People">Everybody, also whoever runs the game. Null from versions before 1.23.</param>
+internal sealed record Info(string Title, string Console, bool Sticks, bool Paused, List<Seat> Seats, Dictionary<string, byte> Numbers, List<Side>? People = null);
 
 /// <summary>What a VibeCast that joins has.</summary>
 internal sealed record Hello(string Who, List<string> Pads);
@@ -27,7 +28,7 @@ internal readonly record struct Held(int Buttons, float X, float Y, float OtherX
 /// </summary>
 internal static class Msg
 {
-    public const byte Whole = 1, Part = 2, Sound = 3, About = 4, Shake = 5, Buttons = 20, Joins = 21, Server = 255, Came = 1, Left = 2, WantsWhole = 3;
+    public const byte Whole = 1, Part = 2, Sound = 3, About = 4, Shake = 5, Holds = 6, Buttons = 20, Joins = 21, Server = 255, Came = 1, Left = 2, WantsWhole = 3;
     public const int MostPads = 5;
     private const int Head = 14;
 
@@ -115,6 +116,9 @@ internal static class Msg
         return true;
         static float Large(byte v) => Math.Max(-1, (sbyte)v / 127f);
     }
+
+    /// <summary>What each player holds, for the controllers that are drawn beside the picture.</summary>
+    public static byte[] Holding(ReadOnlySpan<Held> players) { var m = Pads(0, 0, players); m[0] = Holds; return m; }
 
     public static byte[] Say<T>(byte kind, T what) => [kind, .. JsonSerializer.SerializeToUtf8Bytes(what)];
     public static T? Read<T>(ReadOnlySpan<byte> m) where T : class

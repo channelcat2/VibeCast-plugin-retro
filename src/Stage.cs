@@ -36,6 +36,9 @@ internal sealed unsafe class Stage : IDisposable
     /// <summary>Words over the picture, and how strong they are, from 0 to 1.</summary>
     public (Words? Words, float Strength) Say { get; set; }
     private Hint? _hint;
+    /// <summary>The people beside a shared game, and what each player holds.</summary>
+    public (Far.SideView? View, Far.Held[]? Held) Sides { get; set; }
+    private Hint? _sides;
     public ID3D11Device Device => _device;
     public ID3D11DeviceContext Context => _context;
     public ID3D11RenderTargetView? Target => _target;
@@ -161,7 +164,30 @@ internal sealed unsafe class Stage : IDisposable
         Filter(how, time, _target!, _size.W, _size.H, (x, y, w, h), _hdr ? FrameColour.Pq : FrameColour.Sdr);
         if (Say.Words != _hint?.Of) { _hint?.Dispose(); _hint = Say.Words is null ? null : new Hint(_device, Say.Words); }
         _hint?.Draw(_context, _target!, _size.W, _size.H, Say.Strength, _hdr, how.White);
+        if (Sides.View?.Sheet != _sides?.Of) { _sides?.Dispose(); _sides = Sides.View is { } v ? new Hint(_device, v.Sheet) : null; }
+        if (_sides is not null) Beside(Sides.View!, Sides.Held, (int)x, (int)(x + w), how.White);
         return Present(refreshes);
+    }
+
+    /// <summary>In the black at the sides of the picture, or over its edges when there is none.</summary>
+    private void Beside(Far.SideView view, Far.Held[]? held, int left, int right, float white)
+    {
+        _sides!.Begin(_context, _target!);
+        foreach (var p in view.Panels)
+        {
+            var (x, y) = (p.Right ? Math.Min(_size.W - view.Edge - p.From.W, right + view.Edge) : Math.Max(view.Edge, left - view.Edge - p.From.W), _size.H / 2 + p.Y);
+            _sides.Put(_context, x, y, p.From, 1, _hdr, white);
+            if (p.Player < 0) continue;
+            var now = held is not null && p.Player < held.Length ? held[p.Player] : default;
+            foreach (var k in view.Knobs)
+            {
+                var (dx, dy) = k.Other ? (now.OtherX, now.OtherY) : (now.X, now.Y);
+                _sides.Put(_context, x + k.X + (int)MathF.Round(dx * k.Reach), y + k.Y + (int)MathF.Round(dy * k.Reach), k.Lit is { } lit && (now.Buttons & 1 << (int)k.Button) != 0 ? lit : k.From, 1, _hdr, white);
+            }
+            foreach (var l in view.Lamps)
+                if ((now.Buttons & 1 << (int)l.Button) != 0) _sides.Put(_context, x + l.X, y + l.Y, l.From, 1, _hdr, white);
+        }
+        _sides.End(_context);
     }
 
     public bool Present(int refreshes) => !_chain.Present((uint)refreshes, PresentFlags.None).Failure;
@@ -263,6 +289,7 @@ internal sealed unsafe class Stage : IDisposable
     public void Dispose()
     {
         _hint?.Dispose();
+        _sides?.Dispose();
         _tube?.Dispose();
         foreach (var f in _filters.Values) f.Dispose();
         _target?.Dispose();

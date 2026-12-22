@@ -40,6 +40,7 @@ internal sealed class Sharing : IDisposable
         public long Heard { get; set; }
     }
 
+    private readonly IServer _server;
     private readonly Game _game;
     private readonly Func<string, string> _name;
     private readonly Func<IEnumerable<int>> _taken;
@@ -70,7 +71,7 @@ internal sealed class Sharing : IDisposable
     /// <param name="taken">The players of the controllers that are here.</param>
     public Sharing(IServer server, Game game, string key, bool sticks, Func<string, string> name, Func<IEnumerable<int>> taken, Action<string> log)
     {
-        (Key, _game, _sticks, _name, _taken, _log) = (key, game, sticks, name, taken, log);
+        (_server, Key, _game, _sticks, _name, _taken, _log) = (server, key, game, sticks, name, taken, log);
         _wire = new(server, $"v1/game?show={key}", Take, on => { if (!on) Alone(); }, log);
         _thread = new(Run) { IsBackground = true, Name = "Shared game" };
         _thread.Start();
@@ -83,7 +84,7 @@ internal sealed class Sharing : IDisposable
     /// <summary>How long the buttons of somebody take until they see what they did, in milliseconds. 0 while that is not known.</summary>
     public int DelayOf(string who) { lock (_gate) return _guests.Values.FirstOrDefault(g => g.Who == who)?.Delay ?? 0; }
 
-    public bool Paused { get => _paused; set { if (_paused == value) return; _paused = value; Tell(); } }
+    public bool Paused { get => _paused; set { if (_paused == value) return; _paused = value; if (value) Show([]); Tell(); } }
     /// <summary>The sticks of the controllers are sticks in this game.</summary>
     public bool Sticks { get => _sticks; set { if (_sticks == value) return; _sticks = value; Tell(); } }
 
@@ -142,6 +143,15 @@ internal sealed class Sharing : IDisposable
             }
         }
         static float More(float a, float b) => Math.Abs(b) > Math.Abs(a) ? b : a;
+    }
+
+    private byte[] _shown = [];
+    /// <summary>Tells the others what each player holds, when that is something else than before.</summary>
+    public void Show(ReadOnlySpan<Held> players)
+    {
+        var m = Msg.Holding(players);
+        lock (_wake) { if (m.AsSpan().SequenceEqual(_shown)) return; _shown = m; }
+        _wire.Send(m);
     }
 
     public void Shake(int player, float strong, float weak) => _wire.Send([Msg.Shake, (byte)player, (byte)(strong * 255), (byte)(weak * 255)]);
@@ -217,12 +227,23 @@ internal sealed class Sharing : IDisposable
         Changed?.Invoke();
     }
 
-    private void Tell()
+    /// <summary>Everybody in the game once for each player they are, whoever runs it included, and those who only look on at the end.</summary>
+    public List<Side> Sides { get { lock (_gate) return All(); } }
+    private List<Side> All()
+    {
+        var here = _taken().Where(p => p >= 0).DefaultIfEmpty(0).Distinct();
+        var me = _server.Me;
+        var all = (me is null ? [] : here.Select(p => new Side(me.Id, me.Name, p))).Concat(_pads.Where(p => p.Here).Select(p => new Side(p.Person, _name(p.Person), p.Player))).Distinct().ToList();
+        return [.. all.Where(s => s.Player >= 0 || !all.Exists(o => o.Person == s.Person && o.Player >= 0)).OrderBy(s => s.Player < 0 ? 99 : s.Player)];
+    }
+
+    /// <summary>Tells the others who plays.</summary>
+    public void Tell()
     {
         Info info;
         lock (_gate)
             info = new(_game.Title, _game.Console.Id, _sticks, _paused, [.. _pads.Where(p => p.Here).Select(p => new Seat(p.Who, p.Index, _name(p.Person), p.Title, p.Player))],
-                _guests.Values.Where(g => g.Who is not null).ToDictionary(g => g.Who!, g => g.Number));
+                _guests.Values.Where(g => g.Who is not null).ToDictionary(g => g.Who!, g => g.Number), All());
         _wire.Send(Msg.Say(Msg.About, info));
     }
 

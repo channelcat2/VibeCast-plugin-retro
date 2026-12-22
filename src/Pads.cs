@@ -370,7 +370,24 @@ internal sealed unsafe class Pads : IDisposable
         public override string Kind => $"pretended{number}";
         protected override PadStyle Says => (number % 5) switch { 0 => PadStyle.Xbox, 1 => PadStyle.PlayStation5, 2 => PadStyle.Switch, _ => PadStyle.Other };
         public override int? Battery => number switch { 0 => 80, 1 => 15, _ => null };
-        public override bool Holds(int input) => Down1.Contains(input);
+        /// <summary>A file with a line for each controller, with the numbers of the inputs it holds. It can change while the game runs.</summary>
+        private static readonly string? Told = Environment.GetEnvironmentVariable("VIBECAST_RETRO_HOLD");
+        private long _read;
+        public override bool Holds(int input)
+        {
+            if (Told is not null && Environment.TickCount64 - _read > 50)
+            {
+                _read = Environment.TickCount64;
+                try
+                {
+                    var lines = System.IO.File.ReadAllLines(Told);
+                    Down1.Clear();
+                    if (number < lines.Length) foreach (var n in lines[number].Split(' ', StringSplitOptions.RemoveEmptyEntries)) Down1.Add(int.Parse(n));
+                }
+                catch (System.IO.IOException) { } // It is being written.
+            }
+            return Down1.Contains(input);
+        }
         public override IEnumerable<int> Inputs => Enumerable.Range(0, 15);
     }
 }

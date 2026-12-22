@@ -221,4 +221,133 @@ public sealed class FarTests(ITestOutputHelper output)
         sharing.Read(held, sticks);
         Assert.Equal([0, 0, 0, 0, 0], held);
     }
+
+    /// <summary>A program for the Super Nintendo that writes down what each of five controllers holds, and shows the first two as a colour.</summary>
+    private static readonly byte[] Mark = [.. "Two pads"u8];
+    internal static byte[] PadRom()
+    {
+        byte[] code =
+        [
+            0x78, 0x18, 0xFB, 0xE2, 0x30, 0xA9, 0x0F, 0x8D, 0x00, 0x21, 0xA9, 0xFF, 0x8D, 0x01, 0x42, 0xA9, 0x01, 0x8D, 0x00, 0x42, // Screen on, controllers are read by themselves.
+            .. Mark.SelectMany((m, i) => new byte[] { 0xA9, m, 0x85, (byte)i }), // By which the place is found.
+            0xAD, 0x12, 0x42, 0x30, 0xFB, 0xAD, 0x12, 0x42, 0x10, 0xFB, 0xA2, 0x00, 0xCA, 0xD0, 0xFD, 0xAD, 0x12, 0x42, 0x4A, 0xB0, 0xFA, // Until that is done in the next pause between two pictures.
+            0xAD, 0x18, 0x42, 0x85, 0x08, 0xAD, 0x19, 0x42, 0x85, 0x09, 0xAD, 0x1A, 0x42, 0x85, 0x0A, 0xAD, 0x1B, 0x42, 0x85, 0x0B, 0xAD, 0x1E, 0x42, 0x85, 0x0C, 0xAD, 0x1F, 0x42, 0x85, 0x0D,
+            0x9C, 0x01, 0x42, 0xA9, 0x01, 0x8D, 0x16, 0x40, 0x9C, 0x16, 0x40, 0xA2, 0x10, // The other half of the adapter, bit by bit.
+            0xAD, 0x17, 0x40, 0x4A, 0x26, 0x0E, 0x26, 0x0F, 0x4A, 0x26, 0x10, 0x26, 0x11, 0xCA, 0xD0, 0xF0, 0xA9, 0xFF, 0x8D, 0x01, 0x42,
+            0x9C, 0x21, 0x21, 0xA5, 0x08, 0x05, 0x0A, 0x8D, 0x22, 0x21, 0xA5, 0x09, 0x05, 0x0B, 0x8D, 0x22, 0x21, 0x4C, 0x34, 0x80,
+        ];
+        var rom = new byte[0x8000];
+        code.CopyTo(rom, 0);
+        rom[0x7F00] = 0x40;
+        System.Text.Encoding.ASCII.GetBytes("TWO PADS             ").CopyTo(rom, 0x7FC0);
+        (rom[0x7FD5], rom[0x7FD7], rom[0x7FD9], rom[0x7FDC], rom[0x7FDD]) = (0x20, 0x05, 0x01, 0xFF, 0xFF);
+        for (var v = 0x7FE4; v < 0x8000; v += 2) (rom[v], rom[v + 1]) = (0x00, 0xFF);
+        (rom[0x7FFC], rom[0x7FFD]) = (0x00, 0x80);
+        var sum = rom.Sum(b => b);
+        (rom[0x7FDE], rom[0x7FDF], rom[0x7FDC], rom[0x7FDD]) = ((byte)sum, (byte)(sum >> 8), (byte)~sum, (byte)(~sum >> 8));
+        return rom;
+    }
+
+    [Theory, InlineData(false), InlineData(true)]
+    public void Every_button_of_every_player_reaches_a_Super_Nintendo(bool five)
+    {
+        using var stop = new CancellationTokenSource(60_000);
+        var folder = Directory.CreateTempSubdirectory("pads ").FullName;
+        var near = new Near();
+        var game = new Game("a", "", null, 0, 0) { Title = "A game", Console = GameSystem.Snes };
+        using var sharing = new Sharing(near, game, "key", false, id => id, () => [0], _ => { });
+        while (near.Other is null) Thread.Sleep(5);
+        void Say(byte[] m) => near.Other!.SendAsync(m, WebSocketMessageType.Binary, true, stop.Token).GetAwaiter().GetResult();
+        _ = Task.Run(async () => { var b = new byte[1 << 20]; while (!stop.IsCancellationRequested) await near.Other!.ReceiveAsync(b.AsMemory(), stop.Token); });
+        var others = five ? 4 : 1;
+        Say([Msg.Server, Msg.Came, 7, (byte)'b']);
+        Say([7, .. Msg.Say(Msg.Joins, new Hello("ben1", [.. Enumerable.Repeat("A pad", others)]))]);
+        while (sharing.Pads.Count < others) Thread.Sleep(5);
+
+        var rom = Path.Combine(folder, "pads.sfc");
+        File.WriteAllBytes(rom, PadRom());
+        var core = Core.Load(Path.Combine(AppContext.BaseDirectory, GameSystem.Snes.Library), rom, folder, folder, Fit.Options(Game.Of(rom, null, 0, 0), new()), Device.Controller, five ? Device.Multitap : Device.Controller)!;
+        try
+        {
+            var stamp = 1u;
+            var held = new int[5];
+            // The game's thread, for one picture.
+            void Run()
+            {
+                Array.Clear(held);
+                held[0] = _own;
+                sharing.Read(held, core.Sticks);
+                for (var i = 0; i < 5; i++) core.Held[i] = GameSystem.Snes.Wire(held[i]);
+                core.Run();
+            }
+            int[] Seen() { var all = core.Save(); var at = all.AsSpan().IndexOf(Mark); Assert.True(at > 0); var m = all[(at + 8)..(at + 18)]; return [.. Enumerable.Range(0, 5).Select(i => (m[i * 2] | m[i * 2 + 1] << 8) >> 4)]; }
+            for (var i = 0; i < 30; i++) Run();
+            for (var player = 0; player <= others; player++)
+                for (var b = Button.B; b <= Button.R; b++)
+                {
+                    _own = player == 0 ? 1 << (int)b : 0;
+                    var pads = new Held[others];
+                    if (player > 0) pads[player - 1] = new(1 << (int)b, 0, 0, 0, 0);
+                    Say([7, .. Msg.Pads(++stamp, 0, pads)]);
+                    var want = new int[5];
+                    want[player] = 1 << 11 - (int)b;
+                    if (!five && player == 1) want[3] = want[1]; // Without the adapter its other half is the same controller once more.
+                    // Until they are here, and then for as long as somebody holds a button.
+                    for (var i = 0; i < 400 && !(Seen() is var s && s.SequenceEqual(want)); i++) { Run(); Thread.Sleep(1); }
+                    for (var i = 0; i < 4; i++) { Run(); Assert.Equal(want, Seen()); }
+                }
+        }
+        finally { core.Close(); Directory.Delete(folder, true); }
+    }
+    private int _own;
+
+    [Fact]
+    public void What_everybody_holds_comes_back_as_it_was()
+    {
+        var m = Msg.Holding([new(1, 0, 0, 0, 0), new(0x8000, 1, -1, 0, 0)]);
+        Assert.Equal(Msg.Holds, m[0]);
+        Assert.True(Msg.TryPads(m, out _, out _, out var held));
+        Assert.Equal([1, 0x8000], held.Select(h => h.Buttons));
+        Assert.Equal((1f, -1f), (held[1].X, held[1].Y));
+    }
+
+    /// <summary>Each console has all of its buttons in the drawing beside the picture, inside of it and none over another.</summary>
+    [Fact]
+    public void Every_console_has_its_controller_drawn()
+    {
+        foreach (var c in GameSystem.All)
+        {
+            var parts = PadSketch.Of(c);
+            var drawn = parts.Select(p => p.Button).ToHashSet();
+            Assert.All(c.Buttons.Keys, b => Assert.Contains(b, drawn));
+            Assert.All(parts, p => Assert.True(new System.Windows.Rect(0, 0, 208, 118).Contains(p.Shape.Bounds), $"{c.Name} {p.Button}"));
+            foreach (var (a, b) in parts.SelectMany((a, i) => parts.Skip(i + 1).Select(b => (a, b))).Where(p => !p.a.Knob && !p.b.Knob))
+                Assert.True(System.Windows.Media.Geometry.Combine(a.Shape, b.Shape, System.Windows.Media.GeometryCombineMode.Intersect, null).GetArea() < 0.5, $"{c.Name}: {a.Button} over {b.Button}");
+        }
+        if (Environment.GetEnvironmentVariable("VIBECAST_SHOTS") is not { } to) return;
+        var thread = new Thread(() =>
+        {
+            var all = new System.Windows.Media.DrawingVisual();
+            using (var dc = all.RenderOpen())
+            {
+                dc.DrawRectangle(System.Windows.Media.Brushes.Black, null, new(0, 0, 1100, 620));
+                foreach (var (c, i) in GameSystem.All.Select((c, i) => (c, i)))
+                {
+                    dc.PushTransform(new System.Windows.Media.TranslateTransform(8 + i % 5 * 218, 8 + i / 5 * 122));
+                    PadSketch.Draw(dc, c);
+                    foreach (var p in PadSketch.Of(c).Where((p, n) => !p.Knob && n % 3 == i % 3)) PadSketch.Draw(dc, p, true);
+                    foreach (var p in PadSketch.Of(c).Where(p => p.Knob)) PadSketch.Draw(dc, p, true);
+                    dc.Pop();
+                }
+            }
+            var picture = new System.Windows.Media.Imaging.RenderTargetBitmap(1100, 620, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            picture.Render(all);
+            using var f = File.Create(Path.Combine(to, "pads.png"));
+            var png = new System.Windows.Media.Imaging.PngBitmapEncoder { Frames = { System.Windows.Media.Imaging.BitmapFrame.Create(picture) } };
+            png.Save(f);
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+    }
 }

@@ -12,7 +12,7 @@ internal static class ShareMenu
     {
         if (r.Host.Server is not { Online: true, Me: { } me } server) return null;
         if (now() is null && server.Party is { } p && p.Host != me.Id)
-            return new("Play together", () => { }, Then.Stay) { Icon = MenuIcons.People, Value = () => $"{Name(server, p.Host)} is the host", Help = "Only the host of the party puts something on for everybody. They can make you the host in the menu Together." };
+            return new("Play together", () => { }, Then.Stay) { Icon = MenuIcons.People, Value = () => $"{Name(server, p.Host)} is the host", Help = "Only the host of the party puts something on for everybody. They can make you the host in the menu Party." };
         if (now() is null) return new("Play together", share)
         {
             Icon = MenuIcons.People, Value = () => server.Party is { Members.Count: > 1 } party ? $"{party.Members.Count} people" : "",
@@ -20,6 +20,10 @@ internal static class ShareMenu
         };
         return new("Play together", () => { }) { Icon = MenuIcons.People, Value = () => now() is { } s ? s.People.Count switch { 0 => "Nobody yet", 1 => "1 person", var n => $"{n} people" } : "Off", Sub = () => Lines(r, console, now, stop) };
     }
+
+    /// <summary>Whether the people are beside the picture. Each decides that for the own screen.</summary>
+    public static MenuItem Beside(Retro r, Action changed) => new("People beside the game", () => { r.Settings.Beside = !r.Settings.Beside; r.Settings.Save(); changed(); }, Then.Stay)
+        { Icon = MenuIcons.Person, On = () => r.Settings.Beside, Help = "Everybody's icon at the sides of the picture, with a controller that lights up as they press its buttons." };
 
     private static string Name(IServer s, string id) => s.People.FirstOrDefault(p => p.Id == id)?.Name ?? "Somebody";
 
@@ -44,7 +48,11 @@ internal static class ShareMenu
         }
         if (others.Count == 0 && pads.Count == 0) yield return new("Nobody else yet", () => { }, Then.Stay) { Icon = MenuIcons.Person, Help = "Let others in to your server first: Settings, Server, Invite somebody." };
         yield return MenuItem.Heading("This game");
-        yield return new("Stop playing together", stop) { Icon = MenuIcons.Stop, Help = "The game goes on here, for you alone." };
+        yield return Beside(r, () => { });
+        yield return new("Stop playing together", stop) { Icon = MenuIcons.Stop, Help = "The game goes on here, for you alone. The party stays." };
+        if (server.Party is { Members.Count: > 1 } party && party.Host == server.Me?.Id)
+            yield return new("End the party for everybody", () => { stop(); Ask(r, new(PartyDo.End)); }) { Icon = MenuIcons.Leave, Help = "Nobody is in it any more. The game goes on here, for you alone." };
+        else if (server.Party is not null) yield return new("Leave the party", () => { stop(); Ask(r, new(PartyDo.Leave)); }) { Icon = MenuIcons.Leave, Help = "The game goes on here, for you alone." };
     }
 
     /// <summary>A controller of somebody who joined.</summary>

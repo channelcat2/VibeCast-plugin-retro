@@ -8,7 +8,7 @@ namespace VibeCast.Retro;
 /// <summary>A few words over the picture of a game, drawn by the game's own thread. BGRA, with its colours already multiplied by how solid they are.</summary>
 internal sealed record Words(byte[] Pixels, int Width, int Height);
 
-/// <summary>Draws <see cref="Words"/> near the bottom of the screen.</summary>
+/// <summary>Draws <see cref="Words"/> near the bottom of the screen, or pieces of them anywhere.</summary>
 internal sealed unsafe class Hint : IDisposable
 {
     private const string Code = """
@@ -41,8 +41,8 @@ internal sealed unsafe class Hint : IDisposable
     public Hint(ID3D11Device device, Words words)
     {
         (Of, _width, _height) = (words, words.Width, words.Height);
-        _vertex = device.CreateVertexShader(Compile("VS", "vs_4_0"));
-        _pixel = device.CreatePixelShader(Compile("PS", "ps_4_0"));
+        _vertex = device.CreateVertexShader(Made.Value.Vertex);
+        _pixel = device.CreatePixelShader(Made.Value.Pixel);
         _values = device.CreateBuffer(new BufferDescription(32, BindFlags.ConstantBuffer));
         _over = device.CreateBlendState(new BlendDescription(Blend.One, Blend.InverseSourceAlpha));
         fixed (byte* p = words.Pixels)
@@ -54,10 +54,24 @@ internal sealed unsafe class Hint : IDisposable
 
     public void Draw(ID3D11DeviceContext context, ID3D11RenderTargetView target, int width, int height, float strength, bool hdr, float white)
     {
-        var v = stackalloc float[8] { (width - _width) / 2, height - _height - height / 18, _width, _height, strength, hdr ? 1 : 0, white, 0 };
+        Begin(context, target);
+        Put(context, (width - _width) / 2, height - _height - height / 18, new(0, 0, _width, _height), strength, hdr, white);
+        End(context);
+    }
+
+    /// <summary>Puts a piece there. Between <see cref="Begin"/> and <see cref="End"/>, as many as there are.</summary>
+    public void Put(ID3D11DeviceContext context, int x, int y, Far.Piece from, float strength, bool hdr, float white)
+    {
+        if (from.W <= 0 || from.H <= 0) return;
+        var v = stackalloc float[8] { x - from.X, y - from.Y, _width, _height, strength, hdr ? 1 : 0, white, 0 };
         context.UpdateSubresource(_values, 0, null, (nint)v, 0, 0);
+        context.RSSetViewport(x, y, from.W, from.H); // Nothing outside of it is even looked at.
+        context.Draw(3, 0);
+    }
+
+    public void Begin(ID3D11DeviceContext context, ID3D11RenderTargetView target)
+    {
         context.OMSetRenderTargets(target);
-        context.RSSetViewport(0, 0, width, height);
         context.RSSetState(null);
         context.IASetInputLayout(null);
         context.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
@@ -66,13 +80,17 @@ internal sealed unsafe class Hint : IDisposable
         context.PSSetConstantBuffer(0, _values);
         context.PSSetShaderResource(0, _view);
         context.OMSetBlendState(_over);
-        context.Draw(3, 0);
+    }
+
+    public void End(ID3D11DeviceContext context)
+    {
         context.OMSetBlendState(null);
         context.PSSetShaderResource(0, null!);
     }
 
     public void Dispose() { _vertex.Dispose(); _pixel.Dispose(); _values.Dispose(); _over.Dispose(); _view.Dispose(); }
 
+    private static readonly Lazy<(byte[] Vertex, byte[] Pixel)> Made = new(() => (Compile("VS", "vs_4_0"), Compile("PS", "ps_4_0")));
     private static byte[] Compile(string entry, string kind)
     {
         var code = System.Text.Encoding.ASCII.GetBytes(Code);

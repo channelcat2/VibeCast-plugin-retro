@@ -184,8 +184,9 @@ public sealed class SharedTests : IDisposable
             var copy = shared.Copy;
             // The connection breaks in the first one, and it is told to wait before that comes back.
             server.SendsTo = 9000;
-            copy.Changed += () => { if (copy.Away) copy.Pause(); };
             var run = shared.Send([.. shared.Mine().Select(Shared.Pack)]);
+            while (!copy.Away) await Task.Delay(5); // It tries again after half a second.
+            copy.Pause();
             await run.WaitAsync(TimeSpan.FromSeconds(20));
             Assert.True(copy is { Paused: true, Running: false, Over: false, Problem: null });
             Assert.Empty(server.Files);

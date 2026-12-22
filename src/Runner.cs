@@ -337,6 +337,11 @@ internal sealed unsafe class Runner : IDisposable
     public void Say(Words words) => _ = Do(_ => { _says = (words, 0); return true; });
     private (Words Words, double From)? _says;
 
+    /// <summary>The people beside the picture of a shared game.</summary>
+    public Far.SideView? Sides { set { if (_sides == value) return; _sides = value; _redraw = true; _wake.Set(); } }
+    private volatile Far.SideView? _sides;
+    private readonly Far.Held[] _holds = new Far.Held[5];
+
     private (int, int) Seen() { GetClientRect(_window, out var r); return (Math.Max(8, r.R), Math.Max(8, r.B)); }
 
     /// <summary>How many lines the console sent for the last picture. 0 when nobody knows.</summary>
@@ -359,6 +364,7 @@ internal sealed unsafe class Runner : IDisposable
             stage.Say = _paused || at > 6 ? (null, 0) : (says.Words, (float)Math.Clamp(Math.Min(at / 0.3, (6 - at) / 0.7), 0, 1));
             if (at > 6 || _paused) _says = null;
         }
+        stage.Sides = (_sides, _paused ? null : _holds);
         if (stage.Show(how, core.Aspect, time, refreshes)) return;
         _log("the graphics card was lost, starting it again");
         stage.Dispose();
@@ -414,7 +420,12 @@ internal sealed unsafe class Runner : IDisposable
                 }
             });
         }
-        _shares?.Read(now, core.Sticks);
+        if (_shares is { } shares)
+        {
+            shares.Read(now, core.Sticks);
+            for (var i = 0; i < 5; i++) _holds[i] = new(now[i], core.Sticks[i].X, core.Sticks[i].Y, core.Sticks[i].OtherX, core.Sticks[i].OtherY);
+            shares.Show(_holds);
+        }
         if (menu) MenuAsked?.Invoke();
         if (_ignored == 1) { for (var i = 0; i < 5; i++) _held[i] = now[i]; _ignored = 2; }
         for (var i = 0; i < 5; i++)
