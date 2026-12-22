@@ -218,7 +218,7 @@ internal sealed class RoomScreen : Screen
     {
         if (_play is { } play)
         {
-            if (_coming) { _scene?.Hurry(); return true; }
+            if (_coming) { if (Moves(key)) _then = key; _scene?.Hurry(); return true; }
             if (_arrived) return play.OnNav(key);
             if (key is Nav.Back or Nav.Stop or Nav.Menu) Leave();
             else if (key is Nav.Select or Nav.Play or Nav.PlayPause) _scene?.Hurry();
@@ -228,7 +228,7 @@ internal sealed class RoomScreen : Screen
         _scene.Touch();
         switch (key)
         {
-            case Nav.Left or Nav.Right or Nav.Up or Nav.Down or Nav.PageUp or Nav.PageDown:
+            case var _ when Moves(key):
                 if (_shelf.Next(at, key) is var next && next != at) { Sounds.Play(Cue.Move); To(next); }
                 return true;
             case Nav.Select or Nav.Play or Nav.PlayPause: Play(HasPlace(at.Game) ? "auto" : null); return true;
@@ -237,8 +237,14 @@ internal sealed class RoomScreen : Screen
         }
     }
 
+    private static bool Moves(Nav key) => key is Nav.Left or Nav.Right or Nav.Up or Nav.Down or Nav.PageUp or Nav.PageDown;
+    /// <summary>Where somebody wants to go next, who did not wait until the box was back on the shelf.</summary>
+    private Nav? _then;
+
     private void To(Place p)
     {
+        // A menu may still show places from before the wall changed.
+        if (_shelf?.Places.Contains(p) == false && _shelf.Again(p) is { } now) p = now;
         _focus = p;
         _scene?.Look(p);
         Tell();
@@ -300,7 +306,7 @@ internal sealed class RoomScreen : Screen
     private void Leave()
     {
         if (_play is null || _coming) return;
-        _coming = true;
+        (_coming, _then) = (true, null);
         // It may have become a favourite. The wall changes before anybody sees it again.
         if (_arrived) Fill(true);
         _play.Leave();
@@ -321,6 +327,9 @@ internal sealed class RoomScreen : Screen
     {
         (_play, _coming, _arrived) = (null, false, false);
         Fill();
+        var then = _then;
+        _then = null;
+        if (then is { } key && IsVisible) OnNav(key);
     }
 
     public override void OnShown()

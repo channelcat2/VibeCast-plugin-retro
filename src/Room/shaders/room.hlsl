@@ -428,9 +428,12 @@ float3 Shade(float3 at, Surface s, float3 geo, float ao, float4 shelf, float pic
     }
     else if (at.y < 0.50 && at.x > -1.10 && at.x < 0.80) over = smoothstep(-0.04, 0.04, at.z + t.z / max(t.y, 0.05) * (0.52 - at.y) - 0.13) * 0.85 + 0.15;
     sum += Track.rgb * over * ao / (0.35 + td) * (albedo * saturate(dot(n, t) * 0.9 + 0.1 + abs(n.x) * 0.32) + Shine(n, v, t, f0, max(rough, 0.30)) * 0.6);
-    sum += picked * albedo * (Track.rgb + 0.4) * 0.30 * nv * ao; // Whoever holds a box turns it to the light.
+
     Strips(at, n, v, albedo, f0, rough, ao, shelf.z, shelf.w, sum);
     Glow(at, n, v, albedo, f0, rough, ao, sum);
+    // Whoever holds a box turns it to the light: as much is added as it takes to see its cover as it was printed, in the darkest room too.
+    float has = dot(sum, lum) / max(dot(s.Colour, lum), 0.02);
+    sum += picked * albedo * max(0, 1.18 / Output.z - has) * (0.55 + 0.45 * nv) * lerp(ao, 1, 0.5) * float3(1.03, 1.0, 0.95);
     return min(sum, 24);
 }
 
@@ -678,7 +681,8 @@ float4 Solid(V v) : SV_Target
         float3 mirror = Around(v.At, reflect(-look, geo), 0.02) * (0.04 + 0.96 * pow(1 - nv, 5)) * lerp(0.55, 1, ao);
         return float4((base + mirror) * (1 - Glass.z), o.More.y > 0.5 ? 1 : 0);
     }
-    return float4(Shade(v.At, s, geo, ao, o.Front, o.Extra.z) + glow, 0);
+    // The covers on the shelf get some of that light as well.
+    return float4(Shade(v.At, s, geo, ao, o.Front, kind == 5 ? max(o.Extra.z, 0.65 * o.Front.w) : o.Extra.z) + glow, 0);
 }
 
 // ---- What is seen through ----
