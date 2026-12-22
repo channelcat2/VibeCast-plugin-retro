@@ -97,14 +97,14 @@ internal sealed class GameScreen : Screen
         var left = _saves.When("auto");
         if (left is not null) _chips.Add("Carry on", () => Play("auto"), 26);
         _chips.Add(left is null ? "Play" : "From the beginning", () => Play(null), 26);
-        if (GameMenu.Places(_saves).Any()) _chips.Add("Saved places", () => _retro.Host.Open(new PlacesScreen(_retro, _game, _saves, null, Play)), 26);
-        _chips.Add("Filter", () => _retro.Host.ShowMenu(() => GameMenu.Filter(_retro, _game, null).Sub!(), "Filter", LibraryScreen.CardOf(_retro, _game)), 26);
+        if (GameMenu.Slots(_saves).Any()) _chips.Add("Load a save", () => _retro.Host.Open(new SavesScreen(_retro, _game, _saves, Play)), 26);
+        _chips.Add("Filters", () => _retro.Host.ShowMenu(() => [GameMenu.Filter(_retro, _game, Paint), GameMenu.Sound(_retro, _game, null)], "Filters", LibraryScreen.CardOf(_retro, _game)), 26);
         _chips.Add("Settings", () => _retro.Host.ShowMenu(() => GameMenu.Settings(_retro, _game, null), "Settings of this game", LibraryScreen.CardOf(_retro, _game)), 26);
         _chips.Add(record?.Favourite == true ? "★" : "☆", () => { var r = _retro.Settings.Of(_game); r.Favourite = !r.Favourite; _retro.Settings.Save(); Paint(); }, 26);
         _chips.Focus(at);
         var said = new List<string>();
         if (record?.Played is { } played) said.Add($"Last played {Pieces.Ago(played.ToLocalTime())}" + (Pieces.Played(record.Seconds) is { Length: > 0 } t ? $", {t} in all" : ""));
-        said.Add($"Filter: {FilterMenu.Describe(_retro.Host.Filters, GameMenu.FilterOf(_retro, _game)).Replace("Off", "plain")}");
+        said.Add($"Filter: {FilterMenu.Describe(_retro.Filters, GameMenu.FilterOf(_retro, _game)).Replace("Off", "plain")}" + (GameMenu.SoundNow(_retro, _game) is { } sound ? $"  ·  Sound: {sound.Name}" : ""));
         said.Add("While you play, hold Select and Start for the menu, or press Esc.");
         _note.Text = string.Join("\n", said);
         _note.LineHeight = 31;

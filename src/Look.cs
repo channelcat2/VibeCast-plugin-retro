@@ -11,7 +11,14 @@ namespace VibeCast.Retro;
 /// <summary>Everything of the plugin that its pages share.</summary>
 internal sealed record Retro(IPluginHost Host, RetroSettings Settings, Library Library, Pads Pads)
 {
+    /// <summary>The filter that draws a game without a filter: its own pixels, and nothing else.</summary>
+    public const string Plain = "sharp";
+    /// <summary>What can be chosen for a game. The one above is there already, as Plain.</summary>
+    public IReadOnlyList<VideoFilter> Filters => [.. Host.Filters.Where(f => f.Id != Plain)];
+
     public Art Art { get; } = new(Host, Settings);
+    /// <summary>The boxes of the list. While a game runs, nothing is fetched.</summary>
+    public Boxes Boxes { get; } = new(Host.Data, Settings, () => Pads.Taken, Host.Log);
     /// <summary>The width of the page, in units of a screen 1080 high.</summary>
     public double Wide => Math.Max(1000, Host.ViewSize.Width / Math.Max(0.1, Host.UiScale));
     public double High => Math.Max(700, Host.ViewSize.Height / Math.Max(0.1, Host.UiScale));
@@ -23,9 +30,12 @@ internal sealed class Art(IPluginHost host, RetroSettings settings)
 {
     private const string Web = "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master/";
 
+    public static readonly string[] Endings = [".png", ".jpg", ".jpeg"];
+    public static string? Address(string folder, int? number) => number is { } n && n < Facts.All.Pictures.Length ? $"{Web}{folder}/{Uri.EscapeDataString(Facts.All.Pictures[n])}.png" : null;
+
     public async Task<BitmapSource?> Cover(Game g, int width)
     {
-        if (await Task.Run(() => new[] { ".png", ".jpg", ".jpeg" }.Select(e => System.IO.Path.ChangeExtension(g.Path, e)).FirstOrDefault(File.Exists)) is { } own) return await Task.Run(() => Open(own, width));
+        if (await Task.Run(() => Endings.Select(e => System.IO.Path.ChangeExtension(g.Path, e)).FirstOrDefault(File.Exists)) is { } own) return await Task.Run(() => Open(own, width));
         return await Find("Named_Boxarts", g.Fact?.Box, width);
     }
     public Task<BitmapSource?> Scene(Game g) => Find("Named_Snaps", g.Fact?.Scene, 512);
@@ -34,8 +44,8 @@ internal sealed class Art(IPluginHost host, RetroSettings settings)
 
     private async Task<BitmapSource?> Find(string folder, int? number, int width)
     {
-        if (!settings.Covers || number is not { } n || n >= Facts.All.Pictures.Length) return null;
-        try { return await host.Picture($"{Web}{folder}/{Uri.EscapeDataString(Facts.All.Pictures[n])}.png", width); }
+        if (!settings.Covers || Address(folder, number) is not { } url) return null;
+        try { return await host.Picture(url, width); }
         catch (Exception e) when (e is IOException or System.Net.Http.HttpRequestException or OperationCanceledException) { return null; }
     }
 
@@ -54,16 +64,18 @@ internal sealed class Art(IPluginHost host, RetroSettings settings)
     }
 
     /// <summary>A picture so small that it is only a play of colours when it fills the screen. That costs nothing, unlike a blur.</summary>
-    public static BitmapSource Mist(BitmapSource from)
+    public static Task<BitmapSource> Mist(BitmapSource from) => Task.Run(() =>
     {
-        var small = new RenderTargetBitmap(24, 14, 96, 96, PixelFormats.Pbgra32);
-        var v = new DrawingVisual();
-        RenderOptions.SetBitmapScalingMode(v, BitmapScalingMode.Fant);
-        using (var d = v.RenderOpen()) d.DrawImage(from, new Rect(0, 0, 24, 14));
-        small.Render(v);
+        var size = new ScaleTransform((double)MistW / from.PixelWidth, (double)MistH / from.PixelHeight);
+        size.Freeze();
+        BitmapSource small = new FormatConvertedBitmap(new TransformedBitmap(from, size), PixelFormats.Bgr32, null, 0);
+        var bytes = new byte[small.PixelWidth * small.PixelHeight * 4];
+        small.CopyPixels(bytes, small.PixelWidth * 4, 0);
+        small = BitmapSource.Create(small.PixelWidth, small.PixelHeight, 96, 96, PixelFormats.Bgr32, null, bytes, small.PixelWidth * 4);
         small.Freeze();
         return small;
-    }
+    });
+    public const int MistW = 24, MistH = 14;
 }
 
 /// <summary>Drawings and small pieces that several pages use.</summary>
@@ -153,8 +165,7 @@ internal static class Pieces
     /// <summary>What stands in for the box of a game that has no picture.</summary>
     public static Grid PlainBox(Game g, double width, double height)
     {
-        var hue = (g.Crc % 360) / 360.0;
-        var box = new Grid { Width = width, Height = height, Background = Slope(Hue(hue, 0.42, 0.44), Hue(hue + 0.09, 0.55, 0.17), 55), ClipToBounds = true };
+        var box = new Grid { Width = width, Height = height, Background = PlainColours(g), ClipToBounds = true };
         var pad = MenuIcons.Draw(MenuIcons.Pad, height * 1.1, Solid(Colors.White, 0.08), 1.2);
         (pad.HorizontalAlignment, pad.VerticalAlignment, pad.Margin) = (HorizontalAlignment.Right, VerticalAlignment.Bottom, new Thickness(0, 0, -height * 0.25, -height * 0.32));
         box.Children.Add(pad);
@@ -163,6 +174,8 @@ internal static class Pieces
         box.Children.Add(t);
         return box;
     }
+
+    public static Brush PlainColours(Game g) { var hue = (g.Crc % 360) / 360.0; return Slope(Hue(hue, 0.42, 0.44), Hue(hue + 0.09, 0.55, 0.17), 55); }
 
     private static Color Hue(double h, double s, double v)
     {
@@ -198,13 +211,13 @@ internal sealed class Backdrop : Grid
     {
         var turn = ++_turn;
         BitmapSource? p;
-        try { p = await picture; } catch (Exception e) when (e is IOException or OperationCanceledException) { p = null; }
+        try { p = await picture is { } whole ? await Art.Mist(whole) : null; } catch (Exception e) when (e is IOException or OperationCanceledException) { p = null; }
         if (turn != _turn) return;
         Image? next = null;
         if (p is not null)
         {
-            next = new Image { Source = Art.Mist(p), Stretch = Stretch.Fill, Opacity = 0 };
-            RenderOptions.SetBitmapScalingMode(next, BitmapScalingMode.HighQuality);
+            next = new Image { Source = p, Stretch = Stretch.Fill, Opacity = 0 };
+            RenderOptions.SetBitmapScalingMode(next, BitmapScalingMode.Linear);
             Children.Insert(_now is null ? 0 : Children.IndexOf(_now) + 1, next);
             Ui.Animate(next, OpacityProperty, 0.85, 700);
         }

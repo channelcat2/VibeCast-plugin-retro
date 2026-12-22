@@ -13,10 +13,17 @@ internal sealed unsafe class Audio : IDisposable
     private readonly SDL_AudioStream* _stream;
     private readonly int _second;
     private double _level = Wanted, _ratio = 1;
+    private readonly int _rate;
+    private SoundFilter? _filter;
+    private SoundRun? _run;
+    private short[] _work = [];
+    private readonly short[] _last; // The last seconds as the game made them, to try a filter on.
+    private long _heard;
+    private bool _playing, _trying;
 
     public Audio(int rate, Action<string> log)
     {
-        _second = rate * 4;
+        (_rate, _second, _last) = (rate, rate * 4, new short[rate * 2 * 3]);
         if (Environment.GetEnvironmentVariable("VIBECAST_RETRO_QUIET") == "1") SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy"); // For checks.
         SDL_SetHint(SDL_HINT_AUDIO_DEVICE_STREAM_NAME, "VibeCast");
         if (!SDL_InitSubSystem(SDL_InitFlags.SDL_INIT_AUDIO)) { log($"no sound: {SDL_GetError()}"); return; }
@@ -31,6 +38,7 @@ internal sealed unsafe class Audio : IDisposable
     public void Add(short* data, int frames)
     {
         if (_stream is null) return;
+        if (_trying) { _trying = false; SDL_ClearAudioStream(_stream); }
         var waiting = (double)SDL_GetAudioStreamQueued(_stream) / _second;
         if (waiting > Wanted * 3) return; // Fast forward, or a long wait.
         if (waiting < 0.002)
@@ -41,7 +49,35 @@ internal sealed unsafe class Audio : IDisposable
             for (var left = (int)(Wanted * _second) & ~3; left > 0; left -= 4096) SDL_PutAudioStreamData(_stream, (nint)quiet, Math.Min(left, 4096));
             _level = Wanted;
         }
-        SDL_PutAudioStreamData(_stream, (nint)data, frames * 4);
+        var sound = new ReadOnlySpan<short>(data, frames * 2);
+        foreach (var v in sound) _last[_heard++ % _last.Length] = v;
+        if (_run is null) { SDL_PutAudioStreamData(_stream, (nint)data, frames * 4); return; }
+        if (_work.Length < sound.Length) _work = new short[sound.Length];
+        sound.CopyTo(_work);
+        _run.Work(_work.AsSpan(0, sound.Length));
+        fixed (short* w = _work) SDL_PutAudioStreamData(_stream, (nint)w, frames * 4);
+    }
+
+    /// <summary>Another filter, or null for none. While the game stands still, its last seconds are played again with it, so that it can be heard at once.</summary>
+    public void Filter(SoundFilter? filter)
+    {
+        if (filter == _filter) return;
+        _filter = filter;
+        _run = filter is null ? null : new(filter, _rate);
+        if (_stream is null || _playing) return;
+        var count = (int)Math.Min(_heard, _last.Length);
+        if (count < _rate) return;
+        var again = new short[count];
+        for (var i = 0; i < count; i++) again[i] = _last[(_heard - count + i) % _last.Length];
+        if (filter is not null) new SoundRun(filter, _rate).Work(again);
+        // In and out softly, for it begins and ends in the middle of something.
+        var soft = _rate / 20 * 2;
+        for (var i = 0; i < soft; i++) { again[i] = (short)(again[i] * (long)i / soft); again[^(i + 1)] = (short)(again[^(i + 1)] * (long)i / soft); }
+        SDL_ClearAudioStream(_stream);
+        SDL_SetAudioStreamFrequencyRatio(_stream, 1);
+        fixed (short* a = again) SDL_PutAudioStreamData(_stream, (nint)a, count * 2);
+        _trying = true;
+        SDL_ResumeAudioStreamDevice(_stream);
     }
 
     /// <summary>Once for each picture.</summary>
@@ -56,6 +92,7 @@ internal sealed unsafe class Audio : IDisposable
 
     public void Play(bool on)
     {
+        _playing = on;
         if (_stream is null) return;
         if (on) SDL_ResumeAudioStreamDevice(_stream);
         else SDL_PauseAudioStreamDevice(_stream);

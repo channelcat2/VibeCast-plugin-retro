@@ -8,6 +8,8 @@ Add it under **Settings > Plugins**, which also adds the [video filters](https:/
 
 Each game shows its box, a description, the year, the maker and how many can play. Rows put together what you played last, your favourites, games for three or more, and each genre. All games follow from A to Z. Page up and down jump to the next letter.
 
+The boxes are fetched once, all of them bit by bit after the list was first opened, and kept in the size they are shown in. Those around the game in focus are always ready before they come into view.
+
 The boxes and pictures come from [libretro-thumbnails](https://github.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System) on GitHub, which can be turned off. A picture beside a game, with the same name, comes first.
 
 ## Playing
@@ -21,9 +23,10 @@ The boxes and pictures come from [libretro-thumbnails](https://github.com/libret
 | Menu | Hold Start and Select, or the Guide button | Esc |
 | Fast forward | Right trigger | |
 
-- **Places**: a game goes on where you left it, and has 8 more places to save to. What the game itself saves is kept as well.
+- **Saves**: Save and Load in the menu keep up to 8 moments of a game. It also saves by itself, so that it goes on where you left it. What the game itself saves is kept as well.
 - **Controllers**: up to five. The page at the top shows how many there are and lets you bind each button and choose who is which player. The adapter for five players is plugged in when a third controller is there and the game knows it.
-- **Filters**: every game starts on a Trinitron picture tube, and can have another filter.
+- **Filters**: every game starts on a Trinitron picture tube, and can have another filter. Plain shows its pixels as they are.
+- **Sound filters**: a television, an arcade cabinet, a tape and more. Off at first. “Match the picture” chooses the one that belongs to the picture filter.
 - **Settings of a game**: shape, edges, volume, less delay, finer tilted ground, a faster console, less flicker, and what is plugged in. Games made for the mouse or the Super Scope get those by themselves.
 
 ## Working on it

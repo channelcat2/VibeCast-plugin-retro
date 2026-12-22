@@ -7,7 +7,7 @@ using System.Windows.Media.Imaging;
 namespace VibeCast.Retro;
 
 /// <summary>What a game needs to run.</summary>
-internal sealed record Session(string Library, string Rom, string Saves, string System, IReadOnlyDictionary<string, string> Options, Device Port1, Device Port2, bool Hdr, int Volume);
+internal sealed record Session(string Library, string Rom, string Saves, string System, IReadOnlyDictionary<string, string> Options, Device Port1, Device Port2, bool Hdr, int Volume, SoundFilter? Sound);
 
 /// <summary>
 /// Runs a game on a thread of its own: it reads the controllers, lets the emulator work out a picture, draws that through the filter and shows it.
@@ -103,6 +103,8 @@ internal sealed unsafe class Runner : IDisposable
         return true;
     });
 
+    public Task<bool> Sound(SoundFilter? filter) => Do(_ => { _audio?.Filter(filter); return true; });
+
     /// <summary>The last picture, as the game made it.</summary>
     private BitmapSource? Snapshot()
     {
@@ -130,6 +132,7 @@ internal sealed unsafe class Runner : IDisposable
             if (core is null) { Failed?.Invoke("This file is not a game that can be played, or it is damaged."); return; }
             _audio = new Audio(core.SampleRate, _log);
             _audio.Volume(_session.Volume);
+            _audio.Filter(_session.Sound);
             core.OnSound = Hear;
             core.OnPicture = (data, w, h, pitch) =>
             {

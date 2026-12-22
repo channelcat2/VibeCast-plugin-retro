@@ -47,8 +47,8 @@ internal sealed class PlayScreen : Screen
     {
         var choice = GameMenu.FilterOf(_retro, _game);
         var all = _retro.Host.Filters;
-        // Without a filter the points are still drawn cleanly, which stretching alone does not.
-        var filter = all.FirstOrDefault(f => f.Id == choice.Filter) ?? all.First(f => f.Id == "sharp");
+        // Without a filter the pixels are still drawn cleanly, which stretching alone does not.
+        var filter = all.FirstOrDefault(f => f.Id == choice.Filter) ?? all.First(f => f.Id == Retro.Plain);
         return new(filter, filter.Values(filter.Id == choice.Filter ? choice : new()), _retro.Settings.Of(_game).Settings.Shape ?? "tv", _retro.Settings.White);
     }
 
@@ -67,8 +67,9 @@ internal sealed class PlayScreen : Screen
             if (_closed) return;
             _view.Visibility = Visibility.Visible;
             UpdateLayout();
+            Settle();
             var library = Path.Combine(_retro.Host.Folder, "bsnes_libretro.dll");
-            var session = new Session(library, rom, saves, _retro.Host.Data, Fit.Options(_game, settings), Fit.First(_game, settings), Fit.Second(_game, settings, _retro.Pads.All.Count), _retro.Host.Hdr.On, settings.Volume ?? 100);
+            var session = new Session(library, rom, saves, _retro.Host.Data, Fit.Options(_game, settings), Fit.First(_game, settings), Fit.Second(_game, settings, _retro.Pads.All.Count), _retro.Host.Hdr.On, settings.Volume ?? 100, GameMenu.SoundNow(_retro, _game));
             var runner = _runner = new Runner(session, _view.Handle, _retro.Pads, Showing(), _retro.Host.Log);
             runner.Failed += why => _retro.Host.Later(() => Fail(why));
             runner.MenuAsked += () => _retro.Host.Later(OpenMenu);
@@ -85,6 +86,17 @@ internal sealed class PlayScreen : Screen
         }
     }
 
+    /// <summary>
+    /// Gives the window of the game its place and size now. WPF does that only when something is laid out again, which can be never, and by where
+    /// the page is at that moment: so the page doesn't grow into view as others do.
+    /// </summary>
+    private void Settle()
+    {
+        if (_closed) return;
+        RenderTransform = Transform.Identity;
+        _view.UpdateWindowPos();
+    }
+
     private static bool UsesMouse(Device one, Device two) => one == Device.Mouse || two is Device.Mouse or Device.SuperScope;
 
     private void Fail(string why)
@@ -97,10 +109,10 @@ internal sealed class PlayScreen : Screen
         _note.TextAlignment = TextAlignment.Center;
     }
 
-    private void Keep(string slot, byte[] state, BitmapSource? picture)
+    private bool Keep(string slot, byte[] state, BitmapSource? picture)
     {
-        try { _saves.Write(slot, state, picture); }
-        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { _retro.Host.Log($"a place could not be saved: {e.Message}"); }
+        try { _saves.Write(slot, state, picture); return true; }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { _retro.Host.Log($"a save could not be written: {e.Message}"); return false; }
     }
 
     // ---- The menu ----
@@ -136,8 +148,10 @@ internal sealed class PlayScreen : Screen
     private IEnumerable<MenuItem> Items()
     {
         yield return new("Go on", () => { }) { Icon = MenuIcons.Play };
-        yield return new("Save or go to a place", () => _retro.Host.Open(new PlacesScreen(_retro, _game, _saves, SaveTo, GoTo)), Then.Leave) { Icon = MenuIcons.Save, Help = $"{Saves.Slots} places for this game. Where you leave it is always kept by itself." };
+        yield return new("Save", () => _retro.Host.Open(new SavesScreen(_retro, _game, _saves, SaveTo, Resume)), Then.Leave) { Icon = MenuIcons.Save, Help = $"Keeps this exact moment, in one of {Saves.Slots} slots." };
+        yield return new("Load", () => _retro.Host.Open(new SavesScreen(_retro, _game, _saves, GoTo, running: true)), Then.Leave) { Icon = MenuIcons.Update, Help = "Goes back to a moment you saved." };
         yield return GameMenu.Filter(_retro, _game, Refresh);
+        yield return GameMenu.Sound(_retro, _game, Refresh);
         yield return new("Settings of this game", () => { }) { Icon = MenuIcons.Settings, Sub = () => GameMenu.Settings(_retro, _game, Apply) };
         yield return new("Controllers", () => { }) { Icon = MenuIcons.Pad, Value = () => _retro.Pads.All.Count.ToString(), Sub = () => GameMenu.Controllers(_retro) };
         yield return new("Start again", () => { }) { Icon = MenuIcons.Restart, Sub = () => [new("Yes, press Reset", () => _ = _runner?.Do(c => { c.Reset(); return true; })) { Icon = MenuIcons.Restart, Help = "Like the Reset button of the console. What the game itself has saved stays." }] };
@@ -155,7 +169,12 @@ internal sealed class PlayScreen : Screen
     }
     private int _count;
 
-    private void Refresh() { if (_runner is { } r) r.Showing = Showing(); }
+    private void Refresh()
+    {
+        if (_runner is not { } r) return;
+        r.Showing = Showing();
+        _ = r.Sound(GameMenu.SoundNow(_retro, _game));
+    }
 
     /// <summary>Brings changed settings into the game that runs.</summary>
     private void Apply()
@@ -168,18 +187,23 @@ internal sealed class PlayScreen : Screen
         Refresh();
     }
 
-    private async void SaveTo(string slot)
+    /// <summary>True when it is safely on the disk.</summary>
+    private async Task<bool> SaveTo(string slot)
     {
-        if (_runner is not { } r) return;
+        if (_runner is not { } r) return false;
         var (state, picture) = await r.Save();
-        if (state is not null) await Task.Run(() => Keep(slot, state, picture));
-        _return = true;
-        _retro.Host.CloseScreen();
+        return state is not null && await Task.Run(() => Keep(slot, state, picture));
     }
 
     private async void GoTo(string slot)
     {
-        if (_runner is { } r && await Task.Run(() => _saves.Read(slot)) is { } state && !await r.Restore(state)) _retro.Host.Log($"place {slot} could not be read");
+        if (_runner is { } r && (await Task.Run(() => _saves.Read(slot)) is not { } state || !await r.Restore(state))) _retro.Host.Log($"save {slot} could not be read");
+        Resume();
+    }
+
+    /// <summary>Closes the page over the game, which goes on.</summary>
+    private void Resume()
+    {
         _return = true;
         _retro.Host.CloseScreen();
     }
@@ -189,6 +213,7 @@ internal sealed class PlayScreen : Screen
     public override void OnShown()
     {
         if (_runner is null) return;
+        _retro.Host.Later(Settle);
         if (_return) { _return = false; Pause(false); }
         else _retro.Host.Later(OpenMenu);
     }
@@ -197,6 +222,7 @@ internal sealed class PlayScreen : Screen
 
     private void Watch()
     {
+        if (IsVisible && !_over) _view.UpdateWindowPos(); // Costs nothing when it is right already.
         // In a check VibeCast is never in front.
         var front = _retro.Host.InFront;
         if (_front && !front && _wasFront) { if (OnTop && _runner is { Paused: false }) { Pause(true); Autosave(); } }

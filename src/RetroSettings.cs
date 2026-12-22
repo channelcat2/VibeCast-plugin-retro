@@ -8,6 +8,8 @@ namespace VibeCast.Retro;
 internal sealed class GameSettings
 {
     public FilterChoice? Filter { get; set; }
+    /// <summary>"off", "match" for the sound that belongs to the picture, or the name of a sound filter.</summary>
+    public string? Sound { get; set; }
     /// <summary>"tv", "square" or "whole".</summary>
     public string? Shape { get; set; }
     public bool? AllLines { get; set; }
@@ -21,7 +23,7 @@ internal sealed class GameSettings
     public bool? Blend { get; set; }
     public int? Volume { get; set; }
 
-    [JsonIgnore] public bool Empty => Filter is null && Shape is null && AllLines is null && Port1 is null && Port2 is null && Ahead is null && Sharper is null && Faster is null && NoFlicker is null && Blend is null && Volume is null;
+    [JsonIgnore] public bool Empty => Filter is null && Sound is null && Shape is null && AllLines is null && Port1 is null && Port2 is null && Ahead is null && Sharper is null && Faster is null && NoFlicker is null && Blend is null && Volume is null;
 }
 
 /// <summary>What is remembered about one game.</summary>
@@ -49,6 +51,7 @@ internal sealed class RetroSettings
     public int White { get; set; } = 250;
     /// <summary>For every game without one of its own.</summary>
     public FilterChoice Filter { get; set; } = new() { Filter = "crt", Preset = "trinitron" };
+    public string Sound { get; set; } = SoundFilter.Off;
     /// <summary>By the kind of controller.</summary>
     public Dictionary<string, Dictionary<Button, int[]>> Bindings { get; set; } = [];
     /// <summary>By <see cref="Game.Id"/>.</summary>

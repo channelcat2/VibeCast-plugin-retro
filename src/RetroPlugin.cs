@@ -20,6 +20,7 @@ public sealed class RetroPlugin : IPlugin
     public void Stop()
     {
         _retro?.Pads.Dispose();
+        _retro?.Boxes.Dispose();
         _retro = null;
     }
 
@@ -28,17 +29,22 @@ public sealed class RetroPlugin : IPlugin
         var s = r.Settings;
         yield return new("Games", MenuIcons.Folder, "Folder with your games", () => s.Folder is null ? "Files that end in .sfc or .smc, also in .zip files and in folders inside it." : $"{s.Folder}. Files that end in .sfc or .smc, also in .zip files and in folders inside it.")
             { Value = () => s.Folder is null ? "Choose" : System.IO.Path.GetFileName(s.Folder.TrimEnd('\\')) is { Length: > 0 } n ? n : s.Folder, Do = () => r.Host.Open(new FolderScreen(r)) };
-        yield return new("Games", MenuIcons.Film, "Boxes and pictures from the internet", () => "Gets the box and two pictures of each known game from the collection of libretro on GitHub. A picture beside a game, with the same name, comes first. Off, nothing is fetched.")
-            { On = () => s.Covers, Do = () => { s.Covers = !s.Covers; s.Save(); } };
+        yield return new("Games", MenuIcons.Film, "Boxes and pictures from the internet", () => "Gets the box and two pictures of each known game from the collection of libretro on GitHub. They are fetched once, about 250 MB for 800 games, and kept much smaller. A picture beside a game, with the same name, comes first. Off, nothing is fetched.")
+            { On = () => s.Covers, Do = () => { s.Covers = !s.Covers; s.Save(); r.Boxes.Again(); } };
         yield return new("Controllers", MenuIcons.Pad, "Controllers", () => "Who plays with which, what their buttons do, and a place to try them.") { Value = () => Pieces.Count(r.Pads).Split('.')[0], Do = () => r.Host.Open(new PadsScreen(r)) };
         yield return new("Controllers", MenuIcons.Remote, "Controllers move through VibeCast", () => "All of VibeCast can be used with a controller, not only the games. The lower button is OK, the right one is Back.")
             { On = () => s.PadsMove, Do = () => { s.PadsMove = !s.PadsMove; s.Save(); } };
-        yield return new("Picture", FilterMenu.Icon, "Filter for every game", () => "Each game can have another one. Its presets and parts are in the menu of a game, where you see what they do.")
+        yield return new("Picture", FilterMenu.Icon, "Picture filter for every game", () => "Each game can have another one. Its presets and parts are in the menu of a game, where you see what they do.")
         {
-            Value = () => FilterMenu.Describe(r.Host.Filters, s.Filter).Replace("Off", "Plain"),
-            Choices = () => [.. r.Host.Filters.Select(f => f.Name).Prepend("Plain")],
-            At = () => r.Host.Filters.ToList().FindIndex(f => f.Id == s.Filter.Filter) + 1,
-            Pick = i => { s.Filter = i == 0 ? new() : new() { Filter = r.Host.Filters[i - 1].Id, Preset = r.Host.Filters[i - 1].Presets.FirstOrDefault()?.Id }; s.Save(); },
+            Value = () => FilterMenu.Describe(r.Filters, s.Filter).Replace("Off", "Plain"),
+            Choices = () => [.. r.Filters.Select(f => f.Name).Prepend("Plain")],
+            At = () => r.Filters.ToList().FindIndex(f => f.Id == s.Filter.Filter) + 1,
+            Pick = i => { s.Filter = i == 0 ? new() : new() { Filter = r.Filters[i - 1].Id, Preset = r.Filters[i - 1].Presets.FirstOrDefault()?.Id }; s.Save(); },
+        };
+        string[] sounds = [SoundFilter.Off, SoundFilter.Match, .. SoundFilter.All.Select(f => f.Id)];
+        yield return new("Sound", MenuIcons.Sound, "Sound filter for every game", () => "Makes games sound as through an old loudspeaker. “Match the picture” goes with the picture filter: a television sounds like a television. Each game can have another one.")
+        {
+            Value = () => GameMenu.SoundName(s.Sound), Choices = () => [.. sounds.Select(GameMenu.SoundName)], At = () => Math.Max(0, Array.IndexOf(sounds, s.Sound)), Pick = i => { s.Sound = sounds[i]; s.Save(); },
         };
         yield return new("Picture", MenuIcons.Sun, "Use HDR for games", () => r.Host.Hdr.Supported
             ? "Switches the screen to HDR while you play. The dots of the picture tube can then shine as bright as real ones, so the picture is not darker for having them. When Windows is in HDR already, this happens by itself."

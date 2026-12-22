@@ -11,21 +11,50 @@ internal static class GameMenu
         var saves = new Saves(r.Host.Data, g);
         if (saves.When("auto") is not null) yield return new("Carry on", () => r.Host.Open(new PlayScreen(r, g, "auto")), Then.Leave) { Icon = MenuIcons.Play, Help = "Where you left it." };
         yield return new(saves.When("auto") is null ? "Play" : "Start from the beginning", () => r.Host.Open(new PlayScreen(r, g, null)), Then.Leave) { Icon = saves.When("auto") is null ? MenuIcons.Play : MenuIcons.Restart, Help = "As if the console was just turned on. What the game itself has saved is there." };
-        if (Places(saves).Any()) yield return new("Saved places", () => r.Host.Open(new PlacesScreen(r, g, saves, null, slot => r.Host.Open(new PlayScreen(r, g, slot)))), Then.Leave) { Icon = MenuIcons.Save };
+        if (Slots(saves).Any()) yield return new("Load a save", () => r.Host.Open(new SavesScreen(r, g, saves, slot => r.Host.Open(new PlayScreen(r, g, slot)))), Then.Leave) { Icon = MenuIcons.Update };
         yield return new("Favourite", () => { var rec = r.Settings.Of(g); rec.Favourite = !rec.Favourite; r.Settings.Save(); changed(); }, Then.Stay) { Icon = Star, On = () => r.Settings.Of(g).Favourite };
         yield return Filter(r, g, null);
+        yield return Sound(r, g, null);
         yield return new("Settings of this game", () => { }) { Icon = MenuIcons.Settings, Sub = () => Settings(r, g, null) };
     }
 
-    public static IEnumerable<string> Places(Saves s) => Enumerable.Range(1, Saves.Slots).Select(n => n.ToString()).Where(n => s.When(n) is not null);
+    public static IEnumerable<string> Slots(Saves s) => Enumerable.Range(1, Saves.Slots).Select(n => n.ToString()).Where(n => s.When(n) is not null);
 
-    public static FilterChoice FilterOf(Retro r, Game g) => r.Settings.Games.GetValueOrDefault(g.Id)?.Settings.Filter ?? r.Settings.Filter;
+    public static FilterChoice FilterOf(Retro r, Game g) =>
+        (r.Settings.Games.GetValueOrDefault(g.Id)?.Settings.Filter ?? r.Settings.Filter) is { Filter: not Retro.Plain } f ? f : new();
+
+    private static string SoundOf(Retro r, Game g) => r.Settings.Games.GetValueOrDefault(g.Id)?.Settings.Sound ?? r.Settings.Sound;
+    /// <summary>The sound filter this game has now. Null for none.</summary>
+    public static SoundFilter? SoundNow(Retro r, Game g) => SoundFilter.Of(SoundOf(r, g), FilterOf(r, g));
+    public static string SoundName(string chosen) => chosen == SoundFilter.Match ? "Match the picture" : SoundFilter.All.FirstOrDefault(f => f.Id == chosen)?.Name ?? "Off";
+
+    /// <summary>The sound filter for this game, or for all.</summary>
+    public static MenuItem Sound(Retro r, Game g, Action? changed)
+    {
+        void Set(string? to) { r.Settings.Of(g).Settings.Sound = to; r.Settings.Save(); changed?.Invoke(); }
+        IEnumerable<MenuItem> All()
+        {
+            var now = SoundOf(r, g);
+            yield return new("Off", () => Set(SoundFilter.Off), Then.Stay, SoundName(now) == "Off") { Radio = true, Help = "The sound as the console made it." };
+            yield return new(SoundName(SoundFilter.Match), () => Set(SoundFilter.Match), Then.Stay, now == SoundFilter.Match)
+                { Radio = true, Value = () => SoundFilter.For(FilterOf(r, g))?.Name ?? "Nothing to match", Help = "Goes with the picture filter, also when you choose another one later." };
+            foreach (var f in SoundFilter.All) yield return new(f.Name, () => Set(f.Id), Then.Stay, now == f.Id) { Radio = true, Help = f.Help };
+            yield return MenuItem.Heading("Which games");
+            yield return new("Use this for every game", () => { r.Settings.Sound = SoundOf(r, g); Set(null); }, Then.Stay)
+                { Icon = MenuIcons.Check, Help = "Every game gets this sound, except those that have one of their own.", Value = () => r.Settings.Games.GetValueOrDefault(g.Id)?.Settings.Sound is null ? "It is" : "" };
+        }
+        return new("Sound filter", () => { })
+        {
+            Icon = MenuIcons.Sound, Sub = All, Value = () => SoundOf(r, g) == SoundFilter.Match ? $"Matches: {SoundNow(r, g)?.Name ?? "none"}" : SoundName(SoundOf(r, g)),
+            Help = "Makes the game sound as through an old loudspeaker. " + (changed is null ? "Chosen here, it is only for this game." : "Choosing one plays the last seconds again with it."),
+        };
+    }
 
     /// <summary>The filter for this game, or for all.</summary>
-    public static MenuItem Filter(Retro r, Game g, Action? changed) => new("Filter", () => { })
+    public static MenuItem Filter(Retro r, Game g, Action? changed) => new("Picture filter", () => { })
     {
-        Icon = FilterMenu.Icon, Value = () => FilterMenu.Describe(r.Host.Filters, FilterOf(r, g)).Replace("Off", "Plain"), Help = "How the picture looks. Chosen here, it is only for this game.",
-        Sub = () => FilterMenu.Build(r.Host.Filters, () => FilterOf(r, g), c => { r.Settings.Of(g).Settings.Filter = c; r.Settings.Save(); changed?.Invoke(); }, "Plain")
+        Icon = FilterMenu.Icon, Value = () => FilterMenu.Describe(r.Filters, FilterOf(r, g)).Replace("Off", "Plain").Split(", ")[^1], Help = "How the picture looks. Chosen here, it is only for this game.",
+        Sub = () => FilterMenu.Build(r.Filters, () => FilterOf(r, g), c => { r.Settings.Of(g).Settings.Filter = c; r.Settings.Save(); changed?.Invoke(); }, "Plain")
             .Append(MenuItem.Heading("Which games"))
             .Append(new("Use this for every game", () => { r.Settings.Filter = FilterOf(r, g).Copy(); r.Settings.Of(g).Settings.Filter = null; r.Settings.Save(); changed?.Invoke(); }, Then.Stay)
                 { Icon = MenuIcons.Check, Help = "Every game gets this filter, except those that have one of their own.", Value = () => r.Settings.Games.GetValueOrDefault(g.Id)?.Settings.Filter is null ? "It is" : "" })
@@ -59,7 +88,7 @@ internal static class GameMenu
             [((string?)null, Fit.Port1(g) == "mouse" ? "Automatic: mouse" : "Automatic: controller"), ("pad", "Controller"), ("mouse", "Mouse")], () => s.Port1, v => s.Port1 = v);
         yield return Choice("Second port", MenuIcons.Pad, "Automatic plugs in the adapter for five players as soon as three controllers are there. The Super Scope aims with the mouse or a stick.",
             [((string?)null, tap), ("pad", "Controller"), ("multitap", "Five players"), ("mouse", "Mouse"), ("scope", "Super Scope")], () => s.Port2, v => s.Port2 = v);
-        yield return new("Everything as it was made", () => { var f = s.Filter; r.Settings.Of(g).Settings = new() { Filter = f }; Now(); }, Then.Close) { Icon = MenuIcons.Restart, Help = "Forgets what was changed for this game. The filter stays." };
+        yield return new("Everything as it was made", () => { r.Settings.Of(g).Settings = new() { Filter = s.Filter, Sound = s.Sound }; Now(); }, Then.Close) { Icon = MenuIcons.Restart, Help = "Forgets what was changed for this game. The filters stay." };
     }
 
     /// <summary>Who plays with which controller.</summary>

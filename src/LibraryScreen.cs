@@ -10,7 +10,7 @@ namespace VibeCast.Retro;
 
 /// <summary>
 /// All games, as their boxes. The game in focus tells about itself above, and its colours fill the page. Only the boxes in view exist, so
-/// a thousand games move as lightly as ten.
+/// a thousand games move as lightly as ten. Pictures are made ready elsewhere, see <see cref="Boxes"/>.
 /// </summary>
 internal sealed class LibraryScreen : Screen
 {
@@ -23,16 +23,19 @@ internal sealed class LibraryScreen : Screen
         public double Y;
         public double High => LineH + (heading is null ? 0 : HeadH);
         public int At;
+        /// <summary>Where the box in focus had it moved to, once it was shown.</summary>
         public double Scrolled;
-        public Canvas? Box;
-        public readonly TranslateTransform Move = new();
+        public bool Placed;
+        public readonly Follow Slide = new();
+        public Canvas? Box, Strip;
+        public readonly TranslateTransform Move = new(Edge, 0);
         public readonly Dictionary<int, Card> Cards = [];
     }
 
     private readonly Retro _retro;
     private readonly Backdrop _back = new();
     private readonly Grid _content = new(), _hero = new() { Margin = new Thickness(Edge, 118, Edge, 0), VerticalAlignment = VerticalAlignment.Top, Height = 400 };
-    private readonly Canvas _view = new() { ClipToBounds = true, Margin = new Thickness(0, Top - 40, 0, 0) }, _lines = new();
+    private readonly Canvas _view = new() { Margin = new Thickness(0, Top - 40, 0, 0) }, _lines = new();
     private readonly TranslateTransform _scroll = new();
     private readonly ChipRow _chips = new() { Margin = new Thickness(40, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
     private readonly Border _pads = new() { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
@@ -42,7 +45,14 @@ internal sealed class LibraryScreen : Screen
     private List<Line> _all = [];
     private int _line, _turn;
     private bool _onChips, _arrived;
-    private double _scrolled;
+    private readonly Follow _down = new();
+    private readonly Stack<Card> _spare = [];
+    private readonly Dictionary<string, List<Card>> _cards = []; // By game. One can be in several lines.
+    private Card? _lit;
+    private TimeSpan _drawn;
+    private bool _moves;
+    private long _pressed;
+    private string _filled = "";
     private Game? _shown;
 
     public LibraryScreen(Retro retro)
@@ -60,8 +70,9 @@ internal sealed class LibraryScreen : Screen
         _content.Children.Add(_hero);
         _lines.RenderTransform = _scroll;
         _view.Children.Add(_lines);
-        // Lines that leave at the top fade away under the words, instead of being cut.
-        _view.OpacityMask = new LinearGradientBrush { MappingMode = BrushMappingMode.Absolute, StartPoint = new(0, 20), EndPoint = new(0, 40), GradientStops = { new(Color.FromArgb(0, 0, 0, 0), 0), new(Colors.Black, 1) } };
+        // Nothing shows right under the words. Lines that go there fade away on their way, see Show.
+        _view.Clip = new RectangleGeometry(new Rect(0, 22, 20000, 20000));
+        _view.Clip.Freeze();
         _content.Children.Add(_view);
         _content.Children.Add(_message);
         Children.Add(_content);
@@ -70,6 +81,9 @@ internal sealed class LibraryScreen : Screen
         MouseWheel += (_, e) => OnNav(e.Delta > 0 ? Nav.Up : Nav.Down);
         _retro.Library.Changed += OnLibrary;
         _retro.Pads.Changed += ShowPads;
+        _retro.Boxes.Ready += OnBox;
+        _retro.Boxes.Opened();
+        IsVisibleChanged += (_, _) => { if (!IsVisible) Rest(); };
         ShowPads();
         if (!_retro.Library.Looked) _ = _retro.Library.Look(_retro.Settings.Folder);
         else Fill();
@@ -79,6 +93,9 @@ internal sealed class LibraryScreen : Screen
     {
         _retro.Library.Changed -= OnLibrary;
         _retro.Pads.Changed -= ShowPads;
+        _retro.Boxes.Ready -= OnBox;
+        _turn++;
+        Rest();
     }
 
     private void OnLibrary() => _retro.Host.Later(Fill);
@@ -104,7 +121,8 @@ internal sealed class LibraryScreen : Screen
         if (games.Count == 0)
         {
             (_hero.Visibility, _view.Visibility) = (Visibility.Hidden, Visibility.Hidden);
-            _shown = null;
+            (_shown, _filled) = (null, "");
+            Empty();
             _back.Show(Task.FromResult<BitmapSource?>(null));
             _all = [];
             if (lib.Looking || !lib.Looked) Say("Looking for games…", null);
@@ -132,9 +150,14 @@ internal sealed class LibraryScreen : Screen
             foreach (var genre in games.Where(g => g.Fact?.Genre is not null).GroupBy(g => g.Fact!.Genre!).Where(g => g.Count() >= 4).OrderByDescending(g => g.Count()).Take(8)) Shelf(genre.Key, genre);
         }
         for (var i = 0; i < games.Count; i += columns) lines.Add(new(i == 0 ? $"All games, {games.Count} in all" : null, games.GetRange(i, Math.Min(columns, games.Count - i))));
+        // Mostly nothing has changed, and then everything stays as it is.
+        var filled = $"{ActualWidth}x{ActualHeight} {_retro.Settings.Covers} " + string.Join('|', lines.Select(l => $"{l.Heading}:{string.Join(',', l.Games.Select(g => g.Id + (Of(g)?.Favourite == true ? "*" : "")))}"));
+        if (filled == _filled) return;
+        _filled = filled;
+        _retro.Boxes.All(games);
         var y = 40.0;
         foreach (var l in lines) { l.Y = y; y += l.High; }
-        _lines.Children.Clear();
+        Empty();
         (_all, _line) = (lines, 0);
         // The same game stays in focus, in the same part of the page when it is still there.
         if (was is not null)
@@ -149,6 +172,7 @@ internal sealed class LibraryScreen : Screen
         Focus(false);
         if (_arrived) return;
         _arrived = true;
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, Prepare);
         // The lines come up one after the other.
         for (var i = 0; i < Math.Min(3, _all.Count); i++)
             if (_all[i].Box is { } box)
@@ -287,87 +311,204 @@ internal sealed class LibraryScreen : Screen
 
     // ---- Showing ----
 
+    private double Room => (ActualHeight > 0 ? ActualHeight : _retro.High) - Top + 40;
+    private double Across => (ActualWidth > 0 ? ActualWidth : _retro.Wide) - 2 * Edge;
+
+    /// <summary>Goes to the game in focus: at once, or in the next frames.</summary>
     private void Focus(bool moving)
     {
         if (_all.Count == 0) return;
         var line = _all[_line];
-        var room = (ActualHeight > 0 ? ActualHeight : _retro.High) - Top + 40;
+        var room = Room;
         // The line in focus is the first one in view, unless the end of the page comes before that.
         var last = _all[^1].Y + _all[^1].High + 30;
-        _scrolled = Math.Clamp(line.Y - 40, 0, Math.Max(0, last - room));
-        Slide(_scroll, TranslateTransform.YProperty, -_scrolled, moving);
+        _down.To = Math.Clamp(line.Y - 40, 0, Math.Max(0, last - room));
+        Place(line);
+        if (!moving) { _down.Jump(_down.To); line.Slide.Jump(line.Scrolled); }
+        // A long way is not travelled: only its end is seen.
+        else if (Math.Abs(_down.To - _down.Now) is var far && far > room * 3) _down.From(_down.To - Math.Sign(_down.To - _down.Now) * room * 1.5);
+        Show();
+        var card = _onChips ? null : line.Cards.GetValueOrDefault(line.At);
+        if (card != _lit) { _lit?.Lit(false, moving); card?.Lit(true, moving); _lit = card; }
+        Ahead();
+        if (moving) Move();
+        if (Current is { } g && g != _shown) _ = Tell(g, moving);
+    }
 
-        var wide = (ActualWidth > 0 ? ActualWidth : _retro.Wide) - 2 * Edge;
+    /// <summary>Moves a line so far that its box in focus is in view, with the next one beside it.</summary>
+    private void Place(Line l)
+    {
+        var (x, wide) = (l.At * (CardW + Gap), Across);
+        var full = l.Games.Count * (CardW + Gap) - Gap;
+        l.Scrolled = Math.Clamp(l.Scrolled, x - Math.Max(0, wide - CardW - (CardW + Gap)), Math.Max(0, x - (l.At > 0 ? CardW + Gap : 0)));
+        l.Scrolled = l.Slide.To = Math.Clamp(l.Scrolled, 0, Math.Max(0, full - wide));
+        if (l.Placed) return;
+        l.Placed = true;
+        l.Slide.Jump(l.Scrolled);
+    }
+
+    private void Move()
+    {
+        if (_moves || !IsVisible) return;
+        _moves = true;
+        _drawn = default;
+        CompositionTarget.Rendering += Frame;
+    }
+
+    /// <summary>Stands still at the end of the way.</summary>
+    private void Rest()
+    {
+        if (_moves) CompositionTarget.Rendering -= Frame;
+        _moves = false;
+        _down.Jump(_down.To);
+        foreach (var l in _all) l.Slide.Jump(l.Slide.To);
+    }
+
+    private void Frame(object? sender, EventArgs e)
+    {
+        var now = ((RenderingEventArgs)e).RenderingTime;
+        if (now == _drawn) return; // Asked twice for the same picture.
+        var passed = _drawn == default ? 1 / 120.0 : Math.Min((now - _drawn).TotalSeconds, 0.05);
+        _drawn = now;
+        _down.Step(passed);
+        var rests = _down.Rests;
+        foreach (var l in _all) if (!l.Slide.Rests) { l.Slide.Step(passed); rests &= l.Slide.Rests; }
+        Show();
+        if (rests) Rest();
+    }
+
+    /// <summary>Puts everything where it is now. Lines and boxes that come near are made, and those that left are used again.</summary>
+    private void Show()
+    {
+        _scroll.Y = -_down.Now;
+        var (top, low, wide) = (_down.Now - LineH, _down.Now + Room + LineH, Across);
         for (var i = 0; i < _all.Count; i++)
         {
             var l = _all[i];
-            var near = l.Y + l.High > _scrolled - LineH && l.Y < _scrolled + room + LineH;
-            if (!near) { if (l.Box is not null) { _lines.Children.Remove(l.Box); l.Box = null; l.Cards.Clear(); } continue; }
-            var fresh = l.Box is null;
+            if (l.Y + l.High <= top || l.Y >= low) { if (l.Box is not null) PutAway(l); continue; }
             if (l.Box is null)
             {
+                Place(l);
                 l.Box = new Canvas();
-                SetTop(l.Box, l.Y);
+                Canvas.SetTop(l.Box, l.Y);
                 if (l.Heading is not null)
                 {
                     var h = Pieces.OneLine(l.Heading, 25, bold: true);
                     Canvas.SetLeft(h, Edge);
                     l.Box.Children.Add(h);
                 }
-                var strip = new Canvas { RenderTransform = l.Move };
-                Canvas.SetTop(strip, l.Heading is null ? 0 : HeadH);
-                l.Box.Children.Add(strip);
+                l.Strip = new Canvas { RenderTransform = l.Move };
+                Canvas.SetTop(l.Strip, l.Heading is null ? 0 : HeadH);
+                l.Box.Children.Add(l.Strip);
                 _lines.Children.Add(l.Box);
             }
-            var full = l.Games.Count * (CardW + Gap) - Gap;
-            var x = l.At * (CardW + Gap);
-            if (i == _line || fresh)
+            l.Move.X = Edge - l.Slide.Now;
+            var left = Math.Clamp((l.Y + l.High - _down.Now - 40) / (LineH * 0.7), 0, 1); // How much of it is still in view.
+            if (_arrived && l.Box.Opacity != left) l.Box.Opacity = left;
+            var (from, to) = (Math.Max(0, (int)((l.Slide.Now - Edge) / (CardW + Gap)) - 1), Math.Min(l.Games.Count - 1, (int)((l.Slide.Now + wide + Edge) / (CardW + Gap)) + 1));
+            if (l.Cards.Count > to - from + 1 || l.Cards.Count > 0 && (!l.Cards.ContainsKey(from) || !l.Cards.ContainsKey(to)))
+                foreach (var gone in l.Cards.Keys.Where(k => k < from || k > to).ToList()) PutAway(l, gone);
+            for (var c = from; c <= to; c++)
             {
-                l.Scrolled = Math.Clamp(l.Scrolled, x - Math.Max(0, wide - CardW - (CardW + Gap)), Math.Max(0, x - (l.At > 0 ? CardW + Gap : 0)));
-                l.Scrolled = Math.Clamp(l.Scrolled, 0, Math.Max(0, full - wide));
-                Slide(l.Move, TranslateTransform.XProperty, Edge - l.Scrolled, moving && !fresh);
-            }
-            var (from, to) = ((int)((l.Scrolled - Edge) / (CardW + Gap)) - 2, (int)((l.Scrolled + wide + Edge) / (CardW + Gap)) + 2);
-            var holder = (Canvas)l.Box.Children[^1];
-            foreach (var gone in l.Cards.Keys.Where(k => k < from || k > to).ToList()) { holder.Children.Remove(l.Cards[gone]); l.Cards.Remove(gone); }
-            for (var c = Math.Max(0, from); c <= to && c < l.Games.Count; c++)
-            {
-                if (!l.Cards.TryGetValue(c, out var card))
-                {
-                    var (lineOf, index) = (i, c);
-                    l.Cards[c] = card = new Card(_retro, l.Games[c], CardW, CardH);
-                    Canvas.SetLeft(card, c * (CardW + Gap));
-                    card.MouseLeftButtonUp += (_, e) =>
-                    {
-                        e.Handled = true;
-                        var was = (_line, _all[_line].At, _onChips);
-                        ToChips(false);
-                        (_line, l.At) = (lineOf, index);
-                        if (was == (_line, l.At, false)) { Sounds.Play(Cue.Select); Open(); }
-                        else Focus(true);
-                    };
-                    holder.Children.Add(card);
-                }
-                card.Lit(i == _line && c == l.At && !_onChips, moving);
+                if (l.Cards.ContainsKey(c)) continue;
+                if (!_spare.TryPop(out var card)) card = Fresh();
+                var g = l.Games[c];
+                card.Show(g, _retro.Boxes.Get(g), _retro.Settings.Games.GetValueOrDefault(g.Id)?.Favourite == true);
+                (card.Line, card.Index) = (l, c);
+                Canvas.SetLeft(card, c * (CardW + Gap));
+                l.Cards[c] = card;
+                if (!_cards.TryGetValue(g.Id, out var same)) _cards[g.Id] = same = [];
+                same.Add(card);
+                l.Strip!.Children.Add(card);
+                if (i == _line && c == l.At && !_onChips && _lit is null) { card.Lit(true, false); _lit = card; }
             }
         }
-        if (Current is { } g && g != _shown) _ = Tell(g, moving);
     }
 
-    private static void SetTop(UIElement e, double y) => Canvas.SetTop(e, y);
-
-    private static void Slide(TranslateTransform t, DependencyProperty p, double to, bool moving)
+    private Card Fresh()
     {
-        if (moving) Ui.Animate(t, p, to, 340);
-        else { t.BeginAnimation(p, null); t.SetValue(p, to); }
+        var card = new Card(CardW, CardH);
+        card.MouseLeftButtonUp += (s, e) => { e.Handled = true; Click((Card)s); };
+        return card;
     }
 
-    /// <summary>Tells about the game above the boxes. While somebody runs through them, only the words follow at once.</summary>
+    /// <summary>Makes some cards while nothing else happens, for the first time somebody runs down the list.</summary>
+    private void Prepare()
+    {
+        if (_spare.Count >= 30 || !IsLoaded) return;
+        _spare.Push(Fresh());
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, Prepare);
+    }
+
+    private void PutAway(Line l, int index)
+    {
+        if (!l.Cards.Remove(index, out var card)) return;
+        l.Strip!.Children.Remove(card);
+        if (_cards.TryGetValue(card.Game!.Id, out var same)) { same.Remove(card); if (same.Count == 0) _cards.Remove(card.Game.Id); }
+        card.Lit(false, false);
+        if (card == _lit) _lit = null;
+        if (_spare.Count < 60) _spare.Push(card);
+    }
+
+    private void PutAway(Line l)
+    {
+        foreach (var c in l.Cards.Keys.ToList()) PutAway(l, c);
+        _lines.Children.Remove(l.Box);
+        (l.Box, l.Strip) = (null, null);
+    }
+
+    private void Empty() { foreach (var l in _all) if (l.Box is not null) PutAway(l); }
+
+    private void Click(Card card)
+    {
+        var (line, was) = (_all.IndexOf(card.Line!), (_line, _onChips));
+        if (line < 0) return;
+        var there = was == (line, false) && card.Line!.At == card.Index;
+        ToChips(false);
+        (_line, card.Line!.At) = (line, card.Index);
+        if (there) { Sounds.Play(Cue.Select); Open(); }
+        else Focus(true);
+    }
+
+    // ---- Boxes ----
+
+    /// <summary>Asks for the boxes in view and for those far around them, the nearest first, so that they are there before anybody gets to them.</summary>
+    private void Ahead()
+    {
+        var near = new List<Game>();
+        var seen = new HashSet<string>();
+        var (columns, focus) = ((int)(Across / (CardW + Gap)) + 2, _all[_line]);
+        void Take(Line l, int from, int to) { for (var c = Math.Max(0, from); c < Math.Min(l.Games.Count, to); c++) if (seen.Add(l.Games[c].Id)) near.Add(l.Games[c]); }
+        Take(focus, focus.At - columns, focus.At + columns * 2);
+        var lines = (int)(Room / LineH) + 14;
+        for (var d = 1; d <= lines; d++)
+            foreach (var i in new[] { _line + d, _line - d })
+                if (i >= 0 && i < _all.Count)
+                {
+                    var at = (int)(_all[i].Scrolled / (CardW + Gap));
+                    Take(_all[i], at - 1, at + columns);
+                }
+        var dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        _retro.Boxes.Want(near, (int)Math.Ceiling(CardW * _retro.Host.UiScale * dpi));
+    }
+
+    private void OnBox(Game g, BitmapSource picture) => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () => { if (_cards.TryGetValue(g.Id, out var cards)) foreach (var c in cards) c.Take(picture); });
+
+    /// <summary>Tells about the game above the boxes. While somebody runs through them, nothing here changes.</summary>
     private async Task Tell(Game g, bool moving)
     {
         _shown = g;
         var turn = ++_turn;
-        var wide = (ActualWidth > 0 ? ActualWidth : _retro.Wide) - 2 * Edge;
+        var quick = moving && Environment.TickCount64 - _pressed < 170;
+        _pressed = Environment.TickCount64;
+        if (quick)
+        {
+            // Somebody runs through the list. The words wait until they stop.
+            foreach (var old in _hero.Children.OfType<Grid>()) if (old.Tag is null) { old.Tag = this; Ui.Animate(old, OpacityProperty, 0.25, 160); }
+            await Task.Delay(150);
+            if (turn != _turn) return;
+        }
+        var wide = Across;
         var words = new StackPanel { MaxWidth = Math.Min(1060, wide - 540), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
         var title = Ui.Label(g.Title, g.Title.Length > 42 ? 42 : 54, bold: true);
         title.MaxHeight = 132;
@@ -417,74 +558,72 @@ internal sealed class LibraryScreen : Screen
     internal static Border Frame(BitmapSource picture, double width, double height)
     {
         var brush = new ImageBrush(picture) { Stretch = Stretch.Fill };
-        RenderOptions.SetBitmapScalingMode(brush, BitmapScalingMode.HighQuality);
+        RenderOptions.SetBitmapScalingMode(brush, BitmapScalingMode.Linear);
         return new Border { Width = width, Height = height, CornerRadius = new CornerRadius(18), Background = brush, BorderBrush = Pieces.Solid(Colors.White, 0.16), BorderThickness = new Thickness(1.5) };
     }
 
     private static async Task Later(int ms, Action act) { await Task.Delay(ms); act(); }
 
-    /// <summary>One box. In focus it comes forward and shines.</summary>
+    /// <summary>One box. In focus it comes forward and shines. Shows one game after the other, for making a new one takes longer.</summary>
     private sealed class Card : Grid
     {
         private readonly ScaleTransform _size = new(1, 1);
-        private readonly Border _ring;
-        private readonly TextBlock _name;
+        private readonly Border _box, _ring, _star;
+        private readonly TextBlock _name, _title;
+        private readonly FrameworkElement _pad;
         private bool _lit;
 
-        public Card(Retro retro, Game g, double width, double height)
+        public Game? Game { get; private set; }
+        public Line? Line;
+        public int Index;
+
+        public Card(double width, double height)
         {
             (Width, Height, Cursor) = (width, height + 40, Cursors.Hand);
-            var box = new Border { Width = width, Height = height, CornerRadius = new CornerRadius(14), VerticalAlignment = VerticalAlignment.Top, Background = Fill(Pieces.PlainBox(g, width, height), width, height) };
-            _ring = new Border { Width = width + 12, Height = height + 12, Margin = new Thickness(-6), CornerRadius = new CornerRadius(19), BorderThickness = new Thickness(4), BorderBrush = Ui.Accent, Opacity = 0, VerticalAlignment = VerticalAlignment.Top };
-            _name = Pieces.OneLine(g.Title, 18, Ui.Dim);
+            _title = Ui.Label("", height * 0.12, bold: true);
+            (_title.Margin, _title.VerticalAlignment, _title.MaxHeight) = (new Thickness(height * 0.09), VerticalAlignment.Top, height * 0.66);
+            _pad = MenuIcons.Draw(MenuIcons.Pad, height * 0.42, Pieces.Solid(Colors.White, 0.14), 1.2);
+            (_pad.HorizontalAlignment, _pad.VerticalAlignment, _pad.Margin) = (HorizontalAlignment.Right, VerticalAlignment.Bottom, new Thickness(0, 0, height * 0.08, height * 0.04));
+            _box = new Border { Width = width, Height = height, CornerRadius = new CornerRadius(14), VerticalAlignment = VerticalAlignment.Top };
+            _ring = new Border { Width = width + 12, Height = height + 12, Margin = new Thickness(-6), CornerRadius = new CornerRadius(19), BorderThickness = new Thickness(4), BorderBrush = Ui.Accent, Visibility = Visibility.Hidden, VerticalAlignment = VerticalAlignment.Top };
+            _name = Pieces.OneLine("", 18, Ui.Dim);
             (_name.VerticalAlignment, _name.HorizontalAlignment, _name.Margin) = (VerticalAlignment.Bottom, HorizontalAlignment.Left, new Thickness(2, 0, 2, 4));
-            var front = new Grid { Width = width, Height = height, VerticalAlignment = VerticalAlignment.Top, RenderTransform = _size, RenderTransformOrigin = new Point(0.5, 0.5), Children = { box, _ring } };
-            Children.Add(front);
-            Children.Add(_name);
-            if (retro.Settings.Games.GetValueOrDefault(g.Id)?.Favourite == true)
-                front.Children.Add(new Border
-                {
-                    Width = 34, Height = 34, CornerRadius = new CornerRadius(17), Background = Ui.Glass, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 10, 10, 0),
-                    Child = new System.Windows.Shapes.Path { Data = Geometry.Parse(GameMenu.Star), Fill = Ui.Accent, Stretch = Stretch.Uniform, Margin = new Thickness(8) },
-                });
-            Load(retro, g, box, width, height);
-        }
-
-        private static async void Load(Retro retro, Game g, Border box, double width, double height)
-        {
-            var picture = await retro.Art.Cover(g, 420);
-            if (picture is null) return;
-            box.Background = Picture(picture, width, height);
-            if (box.IsLoaded) Ui.Animate(box, OpacityProperty, 1, 260, 0.4);
-        }
-
-        /// <summary>The box as it is, on its own colours: American ones lie, Japanese and European ones may stand.</summary>
-        internal static Brush Picture(BitmapSource picture, double width, double height)
-        {
-            var drawing = new DrawingGroup();
-            using (var d = drawing.Open())
+            _star = new Border
             {
-                var shape = picture.Width / picture.Height;
-                if (Math.Abs(shape - width / height) > 0.12)
-                {
-                    d.DrawImage(Art.Mist(picture), new Rect(0, 0, width, height));
-                    d.DrawRectangle(Pieces.Solid(Colors.Black, 0.35), null, new Rect(0, 0, width, height));
-                    var (w, h) = shape > width / height ? (width, width / shape) : (height * shape, height);
-                    d.DrawImage(picture, new Rect((width - w) / 2, (height - h) / 2, w, h));
-                }
-                else d.DrawImage(picture, new Rect(0, 0, width, height));
-            }
-            RenderOptions.SetBitmapScalingMode(drawing, BitmapScalingMode.HighQuality);
-            var b = new DrawingBrush(drawing) { Stretch = Stretch.Fill };
-            b.Freeze();
-            return b;
+                Width = 34, Height = 34, CornerRadius = new CornerRadius(17), Background = Ui.Glass, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 10, 10, 0),
+                Child = new System.Windows.Shapes.Path { Data = Geometry.Parse(GameMenu.Star), Fill = Ui.Accent, Stretch = Stretch.Uniform, Margin = new Thickness(8) },
+            };
+            Children.Add(new Grid { Width = width, Height = height, VerticalAlignment = VerticalAlignment.Top, RenderTransform = _size, RenderTransformOrigin = new Point(0.5, 0.5), Children = { _box, _title, _pad, _ring, _star } });
+            Children.Add(_name);
         }
 
-        private static Brush Fill(Grid from, double width, double height)
+        public void Show(Game g, BitmapSource? picture, bool favourite)
         {
-            from.Measure(new Size(width, height));
-            from.Arrange(new Rect(0, 0, width, height));
-            return new VisualBrush(from) { Stretch = Stretch.Fill, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(0, 0, width, height) };
+            Game = g;
+            _name.Text = g.Title;
+            _star.Visibility = favourite ? Visibility.Visible : Visibility.Collapsed;
+            if (picture is not null) { Fill(picture); return; }
+            _title.Text = g.Title;
+            (_title.Visibility, _pad.Visibility) = (Visibility.Visible, Visibility.Visible);
+            _box.Background = Pieces.PlainColours(g);
+        }
+
+        /// <summary>Its picture came after it was shown.</summary>
+        public void Take(BitmapSource picture)
+        {
+            if (_title.Visibility != Visibility.Visible) return;
+            Fill(picture);
+            Ui.Animate(_box, OpacityProperty, 1, 200, 0.4);
+        }
+
+        private void Fill(BitmapSource picture)
+        {
+            (_title.Visibility, _pad.Visibility) = (Visibility.Collapsed, Visibility.Collapsed);
+            // It has the size of the card already.
+            var b = new ImageBrush(picture) { Stretch = Stretch.Fill };
+            RenderOptions.SetBitmapScalingMode(b, BitmapScalingMode.Linear);
+            b.Freeze();
+            _box.Background = b;
         }
 
         public void Lit(bool on, bool moving)
@@ -493,13 +632,11 @@ internal sealed class LibraryScreen : Screen
             _lit = on;
             Panel.SetZIndex(this, on ? 1 : 0);
             _name.Foreground = on ? Ui.Text : Ui.Dim;
-            var ms = moving ? 260 : 1;
-            var ease = on ? (IEasingFunction)new BackEase { Amplitude = 0.35, EasingMode = EasingMode.EaseOut } : new CubicEase { EasingMode = EasingMode.EaseOut };
-            Ui.Move(_size, ScaleTransform.ScaleXProperty, on ? 1.07 : 1, ms, ease: ease);
-            Ui.Move(_size, ScaleTransform.ScaleYProperty, on ? 1.07 : 1, ms, ease: ease);
-            Ui.Animate(_ring, OpacityProperty, on ? 1 : 0, moving ? 160 : 1);
+            _ring.Visibility = on ? Visibility.Visible : Visibility.Hidden;
+            foreach (var p in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty })
+                if (moving) Ui.Move(_size, p, on ? 1.07 : 1, 240, ease: on ? Forward : null);
+                else { _size.BeginAnimation(p, null); _size.SetValue(p, on ? 1.07 : 1.0); }
         }
+        private static readonly IEasingFunction Forward = new BackEase { Amplitude = 0.35, EasingMode = EasingMode.EaseOut };
     }
-
-    internal static Brush BoxBrush(BitmapSource p, double w, double h) => Card.Picture(p, w, h);
 }

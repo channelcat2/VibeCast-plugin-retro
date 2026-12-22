@@ -207,4 +207,104 @@ public sealed class PartsTests : IDisposable
         }
         finally { SDL_DetachVirtualJoystick(id); }
     }
+
+    /// <summary>Every sound filter is about as loud as none, never breaks, and does what its name says.</summary>
+    [Fact]
+    public void SoundFilters()
+    {
+        const int rate = 48000;
+        static double Loud(ReadOnlySpan<short> s) { double sum = 0; foreach (var v in s) sum += (double)v * v; return Math.Sqrt(sum / s.Length); }
+        static short[] Tone(double hz, double much, bool one = false) => [.. Enumerable.Range(0, rate).SelectMany(i => { var v = (short)(Math.Sin(i * 2 * Math.PI * hz / rate) * much); return new[] { v, one ? (short)0 : v }; })];
+        foreach (var f in SoundFilter.All)
+        {
+            // Something like music: chords with overtones, and a beat.
+            var music = new short[rate * 4];
+            for (var i = 0; i < music.Length / 2; i++)
+            {
+                var t = i / (double)rate;
+                var v = new[] { 110.0, 220, 277, 330, 440, 880, 1320, 2640, 5280 }.Sum(h => Math.Sin(t * 2 * Math.PI * h) * 1500 / Math.Sqrt(h / 110)) * (0.4 + 0.6 * Math.Exp(-(t % 0.5) * 6));
+                music[i * 2] = music[i * 2 + 1] = (short)v;
+            }
+            var before = Loud(music);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            new SoundRun(f, rate).Work(music);
+            Assert.True(clock.ElapsedMilliseconds < 600, $"{f.Id} took {clock.ElapsedMilliseconds} ms for two seconds");
+            Assert.True(Loud(music) / before is > 0.5 and < 2, $"{f.Id} is {Loud(music) / before:0.00} times as loud");
+
+            var loudest = Tone(440, 32767);
+            new SoundRun(f, rate).Work(loudest);
+            Assert.Contains(loudest, v => v > 5000);
+
+            var one = Tone(1000, 8000, true);
+            new SoundRun(f, rate).Work(one);
+            var right = Loud([.. one.Where((_, i) => i % 2 == 1)]) / Loud([.. one.Where((_, i) => i % 2 == 0)]);
+            Assert.InRange(right, f.Width == 0 ? 0.95 : 0, f.Width == 1 ? 0.05 : 1.05);
+
+            var (low, middle) = (Tone(f.Low / 3, 6000), Tone(1200, 6000));
+            new SoundRun(f, rate).Work(low);
+            new SoundRun(f, rate).Work(middle);
+            Assert.True(Loud(low) < Loud(middle) / 8, $"{f.Id} lets too much bass through");
+
+            var quiet = new short[rate * 2];
+            new SoundRun(f, rate).Work(quiet);
+            Assert.True(Loud(quiet) <= 250, $"{f.Id} hisses with {Loud(quiet):0}");
+        }
+    }
+
+    [Fact]
+    public void SoundMatchesThePicture()
+    {
+        static FilterChoice Of(string? filter, string? preset = null) => new() { Filter = filter, Preset = preset };
+        Assert.Null(SoundFilter.Of(new RetroSettings().Sound, Of("crt", "trinitron"))); // Off unless somebody wants it.
+        Assert.Equal("stereo", SoundFilter.Of("match", Of("crt", "trinitron"))!.Id);
+        Assert.Equal("tv", SoundFilter.Of("match", Of("crt", "tv"))!.Id);
+        Assert.Equal("arcade", SoundFilter.Of("match", Of("crt", "arcade"))!.Id);
+        Assert.Equal("tape", SoundFilter.Of("match", Of("vhs", "worn"))!.Id);
+        Assert.Equal("film", SoundFilter.Of("match", Of("grain", "35"))!.Id);
+        Assert.Null(SoundFilter.Of("match", Of(null)));
+        Assert.Equal("arcade", SoundFilter.Of("arcade", Of("vhs"))!.Id);
+    }
+
+    [Fact]
+    public void BoxesAreMadeOnceAndKept()
+    {
+        // A picture beside a game, standing, on a thread that is not the interface's.
+        var file = Path.Combine(_folder, "Tall.sfc");
+        File.WriteAllBytes(file, new byte[0x8000]);
+        var red = System.Windows.Media.Imaging.BitmapSource.Create(200, 300, 96, 96, System.Windows.Media.PixelFormats.Bgr32, null, Enumerable.Repeat(new byte[] { 0, 0, 255, 0 }, 60000).SelectMany(b => b).ToArray(), 800);
+        using (var f = File.Create(Path.ChangeExtension(file, ".png"))) new System.Windows.Media.Imaging.PngBitmapEncoder { Frames = { System.Windows.Media.Imaging.BitmapFrame.Create(red) } }.Save(f);
+        using var boxes = new Boxes(_folder, new RetroSettings { Covers = false }, () => false, _ => { });
+        using var there = new ManualResetEventSlim();
+        System.Windows.Media.Imaging.BitmapSource? got = null;
+        boxes.Ready += (_, p) => { got = p; there.Set(); };
+        var g = Game.Of(file, null, 9, 1);
+        Assert.Null(boxes.Get(g));
+        boxes.Want([g, Game.Of(Path.Combine(_folder, "Plain.sfc"), null, 10, 1)], 292);
+        Assert.True(there.Wait(10000));
+        Assert.True(got!.IsFrozen);
+        Assert.Equal((292, 206), (got.PixelWidth, got.PixelHeight));
+        Assert.Same(got, boxes.Get(g));
+        var px = new byte[292 * 206 * 4];
+        got.CopyPixels(px, 292 * 4, 0);
+        Assert.InRange(px[(100 * 292 + 146) * 4 + 2], 245, 255); // The box in the middle,
+        Assert.InRange(px[(100 * 292 + 5) * 4 + 2], 150, 180); // and its colours, darker, beside it.
+        Assert.Single(Directory.GetFiles(Path.Combine(_folder, "boxes"), "*.jpg"));
+    }
+
+    [Fact]
+    public void FollowsSmoothly()
+    {
+        var f = new Follow();
+        f.To = 1000;
+        double last = 0, step = 0;
+        for (var i = 0; i < 240 && !f.Rests; i++)
+        {
+            f.Step(1 / 120.0);
+            Assert.InRange(f.Now, last, 1000);
+            Assert.True(f.Now - last < 60 && f.Now - last - step < 30); // No jump, also not at the start.
+            (step, last) = (f.Now - last, f.Now);
+        }
+        Assert.True(f.Rests);
+        Assert.Equal(1000, f.Now);
+    }
 }
