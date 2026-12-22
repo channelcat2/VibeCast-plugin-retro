@@ -9,7 +9,7 @@ namespace VibeCast.Retro.Room;
 /// </summary>
 internal sealed class Browse
 {
-    /// <summary>One choice, and the game it leads to. Consoles have a small drawing before their name, letters have none.</summary>
+    /// <summary>One choice, and the game it leads to. Consoles have a small drawing above their name, letters have none.</summary>
     internal sealed record Choice(string Name, Place First, int Count, float X, float Wide, Badge? Badge = null);
     /// <summary>One line of choices.</summary>
     internal sealed class Line(IReadOnlyList<Choice> all, int at)
@@ -23,8 +23,8 @@ internal sealed class Browse
         public string Key => string.Join('|', all.Select(c => $"{c.Name} {c.Count}"));
     }
 
-    public const float Page = 1920, Edge = 81, TabsTop = 40, TabsHigh = 58, LettersTop = 112, LettersHigh = 54, HintTop = 26, HintHigh = 46;
-    private const float Gap = 8, Side = 20, Beside = 13;
+    public const float Page = 1920, Edge = 81, TabsTop = 26, TabsHigh = 108, LettersTop = 146, LettersHigh = 54, HintTop = 26, HintHigh = 46;
+    private const float Gap = 8, Side = 20, Larger = 1.25f;
 
     private readonly Shelf _shelf;
     /// <summary>Where they came from. That is where Back returns to.</summary>
@@ -63,14 +63,12 @@ internal sealed class Browse
         var (line, x) = (new List<Choice>(), 0f);
         foreach (var (name, badge, first, count) in all)
         {
-            var wide = counted ? (float)Math.Ceiling(Word(name).Width + 10 + Number(count).Width + Room(badge)) + 2 * Side : 54;
+            var wide = counted ? (float)Math.Ceiling(Math.Max(Word(name).Width + 10 + Number(count).Width, (badge?.Wide ?? 0) * Larger)) + 2 * Side : 54;
             line.Add(new(name, first, count, x, wide, badge));
             x += wide + Gap;
         }
         return new(line, at);
     }
-
-    private static double Room(Badge? b) => b is null ? 0 : b.Wide + Beside;
 
     /// <summary>The game that the choice leads to: the first one, or the one they came from when it is among those.</summary>
     public Place Goal
@@ -133,16 +131,17 @@ internal sealed class Browse
         {
             var t = Word(c.Name);
             if (!counted) { d.DrawText(t, new Point(c.X + (c.Wide - t.Width) / 2, (high - t.Height) / 2)); continue; }
+            // The drawing above, the name with the count below, both in the middle.
             if (c.Badge is { } badge)
             {
-                d.PushTransform(new TranslateTransform(c.X + Side, (high - Badge.High) / 2));
+                d.PushTransform(new MatrixTransform(Larger, 0, 0, Larger, c.X + (c.Wide - badge.Wide * Larger) / 2, 10));
                 badge.Draw(new(d));
                 d.Pop();
             }
-            var x = c.X + Side + Room(c.Badge);
-            d.DrawText(t, new Point(x, (high - t.Height) / 2));
             var n = Number(c.Count);
-            d.DrawText(n, new Point(x + t.Width + 10, (high - t.Height) / 2 + t.Baseline - n.Baseline));
+            var (x, y) = (c.X + (c.Wide - t.Width - 10 - n.Width) / 2, high - t.Height - 6);
+            d.DrawText(t, new Point(x, y));
+            d.DrawText(n, new Point(x + t.Width + 10, y + t.Baseline - n.Baseline));
         }
     });
 

@@ -73,14 +73,14 @@ internal static class Shots
                 var v = new DrawingVisual();
                 using (var d = v.RenderOpen())
                 {
-                    d.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x2A, 0x20, 0x1A)), null, new(0, 0, 3840, 116));
+                    d.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x2A, 0x20, 0x1A)), null, new(0, 0, 3840, 216));
                     d.PushTransform(new TranslateTransform(-part * 3840, 0));
                     foreach (var c in all.All.Where((_, i) => i % 2 == 1)) { d.PushTransform(new TranslateTransform(c.X * 2, 0)); d.DrawDrawing(((DrawingVisual)Browse.Mark(c.Wide, Browse.TabsHigh, true, 2)).Drawing); d.Pop(); }
                     d.DrawDrawing(((DrawingVisual)Browse.Paint(all, Browse.TabsHigh, true, 2)).Drawing);
                 }
                 using var f = File.Create(Path.Combine(folder, $"bar{part}.png"));
                 var png = new PngBitmapEncoder();
-                png.Frames.Add(BitmapFrame.Create(BitmapSource.Create(3840, 116, 96, 96, PixelFormats.Pbgra32, null, Ink.Pixels(v, 3840, 116), 3840 * 4)));
+                png.Frames.Add(BitmapFrame.Create(BitmapSource.Create(3840, 216, 96, 96, PixelFormats.Pbgra32, null, Ink.Pixels(v, 3840, 216), 3840 * 4)));
                 png.Save(f);
             }
             return;
