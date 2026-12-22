@@ -41,8 +41,8 @@ internal sealed record SoundFilter(string Id, string Name, string Help)
         var id = (picture.Filter, picture.Preset) switch
         {
             ("crt", "trinitron") => "stereo", ("crt", "arcade") => "arcade", ("crt", "old") => "portable", ("crt", "computer") => "computer",
-            ("crt", "studio") => null, // Straight from the console, as its picture.
-            ("crt", _) => "tv", ("handheld", _) => "handheld", ("vhs", _) => "tape", ("grain" or "mono", _) => "film", ("evening", _) => "night", _ => null,
+            ("crt", "studio" or "megatron") => null, // Straight from the console, as its picture.
+            ("crt", _) => "tv", ("handheld", _) => "handheld", ("vhs", _) => "tape", ("grain" or "mono", _) => "film", _ => null,
         };
         return All.FirstOrDefault(f => f.Id == id);
     }
