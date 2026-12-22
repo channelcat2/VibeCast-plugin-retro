@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Runs one emulator in a program of its own, for the plugin.
 //
 // The emulators of the later consoles write machine code while they run, catch their own faults and start threads that they don't always end. In here

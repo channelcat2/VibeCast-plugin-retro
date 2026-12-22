@@ -46,7 +46,7 @@ internal sealed unsafe class Apart : Core
 
     /// <summary>The program that runs them, beside the emulators.</summary>
     private const string Player = "retro_player.exe";
-    public static bool Wants(string library) => Path.GetFileName(library) is "dolphin_libretro.dll" or "pcsx2_libretro.dll";
+    public static bool Wants(string library) => Path.GetFileName(library) is var name && GameSystem.All.Any(s => s.Apart && s.Library == name);
 
     private Apart(string player)
     {
