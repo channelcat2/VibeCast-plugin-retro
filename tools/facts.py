@@ -211,6 +211,33 @@ def title(name): return re.sub(r'\s*[\(\[].*', '', name)
 def turned(t):
     m = re.match(r'(.*?), (The|A|An|Les|Le|La|Der|Die|Das)\b(.*)', t)
     return f'{m[2]} {m[1]}{m[3]}' if m else t
+# The collection of libretro, read below for the pictures.
+THUMBS = 'https://api.github.com/repos/libretro-thumbnails/' + NAME.replace(' ', '_') + '/git/trees/'
+def tree(sha):
+    file = f'{cache}/tree_{ID}_{sha}' if cache else None
+    if file and os.path.exists(file): return json.load(open(file, encoding='utf8'))
+    with urllib.request.urlopen(urllib.request.Request(THUMBS + sha, headers={'User-Agent': 'retro-games-facts'}), timeout=60) as r: answer = json.load(r)['tree']
+    if file: json.dump(answer, open(file, 'w', encoding='utf8'))
+    return answer
+
+if ID == 'dos':
+    # The list knows few games that came on a CD, so more are known by name alone: those with a box in the collection, and those on Wikipedia.
+    have = {plain(turned(title(g['n']))) for g in games.values()}
+    have |= {plain(turned(title(n))) for b in re.findall(r'\ngame \((.*?)\n\)', open(f'{db}/dat/{SYSTEM}', encoding='utf8').read(), re.S) if 'Adult' in b for n in re.findall(r'\n\s*name "([^"]*)"', b)}
+    rows = {}
+    for row in text.split('\n|-'):
+        cells = [re.sub(r'<ref.*?(</ref>|/>)|<!--.*?-->', '', c).strip() for c in re.split(r'\n\s*\|', row.strip().lstrip('|'))]
+        if len(cells) < 3 or '{{' in cells[0]: continue
+        name = re.sub(r"'''?", '', re.sub(r'\[\[(?:[^\]|]*\|)?([^\]]*)\]\]', r'\1', cells[0])).strip()
+        year, maker = re.search(r'\b(19[89]\d|200\d)\b', cells[1]), re.sub(r'\[\[(?:[^\]|]*\|)?([^\]]*)\]\]', r'\1', cells[2]).split('<br')[0].strip()
+        if 0 < len(name) < 90 and not re.search(r'[\[\]{}<>|]', name): rows.setdefault(plain(name), dict(n=name, **({'y': int(year[1])} if year else {}), **({'d': maker} if 1 < len(maker) < 60 and not re.search(r'[\[\]{}<>|]', maker) else {})))
+    boxes = [t['path'][:-4] for t in tree(next(t['sha'] for t in tree('master') if t['path'] == 'Named_Boxarts')) if t['path'].endswith('.png') and t.get('size', 0) > 300]
+    for f in sorted(boxes, key=lambda f: ('(' in f, f)):
+        name = re.sub(r'_$', '?', re.sub(r'_(?= )', ':', f))
+        t = plain(turned(title(name)))
+        if t and t not in have: have.add(t); games['=' + name] = {'n': name, **{k: v for k, v in rows.get(t, {}).items() if k != 'n'}}
+    for t, row in rows.items():
+        if t and t not in have: have.add(t); games['=' + row['n']] = dict(row)
 joined = {k.replace(' ', ''): v for k, v in articles.items()}
 def article(names):
     for x in names:
@@ -241,13 +268,6 @@ for g in games.values():
 
 # ---- Pictures ----
 # Which ones the collection of libretro has. A version without its own gets those of another version, best of the same country.
-THUMBS = 'https://api.github.com/repos/libretro-thumbnails/' + NAME.replace(' ', '_') + '/git/trees/'
-def tree(sha):
-    file = f'{cache}/tree_{ID}_{sha}' if cache else None
-    if file and os.path.exists(file): return json.load(open(file, encoding='utf8'))
-    with urllib.request.urlopen(urllib.request.Request(THUMBS + sha, headers={'User-Agent': 'retro-games-facts'}), timeout=60) as r: answer = json.load(r)['tree']
-    if file: json.dump(answer, open(file, 'w', encoding='utf8'))
-    return answer
 folders = {t['path']: t['sha'] for t in tree('master')}
 pictures, index = [], {}
 for key, folder in (('b', 'Named_Boxarts'), ('c', 'Named_Snaps'), ('i', 'Named_Titles'), ('l', 'Named_Logos')):
@@ -267,7 +287,10 @@ for key, folder in (('b', 'Named_Boxarts'), ('c', 'Named_Snaps'), ('i', 'Named_T
         if best not in index: index[best] = len(pictures); pictures.append(best)
         g[key] = index[best]
     print(folder, len(files), 'files, for', count, 'of', len(games))
+# Those without a program that tells them.
+more = [games.pop(k) for k in [k for k in games if k[0] == '=']]
 out = dict(pictures=pictures, source='libretro-database and Wikipedia, CC BY-SA 4.0', texts=texts, games=games)
+if more: out['more'] = more
 raw = json.dumps(out, ensure_ascii=False, separators=(',', ':')).encode()
 here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.makedirs(f'{here}/src/data', exist_ok=True)
