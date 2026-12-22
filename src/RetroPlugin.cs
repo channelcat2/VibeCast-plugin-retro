@@ -68,6 +68,8 @@ public sealed class RetroPlugin : IPlugin
     private static IEnumerable<Option> Options(Retro r)
     {
         var s = r.Settings;
+        // Otherwise it would seem that a choice here does nothing for them.
+        string Apart(GameSystem of) => GameSystem.All.Where(c => RetroSettings.SameScreen(c, of) && s.ConsoleFilters.ContainsKey(c.Id)).Select(c => c.Name).ToList() is { Count: > 0 } own ? $" With a filter of their own now: {string.Join(", ", own)}." : "";
         yield return new("Games", MenuIcons.Folder, "Folder with your games", () => (s.Folder is null ? "" : $"{s.Folder}. ") + $"One folder for all consoles. Games are told by the ending of their files, also in .zip files and in folders inside it: {GameSystem.Files}. Games of the PlayStation can be in .7z files too.")
             { Value = () => s.Folder is null ? "Choose" : System.IO.Path.GetFileName(s.Folder.TrimEnd('\\')) is { Length: > 0 } n ? n : s.Folder, Do = () => r.Host.Open(new FolderScreen(r)) };
         yield return new("Games", MenuIcons.Wifi, "Games from the VibeCast server", () => "Games that lie on a server, for everybody who is connected to it. They are fetched when you play them. Here you download them ahead, see how much room they take, and copy your own there.")
@@ -99,21 +101,21 @@ public sealed class RetroPlugin : IPlugin
             { On = () => s.Intro, Do = () => { s.Intro = !s.Intro; s.Save(); } };
         yield return new("Games", MenuIcons.Chip, "Starting programs of consoles", () => "Later consoles have a program of their own inside, which starts the games. It belongs to its maker, so it is not included. The PlayStation 2 needs it: 4 MB, often called the BIOS. The PlayStation works without, since the emulator has its own, but a few games and the intro want the real one: 512 KB. The Xbox needs two: one of 512 bytes from its chip, and its BIOS in the changed version for emulators, with Complex, 4627 or Xbox in its name. Put the files from your consoles into the folder with your games, the others under any name.")
             { Value = () => $"PlayStation 2: {(ConsoleFiles.Has(r, GameSystem.Of("ps2")!) ? "found" : "missing")}, PlayStation: {(ConsoleFiles.Has(r, GameSystem.Of("psx")!) ? "found" : "built in")}, Xbox: {(ConsoleFiles.Has(r, GameSystem.Of("xbox")!) ? "found" : "missing")}, PlayStation 3: {(ConsoleFiles.Has(r, GameSystem.Of("ps3")!) ? "found" : "missing")}", Do = () => { } };
-        yield return new("Picture", FilterMenu.Icon, "Picture filter for consoles", () => "For everything that was played on a television. Each game can have another one. Its presets and parts are in the menu of a game, where you see what they do.")
+        yield return new("Picture", FilterMenu.Icon, "Picture filter for consoles", () => "For everything that was played on a television. Its presets and parts are in the menu of a game, where you see what they do. A console or a game can have another one." + Apart(GameSystem.Snes))
         {
             Value = () => GameMenu.FilterName(r.Filters, s.Filter),
             Choices = () => [.. r.Filters.Select(f => f.Name).Prepend("Plain")],
             At = () => r.Filters.ToList().FindIndex(f => f.Id == s.Filter.Filter) + 1,
             Pick = i => { s.Filter = i == 0 ? new() : new() { Filter = r.Filters[i - 1].Id, Preset = r.Filters[i - 1].Presets.FirstOrDefault()?.Id }; s.Save(); },
         };
-        yield return new("Picture", FilterMenu.Icon, "Picture filter for computers", () => "For DOS. Its monitor had finer dots than a television, so that text could be read.")
+        yield return new("Picture", FilterMenu.Icon, "Picture filter for computers", () => "For DOS. Its monitor had finer dots than a television, so that text could be read." + Apart(GameSystem.Of("dos")!))
         {
             Value = () => GameMenu.FilterName(r.Filters, s.Monitor),
             Choices = () => [.. r.Filters.Select(f => f.Name).Prepend("Plain")],
             At = () => r.Filters.ToList().FindIndex(f => f.Id == s.Monitor.Filter) + 1,
             Pick = i => { s.Monitor = i == 0 ? new() : new() { Filter = r.Filters[i - 1].Id, Preset = r.Filters[i - 1].Id == "crt" ? "computer" : r.Filters[i - 1].Presets.FirstOrDefault()?.Id }; s.Save(); },
         };
-        yield return new("Picture", FilterMenu.Icon, "Picture filter for handhelds", () => "For the Game Boy and others with a screen of their own.")
+        yield return new("Picture", FilterMenu.Icon, "Picture filter for handhelds", () => "For the Game Boy and others with a screen of their own." + Apart(GameSystem.Of("gb")!))
         {
             Value = () => GameMenu.FilterName(r.Filters, s.Handheld),
             Choices = () => [.. r.Filters.Select(f => f.Name).Prepend("Plain")],

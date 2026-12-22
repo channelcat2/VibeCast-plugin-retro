@@ -453,6 +453,57 @@ public sealed class PartsTests : IDisposable
     }
 
     [Fact]
+    public void AFilterReachesAsFarAsSomebodyWants()
+    {
+        Game One(string console, string sum) => Game.Example(GameSystem.Of(console)!, sum);
+        var (mario, zelda, metroid, sonic, tetris) = (One("snes", "0000000A"), One("snes", "0000000B"), One("nes", "0000000C"), One("genesis", "0000000D"), One("gb", "0000000E"));
+        Game[] all = [mario, zelda, metroid, sonic, tetris];
+        var s = new RetroSettings();
+        string? Has(Game g) => s.FilterFor(g).Preset ?? s.FilterFor(g).Filter;
+        void Pick(Game g, string preset) => s.Of(g).Settings.Filter = new() { Filter = "crt", Preset = preset };
+        Assert.Equal((FilterScope.Screen, "tv", "handheld"), (s.ScopeOf(mario), Has(mario), Has(tetris)));
+
+        Pick(mario, "arcade");
+        Assert.Equal((FilterScope.Game, "tv"), (s.ScopeOf(mario), Has(zelda)));
+        s.SpreadFilter(mario, FilterScope.Console);
+        Assert.Equal((FilterScope.Console, "arcade", "arcade", "tv"), (s.ScopeOf(mario), Has(mario), Has(zelda), Has(metroid)));
+
+        // The others on a television get it, but not a console or a game with its own, and no handheld.
+        Pick(metroid, "studio");
+        Pick(sonic, "old");
+        s.SpreadFilter(sonic, FilterScope.Screen);
+        Assert.Equal(("old", "studio", "arcade", "handheld"), (Has(sonic), Has(metroid), Has(zelda), Has(tetris)));
+        var (consoles, games) = s.Apart(sonic, all);
+        Assert.Equal(("snes", metroid), (Assert.Single(consoles).Id, Assert.Single(games)));
+        Assert.Empty(s.Apart(tetris, all).Games);
+
+        // From a console with its own it reaches the whole screen, and its own goes, since it would be in the way.
+        s.SpreadFilter(zelda, FilterScope.Screen);
+        Assert.Equal((FilterScope.Screen, "arcade", "arcade"), (s.ScopeOf(mario), Has(mario), Has(sonic)));
+
+        // Back goes one step at a time.
+        Pick(mario, "computer");
+        s.SpreadFilter(mario, FilterScope.Console);
+        Pick(mario, "studio");
+        s.DropFilter(mario);
+        Assert.Equal("computer", Has(mario));
+        s.DropFilter(mario);
+        s.DropFilter(mario);
+        Assert.Equal((FilterScope.Screen, "arcade"), (s.ScopeOf(mario), Has(mario)));
+
+        // Kept for one game, it no longer follows.
+        s.SpreadFilter(mario, FilterScope.Game);
+        s.ConsoleFilters["snes"] = new() { Filter = "vhs" };
+        Assert.Equal(("arcade", "vhs"), (Has(mario), Has(zelda)));
+        Assert.Equal([mario], s.Apart(zelda, all).Games);
+
+        // No filter at all is a choice as well.
+        s.Of(sonic).Settings.Filter = new();
+        s.SpreadFilter(sonic, FilterScope.Console);
+        Assert.Equal((null, FilterScope.Console), (Has(sonic), s.ScopeOf(sonic)));
+    }
+
+    [Fact]
     public void FollowsSmoothly()
     {
         var f = new Follow();

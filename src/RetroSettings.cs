@@ -43,6 +43,9 @@ internal sealed class GameSettings
     [JsonIgnore] public bool Empty => Filter is null && Sound is null && Mode is null && Shape is null && AllLines is null && Port1 is null && Port2 is null && Ahead is null && Sharper is null && Faster is null && NoFlicker is null && Blend is null && Shades is null && Vivid is null && Pak is null && Volume is null && Intro is null && Program is null && Speed is null && Machine is null && System is null && Remote is null;
 }
 
+/// <summary>How far a picture filter reaches.</summary>
+internal enum FilterScope { Game, Console, Screen }
+
 /// <summary>What is remembered about one game.</summary>
 internal sealed class GameRecord
 {
@@ -113,8 +116,47 @@ internal sealed class RetroSettings
     public FilterChoice Flat { get; set; } = new();
     /// <summary>And for computers, which had a monitor with finer dots.</summary>
     public FilterChoice Monitor { get; set; } = new() { Filter = "crt", Preset = "computer" };
-    public FilterChoice FilterFor(GameSystem s) => s.Computer ? Monitor : s.Handheld ? Handheld : s.Flat ? Flat : Filter;
-    public void FilterFor(GameSystem s, FilterChoice to) { if (s.Computer) Monitor = to; else if (s.Handheld) Handheld = to; else if (s.Flat) Flat = to; else Filter = to; }
+    /// <summary>Consoles that have another one than the rest with their kind of screen, by <see cref="GameSystem.Id"/>.</summary>
+    public Dictionary<string, FilterChoice> ConsoleFilters { get; set; } = [];
+
+    /// <summary>What counts for all consoles with the screen of this one.</summary>
+    public FilterChoice ScreenFilter(GameSystem s) => s.Computer ? Monitor : s.Handheld ? Handheld : s.Flat ? Flat : Filter;
+    private void ScreenFilter(GameSystem s, FilterChoice to) { if (s.Computer) Monitor = to; else if (s.Handheld) Handheld = to; else if (s.Flat) Flat = to; else Filter = to; }
+    /// <summary>Both were looked at on the same kind of screen.</summary>
+    public static bool SameScreen(GameSystem a, GameSystem b) => (a.Computer, a.Handheld, a.Flat) == (b.Computer, b.Handheld, b.Flat);
+
+    /// <summary>What decides the filter of a game: its own, else that of its console, else that of the kind of screen.</summary>
+    public FilterScope ScopeOf(Game g) => OwnFilter(g) is not null ? FilterScope.Game : ConsoleFilters.ContainsKey(g.Console.Id) ? FilterScope.Console : FilterScope.Screen;
+    public FilterChoice? OwnFilter(Game g) => Games.GetValueOrDefault(g.Id)?.Settings.Filter;
+    /// <summary>The filter at that place or, where there is none, at the next wider one.</summary>
+    public FilterChoice FilterFor(Game g, FilterScope from = FilterScope.Game) =>
+        (from == FilterScope.Game ? OwnFilter(g) : null) ?? (from != FilterScope.Screen ? ConsoleFilters.GetValueOrDefault(g.Console.Id) : null) ?? ScreenFilter(g.Console);
+
+    /// <summary>Gives the filter this game has now to all that the scope says. Nothing narrower is left in its way for this game; others keep what is their own.</summary>
+    public void SpreadFilter(Game g, FilterScope to)
+    {
+        var now = FilterFor(g).Copy();
+        if (to == FilterScope.Game) { Of(g).Settings.Filter = now; return; }
+        if (OwnFilter(g) is not null) Of(g).Settings.Filter = null;
+        if (to == FilterScope.Console) { ConsoleFilters[g.Console.Id] = now; return; }
+        ConsoleFilters.Remove(g.Console.Id);
+        ScreenFilter(g.Console, now);
+    }
+
+    /// <summary>Takes away what decides now, so that the next wider choice counts. The widest one stays.</summary>
+    public void DropFilter(Game g)
+    {
+        if (OwnFilter(g) is not null) Of(g).Settings.Filter = null;
+        else ConsoleFilters.Remove(g.Console.Id);
+    }
+
+    /// <summary>The consoles and games that don't follow the choice this game follows, since they have their own.</summary>
+    public (List<GameSystem> Consoles, List<Game> Games) Apart(Game g, IEnumerable<Game> all) => ScopeOf(g) switch
+    {
+        FilterScope.Game => ([], []),
+        FilterScope.Console => ([], [.. all.Where(o => o.Console == g.Console && OwnFilter(o) is not null)]),
+        _ => ([.. GameSystem.All.Where(s => SameScreen(s, g.Console) && ConsoleFilters.ContainsKey(s.Id))], [.. all.Where(o => SameScreen(o.Console, g.Console) && OwnFilter(o) is not null)]),
+    };
     /// <summary>The console whose games are shown, or null for all.</summary>
     public string? Shown { get; set; }
     /// <summary>How the games are shown: one of <see cref="GamesScreen.Views"/>.</summary>

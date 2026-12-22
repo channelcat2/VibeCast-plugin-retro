@@ -70,7 +70,8 @@ internal static class GameMenu
         return only && name.StartsWith(filter.Name + ", ") ? name[(filter.Name.Length + 2)..] : name;
     }
     public static FilterChoice FilterOf(Retro r, Game g) =>
-        (r.Settings.Games.GetValueOrDefault(g.Id)?.Settings.Filter ?? r.Settings.FilterFor(g.Console)) is { Filter: not Retro.Plain } f ? f : new();
+        Shown(r.Settings.FilterFor(g));
+    private static FilterChoice Shown(FilterChoice c) => c is { Filter: not Retro.Plain } ? c : new();
 
     private static string SoundOf(Retro r, Game g) => r.Settings.Games.GetValueOrDefault(g.Id)?.Settings.Sound ?? r.Settings.Sound;
     /// <summary>The sound filter this game has now. Null for none.</summary>
@@ -135,14 +136,59 @@ internal static class GameMenu
     /// <param name="live">Tries them while the game goes on. Null when none runs.</param>
     public static MenuItem Filter(Retro r, Game g, Action? changed, Action? live = null) => new("Picture filter", () => { })
     {
-        Icon = FilterMenu.Icon, Value = () => FilterName(r.Filters, FilterOf(r, g), only: true), Help = "How the picture looks. Chosen here, it is only for this game.",
+        Icon = FilterMenu.Icon, Value = () => FilterName(r.Filters, FilterOf(r, g), only: true), Help = "How the picture looks. Chosen here, it is for this game. Then you can give it to all games of the console, or to every console with such a screen.",
         Sub = () => (live is null ? [] : new[] { new MenuItem("Try them while you play", live) { Icon = MenuIcons.Play, Help = "The game goes on. Up and Down change the filter, Left and Right its preset." } })
             .Concat(FilterMenu.Build(r.Filters, () => FilterOf(r, g), c => SetFilter(r, g, c, changed), "Plain"))
-            .Append(MenuItem.Heading("Which games"))
-            .Append(new(g.Console.Computer ? "Use this for every computer" : g.Console.Handheld ? "Use this for every handheld" : g.Console.Flat ? $"Use this for every {g.Console.Name} game" : "Use this for every console", () => { r.Settings.FilterFor(g.Console, FilterOf(r, g).Copy()); r.Settings.Of(g).Settings.Filter = null; r.Settings.Save(); changed?.Invoke(); }, Then.Stay)
-                { Icon = MenuIcons.Check, Help = (g.Console.Computer ? "Every game of an old computer gets this filter" : g.Console.Handheld ? "Every game of a handheld gets this filter" : g.Console.Flat ? "Every game of this console gets this filter" : "Every game of a console on a television gets this filter") + ", except those that have one of their own.", Value = () => r.Settings.Games.GetValueOrDefault(g.Id)?.Settings.Filter is null ? "It is" : "" })
-            .Append(new("Back to the usual one", () => { r.Settings.Of(g).Settings.Filter = null; r.Settings.Save(); changed?.Invoke(); }, Then.Stay) { Icon = MenuIcons.Restart }),
+            .Concat(Reach(r, g, changed)),
     };
+
+    /// <summary>What all consoles with the screen of this one are called.</summary>
+    internal static string Screens(GameSystem s) => s.Computer ? "All computers" : s.Handheld ? "All handhelds" : s.Flat ? "All flat screens" : "All picture tubes";
+
+    /// <summary>Which games have the filter that is on: this one, all of its console, or all consoles with such a screen.</summary>
+    private static IEnumerable<MenuItem> Reach(Retro r, Game g, Action? changed)
+    {
+        var s = r.Settings;
+        void Done() { s.Save(); changed?.Invoke(); }
+        string Name(FilterChoice c) => FilterName(r.Filters, Shown(c), only: true);
+        MenuItem To(string label, string icon, FilterScope scope, string help) => new(label, () => { s.SpreadFilter(g, scope); Done(); }, Then.Stay)
+        {
+            Icon = icon, Help = help,
+            // The others say what they have, so that it is clear what choosing them replaces.
+            Value = () => s.ScopeOf(g) == scope ? "In use" : scope == FilterScope.Screen ? Name(s.ScreenFilter(g.Console)) : scope == FilterScope.Console && s.ConsoleFilters.GetValueOrDefault(g.Console.Id) is { } c ? Name(c) : "",
+        };
+        yield return MenuItem.Heading("Use this filter for");
+        yield return To("Only this game", MenuIcons.Pad, FilterScope.Game, "It keeps this filter, whatever the others get.");
+        yield return To($"All {g.Console.Name} games", MenuIcons.Chip, FilterScope.Console, "Also those you add later. Other consoles stay as they are, and so do games with a filter of their own.");
+        if (GameSystem.All.Count(o => RetroSettings.SameScreen(o, g.Console)) > 1)
+            yield return To(Screens(g.Console), MenuIcons.Screen, FilterScope.Screen, "Every console with such a screen, except those with a filter of their own: " + string.Join(", ", GameSystem.All.Where(o => RetroSettings.SameScreen(o, g.Console)).Select(o => o.Name)) + ".");
+        yield return new("With their own filter", () => { }) { Icon = MenuIcons.Rows, Value = () => Count(s.Apart(g, r.Games)), Help = "Those that don't follow the choice in use. They can follow it too.", Sub = () => Followers(r, g, Name, Done) };
+        yield return new("Back to the usual one", () => { s.DropFilter(g); Done(); }, Then.Stay)
+        {
+            Icon = MenuIcons.Restart, Help = "Forgets the choice in use, so that the next one below it counts.",
+            Value = () => s.ScopeOf(g) switch { FilterScope.Game => Name(s.FilterFor(g, FilterScope.Console)), FilterScope.Console => Name(s.ScreenFilter(g.Console)), _ => "It is" },
+        };
+    }
+
+    private static string Count((List<GameSystem> Consoles, List<Game> Games) a)
+    {
+        static string N(int n, string one) => n == 0 ? "" : n == 1 ? $"1 {one}" : $"{n:N0} {one}s";
+        return string.Join(", ", new[] { N(a.Consoles.Count, "console"), N(a.Games.Count, "game") }.Where(t => t.Length > 0)) is { Length: > 0 } text ? text : "None";
+    }
+
+    /// <summary>The consoles and games with a filter of their own. Choosing one lets it follow.</summary>
+    private static IEnumerable<MenuItem> Followers(Retro r, Game g, Func<FilterChoice, string> name, Action done)
+    {
+        var s = r.Settings;
+        var (consoles, games) = s.Apart(g, r.Games);
+        if (consoles.Count + games.Count == 0) { yield return new(s.ScopeOf(g) == FilterScope.Game ? "This filter is only for this game" : "All of them follow", () => { }, Then.Stay) { Icon = MenuIcons.Check }; yield break; }
+        yield return new("Let all of them follow", () => { foreach (var c in consoles) s.ConsoleFilters.Remove(c.Id); foreach (var o in games) s.Of(o).Settings.Filter = null; done(); }, Then.Stay)
+            { Icon = MenuIcons.Check, Value = () => Count(s.Apart(g, r.Games)) is var n and not "None" ? n : "Done", Help = "They forget their own filter and get the one in use here." };
+        foreach (var c in consoles)
+            yield return new(c.Name, () => { s.ConsoleFilters.Remove(c.Id); done(); }, Then.Stay) { Icon = MenuIcons.Chip, Value = () => s.ConsoleFilters.GetValueOrDefault(c.Id) is { } own ? name(own) : "Follows", Help = "OK lets every game of it follow." };
+        foreach (var o in games)
+            yield return new(o.Title, () => { s.Of(o).Settings.Filter = null; done(); }, Then.Stay) { Icon = MenuIcons.Pad, Value = () => s.OwnFilter(o) is { } own ? name(own) : "Follows", Help = $"{o.Console.Name}. OK lets it follow." };
+    }
 
     /// <param name="changed">Takes the new settings into a running game. Null when none runs.</param>
     public static IEnumerable<MenuItem> Settings(Retro r, Game g, Action? changed)
