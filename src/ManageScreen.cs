@@ -94,7 +94,7 @@ internal sealed class ManageScreen : ListPage
 
     private void Open(Game g) => Retro.Host.ShowMenu(() =>
     [
-        new("Rename", () => Rename(g)) { Icon = MenuIcons.Subtitles, Help = $"Changes the name of its file.{(g.Fact is null ? "" : " VibeCast knows this game, so its title in the lists stays.")}{(Shared.ByName(g) ? " This disc can only be told by its name, so its saves stay with the old one." : " Its saves stay.")}" },
+        new("Rename", () => Rename(g)) { Icon = MenuIcons.Subtitles, Help = $"Changes the name of its file.{(g.Fact is null || g.ByName ? "" : " VibeCast knows this game, so its title in the lists stays.")}{(Shared.ByName(g) ? " This disc can only be told by its name, so its saves stay with the old one." : " Its saves stay.")}" },
         new("Replace", () => Retro.Host.Open(new FolderScreen(Retro, $"Where is the other copy of {g.Title}?", f => Replace(g, f)))) { Icon = MenuIcons.Reload, Help = "Puts another copy from this PC in its place, such as a better one. If that is another version of the game, it begins with saves of its own." },
         new("Remove", () => Remove([g])) { Icon = MenuIcons.Trash, Help = $"It can be brought back for {RemovedFiles.Days} days." },
     ], g.Title, LibraryScreen.CardOf(Retro, g));
