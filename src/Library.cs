@@ -24,6 +24,8 @@ internal sealed record Fact
     [JsonPropertyName("c")] public int? Scene { get; init; }
     [JsonPropertyName("i")] public int? Opening { get; init; }
     [JsonPropertyName("l")] public int? Logo { get; init; }
+    /// <summary>1 when it knows a controller with sticks.</summary>
+    [JsonPropertyName("a")] public int? Sticks { get; init; }
 }
 
 internal sealed class Facts
@@ -32,6 +34,19 @@ internal sealed class Facts
     /// <summary>The names of the pictures there are, in the collection of libretro.</summary>
     [JsonPropertyName("pictures")] public string[] Pictures { get; init; } = [];
     [JsonPropertyName("games")] public Dictionary<string, Fact> Games { get; init; } = [];
+
+    private Dictionary<string, Fact>? _names;
+    /// <summary>For files that can only be told by their name.</summary>
+    public Fact? Named(string name)
+    {
+        if (_names is null)
+        {
+            var all = new Dictionary<string, Fact>(StringComparer.OrdinalIgnoreCase);
+            foreach (var f in Games.Values) all.TryAdd(f.Name, f);
+            _names = all;
+        }
+        return _names.GetValueOrDefault(name);
+    }
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<Facts>> Read = [];
     /// <summary>Read when it is first asked for, which takes a moment, and then kept.</summary>
@@ -48,6 +63,8 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
 {
     public GameSystem Console { get; init; } = GameSystem.Snes;
     /// <summary>The name of its file, without the ending.</summary>
+    /// <summary>All its discs, when there are several.</summary>
+    public IReadOnlyList<string> Discs { get; init; } = [];
     public string File => System.IO.Path.GetFileNameWithoutExtension(Inside ?? Path);
     public Fact? Fact { get; init; }
     public string Title { get; init; } = "";
@@ -61,17 +78,20 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
     public string Sort { get; init; } = "";
     public char Letter => Sort.Length > 0 && char.IsAsciiLetter(Sort[0]) ? char.ToUpperInvariant(Sort[0]) : '#';
 
-    public static Game Of(string path, string? inside, uint crc, long size)
+    /// <param name="serial">The number of a disc.</param>
+    /// <param name="discs">All its discs, when there are several.</param>
+    public static Game Of(string path, string? inside, uint crc, long size, string? serial = null, IReadOnlyList<string>? discs = null)
     {
         var system = GameSystem.OfFile(inside ?? path) ?? GameSystem.Snes;
         var facts = Facts.Of(system);
-        var fact = facts.Games.GetValueOrDefault(crc.ToString("X8"));
+        var fact = !system.Discs ? facts.Games.GetValueOrDefault(crc.ToString("X8")) : (serial is null ? null : facts.Games.GetValueOrDefault(serial)) ?? facts.Named(System.IO.Path.GetFileNameWithoutExtension(path));
         // Games for both handhelds go by either ending.
         if (fact is null && system.Id is "gb" or "gbc" && GameSystem.Of(system.Id == "gb" ? "gbc" : "gb")! is var other && Facts.Of(other).Games.TryGetValue(crc.ToString("X8"), out var there))
             (system, facts, fact) = (other, Facts.Of(other), there);
         var name = fact?.Name ?? System.IO.Path.GetFileNameWithoutExtension(inside ?? path);
+        if (discs is { Count: > 1 }) name = DiscFile.Part(name).Name;
         var (title, tags) = Split(name);
-        var g = new Game(crc.ToString("x8"), path, inside, crc, size) { Console = system, Fact = fact, Title = title, Tags = tags, Sort = Regex.Replace(title, @"^(The|A|An) ", "", RegexOptions.IgnoreCase) };
+        var g = new Game(crc.ToString("x8"), path, inside, crc, size) { Console = system, Discs = discs ?? [], Fact = fact, Title = title, Tags = tags, Sort = Regex.Replace(title, @"^(The|A|An) ", "", RegexOptions.IgnoreCase) };
         return g with { About = fact?.Text is { } t && t < facts.Texts.Length ? (facts.Texts[t][1], facts.Texts[t][0]) : (Sentence(g), null) };
     }
 
@@ -87,7 +107,7 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
 
     private static string Sentence(Game g)
     {
-        if (g.Fact is not { } f) return "This game is not in the list of known games, so nothing is known about it.";
+        if (g.Fact is not { } f) return g.Console.Discs ? "This disc is not in the list of known games, so nothing is known about it." : "This game is not in the list of known games, so nothing is known about it.";
         var kind = f.Genre is { } x ? $"{(x[0] is 'A' or 'E' ? "An" : "A")} {x.ToLowerInvariant()} game" : "A game";
         var by = f.Developer ?? f.Publisher;
         return kind + (by is null ? "" : $" by {by}") + (f.Year is null ? "" : $", from {f.Year}") + ".";
@@ -117,9 +137,11 @@ internal sealed class Library(string data, Action<string> log)
     private readonly string _known = Path.Combine(data, "library2.json"); // The one without a number knew only one console.
     private Dictionary<string, Known> _files = [];
 
-    internal sealed record Known(long Size, long Time, uint Crc, string? Inside, long Length);
+    internal sealed record Known(long Size, long Time, uint Crc, string? Inside, long Length, string? Serial = null);
 
     public List<Game> Games { get; private set; } = [];
+    /// <summary>Starting programs of consoles that lie among the games, by the console.</summary>
+    public Dictionary<string, List<string>> Programs { get; private set; } = [];
     public bool Looking { get; private set; }
     /// <summary>Why the folder can't be read, or null.</summary>
     public string? Problem { get; private set; }
@@ -148,29 +170,52 @@ internal sealed class Library(string data, Action<string> log)
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { }
         var now = new Dictionary<string, Known>(StringComparer.OrdinalIgnoreCase);
         var games = new Dictionary<uint, Game>();
+        var discs = new List<(string Path, Known Known)>();
+        var programs = new Dictionary<string, List<string>>();
         var how = new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 6, IgnoreInaccessible = true };
         try
         {
-            foreach (var file in new DirectoryInfo(folder).EnumerateFiles("*", how).OrderBy(f => f.FullName, StringComparer.OrdinalIgnoreCase))
+            var files = new DirectoryInfo(folder).EnumerateFiles("*", how).OrderBy(f => f.FullName, StringComparer.OrdinalIgnoreCase).ToList();
+            // Discs that a list names belong to that list.
+            var listed = files.Where(f => f.Extension.Equals(".m3u", StringComparison.OrdinalIgnoreCase) && f.Length < 1 << 16).SelectMany(f => { try { return DiscFile.Listed(f.FullName).ToList(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; } })
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var file in files)
             {
+                if (listed.Contains(file.FullName)) continue;
+                if (ConsoleFiles.Of(file) is { } console) { (programs.TryGetValue(console, out var p) ? p : programs[console] = []).Add(file.FullName); continue; }
                 var zip = file.Extension.Equals(".zip", StringComparison.OrdinalIgnoreCase);
                 if (file.Length > (zip ? 128 << 20 : GameSystem.OfFile(file.Name)?.Largest ?? -1)) continue;
                 try
                 {
                     var time = file.LastWriteTimeUtc.Ticks;
-                    if (!_files.TryGetValue(file.FullName, out var k) || k.Size != file.Length || k.Time != time) k = Examine(file, zip) with { Size = file.Length, Time = time };
+                    if (!_files.TryGetValue(file.FullName, out var k) || k.Size != file.Length || k.Time != time) k = (GameSystem.OfFile(file.Name)?.Discs == true ? Disc(file) : Examine(file, zip)) with { Size = file.Length, Time = time };
                     now[file.FullName] = k;
                     if (k.Length == 0) continue; // A .zip with something else.
+                    if (GameSystem.OfFile(file.Name)?.Discs == true) { discs.Add((file.FullName, k)); continue; }
                     games.TryAdd(k.Crc, Game.Of(file.FullName, k.Inside, k.Crc, k.Length));
                 }
                 catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException) { log($"{file.Name} can't be read: {e.Message}"); }
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ([], $"The folder can't be read: {e.Message}"); }
-        _files = now;
+        // Several discs are one game, which goes by its first.
+        foreach (var g in discs.GroupBy(d => DiscFile.Part(Path.GetFileNameWithoutExtension(d.Path)) is { Number: > 0 } p ? p.Name : d.Path, StringComparer.OrdinalIgnoreCase))
+        {
+            var all = g.OrderBy(d => DiscFile.Part(Path.GetFileNameWithoutExtension(d.Path)).Number).DistinctBy(d => DiscFile.Part(Path.GetFileNameWithoutExtension(d.Path)).Number).ToList();
+            var (path, k) = all[0];
+            games.TryAdd(k.Crc, Game.Of(path, null, k.Crc, k.Length, k.Serial, all.Count > 1 ? [.. all.Select(d => d.Path)] : null));
+        }
+        (_files, Programs) = (now, programs);
         try { File.WriteAllText(_known, JsonSerializer.Serialize(now)); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         return ([.. games.Values.OrderBy(g => g.Sort, StringComparer.CurrentCultureIgnoreCase).ThenBy(g => g.Tags)], null);
+    }
+
+    /// <summary>A disc goes by its number, so that it is the same game in any kind of file. Without one it goes by its name.</summary>
+    private static Known Disc(FileInfo file)
+    {
+        if (DiscFile.Look(file.FullName) is not { System: "psx", Serial: var serial }) return new(0, 0, 0, null, 0);
+        return new(0, 0, Crc32.HashToUInt32(System.Text.Encoding.UTF8.GetBytes(serial ?? Path.GetFileNameWithoutExtension(file.Name).ToLowerInvariant())), null, Math.Max(1, file.Length), serial);
     }
 
     private static Known Examine(FileInfo file, bool zip)
@@ -179,13 +224,19 @@ internal sealed class Library(string data, Action<string> log)
         if (zip)
         {
             using var z = ZipFile.OpenRead(file.FullName);
-            inside = z.Entries.FirstOrDefault(e => GameSystem.OfFile(e.Name) is { } s && e.Length <= s.Largest)?.FullName;
+            inside = z.Entries.FirstOrDefault(e => GameSystem.OfFile(e.Name) is { Discs: false } s && e.Length <= s.Largest)?.FullName;
             if (inside is null) return new(0, 0, 0, null, 0);
         }
         var rom = Game.Read(file.FullName, inside);
         var name = inside ?? file.Name;
         // Many other things end in .bin.
         if (Path.GetExtension(name).Equals(".bin", StringComparison.OrdinalIgnoreCase) && (rom.Length < 0x200 || !rom.AsSpan(0x100, 16).StartsWith("SEGA"u8) && !rom.AsSpan(0x100, 16).StartsWith(" SEGA"u8))) return new(0, 0, 0, null, 0);
+        // The games of the Nintendo 64 are written down in three orders, and known by the one the console has.
+        if (GameSystem.OfFile(name)?.Id == "n64" && rom.Length > 4)
+        {
+            if (rom[0] == 0x37) for (var i = 0; i + 1 < rom.Length; i += 2) (rom[i], rom[i + 1]) = (rom[i + 1], rom[i]);
+            else if (rom[0] == 0x40) for (var i = 0; i + 3 < rom.Length; i += 4) (rom[i], rom[i + 1], rom[i + 2], rom[i + 3]) = (rom[i + 3], rom[i + 2], rom[i + 1], rom[i]);
+        }
         var crc = Crc32.HashToUInt32(rom);
         // What stands before a NES game says how its cartridge was built, and is written in several ways. The game itself tells which one it is.
         if (GameSystem.OfFile(name)?.Id == "nes" && rom.Length > 0x4000 && rom.AsSpan().StartsWith("NES\x1A"u8) && !Facts.Of(GameSystem.Of("nes")!).Games.ContainsKey(crc.ToString("X8"))
@@ -208,9 +259,11 @@ internal static class Fit
     public static string Port2(Game g) => g.Console != GameSystem.Snes ? "pad" : Is(g, Scope) ? "scope" : g.Players > 2 ? "multitap" : "pad";
     public static bool Blend(Game g) => Is(g, Mixing);
 
-    public static Device First(Game g, GameSettings s) => (s.Port1 ?? Port1(g)) == "mouse" ? Device.Mouse : Device.Controller;
+    /// <summary>Whether it is played with a controller that has sticks. Early games of the PlayStation don't answer to one.</summary>
+    public static bool Sticks(Game g, GameSettings s) => g.Console.Sticks && (g.Console.Id != "psx" || s.Port1 switch { "sticks" => true, "pad" => false, _ => g.Fact is not { Sticks: null } });
+    public static Device First(Game g, GameSettings s) => g.Console.Id == "psx" ? Sticks(g, s) ? Device.DualShock : Device.Controller : (s.Port1 ?? Port1(g)) == "mouse" ? Device.Mouse : Device.Controller;
     /// <param name="players">How many can play now. Two need no adapter, and a few games don't like one.</param>
-    public static Device Second(Game g, GameSettings s, int players) => (s.Port2 ?? (Port2(g) == "multitap" && players < 3 ? "pad" : Port2(g))) switch
+    public static Device Second(Game g, GameSettings s, int players) => g.Console != GameSystem.Snes ? First(g, s) : (s.Port2 ?? (Port2(g) == "multitap" && players < 3 ? "pad" : Port2(g))) switch
         { "mouse" => Device.Mouse, "multitap" => Device.Multitap, "scope" => Device.SuperScope, _ => Device.Controller };
 
     /// <summary>The colours a Game Boy game can have, by the name the emulator has for them.</summary>
@@ -221,9 +274,10 @@ internal static class Fit
     ];
 
     /// <summary>Pictures worked out ahead by us, for emulators that don't do it themselves.</summary>
-    public static int Ahead(Game g, GameSettings s) => g.Console == GameSystem.Snes ? 0 : Math.Clamp(s.Ahead ?? 0, 0, 3);
+    public static int Ahead(Game g, GameSettings s) => g.Console == GameSystem.Snes || g.Console.Solid ? 0 : Math.Clamp(s.Ahead ?? 0, 0, 3);
 
-    public static Dictionary<string, string> Options(Game g, GameSettings s) => g.Console.Emulator switch
+    /// <param name="players">How many controllers there are.</param>
+    public static Dictionary<string, string> Options(Game g, GameSettings s, int players = 1) => g.Console.Emulator switch
     {
         "mesen" => new()
         {
@@ -235,6 +289,17 @@ internal static class Fit
         {
             ["mgba_sgb_borders"] = "OFF", ["mgba_use_bios"] = "OFF", ["mgba_gb_colors"] = s.Shades ?? "Grayscale", ["mgba_color_correction"] = s.Vivid == true ? "OFF" : "Auto",
             ["mgba_interframe_blending"] = s.Blend == true ? "mix" : "OFF",
+        },
+        "mupen64plus_next" => new()
+        {
+            ["mupen64plus-rdp-plugin"] = "gliden64", ["mupen64plus-rsp-plugin"] = "hle", ["mupen64plus-ThreadedRenderer"] = "False", ["mupen64plus-cpucore"] = "dynamic_recompiler", ["mupen64plus-alt-map"] = "True",
+            ["mupen64plus-aspect"] = "4:3", ["mupen64plus-43screensize"] = Math.Clamp(s.Sharper ?? 4, 1, 9) switch { 1 => "320x240", 2 => "640x480", 3 => "960x720", 4 or 5 => "1280x960", 6 or 7 => "1920x1440", _ => "2880x2160" },
+            ["mupen64plus-EnableNativeResFactor"] = "0", ["mupen64plus-MultiSampling"] = "0", ["mupen64plus-FrameDuping"] = "False", ["mupen64plus-astick-deadzone"] = "0", ["mupen64plus-pak1"] = s.Pak ?? "memory", ["mupen64plus-pak2"] = s.Pak ?? "memory", ["mupen64plus-pak3"] = s.Pak ?? "memory", ["mupen64plus-pak4"] = s.Pak ?? "memory",
+        },
+        "pcsx_rearmed" => new()
+        {
+            ["pcsx_rearmed_bios"] = "auto", ["pcsx_rearmed_show_bios_bootlogo"] = "disabled", ["pcsx_rearmed_region"] = "auto", ["pcsx_rearmed_vibration"] = "enabled",
+            ["pcsx_rearmed_multitap"] = players > 2 && g.Players > 2 ? "port 1" : "disabled", ["pcsx_rearmed_neon_enhancement_enable"] = s.Sharper is > 1 ? "enabled" : "disabled", ["pcsx_rearmed_rgb32_output"] = "enabled",
         },
         "gearsystem" => new() { ["gearsystem_aspect_ratio"] = "4:3 DAR", ["gearsystem_no_sprite_limit"] = s.NoFlicker == true ? "Enabled" : "Disabled", ["gearsystem_hide_left_bar"] = "Auto" },
         "blastem" => new() { ["blastem_m68k_divider"] = s.Faster switch { null or <= 100 => "7", <= 150 => "5", <= 200 => "4", <= 300 => "3", _ => "2" } },

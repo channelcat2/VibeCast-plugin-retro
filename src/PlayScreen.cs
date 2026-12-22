@@ -73,6 +73,7 @@ internal sealed class PlayScreen : Screen
             _retro.Pads.Taken = _lent is null;
             _retro.Pads.For = _game.Console.Id;
             var settings = _retro.Settings.Of(_game).Settings;
+            _retro.Pads.Sticks = Fit.Sticks(_game, settings);
             if (_lent is null && _retro.Settings.Hdr && _retro.Host.Hdr is { Supported: true, On: false }) { _hdr = true; await _retro.Host.UseHdr(true); }
             var (rom, saves) = await Task.Run(() => _saves.Prepare(_game, _retro.Host.Data));
             var state = _slot is null ? null : await Task.Run(() => _saves.Read(_slot));
@@ -84,16 +85,17 @@ internal sealed class PlayScreen : Screen
                 Settle();
             }
             var library = Path.Combine(_retro.Host.Folder, _game.Console.Library);
-            var session = new Session(_game.Console, _game.Console.Hands ? Path.Combine(saves, Path.GetFileNameWithoutExtension(rom)) : null, Fit.Ahead(_game, settings), library, rom, saves, _retro.Host.Data, Fit.Options(_game, settings), Fit.First(_game, settings), Fit.Second(_game, settings, _retro.Pads.All.Count), _retro.Host.Hdr.On, settings.Volume ?? 100, GameMenu.SoundNow(_retro, _game));
+            var session = new Session(_game.Console, _game.Console.Hands ? Path.Combine(saves, Path.GetFileNameWithoutExtension(rom)) : null, Fit.Ahead(_game, settings), library, rom, saves, _game.Console.Discs ? ConsoleFiles.Folder(_retro) : _retro.Host.Data, Fit.Options(_game, settings, _retro.Pads.All.Count), Fit.First(_game, settings), Fit.Second(_game, settings, _retro.Pads.All.Count), _retro.Host.Hdr.On, settings.Volume ?? 100, GameMenu.SoundNow(_retro, _game));
             var runner = _runner = new Runner(session, _view.Handle, _retro.Pads, Showing(), _retro.Host.Log, _lent) { Deaf = _lent is not null };
             runner.Failed += why => _retro.Host.Later(() => Fail(why));
             runner.MenuAsked += () => _retro.Host.Later(OpenMenu);
             runner.Minute += (s, picture) => Task.Run(() => Keep("auto", s, picture));
+            runner.Sticks = Fit.Sticks(_game, settings);
             runner.MenuWith = _retro.Settings.MenuWith;
             _tell = () => _retro.Host.Later(() => { if (!_closed && _runner == runner) runner.Say(Drawn(MenuButton.Say(_retro.Settings.MenuWith, _game.Console, _retro.Pads.All.FirstOrDefault()))); });
             if (_lent is null) runner.Started += _tell;
             else if (_powered) runner.Paused = false;
-            if (state is not null) _ = runner.Restore(state).ContinueWith(t => { if (!t.Result) _retro.Host.Log("a saved place could not be read"); }, TaskContinuationOptions.OnlyOnRanToCompletion);
+            if (state is not null) _ = runner.Restore(state, _saves.Disc(_slot!)).ContinueWith(t => { if (!t.Result) _retro.Host.Log("a saved place could not be read"); }, TaskContinuationOptions.OnlyOnRanToCompletion);
             _mouse = UsesMouse(session.Port1, session.Port2);
             if (_lent is null) _view.TakeMouse(_mouse);
             _since = DateTime.UtcNow;
@@ -172,7 +174,7 @@ internal sealed class PlayScreen : Screen
 
     private bool Keep(string slot, byte[] state, BitmapSource? picture)
     {
-        try { _saves.Write(slot, state, picture); return true; }
+        try { _saves.Write(slot, state, picture, _runner?.Disc ?? 0); return true; }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { _retro.Host.Log($"a save could not be written: {e.Message}"); return false; }
     }
 
@@ -229,6 +231,8 @@ internal sealed class PlayScreen : Screen
         yield return GameMenu.Filter(_retro, _game, Refresh, TryFilters);
         yield return GameMenu.Sound(_retro, _game, Refresh);
         yield return new("Settings of this game", () => { }) { Icon = MenuIcons.Settings, Sub = () => GameMenu.Settings(_retro, _game, Apply) };
+        if (_runner?.Discs > 1) yield return new("Change the disc", () => { }) { Icon = MenuIcons.Update, Value = () => $"{_runner?.Disc + 1} of {_runner?.Discs}", Help = "When the game asks for another one.",
+            Sub = () => Enumerable.Range(0, _runner?.Discs ?? 0).Select(i => new MenuItem($"Disc {i + 1}", () => { _ = _runner?.Insert(i); }, Then.Close, _runner?.Disc == i) { Radio = true }) };
         yield return new("Controllers", () => { }) { Icon = MenuIcons.Pad, Value = () => _retro.Pads.All.Count.ToString(), Sub = () => GameMenu.Controllers(_retro, _game.Console) };
         yield return new("Start again", () => { }) { Icon = MenuIcons.Restart, Sub = () => [new("Yes, press Reset", () => _ = _runner?.Do(c => { c.Reset(); return true; })) { Icon = MenuIcons.Restart, Help = "Like the Reset button of the console. What the game itself has saved stays." }] };
         yield return new("Leave the game", () => { if (_leave is null) _retro.Host.CloseScreen(); else _leave(); }, _leave is null ? Then.Leave : Then.Close) { Icon = MenuIcons.Leave, Help = "You can carry on from here next time." };
@@ -271,9 +275,10 @@ internal sealed class PlayScreen : Screen
     {
         if (_runner is not { } r) return;
         var s = _retro.Settings.Of(_game).Settings;
-        var (options, one, two) = (Fit.Options(_game, s), Fit.First(_game, s), Fit.Second(_game, s, _retro.Pads.All.Count));
+        var (options, one, two) = (Fit.Options(_game, s, _retro.Pads.All.Count), Fit.First(_game, s), Fit.Second(_game, s, _retro.Pads.All.Count));
         _mouse = UsesMouse(one, two);
         if (_lent is null || _arrived && !_leaving) _view.TakeMouse(_mouse);
+        _retro.Pads.Sticks = r.Sticks = Fit.Sticks(_game, s);
         _ = r.Change(options, one, two, s.Volume ?? 100, Fit.Ahead(_game, s));
         Refresh();
     }
@@ -288,7 +293,7 @@ internal sealed class PlayScreen : Screen
 
     private async void GoTo(string slot)
     {
-        if (_runner is { } r && (await Task.Run(() => _saves.Read(slot)) is not { } state || !await r.Restore(state))) _retro.Host.Log($"save {slot} could not be read");
+        if (_runner is { } r && (await Task.Run(() => _saves.Read(slot)) is not { } state || !await r.Restore(state, _saves.Disc(slot)))) _retro.Host.Log($"save {slot} could not be read");
         Resume();
     }
 
@@ -305,6 +310,7 @@ internal sealed class PlayScreen : Screen
     {
         if (_runner is null) return;
         _retro.Host.Later(Settle);
+        _retro.Pads.Sticks = _runner.Sticks;
         _runner.MenuWith = _retro.Settings.MenuWith; // The page of the controllers may have changed it.
         if (_return) { _return = false; Pause(false); }
         else _retro.Host.Later(OpenMenu);

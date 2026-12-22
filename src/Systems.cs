@@ -13,6 +13,12 @@ internal sealed record GameSystem(string Id, string Name, string Emulator, strin
     public bool Handheld { get; init; }
     /// <summary>The emulator leaves it to us to write down what a cartridge remembers.</summary>
     public bool Hands { get; init; } = true;
+    /// <summary>Its controllers have sticks, so that those don't stand for the cross.</summary>
+    public bool Sticks { get; init; }
+    /// <summary>Its games come on discs. The emulator reads the file by itself.</summary>
+    public bool Discs { get; init; }
+    /// <summary>What it draws is made of surfaces in space, which can be drawn finer than it did.</summary>
+    public bool Solid { get; init; }
     /// <summary>What is printed on its buttons, by where they lie on a controller of today.</summary>
     public required IReadOnlyDictionary<Button, string> Buttons { get; init; }
     /// <summary>Buttons that the emulator wants in another place than the hand does.</summary>
@@ -65,6 +71,18 @@ internal sealed record GameSystem(string Id, string Name, string Emulator, strin
         {
             Players = 1, Handheld = true, Largest = 64 << 20, Colour = Look.Rgb(0x5B4FC2),
             Buttons = Cross((Button.B, "B"), (Button.A, "A"), (Button.L, "L"), (Button.R, "R"), (Button.Start, "Start"), (Button.Select, "Select")),
+        },
+        new("psx", "PlayStation", "pcsx_rearmed", "Sony - PlayStation", ".cue", ".chd", ".pbp", ".m3u")
+        {
+            Players = 5, Sticks = true, Discs = true, Solid = true, Largest = 2L << 30, Colour = Look.Rgb(0x8A93A6),
+            Buttons = Cross((Button.B, "✕"), (Button.A, "○"), (Button.Y, "□"), (Button.X, "△"), (Button.L, "L1"), (Button.R, "R1"), (Button.L2, "L2"), (Button.R2, "R2"), (Button.L3, "L3"), (Button.R3, "R3"), (Button.Start, "Start"), (Button.Select, "Select")),
+        },
+        new("n64", "Nintendo 64", "mupen64plus_next", "Nintendo - Nintendo 64", ".z64", ".n64", ".v64")
+        {
+            Players = 4, Sticks = true, Solid = true, Largest = 128 << 20, Colour = Look.Rgb(0x3F8F5B),
+            Buttons = Cross((Button.B, "A"), (Button.Y, "B"), (Button.A, "C▼"), (Button.X, "C▲"), (Button.L2, "Z"), (Button.L, "L"), (Button.R, "R"), (Button.L3, "C◀"), (Button.R3, "C▶"), (Button.Start, "Start")),
+            // The right stick is all four of the yellow buttons as well. The emulator has two of them on the shoulders, whose own work is elsewhere.
+            Wires = new Dictionary<Button, Button> { [Button.L] = Button.Select, [Button.R] = Button.R2, [Button.L3] = Button.L, [Button.R3] = Button.R },
         },
     ];
 

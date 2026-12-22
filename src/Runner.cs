@@ -39,6 +39,8 @@ internal sealed unsafe class Runner : IDisposable
     private long _pictures, _late, _worked;
     private string _way = "";
 
+    /// <summary>The sticks of the controllers are sticks for this game as well.</summary>
+    public volatile bool Sticks;
     /// <summary>Buttons a keyboard or a remote holds, for player 1.</summary>
     public volatile int Keys;
     /// <summary>The controllers are used for something over the game, which goes on without them.</summary>
@@ -99,9 +101,15 @@ internal sealed unsafe class Runner : IDisposable
 
     public Task<(byte[] State, BitmapSource? Picture)> Save() => Do(c => (c.Save(), Snapshot()));
     /// <summary>Goes to a saved place, and shows it at once, also while paused.</summary>
-    public Task<bool> Restore(byte[] state) => Do(c =>
+    public Task<bool> Restore(byte[] state, int disc = 0) => Do(c =>
     {
-        if (!c.Restore(state)) return false;
+        c.Disc = disc;
+        // Some must run a little before they can go anywhere.
+        c.OnSound = null;
+        var there = c.Restore(state);
+        for (var i = 0; i < 60 && !there && state.Length == c.StateSize; i++) { c.Run(); there = c.Restore(state); }
+        c.OnSound = Hear;
+        if (!there) return false;
         if (_paused) { c.OnSound = null; c.Run(); c.OnSound = Hear; _redraw = true; }
         return true;
     });
@@ -112,7 +120,11 @@ internal sealed unsafe class Runner : IDisposable
         _ahead = ahead;
         c.Options(options);
         if (one != _port1) c.Plug(0, _port1 = one);
-        if (two != _port2) c.Plug(1, _port2 = two);
+        if (two != _port2)
+        {
+            c.Plug(1, _port2 = two);
+            if (_session.Console.Discs) for (var i = 2; i < 5; i++) c.Plug(i, two);
+        }
         _audio?.Volume(_volume = volume);
         return true;
     });
@@ -129,6 +141,12 @@ internal sealed unsafe class Runner : IDisposable
         b.Freeze();
         return b;
     }
+
+    public Task<bool> Insert(int disc) => Do(c => { c.Disc = disc; return true; });
+    /// <summary>The disc that is in the console, from 0.</summary>
+    public int Disc => _disc;
+    private volatile int _disc, _discs;
+    public int Discs => _discs;
 
     /// <summary>For checks and the log.</summary>
     public string Describe() => $"{_frameSize.W}x{_frameSize.H}, {_pictures} pictures, {_late} late, {_worked / Math.Max(1.0, _pictures) / 1000:0.00} ms each, {_way}, sound {_audio?.State.Waiting * 1000:0} ms waiting at {_audio?.State.Ratio:0.0000}";
@@ -152,12 +170,14 @@ internal sealed unsafe class Runner : IDisposable
             _audio.Volume(_volume = _session.Volume);
             _audio.Filter(_sound = _session.Sound);
             core.OnSound = Hear;
+            core.OnShake = _pads.Shake;
             core.OnPicture = (data, w, h, pitch) =>
             {
                 if (_frame[0]?.Length != w * h * 4) _frame[0] = new byte[w * h * 4];
                 _frameSize = (w, h);
                 fixed (byte* to = _frame[0]) for (var y = 0; y < h; y++) Buffer.MemoryCopy((byte*)data + y * pitch, to + y * w * 4, w * 4, w * 4);
             };
+            (_disc, _discs) = (core.Disc, core.Discs);
             stage = _lent?.Stage ?? new Stage(_window, _session.Hdr);
             Loop(core, ref stage, timer);
         }
@@ -169,11 +189,12 @@ internal sealed unsafe class Runner : IDisposable
         finally
         {
             _end = true;
-            while (_orders.TryDequeue(out var o)) o(core!);
+            _pads.Calm();
+            while (_orders.TryDequeue(out var o)) o(core is { Ended: true } ? null! : core!);
             _lent?.End();
             if (_lent is null) try { stage?.Dispose(); } catch (Exception e) { _log($"{e.Message}"); }
             _audio?.Dispose();
-            if (core is not null) _battery?.Keep(core);
+            if (core is { Ended: false }) _battery?.Keep(core);
             core?.Close();
             CloseHandle(timer);
             if (mm != 0) AvRevertMmThreadCharacteristics(mm);
@@ -190,12 +211,12 @@ internal sealed unsafe class Runner : IDisposable
         var hz = 60.0;
         while (!_end)
         {
-            while (_orders.TryDequeue(out var o)) o(core);
+            while (_orders.TryDequeue(out var o)) { o(core); _disc = core.Disc; }
             // The room has the screen: the game goes by the clock, and its pictures go onto the glass of the television there.
             var away = _lent?.Look() == true;
             if (_paused)
             {
-                if (sounding) { _audio!.Play(sounding = false); _battery?.Keep(core); }
+                if (sounding) { _pads.Calm(); _audio!.Play(sounding = false); _battery?.Keep(core); }
                 var how = _showing;
                 if (away) { if (_redraw) { _redraw = false; Give(core); } _wake.WaitOne(100); }
                 else if (_redraw || how.Filter.Moves || stage.Size != Seen())
@@ -228,6 +249,7 @@ internal sealed unsafe class Runner : IDisposable
             Listen(core);
             if (_ahead > 0 && !core.FastForward) RunAhead(core, _ahead);
             else core.Run();
+            if (core.Ended) { _log("the emulator gave this game up"); Failed?.Invoke("The emulator can't go on with this game."); return; }
             if (core.FastForward) { core.Run(); core.Run(); }
             if (core.SampleRate != _rate)
             {
@@ -316,6 +338,7 @@ internal sealed unsafe class Runner : IDisposable
     {
         Span<int> now = stackalloc int[5];
         now[0] = Keys;
+        core.Sticks.AsSpan().Clear();
         var tick = Environment.TickCount64;
         var (menu, fast, stick, firing) = (false, false, (X: 0f, Y: 0f), (Fire: false, Cursor: false, Turbo: false, Pause: false));
         fixed (int* n = now)
@@ -330,6 +353,7 @@ internal sealed unsafe class Runner : IDisposable
                     if (!_menus.TryGetValue(p, out var asks)) _menus[p] = asks = new();
                     menu |= asks.Look(p, ref b, MenuWith, _session.Console, tick);
                     to[p.Player] |= b;
+                    if (Sticks) core.Sticks[p.Player] = (Dead(p.Axis(0)), Dead(p.Axis(1)), Dead(p.Axis(2)), Dead(p.Axis(3)));
                     if (p.Known && p.Holds(Pad.RightTrigger) && !p.Uses(Pad.RightTrigger) && !_session.Console.Has(Button.R2)) fast = true;
                     if (p.Player != 0) continue;
                     stick = (Dead(p.Axis(0)) + Way(b, Button.Right) - Way(b, Button.Left), Dead(p.Axis(1)) + Way(b, Button.Down) - Way(b, Button.Up));
@@ -342,6 +366,13 @@ internal sealed unsafe class Runner : IDisposable
         {
             _held[i] &= now[i];
             core.Held[i] = _session.Console.Wire(now[i] & ~_held[i]);
+        }
+        // Arrow keys and a remote stand for what nearly every game is played with, which on this one is the stick.
+        if (_session.Console.Id == "n64" && (Keys & Cross) != 0)
+        {
+            var k = Keys & ~_held[0];
+            core.Held[0] &= ~Cross;
+            core.Sticks[0] = (Full(k, Button.Right) - Full(k, Button.Left), Full(k, Button.Down) - Full(k, Button.Up), core.Sticks[0].OtherX, core.Sticks[0].OtherY);
         }
         core.FastForward = fast;
 
@@ -367,6 +398,8 @@ internal sealed unsafe class Runner : IDisposable
         }
     }
 
+    private const int Cross = 1 << (int)Button.Up | 1 << (int)Button.Down | 1 << (int)Button.Left | 1 << (int)Button.Right;
+    private static float Full(int held, Button b) => (held & (1 << (int)b)) != 0 ? 1 : 0;
     private static float Way(int held, Button b) => (held & (1 << (int)b)) != 0 ? 0.6f : 0;
     private static float Dead(float v) => Math.Abs(v) < 0.18f ? 0 : v;
 

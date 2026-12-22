@@ -190,7 +190,7 @@ internal sealed unsafe class Stage : IDisposable
     private (int Lines, int Columns) Grid()
     {
         var lines = LinesOf(_pictureSize.H);
-        return (lines, _pictureSize.W < 512 ? _pictureSize.W : _pictureSize.H <= 480 ? 512 : 256);
+        return (lines, _pictureSize.W < 512 ? _pictureSize.W : _pictureSize.H <= 480 ? 512 : _pictureSize.W * lines / _pictureSize.H);
     }
 
     private (float X, float Y, float W, float H) Where(Showing how, float aspect)

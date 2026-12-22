@@ -25,9 +25,11 @@ internal sealed class GameSettings
     public string? Shades { get; set; }
     /// <summary>Colours at full strength, not as pale as a handheld showed them.</summary>
     public bool? Vivid { get; set; }
+    /// <summary>For the Nintendo 64, "memory" or "rumble": what is plugged into the controller.</summary>
+    public string? Pak { get; set; }
     public int? Volume { get; set; }
 
-    [JsonIgnore] public bool Empty => Filter is null && Sound is null && Shape is null && AllLines is null && Port1 is null && Port2 is null && Ahead is null && Sharper is null && Faster is null && NoFlicker is null && Blend is null && Shades is null && Vivid is null && Volume is null;
+    [JsonIgnore] public bool Empty => Filter is null && Sound is null && Shape is null && AllLines is null && Port1 is null && Port2 is null && Ahead is null && Sharper is null && Faster is null && NoFlicker is null && Blend is null && Shades is null && Vivid is null && Pak is null && Volume is null;
 }
 
 /// <summary>What is remembered about one game.</summary>
@@ -49,6 +51,8 @@ internal sealed class RetroSettings
     public string? Folder { get; set; }
     public bool Covers { get; set; } = true;
     public bool PadsMove { get; set; } = true;
+    /// <summary>Controllers shake when a game wants it.</summary>
+    public bool Shakes { get; set; } = true;
     /// <summary>One of <see cref="MenuButton.Ways"/>: what opens the menu in a game, besides the button in the middle and Start with Select.</summary>
     public string MenuWith { get; set; } = MenuButton.Back;
     /// <summary>Switches the screen to HDR for a game, so that the filter has light to spare.</summary>

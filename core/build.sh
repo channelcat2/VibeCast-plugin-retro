@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds the emulators from their sources, each at a fixed version.
-# Runs on Linux, or in WSL, with git, make, cmake, ninja and the packages gcc-mingw-w64-x86-64-posix and g++-mingw-w64-x86-64-posix.
+# Runs on Linux, or in WSL, with git, make, cmake, ninja, nasm, gawk and the packages gcc-mingw-w64-x86-64-posix and g++-mingw-w64-x86-64-posix.
 #
 #   core/build.sh                 leaves all of them in core/
 #   core/build.sh mesen mgba      only these
@@ -81,4 +81,38 @@ gearsystem() { # Master System and Game Gear. GPL 3.
   keep platforms/libretro/gearsystem_libretro.dll
 }
 
-for one in ${@:-bsnes mesen mgba blastem gearsystem}; do $one; done
+mupen() { # Nintendo 64. GPL 2 or later in every file, and one file under GPL 3, so GPL 3.
+  get mupen64plus-libretro-nx https://github.com/libretro/mupen64plus-libretro-nx.git 8623e490a8773fcb6c10f424cebbdb0ac44e88ea
+  sed -i "s/-static-libgcc -static-libstdc++/-static/" Makefile
+  python3 - "$here/bridge.c" << 'BRIDGE'
+import re, sys
+path = 'libretro/libretro.c'
+text = open(path).read()
+text = text.replace('co_switch(game_thread)', 'enter_game()')
+text = text.replace('retro_environment_t environ_cb = NULL;', 'retro_environment_t environ_cb = NULL;\nstatic void enter_game(void);', 1)
+for name, kind in (('video_cb', 'video'), ('audio_batch_cb', 'audio'), ('poll_cb', 'poll'), ('input_cb', 'input')):
+    text, n = re.subn(r'\{ ' + name + r' = cb; \}', '{ real_' + kind + ' = cb; ' + name + ' = bridge_' + kind + '; }', text)
+    assert n == 1, name
+text, n = re.subn(r'\n    environ_cb = cb;', '\n    real_environ = cb;\n    environ_cb = bridge_environ;', text)
+assert n == 1
+at = text.index('\nvoid retro_set_video_refresh')
+text = text[:at] + '\n#include "bridge.c"' + text[at:]
+open(path, 'w').write(text)
+open('libretro/bridge.c', 'w').write(open(sys.argv[1]).read().replace('\r', ''))
+BRIDGE
+  sed -i 's/exit(1);/game_gave_up();/; 1i __attribute__((noreturn)) void game_gave_up(void);' mupen64plus-core/src/device/r4300/new_dynarec/new_dynarec.c
+  sed -i 's/exit(1);/game_gave_up();/' mupen64plus-core/src/device/r4300/new_dynarec/x64/assem_x64.c
+  # GLideN64 draws. Angrylion says nothing about its licence, and paraLLEl needs Vulkan from whoever shows the picture.
+  MSYSTEM=MINGW64 make $jobs platform=win $tools CC_AS=$cross-gcc STRINGS=$cross-strings HAVE_THR_AL=0 HAVE_PARALLEL_RDP=0 HAVE_PARALLEL_RSP=0 LLE=0
+  keep mupen64plus_next_libretro.dll
+}
+
+pcsx() { # PlayStation. GPL 2 or later.
+  get pcsx_rearmed https://github.com/libretro/pcsx_rearmed.git e18c57469424764a191275868fa292da5899cb42
+  git submodule update -q --init
+  sed -i "s/-static-libgcc -static-libstdc++/-static/" Makefile.libretro
+  make -f Makefile.libretro $jobs platform=win $tools
+  keep pcsx_rearmed_libretro.dll
+}
+
+for one in ${@:-bsnes mesen mgba blastem gearsystem mupen pcsx}; do $one; done

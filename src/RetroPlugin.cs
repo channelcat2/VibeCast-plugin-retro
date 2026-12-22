@@ -8,6 +8,7 @@ public sealed class RetroPlugin : IPlugin
     public void Start(IPluginHost host)
     {
         var settings = RetroSettings.Load(host.Data, host.Log);
+        Core.OnTrouble = said => host.Log($"the emulator says: {said}");
         var pads = new Pads(settings, () => host.InFront, host.Later, host.Log);
         pads.Pressed += host.Press;
         var retro = _retro = new Retro(host, settings, new Library(host.Data, host.Log), pads);
@@ -39,6 +40,10 @@ public sealed class RetroPlugin : IPlugin
         yield return new("Controllers", MenuIcons.Pad, "Controllers", () => "Who plays with which, what their buttons do, and a place to try them.") { Value = () => Pieces.Count(r.Pads).Split('.')[0], Do = () => r.Host.Open(new PadsScreen(r)) };
         yield return new("Controllers", MenuIcons.Remote, "Controllers move through VibeCast", () => "All of VibeCast can be used with a controller, not only the games. The lower button is OK, the right one is Back.")
             { On = () => s.PadsMove, Do = () => { s.PadsMove = !s.PadsMove; s.Save(); } };
+        yield return new("Controllers", MenuIcons.Pad, "Controllers shake", () => "In games that know it, on the PlayStation and the Nintendo 64. For the second, the Rumble Pak has to be chosen in the settings of the game.")
+            { On = () => s.Shakes, Do = () => { s.Shakes = !s.Shakes; s.Save(); } };
+        yield return new("Games", MenuIcons.Chip, "Starting programs of consoles", () => "Later consoles have a program of their own inside, which starts the games. It belongs to its maker, so it is not included. The PlayStation works without it, since the emulator has its own, but a few games want the real one. If you have the file, 512 KB large, put it into the folder with your games under any name.")
+            { Value = () => r.Library.Programs.ContainsKey("psx") ? "PlayStation: found" : "PlayStation: built in", Do = () => { } };
         yield return new("Picture", FilterMenu.Icon, "Picture filter for consoles", () => "For everything that was played on a television. Each game can have another one. Its presets and parts are in the menu of a game, where you see what they do.")
         {
             Value = () => FilterMenu.Describe(r.Filters, s.Filter).Replace("Off", "Plain"),
@@ -65,6 +70,6 @@ public sealed class RetroPlugin : IPlugin
         int[] nits = [150, 200, 250, 300, 400, 500];
         yield return new("Picture", MenuIcons.Sun, "Brightness in HDR", () => "How bright white is, in nits. A picture tube had about 150, and a bright room wants more.")
             { Value = () => $"{s.White} nits", Choices = () => [.. nits.Select(n => $"{n} nits")], At = () => Array.IndexOf(nits, s.White), Pick = i => { s.White = nits[i]; s.Save(); } };
-        yield return new("About", MenuIcons.About, "Where it all comes from", () => "The emulators are bsnes by Near, Mesen by Sour, BlastEm by Mike Pavone and Gearsystem by Ignacio Sanchez, under the GPL 3, and mGBA by Jeffrey Pfau, under the MPL 2, each with its contributors. What is known about games is from libretro-database and Wikipedia, under CC BY-SA 4.0. Boxes and pictures belong to their makers.") { Do = () => { } };
+        yield return new("About", MenuIcons.About, "Where it all comes from", () => "The emulators are bsnes by Near, Mesen by Sour, BlastEm by Mike Pavone and Gearsystem by Ignacio Sanchez, Mupen64Plus with GLideN64 by Sergey Lipskiy, and PCSX ReARMed by notaz, under the GPL 2 or 3, and mGBA by Jeffrey Pfau, under the MPL 2, each with its contributors. What is known about games is from libretro-database and Wikipedia, under CC BY-SA 4.0. Boxes and pictures belong to their makers.") { Do = () => { } };
     }
 }

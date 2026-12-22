@@ -39,16 +39,25 @@ internal abstract class Pad
     /// <summary>The console it is used for now, or null for any.</summary>
     public string? For { get; set; }
     private Dictionary<Button, int[]> Now => For is { } f && Own.TryGetValue(f, out var own) ? own : Bound;
+    /// <summary>What is played has sticks of its own, so that these don't stand for the cross.</summary>
+    public bool Sticks { get; set; }
     public bool Uses(int input) => Now.Values.Any(v => v.Contains(input));
 
     public abstract bool Holds(int input);
     /// <summary>From -1 to 1.</summary>
     public virtual float Axis(int axis) => 0;
+    /// <summary>Lets it shake until it is told otherwise, from 0 to 1.</summary>
+    public virtual void Shake(float strong, float weak) { }
     /// <summary>Everything that can be pressed on it.</summary>
     public abstract IEnumerable<int> Inputs { get; }
     public virtual void Close() { }
 
-    public int[] InputsOf(Button b) => Now.TryGetValue(b, out var own) ? own : Known ? Usual[b] : [];
+    public int[] InputsOf(Button b)
+    {
+        var all = Now.TryGetValue(b, out var own) ? own : Known ? Usual[b] : [];
+        return Sticks && Array.Exists(all, IsStick) ? [.. all.Where(i => !IsStick(i))] : all;
+    }
+    private static bool IsStick(int input) => input is >= StickLeft and <= OtherDown;
     public bool Holds(Button b) { foreach (var i in InputsOf(b)) if (Holds(i)) return true; return false; }
     /// <summary>A bit for each <see cref="Button"/> that is held.</summary>
     public int Buttons
@@ -122,7 +131,7 @@ internal sealed unsafe class Pads : IDisposable
             pad.Player = _was.TryGetValue(key, out var was) && _pads.All(p => p.Player != was) ? was : Enumerable.Range(0, 99).First(n => _pads.All(p => p.Player != n));
             if (_settings.Bindings.TryGetValue(pad.Kind, out var bound)) pad.Bound = new(bound);
             foreach (var s in GameSystem.All) if (_settings.Bindings.TryGetValue($"{pad.Kind}/{s.Id}", out var own)) pad.Own[s.Id] = new(own);
-            pad.For = _for;
+            (pad.For, pad.Sticks) = (_for, _sticks);
             _pads.Add(pad);
         }
         _later(() => Changed?.Invoke());
@@ -140,7 +149,17 @@ internal sealed unsafe class Pads : IDisposable
     }
 
     /// <summary>From now on the controllers do what was bound for this console. Null for what goes for all.</summary>
-    public string? For { get => _for; set { lock (_lock) { _for = value; foreach (var p in _pads) p.For = value; } } }
+    public string? For { get => _for; set { lock (_lock) { _for = value; foreach (var p in _pads) p.For = value; } Sticks = value is { } id && GameSystem.Of(id) is { Sticks: true }; } }
+    /// <summary>What is played now has sticks. Follows from the console, but some of its games know none.</summary>
+    public bool Sticks { get => _sticks; set { lock (_lock) { _sticks = value; foreach (var p in _pads) p.Sticks = value; } } }
+    private bool _sticks;
+    /// <summary>Lets the controllers of a player shake.</summary>
+    public void Shake(int player, float strong, float weak)
+    {
+        if (!_settings.Shakes) return;
+        lock (_lock) foreach (var p in _pads) if (p.Player == player) p.Shake(strong, weak);
+    }
+    public void Calm() { lock (_lock) foreach (var p in _pads) p.Shake(0, 0); }
     private string? _for;
 
     /// <summary>Binds buttons on every controller of this kind, for the console that is chosen now. Null goes back to what is usual.</summary>
@@ -307,7 +326,15 @@ internal sealed unsafe class Pads : IDisposable
             return input % 2 == 0 ? moved < -16000 : moved > 16000;
         }
 
-        public override float Axis(int axis) => _pad is null ? 0 : SDL_GetGamepadAxis(_pad, (SDL_GamepadAxis)axis) / 32767f;
+        private bool _shakes;
+        public override void Shake(float strong, float weak)
+        {
+            if (_pad is null || !_shakes && strong + weak == 0) return;
+            _shakes = strong + weak > 0;
+            // Long enough for any game, and short enough for one that stopped over an error.
+            SDL_RumbleGamepad(_pad, (ushort)(strong * 65535), (ushort)(weak * 65535), 10_000);
+        }
+        public override float Axis(int axis) => _pad is null ? axis < _rest.Length && axis < 2 ? (SDL_GetJoystickAxis(_stick, axis) - _rest[axis]) / 32767f : 0 : SDL_GetGamepadAxis(_pad, (SDL_GamepadAxis)axis) / 32767f;
         public override void Close() { if (_pad is not null) SDL_CloseGamepad(_pad); else SDL_CloseJoystick(_stick); }
     }
 

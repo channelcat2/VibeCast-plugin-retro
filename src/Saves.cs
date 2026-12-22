@@ -15,7 +15,10 @@ internal sealed class Saves
     private string File(string slot) => Path.Combine(Folder, slot + ".state");
     public DateTime? When(string slot) => System.IO.File.Exists(File(slot)) ? System.IO.File.GetLastWriteTime(File(slot)) : null;
 
-    public void Write(string slot, byte[] state, BitmapSource? picture)
+    /// <summary>The disc that was in the console then, from 0.</summary>
+    public int Disc(string slot) { try { return int.Parse(System.IO.File.ReadAllText(Path.Combine(Folder, slot + ".disc"))); } catch (Exception e) when (e is IOException or FormatException or UnauthorizedAccessException) { return 0; } }
+
+    public void Write(string slot, byte[] state, BitmapSource? picture, int disc = 0)
     {
         if (state.Length == 0) throw new InvalidDataException("The emulator gave no state.");
         lock (Folder)
@@ -29,6 +32,7 @@ internal sealed class Saves
             }
             using (var f = new FileStream(File(slot) + ".new", FileMode.Create))
             using (var z = new ZLibStream(f, CompressionLevel.Fastest)) z.Write(state);
+            if (disc > 0) System.IO.File.WriteAllText(Path.Combine(Folder, slot + ".disc"), disc.ToString()); else System.IO.File.Delete(Path.Combine(Folder, slot + ".disc"));
             System.IO.File.Move(File(slot) + ".new", File(slot), true);
             if (picture is not null) System.IO.File.Move(File(slot) + ".pic", Path.Combine(Folder, slot + ".png"), true);
         }
@@ -73,6 +77,7 @@ internal sealed class Saves
         {
             System.IO.File.Delete(File(slot));
             System.IO.File.Delete(Path.Combine(Folder, slot + ".png"));
+            System.IO.File.Delete(Path.Combine(Folder, slot + ".disc"));
         }
     }
 
@@ -89,6 +94,11 @@ internal sealed class Saves
             if (Directory.Exists(run)) foreach (var old in Directory.GetFiles(run)) try { System.IO.File.Delete(old); } catch (IOException) { }
             rom = Path.Combine(Directory.CreateDirectory(run).FullName, game.Id + Path.GetExtension(game.Inside).ToLowerInvariant());
             System.IO.File.WriteAllBytes(rom, Game.Read(game.Path, game.Inside));
+        }
+        if (game.Discs.Count > 1)
+        {
+            rom = Path.Combine(Folder, "discs.m3u");
+            System.IO.File.WriteAllLines(rom, game.Discs);
         }
         foreach (var ending in new[] { ".srm", ".rtc" })
         {

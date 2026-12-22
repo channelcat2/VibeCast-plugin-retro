@@ -8,7 +8,7 @@ namespace VibeCast.Retro;
 internal enum Button { B, Y, Select, Start, Up, Down, Left, Right, A, X, L, R, L2, R2, L3, R3 }
 
 /// <summary>What can be plugged into a port of the SNES.</summary>
-internal enum Device { Controller = 1, Mouse = 2, Multitap = 1 | (1 << 8), SuperScope = 4 | (1 << 8) }
+internal enum Device { Controller = 1, Mouse = 2, Multitap = 1 | (1 << 8), SuperScope = 4 | (1 << 8), DualShock = 5 | (2 << 8) }
 
 /// <summary>
 /// An emulator, through the interface of libretro. One runs at a time in the program, and after Load everything must
@@ -16,7 +16,7 @@ internal enum Device { Controller = 1, Mouse = 2, Multitap = 1 | (1 << 8), Super
 /// </summary>
 internal sealed unsafe class Core
 {
-    private const uint Joypad = 1, Mouse = 2, Pointer = 6;
+    private const uint Joypad = 1, Mouse = 2, Analog = 5, Pointer = 6;
     private static readonly Lock One = new();
     private static readonly Dictionary<string, nint> Libraries = [];
     private static nint _library; // Of the game that runs.
@@ -30,6 +30,13 @@ internal sealed unsafe class Core
     public Sound? OnSound;
     /// <summary>The buttons each of five players holds, a bit for each <see cref="Button"/>.</summary>
     public readonly int[] Held = new int[5];
+    /// <summary>The two sticks of each player, from -1 to 1: left and right, up and down, and the same of the other.</summary>
+    public readonly (float X, float Y, float OtherX, float OtherY)[] Sticks = new (float, float, float, float)[5];
+    /// <summary>A player's controller shakes this much, from 0 to 1: the strong motor and the weak one.</summary>
+    public Action<int, float, float>? OnShake;
+    private readonly (float Strong, float Weak)[] _shakes = new (float, float)[5];
+    /// <summary>The emulator ran into something it can't go on from. Nothing but <see cref="Close"/> makes sense then.</summary>
+    public bool Ended { get; private set; }
     /// <summary>For a mouse: how far it went since the last picture, and its buttons. Taken away once the game has read it.</summary>
     public (int X, int Y, bool Left, bool Right) MouseMove;
     /// <summary>For the Super Scope: where it aims, from 0 to 1, and its buttons.</summary>
@@ -45,12 +52,17 @@ internal sealed unsafe class Core
     private bool _optionsNew;
     private int _format; // As libretro numbers them: 0 has 15 bits for a point, 1 has 32 and 2 has 16.
     private byte[] _wide = [];
+    private Gl? _gl; // For those that draw with the graphics card.
+    private Drawing _drawing;
+    private Changer _change;
     private More* _more; // While a game is loaded: the same game told in more detail.
 
     [StructLayout(LayoutKind.Sequential)] private struct Game { public nint Path, Data; public nuint Size; public nint Meta; }
     [StructLayout(LayoutKind.Sequential)] private struct Info { public uint Width, Height, MaxWidth, MaxHeight; public float Aspect; public double Fps, Rate; }
     [StructLayout(LayoutKind.Sequential)] private struct More { public nint Path, Archive, Inside, Folder, Name, Ending, Meta, Data; public nuint Size; public byte InArchive, Stays; }
     [StructLayout(LayoutKind.Sequential)] private struct About { public nint Name, Version, Endings; public byte Path, Pack; }
+    [StructLayout(LayoutKind.Sequential)] private struct Drawing { public int Kind; public nint Begin, Frame, Find; public byte Depth, Stencil, FromBelow; public uint Major, Minor; public byte Keep; public nint End; public byte Debug; }
+    [StructLayout(LayoutKind.Sequential)] private struct Changer { public nint Open, IsOpen, Which, Take, Count; }
     [StructLayout(LayoutKind.Sequential)] private struct Variable { public nint Key, Value; }
 
     private static T Call<T>(string name) where T : Delegate => Marshal.GetDelegateForFunctionPointer<T>(NativeLibrary.GetExport(_library, name));
@@ -65,9 +77,10 @@ internal sealed unsafe class Core
     /// <summary>Starts a game. Null when the file is not a game that works. Waits for another one that is still ending.</summary>
     public static Core? Load(string library, string rom, string saves, string system, IReadOnlyDictionary<string, string> options, Device one, Device two)
     {
-        // The emulators say yes to nearly anything. The smallest cartridges had 8 KB, and those of the SNES 32.
-        if (new FileInfo(rom) is not { Exists: true } file || file.Length < (library.Contains("bsnes") ? 0x8000 : 0x1000)) return null;
-        One.Enter();
+        // The emulators say yes to nearly anything. The smallest cartridges had 8 KB, and those of the SNES 32. For a disc the file only names others.
+        if (new FileInfo(rom) is not { Exists: true } file || file.Length < (library.Contains("bsnes") ? 0x8000 : library.Contains("pcsx") ? 1 : 0x1000)) return null;
+        // A game that hangs would never leave its place.
+        if (!One.TryEnter(10_000)) throw new InvalidOperationException("The game before this one never ended.");
         var core = new Core(saves, system, options);
         var started = false;
         try
@@ -103,7 +116,9 @@ internal sealed unsafe class Core
             if (!started) { Plain("retro_deinit"); return null; }
             core.Plug(0, one);
             core.Plug(1, two);
+            if (library.Contains("pcsx")) for (var i = 2; i < 5; i++) core.Plug(i, two);
             core.Measure();
+            if (core._gl is not null) ((delegate* unmanaged[Cdecl]<void>)core._drawing.Begin)();
             return core;
         }
         finally { if (!started) core.Free(); }
@@ -116,6 +131,7 @@ internal sealed unsafe class Core
         Info info;
         ((delegate* unmanaged[Cdecl]<Info*, void>)Export("retro_get_system_av_info"))(&info);
         (Fps, SampleRate, Aspect) = (info.Fps, (int)Math.Round(info.Rate), info.Aspect);
+        if (_gl is not null && !_gl.Prepare((int)info.MaxWidth, (int)info.MaxHeight)) throw new InvalidOperationException("The graphics card has no room for the picture.");
     }
 
     public void Plug(int port, Device device) => ((delegate* unmanaged[Cdecl]<uint, uint, void>)Export("retro_set_controller_port_device"))((uint)port, (uint)device);
@@ -134,6 +150,23 @@ internal sealed unsafe class Core
         }
     }
 
+    /// <summary>Which disc is in it, from 0. Another one is put in by opening the lid, taking it and closing the lid.</summary>
+    public int Disc
+    {
+        get => _change.Which == 0 ? 0 : (int)((delegate* unmanaged[Cdecl]<uint>)_change.Which)();
+        set
+        {
+            if (_change.Take == 0 || value == Disc || value < 0 || value >= Discs) return;
+            var lid = (delegate* unmanaged[Cdecl]<byte, byte>)_change.Open;
+            lid(1);
+            ((delegate* unmanaged[Cdecl]<uint, byte>)_change.Take)((uint)value);
+            lid(0);
+        }
+    }
+
+    public int Discs => _change.Count == 0 ? 0 : (int)((delegate* unmanaged[Cdecl]<uint>)_change.Count)();
+
+    public int StateSize => (int)((delegate* unmanaged[Cdecl]<nuint>)Export("retro_serialize_size"))();
     public byte[] Save()
     {
         var data = new byte[((delegate* unmanaged[Cdecl]<nuint>)Export("retro_serialize_size"))()];
@@ -168,14 +201,26 @@ internal sealed unsafe class Core
     /// <summary>Ends the game, which writes down what it saved.</summary>
     public void Close()
     {
-        Plain("retro_unload_game");
-        Plain("retro_deinit");
+        if (Ended)
+        {
+            // Nobody knows in what state it is, so the next game gets a new one.
+            foreach (var (name, at) in Libraries.ToList()) if (at == _library) Libraries.Remove(name);
+            NativeLibrary.Free(_library);
+        }
+        else
+        {
+            if (_gl is not null && _drawing.End != 0) ((delegate* unmanaged[Cdecl]<void>)_drawing.End)();
+            Plain("retro_unload_game");
+            Plain("retro_deinit");
+        }
         Free();
     }
 
     private void Free()
     {
         _now = null;
+        _gl?.Dispose();
+        _gl = null;
         foreach (var v in _options.Values.Append(_saves).Append(_system)) Marshal.FreeCoTaskMem(v);
         _options.Clear();
         One.Exit();
@@ -192,6 +237,20 @@ internal sealed unsafe class Core
             case 3: *(byte*)data = 1; return 1; // It may say that a picture is the same as the last.
             case 9: *(nint*)data = c._system; return 1;
             case 10: c._format = *(int*)data; return (byte)(c._format is 1 or 2 ? 1 : 0);
+            case 13: c._change = Marshal.PtrToStructure<Changer>(data); return 1;
+            case 58: c._change = Marshal.PtrToStructure<Changer>(data); return 1; // The same with more after it.
+            case 7: c.Ended = true; return 1; // The emulator gave the game up.
+            case 14:
+                // OpenGL: 1 of any kind, 3 only what is new. It is made at once, because the emulator may ask for more right after.
+                var d = (Drawing*)data;
+                if (d->Kind is not (1 or 3)) return 0;
+                c._gl ??= Gl.Create((int)Math.Max(d->Major, d->Kind == 3 ? 3 : 1), (int)d->Minor, d->Kind == 3);
+                if (c._gl is null) return 0;
+                d->Frame = (nint)(delegate* unmanaged[Cdecl]<nuint>)&FrameNow;
+                d->Find = (nint)(delegate* unmanaged[Cdecl]<nint, nint>)&Find;
+                c._drawing = *d;
+                return 1;
+            case 23: *(nint*)data = (nint)(delegate* unmanaged[Cdecl]<uint, int, ushort, byte>)&Shake; return 1;
             case 15:
                 var v = (Variable*)data;
                 if (v->Key == 0 || !c._options.TryGetValue(Marshal.PtrToStringUTF8(v->Key)!, out var value)) { v->Value = 0; return 0; }
@@ -207,7 +266,7 @@ internal sealed unsafe class Core
                 *(byte*)data = (byte)(c._optionsNew ? 1 : 0);
                 c._optionsNew = false;
                 return 1;
-            case 27: *(nint*)data = (nint)(delegate* unmanaged[Cdecl]<int, nint, void>)&Say; return 1;
+            case 27: *(nint*)data = (nint)(delegate* unmanaged[Cdecl]<int, nint, nint, nint, nint, nint, void>)&Say; return 1;
             case 31: *(nint*)data = c._saves; return 1;
             case 32: var i = (Info*)data; (c.Fps, c.SampleRate, c.Aspect) = (i->Fps, (int)Math.Round(i->Rate), i->Aspect); return 1;
             case 37: c.Aspect = ((Info*)data)->Aspect; return 1;
@@ -220,8 +279,14 @@ internal sealed unsafe class Core
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
     private static void Video(nint data, uint width, uint height, nuint pitch)
     {
-        if (data is 0 or -1 || _now is not { OnPicture: { } show } c) return;
+        if (data == 0 || _now is not { OnPicture: { } show } c) return;
         var (w, h) = ((int)width, (int)height);
+        if (data == -1)
+        {
+            if (c._gl is null || w * h == 0) return;
+            fixed (byte* p = c._gl.Read(w, h)) if (c._drawing.FromBelow != 0) show((nint)p + (h - 1) * w * 4, w, h, -w * 4); else show((nint)p, w, h, w * 4);
+            return;
+        }
         if (c._format == 1) { show(data, w, h, (int)pitch); return; }
         if (c._wide.Length < w * h * 4) c._wide = new byte[w * h * 4];
         fixed (byte* wide = c._wide)
@@ -256,9 +321,49 @@ internal sealed unsafe class Core
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
     private static void Poll() { }
 
-    /// <summary>Some emulators need somebody to talk to. What they say has holes, and what belongs in them can't be had here, so nobody listens.</summary>
+    private static short Far(float v) => (short)(Math.Clamp(v, -1, 1) * 32767);
+
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
-    private static void Say(int level, nint text) { }
+    private static nuint FrameNow() => _now?._gl?.Frame ?? 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static nint Find(nint name) => _now?._gl?.Find(Marshal.PtrToStringUTF8(name)!) ?? 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static byte Shake(uint port, int which, ushort strength)
+    {
+        if (_now is not { } c || port >= c._shakes.Length) return 0;
+        ref var s = ref c._shakes[port];
+        var before = s;
+        if (which == 0) s.Strong = strength / 65535f; else s.Weak = strength / 65535f;
+        if (s != before) c.OnShake?.Invoke((int)port, s.Strong, s.Weak);
+        return 1;
+    }
+
+    /// <summary>What the emulators complain about, for the log.</summary>
+    public static Action<string>? OnTrouble;
+    /// <summary>From how grave on: 0 for everything, 2 for warnings, 3 for errors.</summary>
+    public static int Least = 2;
+
+    /// <summary>
+    /// What they say has holes, and what belongs in them follows, as numbers and texts. More than four, or numbers with a point, can't be had
+    /// this way, and then the holes stay.
+    /// </summary>
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static void Say(int level, nint text, nint a, nint b, nint c, nint d)
+    {
+        if (OnTrouble is not { } tell || level < Least || text == 0) return;
+        var said = Marshal.PtrToStringUTF8(text)!;
+        var holes = System.Text.RegularExpressions.Regex.Matches(said, "%[^%a-zA-Z]*([a-zA-Z]+)");
+        if (holes.Count is > 0 and <= 4 && !holes.Any(h => h.Groups[1].Value[0] is 'f' or 'g' or 'e' or 'F'))
+        {
+            var all = stackalloc byte[1024];
+            _snprintf(all, 1023, text, a, b, c, d);
+            said = Marshal.PtrToStringUTF8((nint)all)!;
+        }
+        tell(said.Trim());
+    }
+    [DllImport("msvcrt", CallingConvention = CallingConvention.Cdecl)] private static extern int _snprintf(byte* to, nuint size, nint text, nint a, nint b, nint c, nint d);
 
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
     private static short Input(uint port, uint device, uint index, uint id)
@@ -267,6 +372,11 @@ internal sealed unsafe class Core
         switch (device & 0xFF)
         {
             case Joypad: return (short)(port < c.Held.Length && id < 16 ? (c.Held[port] >> (int)id) & 1 : 0);
+            case Analog:
+                if (port >= c.Sticks.Length) return 0;
+                var s = c.Sticks[port];
+                // The third is how far a button is pressed.
+                return index switch { 0 => Far(id == 0 ? s.X : s.Y), 1 => Far(id == 0 ? s.OtherX : s.OtherY), _ => (short)(id < 16 && (c.Held[port] >> (int)id & 1) != 0 ? 32767 : 0) };
             case Mouse:
                 var m = c.MouseMove;
                 switch (id)

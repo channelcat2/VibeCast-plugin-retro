@@ -21,9 +21,12 @@ SYSTEMS = {
     'genesis': ('Sega - Mega Drive - Genesis', ['List of Sega Genesis games']),
     'sms': ('Sega - Master System - Mark III', ['List of Master System games']),
     'gg': ('Sega - Game Gear', ['List of Game Gear games']),
+    'n64': ('Nintendo - Nintendo 64', ['List of Nintendo 64 games']),
+    'psx': ('Sony - PlayStation', ['List of PlayStation games (A–L)', 'List of PlayStation games (M–Z)']),
 }
 NAME, LISTS = SYSTEMS[ID]
 SYSTEM = NAME + '.dat'
+DISCS = ID == 'psx'  # Its games are known by the number on the disc, not by a checksum.
 
 
 def api(**q):
@@ -98,28 +101,42 @@ def shorten(t, most=620):
 
 # ---- Facts ----
 def read(folder):
-    path = f'{db}/metadat/{folder}/{SYSTEM}'
+    path = f'{db}/metadat/{folder}/{SYSTEM}'.replace('//', '/')
     if not os.path.exists(path): return
     for block in re.findall(r'\ngame \((.*?)\n\)', open(path, encoding='utf8').read(), re.S):
         fields = dict((k, v.strip('"')) for k, v in re.findall(r'^\s*(\w+) ("[^\n]*"|\d+)\s*$', block, re.M))
-        for crc in re.findall(r'\bcrc ([0-9A-Fa-f]{8})', block): yield crc.upper(), fields
+        if DISCS:
+            for n in set(re.findall(r'\bserial "([A-Z]{4}-\d{5})', block)): yield n, fields
+        else:
+            for crc in re.findall(r'\bcrc ([0-9A-Fa-f]{8})', block): yield crc.upper(), fields
 
 
 GENRES = {'Role-playing (RPG)': 'Role-playing', "Beat'em Up": "Beat 'em up", "Shoot'em Up": "Shoot 'em up", 'Sports with Animals': 'Sports', 'Hunting and Fishing': 'Sports',
-          'Lightgun Shooter': 'Light gun', 'Various': None, 'Adult': None, 'Casual Game': 'Puzzle', 'Music / Dancing': 'Music', 'Board': 'Board and cards', 'Card': 'Board and cards', 'Gambling': 'Board and cards'}
+          'Lightgun Shooter': 'Light gun', 'Various': None, 'Adult': None, 'Casual Game': 'Puzzle', 'Music / Dancing': 'Music', 'Board': 'Board and cards', 'Card': 'Board and cards', 'Gambling': 'Board and cards',
+          'Gun': 'Light gun', 'Dancing': 'Music', 'Chess': 'Board and cards', 'Shogi': 'Board and cards', 'Mahjong': 'Board and cards', 'Basketball': 'Sports', 'Football': 'Sports', 'Tennis': 'Sports',
+          'Boxing': 'Sports', 'Wrestling': 'Sports', 'Mini Games': 'Party', 'Interactive Comic': 'Adventure', 'Interactive Movie': 'Adventure', 'Sound Novel': 'Adventure', 'Breakout': 'Puzzle', 'Data': None}
 games = collections.OrderedDict()
-for folder in ('no-intro', 'libretro-dats', 'homebrew', 'tosec'):
+for folder in ('redump', 'no-intro', 'libretro-dats', 'homebrew', 'tosec'):
     if os.path.exists(f'{db}/metadat/{folder}/{SYSTEM}'):
         for crc, f in read(folder):
             if 'name' in f: games.setdefault(crc, {'n': f['name']})
 for folder, field, key in (('developer', 'developer', 'd'), ('publisher', 'publisher', 'p'), ('genre', 'genre', 'g'), ('releaseyear', 'releaseyear', 'y'),
-                           ('maxusers', 'users', 'u'), ('franchise', 'franchise', 's'), ('enhancement_hw', 'enhancement_hw', 'h')):
+                           ('maxusers', 'users', 'u'), ('franchise', 'franchise', 's'), ('enhancement_hw', 'enhancement_hw', 'h'),
+                           *([('', k, k[0]) for k in ('developer', 'publisher', 'genre', 'releaseyear', 'users')] if DISCS else [])):
+    if key == 'r': key = 'y'
     for crc, f in read(folder):
         if crc in games and field in f:
             value = f[field]
-            if key == 'g': value = GENRES.get(value, value)
+            if key == 'g': value = GENRES.get(value.split(' / ')[0], value.split(' / ')[0])
             if key in 'yu': value = int(value) if value.isdigit() else None
             if value: games[crc].setdefault(key, value)
+
+if DISCS:
+    # Which games know a controller with sticks.
+    for block in re.findall(r'\ngame \((.*?)\n\)', open(f'{db}/metadat/{SYSTEM}', encoding='utf8').read(), re.S) + re.findall(r'\ngame \((.*?)\n\)', open(f'{db}/metadat/analog/{SYSTEM}', encoding='utf8').read(), re.S):
+        if re.search(r'\n\s*analog 1', block):
+            for n in re.findall(r'\bserial "([A-Z]{4}-\d{5})', block):
+                if n in games: games[n]['a'] = 1
 
 # Versions of one game share what is known about any of them.
 def title(name): return re.sub(r'\s*[\(\[].*', '', name)

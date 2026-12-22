@@ -18,7 +18,9 @@ internal sealed class PadDrawing : Canvas
     {
         _letter = b => (console ?? GameSystem.Snes).Buttons.GetValueOrDefault(b);
         (Width, Height) = (760, 380);
-        // Shoulders first, for they lie behind.
+        // Shoulders first, for they lie behind, and the triggers behind those.
+        if (_letter(Button.L2) is not null) Put(Button.L2, new Rectangle { Width = 130, Height = 60, RadiusX = 26, RadiusY = 26 }, 115, -26, Pieces.Solid(Color.FromRgb(0x5E, 0x5F, 0x6E)), "L2", 0, -14, Colors.White);
+        if (_letter(Button.R2) is not null) Put(Button.R2, new Rectangle { Width = 130, Height = 60, RadiusX = 26, RadiusY = 26 }, 515, -26, Pieces.Solid(Color.FromRgb(0x5E, 0x5F, 0x6E)), "R2", 0, -14, Colors.White);
         Put(Button.L, new Rectangle { Width = 190, Height = 60, RadiusX = 28, RadiusY = 28 }, 85, 12, Pieces.Solid(Color.FromRgb(0x7C, 0x7D, 0x8C)), "L", 0, -17, Colors.White);
         Put(Button.R, new Rectangle { Width = 190, Height = 60, RadiusX = 28, RadiusY = 28 }, 485, 12, Pieces.Solid(Color.FromRgb(0x7C, 0x7D, 0x8C)), "R", 0, -17, Colors.White);
         Add(new Path { Data = Geometry.Parse("M180 45H580A155 155 0 1 1 488 325H272A155 155 0 1 1 180 45Z"), Fill = Body }, 0, 0);
@@ -30,6 +32,8 @@ internal sealed class PadDrawing : Canvas
         Put(Button.Left, new Path { Data = Geometry.Parse(up), RenderTransform = new RotateTransform(-90, 31, 31) }, 87, 169, Dark);
         Put(Button.Right, new Path { Data = Geometry.Parse(up), RenderTransform = new RotateTransform(90, 31, 31) }, 211, 169, Dark);
         Add(new Ellipse { Width = 26, Height = 26, Fill = Pieces.Solid(Color.FromRgb(0x3A, 0x3B, 0x45)) }, 167, 187);
+        if (_letter(Button.L3) is not null) Put(Button.L3, new Ellipse { Width = 66, Height = 66 }, 240, 254, Dark, "L3");
+        if (_letter(Button.R3) is not null) Put(Button.R3, new Ellipse { Width = 66, Height = 66 }, 454, 254, Dark, "R3");
         foreach (var (b, x) in new[] { (Button.Select, 300.0), (Button.Start, 385.0) })
         {
             Put(b, new Rectangle { Width = 64, Height = 20, RadiusX = 10, RadiusY = 10, RenderTransform = new RotateTransform(-38, 32, 10) }, x, 205, Dark);
@@ -55,7 +59,7 @@ internal sealed class PadDrawing : Canvas
         Add(s, x, y);
         if (letter is null) return;
         letter = own;
-        var t = Pieces.OneLine(letter, b is Button.L or Button.R ? 22 : 28, Pieces.Solid(ink ?? Colors.White), true);
+        var t = Pieces.OneLine(letter, b is Button.L or Button.R or Button.L2 or Button.R2 or Button.L3 or Button.R3 ? 22 : 28, Pieces.Solid(ink ?? Colors.White), true);
         t.IsHitTestVisible = false;
         t.Measure(new Size(200, 200));
         Add(t, x + (s.Width - t.DesiredSize.Width) / 2 + dx, y + (s.Height - t.DesiredSize.Height) / 2 - 2 + dy);
@@ -78,7 +82,7 @@ internal sealed class PadDrawing : Canvas
 internal sealed class PadsScreen : Screen
 {
     private static readonly (Button Button, string Place)[] Places =
-        [(Button.B, ", the lowest"), (Button.A, ", at the right"), (Button.Y, ", at the left"), (Button.X, ", at the top"), (Button.L, ", left shoulder"), (Button.R, ", right shoulder"), (Button.L2, ", left trigger"), (Button.R2, ", right trigger"), (Button.Start, ""), (Button.Select, ""), (Button.Up, ""), (Button.Down, ""), (Button.Left, ""), (Button.Right, "")];
+        [(Button.B, ", the lowest"), (Button.A, ", at the right"), (Button.Y, ", at the left"), (Button.X, ", at the top"), (Button.L, ", left shoulder"), (Button.R, ", right shoulder"), (Button.L2, ", left trigger"), (Button.R2, ", right trigger"), (Button.L3, ", left stick pressed in"), (Button.R3, ", right stick pressed in"), (Button.Start, ""), (Button.Select, ""), (Button.Up, ""), (Button.Down, ""), (Button.Left, ""), (Button.Right, "")];
     /// <summary>The console whose buttons are shown and bound, or null for what goes for all of them.</summary>
     private GameSystem? _console;
     private readonly string? _before;
@@ -191,7 +195,8 @@ internal sealed class PadsScreen : Screen
             _title.Text = _console?.Name ?? "Every console";
             _hint.Text = _console is null
                 ? "Left and Right show another console. What you bind here goes for all of them, except where a console has buttons of its own."
-                : "Left and Right show another console. What you bind now is only for this one: go up to a controller and press OK.";
+                : "Left and Right show another console. What you bind now is only for this one: go up to a controller and press OK."
+                + (_console.Id == "n64" ? " The left stick is its stick, and the right one all four yellow C buttons." : _console.Sticks ? " Both sticks are its sticks, in games that know them. In the others the left one is the cross." : "");
             _keys.Text = "";
             Legend(_retro.Pads.All.FirstOrDefault());
             return;
