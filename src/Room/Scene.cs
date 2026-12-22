@@ -108,8 +108,8 @@ internal sealed class Scene : IDisposable
         if (_way is Way.Shelf or Way.Coming) return;
         if (_way == Way.Playing) _lent?.Ask();
         (_way, _hurry, _world!.Back) = (Way.Coming, false, true);
-        if (_world.T >= World.OverSlot) _world.Blow = false;
-        if (_world.T < World.Switch) Dark();
+        if (_world.T >= _world.OverSlot) _world.Blow = false;
+        if (_world.T < _world.Switch) Dark();
     });
 
     // ---- Words over the room ----
@@ -374,18 +374,18 @@ internal sealed class Scene : IDisposable
         {
             case Way.Going:
                 // From the far end of the shelf it takes a little longer.
-                var far = Math.Clamp(0.95f + 0.13f * Vector3.Distance(w.Box(_focus!).At, Vector3.Zero), World.Arrive, 2.2f);
-                var to = (w.T < World.Arrive ? World.Arrive / far : !w.Blow && w.T is > World.TakeOut + 0.45f and < World.OverSlot - 0.3f ? 2.1f : 1) * (_hurry ? 2.4f : 1);
+                var far = Math.Clamp(0.62f + 0.08f * Vector3.Distance(w.Box(_focus!).At, Vector3.Zero), World.Arrive, 1.15f);
+                var to = (w.T < World.Arrive ? World.Arrive / far : 1) * (_hurry ? 1.8f : 1);
                 _rate += (to - _rate) * Math.Min(1, seconds * 9);
-                w.T = Math.Min(World.End, w.T + seconds * _rate);
+                w.T = Math.Min(w.End, w.T + seconds * _rate);
                 Heard(before, w.T);
                 // Its first picture may take a moment to come.
-                if (w.T >= World.On && _lent is { Number: > 0 })
+                if (w.T >= w.On && _lent is { Number: > 0 })
                 {
                     if (w.Warm == 0 && w.Station?.Own is null) _foley!.Play(Noise.TubeOn, 0.7f);
                     w.Warm = Math.Min(1, w.Warm + seconds / 0.55f);
                 }
-                if (w.T >= World.End - 0.05f && w.Warm > 0.6f) w.Z = Math.Min(1, w.Z + seconds / (World.Zoom / (_hurry ? 1.5f : 1)));
+                if (w.T >= w.End - 0.05f && w.Warm > 0.6f) w.Z = Math.Min(1, w.Z + seconds / (World.Zoom / (_hurry ? 1.5f : 1)));
                 break;
             case Way.Again:
                 var (was, now) = (w.R, Math.Min(World.Done, w.R + seconds * (_hurry ? 1.6f : 1)));
@@ -402,7 +402,7 @@ internal sealed class Scene : IDisposable
                 w.Reach = Math.Max(0, w.Reach - seconds / 0.5f);
                 if (w.R > 0) w.R = w.R < World.Cut ? 0 : w.R + seconds is var on && on < World.Done ? on : 0;
                 // The one begins before the other has quite ended, so that it takes no longer than it has to.
-                if (w.Z > 0) { w.Z = Math.Max(0, w.Z - seconds / (_hurry ? 0.6f : 0.95f)); _rate = 0.5f; if (w.Z > 0.30f) break; }
+                if (w.Z > 0) { w.Z = Math.Max(0, w.Z - seconds / (_hurry ? 0.5f : 0.75f)); _rate = 0.5f; if (w.Z > 0.30f) break; }
                 if (w.Warm > 0 && w.Off < 1)
                 {
                     if (w.Off == 0) { _foley!.Play(Noise.Switch, 0.8f); if (w.Station?.Own is null) _foley.Play(Noise.TubeOff, 0.7f); Dark(); }
@@ -412,7 +412,7 @@ internal sealed class Scene : IDisposable
                 Dark();
                 if (w.Off is 0 or >= 1) w.Warm = 0;
                 if (w.Z > 0) break;
-                var back = (w.T is > World.TakeOut + 0.6f and < World.OverSlot ? 4.6f : w.T > World.Arrive ? 3.1f : 2.3f) * (_hurry ? 1.6f : 1);
+                var back = 1.55f * (_hurry ? 1.5f : 1);
                 _rate += (back - _rate) * Math.Min(1, seconds * 9);
                 w.T = Math.Max(0, w.T - seconds * _rate);
                 Heard(before, w.T);
@@ -431,17 +431,17 @@ internal sealed class Scene : IDisposable
     /// <summary>What makes a sound at its time, on the way there and on the way back.</summary>
     private void Heard(float from, float to)
     {
-        var k = _focus!.Kit;
+        var (k, w) = (_focus!.Kit, _world!);
         bool Past(float at) => from < at && to >= at || to < at && from >= at;
         var there = to > from;
-        if (Past(there ? 0.0001f : 0.45f)) _foley!.Play(Noise.Slide, 0.7f);
-        if (Past(World.OpenBox + (there ? 0 : 0.42f))) _foley!.Play(Noise.Open, 0.7f);
-        if (Past(World.TakeOut + (there ? 0.02f : 0.5f))) _foley!.Play(Noise.Lift, 0.7f);
-        if (there && _world!.Blow && Past(World.BlowFrom)) _foley!.Play(Noise.Blow, 0.9f);
-        if (Past(World.BlowFrom + 0.83f)) _foley!.Play(Noise.Down, 0.45f);
-        if (Past(there ? World.In - 0.16f : World.In)) _foley!.Play(Noise.Insert, there ? 1 : 0.7f);
-        if ((k.HasLid || k.Between is not null) && Past(World.Pushed - 0.06f)) _foley!.Play(Noise.Push, 0.8f);
-        if (there && Past(World.Switch)) { _foley!.Play(Noise.Switch); Switched?.Invoke(); }
+        if (Past(there ? 0.0001f : 0.30f)) _foley!.Play(Noise.Slide, 0.7f);
+        if (Past(World.OpenBox + (there ? 0 : 0.30f))) _foley!.Play(Noise.Open, 0.7f);
+        if (Past(World.TakeOut + (there ? 0.02f : 0.26f))) _foley!.Play(Noise.Lift, 0.7f);
+        if (there && w.Blow && Past(World.BlowFrom)) _foley!.Play(Noise.Blow, 0.9f);
+        if (Past(World.Out + 0.49f)) _foley!.Play(Noise.Down, 0.45f);
+        if (Past(there ? w.In - 0.16f : w.In)) _foley!.Play(Noise.Insert, there ? 1 : 0.7f);
+        if ((k.HasLid || k.Between is not null) && Past(w.Pushed - 0.06f)) _foley!.Play(Noise.Push, 0.8f);
+        if (there && Past(w.Switch)) { _foley!.Play(Noise.Switch); Switched?.Invoke(); }
     }
 
     public void Dispose()

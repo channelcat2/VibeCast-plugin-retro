@@ -49,6 +49,85 @@ public sealed class RoomTests
         Assert.True(lent.Room);
     }
 
+    /// <summary>
+    /// The wall changes while somebody looks at it: a game was played and comes first now, or became a favourite, or is none any more. The camera and
+    /// the box in focus go on from where they are, and end up at the place of the game.
+    /// </summary>
+    [Theory]
+    [InlineData("played")]
+    [InlineData("first ever played")]
+    [InlineData("favourite")]
+    [InlineData("first favourite")]
+    [InlineData("no favourite")]
+    [InlineData("no favourite at all")]
+    public void TheWallChangesWithoutAJump(string what)
+    {
+        var games = Games(60);
+        var some = games.Where((_, i) => i % 41 == 5).Take(9).ToList();
+        var (lately, stars) = (what is "first ever played" ? [] : some.ToList(), what is "first favourite" ? [] : what is "no favourite at all" ? [some[2]] : some.Skip(1).Take(6).ToList());
+        var shelf = new Shelf(games, lately, stars);
+        var world = new World(null!, shelf, null!) { Wide = 0, Life = 0 };
+        var from = what switch { "played" => shelf.Find(some[7].Id, Section.Lately)!, "favourite" => shelf.Find(some[8].Id, Section.Lately)!, "no favourite" or "no favourite at all" => shelf.Find(some[2].Id, Section.Favourites)!, _ => shelf.Places.Where(p => !p.Prized).ElementAt(70) };
+        world.Look(from);
+        for (var i = 0; i < 900; i++) world.Step(1 / 60f);
+        var (eye, box) = (world.Camera(), world.Box(from).At);
+        switch (what)
+        {
+            case "played": lately.Remove(from.Game); lately.Insert(0, from.Game); break;
+            case "first ever played": lately.Add(from.Game); break;
+            case "favourite" or "first favourite": stars.Insert(0, from.Game); break;
+            default: stars.Remove(from.Game); break;
+        }
+        var next = new Shelf(games, lately, stars);
+        var to = next.Again(from)!;
+        world.Change(next);
+        world.Look(to);
+        // Where another part came in front of this one or went, everything moves by whole parts, which nobody can tell.
+        float Off(float a, float b) => Math.Abs(a - b - MathF.Round((a - b) / Plan.BayStep) * Plan.BayStep);
+        Assert.InRange(Off(world.Camera().At.X, eye.At.X), 0, 0.002f);
+        Assert.InRange(Math.Abs(world.Camera().At.Y - eye.At.Y), 0, 0.002f);
+        if (to.Game.Id == from.Game.Id && to.Section == from.Section) Assert.InRange(Vector2.Distance(new(Off(world.Box(to).At.X, box.X), world.Box(to).At.Y), new(0, box.Y)), 0, 0.30f);
+        var last = world.Camera().At;
+        for (var i = 0; i < 1200; i++)
+        {
+            world.Step(1 / 120f);
+            Assert.InRange(Vector3.Distance(world.Camera().At, last), 0, 0.08f);
+            last = world.Camera().At;
+        }
+        var fresh = new World(null!, next, null!) { Wide = 0, Life = 0 };
+        fresh.Look(to);
+        for (var i = 0; i < 1200; i++) fresh.Step(1 / 120f);
+        Assert.InRange(Vector3.Distance(fresh.Camera().At, last), 0, 0.002f);
+    }
+
+    /// <summary>The whole way from the shelf into the console, for every console: nothing jumps, and whoever leaves finds everything where it is.</summary>
+    [Fact]
+    public void TheWayIntoTheConsoleIsSmooth()
+    {
+        var shelf = new Shelf(Games(40));
+        foreach (var place in shelf.Places.GroupBy(p => p.Kit).Select(g => g.ElementAt(g.Count() / 2)))
+            foreach (var blow in new[] { false, true })
+            {
+                var world = new World(null!, shelf, null!) { Wide = 0, Life = 0 };
+                world.Look(place);
+                for (var i = 0; i < 600; i++) world.Step(1 / 60f);
+                world.Blow = blow;
+                var (eye, box, game) = (world.Camera().At, world.Box(place).At, world.Media(place).At);
+                for (world.T = 0; world.T < world.End; world.T += 1 / 240f)
+                {
+                    var now = (Eye: world.Camera().At, Box: world.Box(place).At, Game: world.Media(place).At);
+                    var most = Math.Max(Vector3.Distance(now.Eye, eye), Math.Max(Vector3.Distance(now.Box, box), Vector3.Distance(now.Game, game)));
+                    Assert.True(most < 0.034f, $"{place.Kit.Id} at {world.T:0.00}, {(blow ? "blown" : "not blown")}: {most:0.000}");
+                    (eye, box, game) = now;
+                }
+                world.T = world.End;
+                (eye, game) = (world.Camera().At, world.Media(place).At);
+                world.Blow = false;
+                Assert.Equal(world.End, world.T, 3);
+                Assert.InRange(Vector3.Distance(world.Camera().At, eye) + Vector3.Distance(world.Media(place).At, game), 0, 0.001f);
+            }
+    }
+
     /// <summary>From every line of the shelf, down to the lowest: the box is above the words, and never behind the table on its way.</summary>
     [Fact]
     public void TheBoxIsAlwaysInSight()
@@ -129,7 +208,7 @@ public sealed class RoomTests
                 var world = new World(null!, shelf, null!) { Wide = 0, Life = 0, Aspect = aspect };
                 world.Look(place);
                 for (var i = 0; i < 400; i++) world.Step(0.02f);
-                (world.T, world.Z, world.Warm) = (World.End, 1, 1);
+                (world.T, world.Z, world.Warm) = (world.End, 1, 1);
                 var game = world.Camera();
                 var before = game;
                 for (var r = 0f; r < World.Done; r += 1 / 120f)

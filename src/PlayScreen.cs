@@ -145,10 +145,12 @@ internal sealed class PlayScreen : Screen
         _ = r.Do(c => { c.Reset(); return true; });
     }
 
-    /// <summary>It fills the screen, so from now on the buttons are for it.</summary>
+    /// <summary>It fills the screen, so from now on the buttons are for it. It is the one that was played last, which gives it another place on the wall: now, while nobody sees that.</summary>
     public void Arrive()
     {
         if (_closed || _leaving || _runner is not { } r) return;
+        _retro.Settings.Of(_game).Played = DateTime.UtcNow;
+        _retro.Settings.Save();
         _arrived = true;
         r.Deaf = false;
         _retro.Pads.Taken = true;

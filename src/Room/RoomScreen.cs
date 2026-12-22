@@ -301,6 +301,8 @@ internal sealed class RoomScreen : Screen
     {
         if (_play is null || _coming) return;
         _coming = true;
+        // It may have become a favourite. The wall changes before anybody sees it again.
+        if (_arrived) Fill(true);
         _play.Leave();
         if (_scene is not { } scene) return;
         if (_focus is { } at) scene.Showing = PlayScreen.ShowingOf(_retro, at.Game); // Its filter may be another one by now.

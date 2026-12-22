@@ -57,8 +57,14 @@ internal interface ICovers
 /// </summary>
 internal sealed class World(Models models, Shelf shelf, ICovers covers)
 {
-    // The hours of the play, in seconds.
-    public const float Arrive = 1.25f, OpenBox = 1.15f, TakeOut = 1.45f, BlowFrom = 2.75f, BlowTo = 3.95f, OverSlot = 4.75f, In = 5.20f, Pushed = 5.55f, Switch = 5.80f, On = 5.95f, End = 6.35f, Zoom = 1.9f;
+    // The hours of the play, in seconds. Each thing begins before the one before it has ended, so that nothing waits. What comes after the blowing is sooner when nobody blows.
+    public const float Arrive = 0.72f, OpenBox = 0.42f, TakeOut = 0.72f, Out = 1.00f, BlowFrom = 1.42f, BlowTo = 2.30f, Zoom = 1.35f;
+    public float OverSlot => _blow ? 2.82f : 1.58f;
+    public float In => OverSlot + 0.25f;
+    public float Pushed => OverSlot + 0.47f;
+    public float Switch => OverSlot + 0.60f;
+    public float On => OverSlot + 0.72f;
+    public float End => OverSlot + 1.00f;
     public const float Lens = 0.315f;
     /// <summary>When a game is started again: the camera comes to the console, the button goes down and up again, and the camera goes back to the game.</summary>
     public const float Near = 0.55f, Down = 0.47f, Cut = 0.57f, Up = 0.74f, Again = 0.84f, Away = 0.82f, Done = 1.42f;
@@ -117,8 +123,9 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
     public float Clock;
     /// <summary>How far the tube has warmed up, and how far it has gone out: first to a line, then to a point.</summary>
     public float Warm, Off;
-    /// <summary>Whether somebody blows on it this time. Changes only while nothing is on its way, or after <see cref="OverSlot"/>, where both ways are the same.</summary>
-    public bool Blow;
+    /// <summary>Whether somebody blows on it this time. Changes only while nothing is on its way, or after <see cref="OverSlot"/>, where both ways are the same but for the hour.</summary>
+    public bool Blow { get => _blow; set { var was = OverSlot; _blow = value; if (T >= was) T += OverSlot - was; } }
+    private bool _blow;
     /// <summary>On the way back there is no dust.</summary>
     public bool Back;
     /// <summary>How black everything is, for the beginning.</summary>
@@ -131,23 +138,61 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
     /// <summary>Another set of games. The same game stays in focus when it is still there.</summary>
     public void Change(Shelf shelf)
     {
-        var old = Focus;
+        var (old, before) = (Focus, Shelf);
+        // Where every box is seen now. When the wall changes in front of somebody, they glide from there.
+        var seen = new Dictionary<(string, Section), Vector3>();
+        if (_placed && T <= 0) foreach (var p in before.Places) if (Here(p.At.X) is > -1 and < 6) seen[(p.Game.Id, p.Section)] = Here(p.At + Moved(p));
         Shelf = shelf;
+        _from.Clear();
         _out.Clear();
         Focus = null;
         if (shelf.Places.Count == 0) return;
         var same = old is null ? null : shelf.Again(old);
         Look(same ?? shelf.Places[Math.Min(old?.Index ?? 0, shelf.Places.Count - 1)]);
-        if (same is not null && old is not null && same.Game.Id == old.Game.Id)
+        if (same is not null && old is not null && _placed)
         {
-            _out[same] = new() { Now = 1 };
-            // Another part may have come in front of it. Whoever looks goes along and sees nothing of that.
-            var was = _slid.Now;
-            _slid.Jump(SlideFor(same));
-            (_x.Now, _y.Now) = (_x.Now + Side(same) - Side(old) + was - _slid.Now, _y.Now + High(same) - High(old));
-            _settled = true;
+            if (same.Game.Id == old.Game.Id) _out[same] = new() { Now = 1 };
+            if (T > 0)
+            {
+                // Nobody sees the wall: whoever comes back finds everything in its place.
+                _slid.Jump(SlideFor(same));
+                _x.Jump(WantX);
+                _y.Jump(WantY);
+                _settled = true;
+            }
+            else
+            {
+                // Another part may have come in front of this one, or gone. Whoever looks goes along and sees nothing of that. All the rest is a way to go.
+                float? First(Shelf s) => s.Bays.FirstOrDefault(b => b.Section == old.Section && (b.Section != Section.Console || b.Lines.Any(l => l.Any(p => p.Kit == old.Kit))))?.X;
+                var shift = First(shelf) - First(before) ?? 0;
+                var slid = Math.Clamp(_slid.Now + shift, 0, (shelf.Bays.Count - Parts) * Plan.BayStep);
+                _x.Now += _slid.Now + shift - slid;
+                _slid.Now = slid;
+                _settled = false;
+                foreach (var p in shelf.Places)
+                {
+                    if (Here(p.At.X) is < -1 or > 6) continue;
+                    // What is new comes from the back of the shelf.
+                    var off = seen.TryGetValue((p.Game.Id, p.Section), out var at) ? at - Here(p.At) : new(0, 0, -0.16f);
+                    if (off.Length() is > 0.0005f and < 1.3f) _from[p] = off;
+                }
+                _moving = 0;
+            }
         }
         if (Station is null || !shelf.Places.Any(p => p.Kit == Station)) Station = Focus!.Kit;
+    }
+
+    /// <summary>How far the boxes were from their places when the wall changed, and how long ago that was.</summary>
+    private readonly Dictionary<Place, Vector3> _from = [];
+    private float _moving;
+    private const float Glide = 0.55f;
+    private Vector3 Moved(Place p)
+    {
+        if (_from.Count == 0 || !_from.TryGetValue(p, out var off)) return Vector3.Zero;
+        var u = Ease.Soft(_moving, 0, Glide);
+        // In front of the others, not through them.
+        var hop = off.X != 0 || off.Y != 0 ? 0.05f * MathF.Sin(MathF.PI * u) : 0;
+        return off * (1 - u) + new Vector3(0, 0, hop);
     }
 
     public void Look(Place at)
@@ -168,6 +213,7 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
     public void Step(float seconds)
     {
         Clock += seconds;
+        if (_from.Count > 0 && (_moving += seconds) >= Glide) _from.Clear();
         if (Focus is null) return;
         if (!_placed || _shape != Slots(Aspect)) { _slid.Jump(SlideFor(Focus)); _x.Jump(WantX); if (!_placed) _was = _is = Era.Of(Focus.Kit); if (!_placed) _y.Jump(WantY); (_placed, _shape) = (true, Slots(Aspect)); }
         var slide = SlideFor(Focus);
@@ -229,7 +275,7 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
     private int _shape;
 
     /// <summary>Nothing moves by itself just now.</summary>
-    public bool Still => Focus is null || _lift == 0 && Station == Focus.Kit && _change >= 1 && Era.Of(Focus.Kit) == _is && _x.Rests(WantX) && _slid.Now == SlideFor(Focus) && _y.Rests(WantY) && _out.All(o => o.Value.Rests(o.Key == Focus ? 1 : 0));
+    public bool Still => Focus is null || _from.Count == 0 && _lift == 0 && Station == Focus.Kit && _change >= 1 && Era.Of(Focus.Kit) == _is && _x.Rests(WantX) && _slid.Now == SlideFor(Focus) && _y.Rests(WantY) && _out.All(o => o.Value.Rests(o.Key == Focus ? 1 : 0));
 
     // ---- The box ----
 
@@ -238,7 +284,8 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
     {
         var (lift, turn) = (Ease.Soft(s, 0, 0.6f), Ease.Soft(s, 0.1f, 1));
         var sway = turn * Life;
-        return new(new(Here(p.At.X), p.At.Y + 0.016f * lift + 0.0022f * sway * MathF.Sin(Clock * 1.1f), Ease.Mix(p.At.Z, Plan.ShelfFront + 0.215f, turn)),
+        var home = p.At + Moved(p);
+        return new(new(Here(home.X), home.Y + 0.016f * lift + 0.0022f * sway * MathF.Sin(Clock * 1.1f), Ease.Mix(home.Z, Plan.ShelfFront + 0.215f, turn)),
             Pose.Turned(Ease.Mix(-Place.Lean, -2, turn) + 0.8f * sway * MathF.Sin(Clock * 0.83f), turn * 9 + 2.4f * sway * MathF.Sin(Clock * 0.61f)));
     }
 
@@ -251,7 +298,7 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
         var at = Pose.Between(rest, k.Beside, u);
         // Around the edge of the box, not through it.
         at = at with { At = at.At + new Vector3(0, 0, -0.012f * MathF.Sin(MathF.PI * u)), Turn = Quaternion.Normalize(at.Turn * Pose.Turned(0, 5 * u * Life * MathF.Sin(Clock * 0.72f + 1))) };
-        return p == Focus && T > 0 ? Pose.Between(at, k.Behind, Ease.Soft(T, 0, 0.42f)) : at;
+        return p == Focus && T > 0 ? Pose.Between(at, k.Behind, Ease.Soft(T, 0, 0.28f)) : at;
     }
 
     /// <summary>Those next to the one that comes out make room for it.</summary>
@@ -272,12 +319,15 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
     private static readonly Pose Shown = new(0.185f, 0.815f, 0.335f, -12, -9);
     private Pose Rest(Kit k) => new(0.545f, Plan.TableY + k.Box.Y / 2 * 0.995f + 0.001f, -0.115f, -7, -24);
 
-    private Way BoxWay(Place p) => new Way().Key(0, Leaned(p, _out.TryGetValue(p, out var s) ? Math.Min(1, s.Now) : 1)).Key(Arrive, Shown, true).Key(TakeOut + 0.75f, new(0.20f, 0.80f, 0.32f, -10, -12)).Key(BlowFrom + 0.85f, Rest(p.Kit));
+    private Way BoxWay(Place p) => new Way().Key(0, Leaned(p, _out.TryGetValue(p, out var s) ? Math.Min(1, s.Now) : 1)).Key(Arrive, Shown, true).Key(Out, new(0.222f, 0.806f, 0.318f, -11, -11)).Key(Out + 0.56f, Rest(p.Kit));
 
     /// <summary>Where the box of a game is now.</summary>
     public Pose Box(Place p) => p == Focus && T > 0 ? BoxWay(p)[T] : Leaned(p, _out.TryGetValue(p, out var s) ? Math.Min(1, s.Now) : 0);
 
-    private static float Lid(float t) => t < 2.2f ? Ease.Soft(t, OpenBox, OpenBox + 0.5f) : 1 - Ease.Soft(t, 2.45f, 2.95f);
+    /// <summary>Where its cartridge or disc is, on the way to the console.</summary>
+    public Pose Media(Place p) => MediaAt(p, T);
+
+    private static float Lid(float t) => Ease.Soft(t, OpenBox, OpenBox + 0.32f) * (1 - Ease.Soft(t, Out + 0.06f, Out + 0.40f));
 
     // ---- The game out of it ----
 
@@ -292,11 +342,11 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
         var blown = new Pose(0.105f, 0.875f, 0.50f, -64, -6);
         blown = blown with { At = Vector3.Lerp(Mouth, blown.At, Math.Clamp(k.MediaSize.X / 0.120f, 0.52f, 1)) };
         if (t <= TakeOut) return k.Kept.In(box[t]);
-        var way = new Way().Key(TakeOut, k.Kept.In(box[TakeOut]), true).Key(TakeOut + 0.52f, k.Taken.In(box[TakeOut + 0.52f]));
+        var way = new Way().Key(TakeOut, k.Kept.In(box[TakeOut]), true).Key(Out, k.Taken.In(box[Out]));
         if (Blow) way.Key(BlowFrom, blown, true).Key(BlowTo, blown, true);
         way.Key(OverSlot, k.Above.In(table), true);
         if (k.Between is { } between) way.Key(In, between.In(table), true).Key(Pushed, k.Slot.In(table));
-        else way.Key(In + 0.12f, k.Slot.In(table));
+        else way.Key(In + 0.08f, k.Slot.In(table));
         var pose = way[t];
         if (Blow && t > BlowFrom && t < BlowTo)
         {
@@ -317,10 +367,10 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
         return u is <= 0 or >= 1 ? 0 : One(0.12f, 0.48f) + One(0.55f, 0.90f);
     }
 
-    private static Act Moves(Kit k, float t)
+    private Act Moves(Kit k, float t)
     {
         var on = Ease.Soft(t, Switch, Switch + 0.14f);
-        var lid = k.HasLid ? Ease.Soft(t, BlowTo - 0.05f, BlowTo + 0.45f) * (1 - Ease.Soft(t, Pushed - 0.02f, Pushed + 0.28f)) : 0;
+        var lid = k.HasLid ? Ease.Soft(t, OverSlot - 0.62f, OverSlot - 0.14f) * (1 - Ease.Soft(t, Pushed - 0.02f, Pushed + 0.28f)) : 0;
         return new(on, lid, Ease.Soft(t, OverSlot, In));
     }
 
@@ -363,14 +413,12 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
             var show = (At: new Vector3(0.215f, 0.985f, 1.02f), To: new Vector3(0.115f, 0.745f, -0.05f));
             var blow = (At: Mouth, To: new Vector3(0.095f, 0.815f, 0.10f));
             var back = p.Kit.Ready;
-            var at = new Way().Key(0, P(eye.At)).Key(Arrive + 0.10f, P(show.At), true);
+            var at = new Way().Key(0, P(eye.At)).Key(Arrive + 0.06f, P(show.At));
             if (Blow) at.Key(BlowFrom + 0.1f, P(blow.At), true).Key(BlowTo - 0.05f, P(Vector3.Lerp(blow.At, blow.To, 0.06f)), true);
-            else at.Key(TakeOut + 0.5f, P(show.At), true);
-            at.Key(OverSlot - 0.05f, P(close.At)).Key(Switch, P(Vector3.Lerp(close.At, back.At, 0.35f))).Key(End, P(back.At));
-            var to = new Way().Key(0, P(eye.To)).Key(Arrive + 0.02f, P(show.To), true);
+            at.Key(OverSlot - 0.03f, P(close.At)).Key(Switch, P(Vector3.Lerp(close.At, back.At, 0.35f))).Key(End, P(back.At));
+            var to = new Way().Key(0, P(eye.To)).Key(Arrive, P(show.To));
             if (Blow) to.Key(BlowFrom, P(blow.To), true).Key(BlowTo - 0.05f, P(blow.To), true);
-            else to.Key(TakeOut + 0.5f, P(show.To), true);
-            to.Key(OverSlot - 0.15f, P(close.To)).Key(Switch, P(Vector3.Lerp(close.To, back.To, 0.35f))).Key(End, P(back.To));
+            to.Key(OverSlot - 0.08f, P(close.To)).Key(Switch, P(Vector3.Lerp(close.To, back.To, 0.35f))).Key(End, P(back.To));
             (eye.At, eye.To) = (at[T].At, to[T].At);
             if (Reach > 0) { var (near, u) = (p.Kit.Again, Ease.Soft(Reach)); (eye.At, eye.To) = (Vector3.Lerp(eye.At, near.At, u), Vector3.Lerp(eye.To, near.To, u)); }
         }
@@ -479,7 +527,7 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
                     if (p.Starred) things.Add(new(models.Star, At(Here(p.At.X), bay.Floor(p.Row) - Plan.Board / 2, Plan.ShelfFront + 0.0135f)) { NoShadow = true });
                     if (_out.ContainsKey(p)) continue;
                     var pose = p.Home;
-                    pose = pose with { At = Here(pose.At) + new Vector3(Aside(p, 0), 0, 0) };
+                    pose = pose with { At = Here(pose.At) + Moved(p) + new Vector3(Aside(p, 0), 0, 0) };
                     var box = new Thing(models.Kits[p.Kit.Id].Closed, pose.Matrix) { Pitch = bay.Pitch, Lit = 1 };
                     covers.Dress(ref box, p, false);
                     things.Add(box);
@@ -493,11 +541,11 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
             var pose = active ? BoxWay(p)[T] : Leaned(p, Math.Min(1, s.Now));
             var open = active ? Lid(T) : 0;
             if (!active) pose = pose with { At = pose.At + new Vector3(Aside(p, Math.Min(1, s.Now)), 0, 0) };
-            var body = new Thing(open > 0 ? set.Body : set.Closed, pose.Matrix) { Pitch = Shelf.Bays[p.Bay].Pitch, Lit = active ? 1 - Ease.Soft(T, 0, 0.6f) : 1, Picked = active ? 1 - Ease.Soft(T, BlowTo - 0.4f, OverSlot) : Math.Clamp(s.Now, 0, 1) };
+            var body = new Thing(open > 0 ? set.Body : set.Closed, pose.Matrix) { Pitch = Shelf.Bays[p.Bay].Pitch, Lit = active ? 1 - Ease.Soft(T, 0, 0.35f) : 1, Picked = active ? 1 - Ease.Soft(T, Out, OverSlot) : Math.Clamp(s.Now, 0, 1) };
             covers.Dress(ref body, p, true);
             things.Add(body);
             if (open > 0) things.Add(body with { Shape = set.Door, At = p.Kit.Door(open) * pose.Matrix });
-            if (!active || T < 0.5f) things.Add(body with { Shape = set.Media, At = Beside(p, Math.Min(1, s.Now)).In(pose).Matrix });
+            if (!active || T <= OpenBox) things.Add(body with { Shape = set.Media, At = Beside(p, Math.Min(1, s.Now)).In(pose).Matrix });
             if (active && T > OpenBox) things.Add(body with { Shape = set.Media, At = MediaAt(p, T).Matrix });
             if (active) Dust(motes, MediaAt(p, T), p.Kit);
         }

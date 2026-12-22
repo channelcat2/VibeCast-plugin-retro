@@ -62,12 +62,13 @@ internal static class Shots
             var look = p[1].StartsWith("look=") ? p[1][5..].Split(',').Select(float.Parse).ToArray() : null;
             // "r0.6" is that moment of starting the game again.
             var again = p[1].StartsWith('r') ? float.Parse(p[1][1..]) : -1;
-            world.T = look is null && again < 0 ? float.Parse(p[1]) : World.End;
+            world.T = 0;
+            world.Blow = place.Kit.Blown;
+            world.T = look is null && again < 0 ? float.Parse(p[1]) : world.End;
             world.Step(0.001f);
             world.Z = float.Parse(p.ElementAtOrDefault(2) is { Length: > 0 } z ? z : "0");
             world.Wide = float.Parse(p.ElementAtOrDefault(3) is { Length: > 0 } ww ? ww : "0");
-            world.Blow = place.Kit.Blown;
-            world.Warm = world.T >= World.On ? 1 : 0;
+            world.Warm = world.T >= world.On ? 1 : 0;
             world.Off = float.Parse(p.ElementAtOrDefault(5) is { Length: > 0 } off ? off : "0");
             (world.R, world.Reach) = (0, 0);
             if (again >= 0) world.Restart(again);
