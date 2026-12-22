@@ -100,7 +100,7 @@ internal sealed class SoundRun
     private static double Even(SoundFilter f, int rate)
     {
         var random = new Random(3);
-        var sound = new short[rate]; // Half a second of both sides.
+        var sound = new short[rate & ~1]; // Half a second of both sides. The Genesis has an odd rate.
         double a = 0, b = 0, c = 0, before = 0, after = 0;
         for (var i = 0; i < sound.Length; i += 2)
         {

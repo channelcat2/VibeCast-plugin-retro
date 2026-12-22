@@ -156,7 +156,26 @@ internal sealed unsafe class Runner : IDisposable
     /// <summary>For checks and the log.</summary>
     public string Describe() => $"{_frameSize.W}x{_frameSize.H}, {_pictures} pictures, {_late} late, {_worked / Math.Max(1.0, _pictures) / 1000:0.00} ms each, {_way}, sound {_audio?.State.Waiting * 1000:0} ms waiting at {_audio?.State.Ratio:0.0000}, {_mode.Name} for {Speakers} speakers";
 
-    private void Hear(short* data, int frames) => _audio?.Add(data, frames);
+    /// <summary>
+    /// Only keeps the sound until the emulator is done with the picture. Some call this from a stack of their own of a few KB (bsnes does),
+    /// where nothing bigger may run: no filter, no sound mode, and nothing that has to be compiled first.
+    /// </summary>
+    private void Hear(short* data, int frames)
+    {
+        var fits = Math.Min(frames * 2, _new.Length - _fresh);
+        for (var i = 0; i < fits; i++) _new[_fresh + i] = data[i];
+        _fresh += fits;
+    }
+    private readonly short[] _new = new short[1 << 17]; // More than half a second, where a picture has a sixtieth.
+    private int _fresh;
+
+    /// <summary>Plays what was heard, from the thread's own stack.</summary>
+    private void Sound()
+    {
+        if (_fresh == 0) return;
+        fixed (short* s = _new) _audio?.Add(s, _fresh / 2);
+        _fresh = 0;
+    }
 
     private void Run()
     {
@@ -256,6 +275,7 @@ internal sealed unsafe class Runner : IDisposable
             else core.Run();
             if (core.Ended) { _log("the emulator gave this game up"); Failed?.Invoke("The emulator can't go on with this game."); return; }
             if (core.FastForward) { core.Run(); core.Run(); }
+            Sound();
             if (core.SampleRate != _rate)
             {
                 _audio!.Dispose();

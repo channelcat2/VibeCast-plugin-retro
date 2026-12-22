@@ -58,6 +58,14 @@ public sealed class SpreadTests
         Assert.All(Loud(2, new() { Mode = "game" }, Noise(true)), v => Assert.InRange(v, -40, -10));
     }
 
+    [Theory]
+    [InlineData(32040), InlineData(44100), InlineData(53267), InlineData(65536)]
+    public void SoundWorksAtTheRateOfEveryConsole(int rate)
+    {
+        foreach (var f in SoundFilter.All) new SoundRun(f, rate).Work(new short[1600]);
+        foreach (var m in SoundMode.All) Assert.All(Loud(8, new() { Mode = m.Id, Night = true }, Noise(true), rate), v => Assert.True(double.IsFinite(v)));
+    }
+
     [Fact]
     public void AGameKeepsItsMode()
     {
