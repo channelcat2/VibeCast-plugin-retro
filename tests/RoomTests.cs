@@ -120,6 +120,42 @@ public sealed class RoomTests
     }
 
     [Fact]
+    public void StartingAgainShowsTheButtonAndNeverJumps()
+    {
+        var shelf = new Shelf(Games(3));
+        foreach (var place in shelf.Places.GroupBy(p => p.Kit).Select(g => g.First()))
+            foreach (var aspect in new[] { 16f / 9, 32f / 9 })
+            {
+                var world = new World(null!, shelf, null!) { Wide = 0, Life = 0, Aspect = aspect };
+                world.Look(place);
+                for (var i = 0; i < 400; i++) world.Step(0.02f);
+                (world.T, world.Z, world.Warm) = (World.End, 1, 1);
+                var game = world.Camera();
+                var before = game;
+                for (var r = 0f; r < World.Done; r += 1 / 120f)
+                {
+                    world.Restart(r);
+                    var eye = world.Camera();
+                    Assert.True(Vector3.Distance(eye.At, before.At) < 0.04f, $"{place.Kit.Id} jumps at {r}");
+                    before = eye;
+                    if (world.Press < 0.9f) continue;
+                    // The button is near the middle while it is down.
+                    var z = Vector3.Normalize(eye.To - eye.At);
+                    var right = Vector3.Normalize(Vector3.Cross(z, Vector3.UnitY));
+                    var to = place.Kit.At.At + place.Kit.Button - eye.At;
+                    var depth = Vector3.Dot(to, z);
+                    Assert.InRange(Vector3.Dot(to, right) / depth / World.Lens, -0.8f, 0.8f);
+                    Assert.InRange(Vector3.Dot(to, Vector3.Cross(right, z)) / depth / World.Lens, -0.8f, 0.8f);
+                }
+                world.Restart(World.Done);
+                Assert.Equal((0, 0), (world.Press, world.Blank));
+                Assert.True(Vector3.Distance(world.Camera().At, game.At) < 1e-4f);
+                (world.R, world.Reach) = (0, 0);
+                Assert.True(Vector3.Distance(world.Camera().At, game.At) < 1e-4f);
+            }
+    }
+
+    [Fact]
     public void EveryBoxHasRoomOnItsShelf()
     {
         var games = Games(230).ToList();

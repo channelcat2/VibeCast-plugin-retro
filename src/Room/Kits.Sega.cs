@@ -13,6 +13,7 @@ internal sealed class Genesis : Kit
     public override Vector3 MediaSize => new(0.103f, 0.076f, 0.0170f);
     public override Pose Slot => new(-0.022f, 0.0790f, -0.030f);
     public override Pose Above => new(-0.022f, 0.1650f, -0.030f);
+    public override Vector3 Button => new(0.1000f, 0.0545f, 0.0630f);
 
     public override Mesh Media(Ink ink)
     {
@@ -58,7 +59,6 @@ internal sealed class Genesis : Kit
         ink.Write(m, "PHONES", 0xB8B8BC, new(-0.1180f, 0.0528f, 0.0860f), X, -Z, 0.0038f);
         ink.Write(m, "OFF     POWER     ON", 0xB8B8BC, new(0.1000f, 0.0522f, 0.0390f), X, -Z, 0.0040f);
         ink.Write(m, "RESET", 0xB8B8BC, new(0.1000f, 0.0522f, 0.0760f), X, -Z, 0.0040f);
-        m.Block(new(0.1000f, 0.0545f, 0.0630f), new(0.0300f, 0.0055f, 0.0120f), 0.0016f, Matter.GenBlack, 2);
         // Two sockets in the front.
         foreach (var s in new[] { 0, 1 })
         {
@@ -67,6 +67,7 @@ internal sealed class Genesis : Kit
             ink.Write(m, s == 0 ? "1" : "2", 0xB8B8BC, new(0.0190f + s * 0.048f, 0.0165f, d / 2 - 0.0002f), X, Y, 0.0055f);
         }
         yield return new(m);
+        yield return new(new Mesh().Block(Vector3.Zero, new(0.0300f, 0.0055f, 0.0120f), 0.0016f, Matter.GenBlack, 2), a => Move(0.1000f, 0.0545f - 0.0022f * a.Reset, 0.0630f));
         yield return new(new Mesh().Block(Vector3.Zero, new(0.0110f, 0.0060f, 0.0095f), 0.0016f, Matter.GenRed, 2), a => Move(0.0915f + 0.017f * a.On, 0.0553f, 0.026f));
         yield return new(Furniture.Light(0.0022f), _ => Matrix4x4.CreateRotationX(-MathF.PI / 2) * Move(0.0560f, 0.0522f, 0.0550f)) { Led = true };
         // Its controller, like a small boomerang.
@@ -98,6 +99,7 @@ internal sealed class MasterSystem : Kit
     public override Vector3 MediaSize => new(0.108f, 0.070f, 0.0165f);
     public override Pose Slot => new(-0.040f, 0.0800f, -0.028f);
     public override Pose Above => new(-0.040f, 0.1600f, -0.028f);
+    public override Vector3 Button => new(0.1340f, 0.0575f, 0.0520f);
 
     public override Mesh Media(Ink ink)
     {
@@ -130,6 +132,7 @@ internal sealed class MasterSystem : Kit
         for (var i = 0; i < 16; i++) m.Block(new(0.112f, 0.0562f, -0.058f + i * 0.0058f), new(0.066f, 0.0008f, 0.0024f), 0, Matter.Hole);
         m.Block(new(0.1000f, 0.0575f, 0.0520f), new(0.0240f, 0.0050f, 0.0110f), 0.0016f, Matter.GenGloss, 2);
         ink.Write(m, "PAUSE", 0xE8E8EA, new(0.1000f, 0.0562f, 0.0420f), X, -Z, 0.0042f);
+        ink.Write(m, "RESET", 0xE8E8EA, new(0.1340f, 0.0562f, 0.0420f), X, -Z, 0.0042f);
         ink.Write(m, "POWER", 0xE8E8EA, new(-0.1280f, 0.0470f, 0.0790f), X, Vector3.Normalize(new(0, 0.9f, -0.5f)), 0.0040f);
         foreach (var s in new[] { 0, 1 })
         {
@@ -137,6 +140,7 @@ internal sealed class MasterSystem : Kit
             for (var i = 0; i < 9; i++) m.Block(new(0.0500f + s * 0.052f + (i < 5 ? (i - 2) * 0.0046f : (i - 6.5f) * 0.0046f), i < 5 ? 0.0204f : 0.0158f, d / 2 + 0.0017f), new(0.0013f, 0.0013f, 0.0022f), 0, Matter.Metal);
         }
         yield return new(m);
+        yield return new(new Mesh().Block(Vector3.Zero, new(0.0240f, 0.0050f, 0.0110f), 0.0016f, Matter.GenGloss, 2), a => Move(0.1340f, 0.0575f - 0.0020f * a.Reset, 0.0520f));
         yield return new(new Mesh().Block(Vector3.Zero, new(0.0300f, 0.0085f, 0.0060f), 0.0014f, Matter.SmsRed, 2), a => Move(-0.1280f, 0.0200f, d / 2 + 0.0018f - 0.0025f * a.On));
         yield return new(Furniture.Light(0.0022f), _ => Move(-0.1000f, 0.0200f, d / 2 - 0.0006f)) { Led = true };
         var pad = new Mesh().Plate(Mesh.Round(0.115f, 0.050f, 0.0030f), 0.0160f, 0.0020f, Matter.SmsBlack);
@@ -161,6 +165,8 @@ internal sealed class GameGear : Handheld
     protected override Vector3 SlotAt => new(0, 0.0410f, -0.0100f);
     protected override (Vector3, float, float) Glass => (new(0, 0.0055f, 0.0184f), 0.0324f, 0.0243f);
     protected override Vector3 Led => new(-0.0480f, 0.0330f, 0.0178f);
+    protected override Vector3 Power => new(-0.0520f, 0.0565f, 0.0040f);
+    protected override IEnumerable<(Mesh, Func<Act, Vector3>)> Moving() { yield return (new Mesh().Block(Vector3.Zero, new(0.0110f, 0.0050f, 0.0070f), 0.0010f, Matter.ButtonGrey, 1), a => Power + X * (0.0080f * a.On)); }
 
     public override Mesh Media(Ink ink)
     {

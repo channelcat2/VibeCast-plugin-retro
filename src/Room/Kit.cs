@@ -2,8 +2,8 @@ using System.Numerics;
 
 namespace VibeCast.Retro.Room;
 
-/// <summary>How far the parts of a console have moved: its switch, its lid, and what was put into it.</summary>
-internal readonly record struct Act(float On, float Lid, float In);
+/// <summary>How far the parts of a console have moved: its switch, its lid, what was put into it, and its reset button.</summary>
+internal readonly record struct Act(float On, float Lid, float In, float Reset = 0);
 
 /// <summary>A part of a console that may move by itself.</summary>
 internal sealed record Part(Mesh Shape, Func<Act, Matrix4x4>? Moves = null)
@@ -66,9 +66,14 @@ internal abstract class Kit
     public virtual bool HasLid => false;
     /// <summary>The glass of a handheld, seen from the console: its middle, and half its size. Null when it needs the television.</summary>
     public virtual (Pose Middle, float HalfW, float HalfH)? Own => null;
-    /// <summary>Where the camera is and looks when the game goes in.</summary>
+    /// <summary>What is pressed to start a game again: the reset button, or the power switch where there is none. Seen from the console.</summary>
+    public abstract Vector3 Button { get; }
+    public virtual bool HasReset => true;
+    /// <summary>Where the camera is and looks for that.</summary>
+    public virtual (Vector3 At, Vector3 To) Again => (At.At + Button + new Vector3(0.035f, 0.165f, 0.215f), At.At + Button + new Vector3(-0.25f * Button.X, 0.012f, 0));
     /// <summary>Where the camera is when the game runs, before it goes to the screen.</summary>
     public virtual (Vector3 At, Vector3 To) Ready => (new(0.030f, 0.930f, 0.98f), new(0.0f, 0.690f, -0.15f));
+    /// <summary>Where the camera is and looks when the game goes in.</summary>
     public virtual (Vector3 At, Vector3 To) Close => (new(0.10f, 0.92f, 0.62f), new(0.0f, 0.60f, -0.05f));
 
     public static IReadOnlyDictionary<string, Kit> All { get; } = new Kit[] { new Kits.Snes(), new Kits.Nes(), new Kits.Genesis(), new Kits.MasterSystem(), new Kits.GameBoy(), new Kits.GameBoyColor(), new Kits.GameBoyAdvance(), new Kits.GameGear(), new Kits.PlayStation(), new Kits.Nintendo64() }.ToDictionary(k => k.Id);

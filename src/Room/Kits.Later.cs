@@ -32,6 +32,8 @@ internal sealed class Nintendo64 : Kit
     /// <summary>How high the shell is from the left to the right: a hump between two shoulders.</summary>
     private static float High(float x) => 0.0390f + 0.0320f * Ease.Soft(1 - (Math.Abs(x) - 0.066f) / 0.040f);
     /// <summary>It slopes down to whoever plays.</summary>
+    public override Vector3 Button => new(0.0540f, Top(0.0540f, 0.0480f), Bow(0.0540f, 0.0480f));
+
     private static float Slope(float z) => 1 - 0.20f * Ease.Soft(z, -0.005f, D / 2);
     private static float Top(float x, float z) => High(x) * Slope(z);
     /// <summary>The front is bent.</summary>
@@ -101,7 +103,7 @@ internal sealed class Nintendo64 : Kit
         yield return new(m);
         Mesh Switch_() => new Mesh().Block(new(0, 0.0036f, 0), new(0.0135f, 0.0080f, 0.0110f), 0.0024f, Matter.N64Grey, 3);
         yield return new(Switch_(), a => On(-0.0540f, 0.0520f - 0.0120f * a.On));
-        yield return new(Knob(0.0085f, 0.0060f, Matter.N64Grey, 0.0010f), _ => Mesh.Lying * On(0.0540f, 0.0480f));
+        yield return new(Knob(0.0085f, 0.0060f, Matter.N64Grey, 0.0010f), a => Mesh.Lying * On(0.0540f, 0.0480f, -0.0028f * a.Reset));
         yield return new(Furniture.Light(0.0019f), _ => Matrix4x4.CreateRotationX(-MathF.PI / 2) * On(-0.0540f, 0.0265f, 0.0008f)) { Led = true };
         yield return new(Pad(ink), _ => Matrix4x4.CreateRotationY(-0.24f) * Move(0.262f, 0.0170f, 0.078f));
         yield return new(Lead(new(0.274f, 0.016f, 0.030f), new(0.0660f, 0.0215f, Bow(0.066f, D / 2) + 0.004f), 0.010f));
@@ -151,6 +153,7 @@ internal sealed class PlayStation : Kit
     public override Pose? Between => new(0, 0.0620f, LidZ, -90);
     public override Pose Slot => new(0, 0.0410f, LidZ, -90);
     public override (Vector3 At, Vector3 To) Close => (new(0.10f, 1.00f, 0.56f), new(0.0f, 0.575f, -0.05f));
+    public override Vector3 Button => new(-0.1040f, Roof, 0.0110f);
 
     public override Mesh Media(Ink ink) => new Mesh().Disc(0.0600f, 0.0075f, 0.0012f);
 
@@ -206,7 +209,7 @@ internal sealed class PlayStation : Kit
         yield return new(m);
         yield return new(Knob(0.0125f, 0.0050f, Matter.PsxGrey, 0.0008f), a => Lay(-0.1040f, Roof - 0.0018f * a.On, 0.0560f));
         yield return new(Knob(0.0125f, 0.0050f, Matter.PsxGrey, 0.0008f), a => Lay(0.1040f, Roof - 0.0020f * a.Lid, 0.0560f));
-        yield return new(Knob(0.0050f, 0.0030f, Matter.PsxDark, 0.0004f), _ => Lay(-0.1040f, Roof, 0.0110f));
+        yield return new(Knob(0.0050f, 0.0030f, Matter.PsxDark, 0.0004f), a => Lay(-0.1040f, Roof - 0.0020f * a.Reset, 0.0110f));
         yield return new(Furniture.Light(0.0018f), _ => Lay(-0.1040f, Roof + 0.0002f, 0.0355f)) { Led = true };
         // The lid is round in front and straight at its hinge.
         var line = new List<Vector2>();

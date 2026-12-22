@@ -33,6 +33,8 @@ internal sealed class Snes : Kit
         return m;
     }
 
+    public override Vector3 Button => new(0.052f, 0.0705f, 0.0445f);
+
     public override IEnumerable<Part> Console(Ink ink)
     {
         var m = new Mesh();
@@ -74,7 +76,7 @@ internal sealed class Snes : Kit
         yield return new(m);
         // Power goes away from whoever plays, reset springs back.
         yield return new(Slider(Matter.SnesPurple), a => Move(-0.052f, 0.0705f, 0.0445f - 0.009f * a.On));
-        yield return new(Slider(Matter.SnesPurple), _ => Move(0.052f, 0.0705f, 0.0445f));
+        yield return new(Slider(Matter.SnesPurple), a => Move(0.052f, 0.0705f, 0.0445f - 0.008f * a.Reset));
         yield return new(Furniture.Light(0.0022f), _ => Move(0, 0.0445f, 0.1200f)) { Led = true };
         var pad = Pad(ink);
         yield return new(pad, _ => Matrix4x4.CreateRotationY(-0.22f) * Move(0.225f, 0.0135f, 0.078f));
@@ -131,6 +133,8 @@ internal sealed class Nes : Kit
     public override Pose? Between => new(-0.031f, 0.0635f, 0.030f, -90, 180);
     public override Pose Slot => new(-0.031f, 0.0535f, 0.030f, -90, 180);
     public override (Vector3 At, Vector3 To) Close => (new(0.16f, 0.86f, 0.66f), new(-0.02f, 0.585f, 0.0f));
+    public override Vector3 Button => new(-0.0590f, 0.0210f, 0.1013f);
+    public override (Vector3 At, Vector3 To) Again => (At.At + Button + new Vector3(0.05f, 0.085f, 0.235f), At.At + Button + new Vector3(0.018f, 0.014f, 0));
 
     public override Mesh Media(Ink ink)
     {
@@ -178,7 +182,7 @@ internal sealed class Nes : Kit
         yield return new(m);
         Mesh Key() => new Mesh().Block(Vector3.Zero, new(0.0205f, 0.0125f, 0.0070f), 0.0016f, Matter.NesDark, 2);
         yield return new(Key(), a => Move(-0.0880f, 0.0210f, d / 2 - 0.0002f - 0.0026f * a.On));
-        yield return new(Key(), _ => Move(-0.0590f, 0.0210f, d / 2 - 0.0002f));
+        yield return new(Key(), a => Move(-0.0590f, 0.0210f, d / 2 - 0.0002f - 0.0032f * a.Reset));
         yield return new(Furniture.Light(0.0021f), _ => Move(-0.1060f, 0.0210f, d / 2 - 0.0020f)) { Led = true };
         // The flap turns up about its upper edge.
         var flap = new Mesh();
@@ -228,7 +232,19 @@ internal abstract class Handheld : Kit
 
     protected abstract Mesh Body(Ink ink);
     protected abstract Vector3 Led { get; }
-    protected virtual IEnumerable<(Mesh Shape, Func<Act, Vector3> At)> Moving() => [];
+    protected abstract IEnumerable<(Mesh Shape, Func<Act, Vector3> At)> Moving();
+    /// <summary>Its power switch, seen from the middle of the device. None of them has a reset button.</summary>
+    protected abstract Vector3 Power { get; }
+    public override bool HasReset => false;
+    public override Vector3 Button => new Pose(Power, Quaternion.Identity).In(Held).At;
+    public override (Vector3 At, Vector3 To) Again
+    {
+        get
+        {
+            var to = At.At + Vector3.Lerp(Held.At, Button, 0.75f);
+            return (to + new Vector3(Math.Sign(Power.X) * 0.045f, 0.060f, 0.185f), to);
+        }
+    }
 
     public override IEnumerable<Part> Console(Ink ink)
     {
@@ -310,7 +326,8 @@ internal sealed class GameBoy : Handheld
         return m;
     }
 
-    protected override IEnumerable<(Mesh, Func<Act, Vector3>)> Moving() { yield return (new Mesh().Block(Vector3.Zero, new(0.0085f, 0.0030f, 0.0060f), 0.0008f, Matter.DmgGrey, 1), a => new(-0.0270f + 0.0045f * a.On, 0.0748f, 0.0050f)); }
+    protected override Vector3 Power => new(-0.0270f, 0.0752f, 0.0050f);
+    protected override IEnumerable<(Mesh, Func<Act, Vector3>)> Moving() { yield return (new Mesh().Block(Vector3.Zero, new(0.0085f, 0.0040f, 0.0060f), 0.0008f, Matter.ButtonGrey, 1), a => Power + X * (0.0070f * a.On)); }
 }
 
 internal sealed class GameBoyColor : Handheld
@@ -324,6 +341,9 @@ internal sealed class GameBoyColor : Handheld
     protected override Vector3 SlotAt => new(0, 0.0420f, -0.0075f);
     protected override (Vector3, float, float) Glass => (new(0, 0.0310f, 0.0141f), 0.0220f, 0.0198f);
     protected override Vector3 Led => new(-0.0300f, 0.0400f, 0.0142f);
+    // At its right side.
+    protected override Vector3 Power => new(0.0383f, 0.0270f, 0.0020f);
+    protected override IEnumerable<(Mesh, Func<Act, Vector3>)> Moving() { yield return (new Mesh().Block(Vector3.Zero, new(0.0040f, 0.0085f, 0.0060f), 0.0008f, Matter.ButtonGrey, 1), a => Power + Y * (0.0070f * a.On)); }
     public override Mesh Media(Ink ink) => GameBoy.Pak(Matter.GbcCart);
 
     protected override Mesh Body(Ink ink)
@@ -355,6 +375,9 @@ internal sealed class GameBoyAdvance : Handheld
     protected override Vector3 SlotAt => new(0, 0.0310f, -0.0060f);
     protected override (Vector3, float, float) Glass => (new(0, 0.0030f, 0.0131f), 0.0306f, 0.0204f);
     protected override Vector3 Led => new(0.0560f, -0.0230f, 0.0121f);
+    // At the left of its lower edge.
+    protected override Vector3 Power => new(-0.0610f, -0.0330f, 0.0020f);
+    protected override IEnumerable<(Mesh, Func<Act, Vector3>)> Moving() { yield return (new Mesh().Block(Vector3.Zero, new(0.0080f, 0.0050f, 0.0060f), 0.0008f, Matter.ButtonWhite, 1), a => Power + new Vector3(0.0065f, -0.0020f, 0) * a.On); }
 
     public override Mesh Media(Ink ink)
     {

@@ -14,7 +14,7 @@ namespace VibeCast.Retro.Room;
 /// </summary>
 internal sealed class Scene : IDisposable
 {
-    private enum Way { Shelf, Going, Playing, Coming }
+    private enum Way { Shelf, Going, Playing, Again, Coming }
 
     private readonly nint _window;
     private readonly string _data;
@@ -38,6 +38,8 @@ internal sealed class Scene : IDisposable
 
     /// <summary>The console was turned on, the game fills the screen, the console was turned off, and the box is back. On the room's thread.</summary>
     public event Action? Switched, Arrived, Ended, Home;
+    /// <summary>The button is down, so the game is to begin again. It goes on with <see cref="Switched"/>.</summary>
+    public event Action? Pressed;
 
     /// <summary>It takes the place of the list, so the way in is short.</summary>
     public bool Short { get; init; }
@@ -92,6 +94,14 @@ internal sealed class Scene : IDisposable
     }
     public Showing Showing { set => _showing = value; }
     public void Hurry() => Do(() => _hurry = true);
+    /// <summary>Out of the game to its console for a moment, to press its reset button or turn it off and on.</summary>
+    public void Restart() => Do(() =>
+    {
+        if (_way != Way.Playing) return;
+        _lent?.Ask();
+        (_way, _hurry) = (Way.Again, false);
+        _world!.Restart(0);
+    });
     /// <summary>Everything back to where it was.</summary>
     public void Come() => Do(() =>
     {
@@ -338,7 +348,7 @@ internal sealed class Scene : IDisposable
             if (heavy < -400 && _scale < 1) { _scale = Math.Min(1, _scale / 0.84f); heavy = 0; }
             if (heavy > 12 && scale > 0.45f) { _scale = scale * 0.84f; heavy = 0; _log($"the room takes {r.Took:0.0} ms, so it is drawn at {_scale:0.00} of the size"); }
 
-            if (_way == Way.Going && _world.Z >= 1 && _lent is { } to) { _way = Way.Playing; to.ToGame(); Arrived?.Invoke(); }
+            if ((_way == Way.Going || _way == Way.Again && _world.R >= World.Done) && _world.Z >= 1 && _lent is { } to) { (_world.R, _world.Reach) = (0, 0); _way = Way.Playing; to.ToGame(); Arrived?.Invoke(); }
         }
         _log($"the room: {pictures} pictures at {hz:0} Hz, {late} late, the worst {worst * 1000:0} ms, the last took {_renderer?.Took:0.0} ms at {Math.Min(_scale, 1):0.00} of the size");
     }
@@ -377,7 +387,20 @@ internal sealed class Scene : IDisposable
                 }
                 if (w.T >= World.End - 0.05f && w.Warm > 0.6f) w.Z = Math.Min(1, w.Z + seconds / (World.Zoom / (_hurry ? 1.5f : 1)));
                 break;
+            case Way.Again:
+                var (was, now) = (w.R, Math.Min(World.Done, w.R + seconds * (_hurry ? 1.6f : 1)));
+                w.Restart(now);
+                bool At(float time) => was < time && now >= time;
+                var reset = w.Focus!.Kit.HasReset;
+                if (At(World.Cut - 0.04f)) _foley!.Play(reset ? Noise.Button : Noise.Switch, 0.9f);
+                if (At(World.Cut)) Pressed?.Invoke();
+                if (At(World.Again - 0.04f)) _foley!.Play(reset ? Noise.Button : Noise.Switch, reset ? 0.45f : 0.9f);
+                if (At(World.Again)) Switched?.Invoke();
+                break;
             case Way.Coming:
+                // It was left while its button was pressed.
+                w.Reach = Math.Max(0, w.Reach - seconds / 0.5f);
+                if (w.R > 0) w.R = w.R < World.Cut ? 0 : w.R + seconds is var on && on < World.Done ? on : 0;
                 // The one begins before the other has quite ended, so that it takes no longer than it has to.
                 if (w.Z > 0) { w.Z = Math.Max(0, w.Z - seconds / (_hurry ? 0.6f : 0.95f)); _rate = 0.5f; if (w.Z > 0.30f) break; }
                 if (w.Warm > 0 && w.Off < 1)

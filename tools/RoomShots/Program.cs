@@ -60,13 +60,17 @@ internal static class Shots
             pictures.Take(r, 1, 500);
             pictures.AllIn();
             var look = p[1].StartsWith("look=") ? p[1][5..].Split(',').Select(float.Parse).ToArray() : null;
-            world.T = look is null ? float.Parse(p[1]) : World.End;
+            // "r0.6" is that moment of starting the game again.
+            var again = p[1].StartsWith('r') ? float.Parse(p[1][1..]) : -1;
+            world.T = look is null && again < 0 ? float.Parse(p[1]) : World.End;
             world.Step(0.001f);
             world.Z = float.Parse(p.ElementAtOrDefault(2) is { Length: > 0 } z ? z : "0");
             world.Wide = float.Parse(p.ElementAtOrDefault(3) is { Length: > 0 } ww ? ww : "0");
             world.Blow = place.Kit.Blown;
             world.Warm = world.T >= World.On ? 1 : 0;
             world.Off = float.Parse(p.ElementAtOrDefault(5) is { Length: > 0 } off ? off : "0");
+            (world.R, world.Reach) = (0, 0);
+            if (again >= 0) world.Restart(again);
             world.Show(things, motes, look is not null);
             var eye = look is null ? world.Camera() : new Eye { At = new(look[0], look[1], look[2]), To = new(look[3], look[4], look[5]), Lens = World.Lens };
             var baking = System.Diagnostics.Stopwatch.StartNew();

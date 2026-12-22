@@ -60,11 +60,19 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
     // The hours of the play, in seconds.
     public const float Arrive = 1.25f, OpenBox = 1.15f, TakeOut = 1.45f, BlowFrom = 2.75f, BlowTo = 3.95f, OverSlot = 4.75f, In = 5.20f, Pushed = 5.55f, Switch = 5.80f, On = 5.95f, End = 6.35f, Zoom = 1.9f;
     public const float Lens = 0.315f;
+    /// <summary>When a game is started again: the camera comes to the console, the button goes down and up again, and the camera goes back to the game.</summary>
+    public const float Near = 0.55f, Down = 0.47f, Cut = 0.57f, Up = 0.74f, Again = 0.84f, Away = 0.82f, Done = 1.42f;
 
     public Shelf Shelf { get; private set; } = shelf;
     public Models Models => models;
     public Place? Focus { get; private set; }
     public float T, Z;
+    /// <summary>The time in the short play of starting again, and how much the camera belongs to it. Both are 0 otherwise.</summary>
+    public float R, Reach;
+    /// <summary>How far the button is down, and how black the picture is because of that.</summary>
+    public float Press => Ease.Soft(R, Down, Cut) * (1 - Ease.Soft(R, Up, Again));
+    public float Blank => Ease.Soft(R, Cut - 0.03f, Cut + 0.02f) * (1 - Ease.Soft(R, Again - 0.04f, Again + 0.16f));
+    public void Restart(float to) => (R, Reach, Z) = (to, 1, to < Near ? 1 - to / Near : Ease.Part(to, Away, Done));
     /// <summary>From the whole room to the shelf when it opens: 1 is the whole room.</summary>
     public float Wide = 1;
     private readonly Dictionary<Place, Spring> _out = [];
@@ -364,6 +372,7 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
             else to.Key(TakeOut + 0.5f, P(show.To), true);
             to.Key(OverSlot - 0.15f, P(close.To)).Key(Switch, P(Vector3.Lerp(close.To, back.To, 0.35f))).Key(End, P(back.To));
             (eye.At, eye.To) = (at[T].At, to[T].At);
+            if (Reach > 0) { var (near, u) = (p.Kit.Again, Ease.Soft(Reach)); (eye.At, eye.To) = (Vector3.Lerp(eye.At, near.At, u), Vector3.Lerp(eye.To, near.To, u)); }
         }
         if (Z > 0)
         {
@@ -391,7 +400,7 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
         return new()
         {
             At = g.At, X = g.X * g.HalfW, Y = g.Y * g.HalfH, Z = g.Z, Bulge = Station?.Own is null ? Plan.TvBulge * (1 - Ease.Soft(Z, 0.15f, 0.92f)) : 0,
-            Bright = Bright * Warm * Ease.Soft(1 - Off, 0, 0.35f), Wide = w * Ease.Mix(1, 0.004f, Ease.Soft(Off, 0.40f, 0.85f)), High = h * Ease.Mix(1, 0.004f, Ease.Soft(Off, 0, 0.42f)),
+            Bright = Bright * Warm * (1 - Blank) * Ease.Soft(1 - Off, 0, 0.35f), Wide = w * Ease.Mix(1, 0.004f, Ease.Soft(Off, 0.40f, 0.85f)), High = h * Ease.Mix(1, 0.004f, Ease.Soft(Off, 0, 0.42f)),
             Flash = Off > 0 ? 1.6f * Ease.Soft(Off, 0.05f, 0.42f) * (1 - Ease.Soft(Off, 0.62f, 1)) : 0.05f * Warm * (1 - Warm) * 4,
             Snow = Off > 0 || Station?.Own is not null ? 0 : 0.010f * Ease.Soft(T, Switch, Switch + 0.25f) * (1 - Warm),
         };
@@ -434,6 +443,7 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
             {
                 var lifted = Matrix4x4.CreateTranslation(0, 1.3f * _lift * _lift, 0);
                 var act = k == Focus?.Kit ? Moves(k, T) : default;
+                act = k.HasReset ? act with { Reset = Press } : act with { On = act.On * (1 - Press) };
                 foreach (var (part, shape) in models.Kits[k.Id].Console)
                     things.Add(new(shape, (part.Moves?.Invoke(act) ?? one) * k.At.Matrix * lifted) { Led = part.Led ? act.On : 0, Screen = part.Screen });
             }

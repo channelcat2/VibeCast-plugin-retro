@@ -59,6 +59,7 @@ internal sealed class RoomScreen : Screen
         Settle();
         var scene = _scene = new Scene(_window.Handle, _retro.Host.Hdr.On, _retro.Host.Data, g => _retro.Art.Cover(g, 640), () => _retro.Pads.Taken, _retro.Host.Log) { Short = _short };
         scene.Switched += () => _retro.Host.Later(() => _play?.Power());
+        scene.Pressed += () => _retro.Host.Later(() => _play?.Reset());
         scene.Arrived += () => _retro.Host.Later(() => { _arrived = true; _play?.Arrive(); Fill(true); });
         scene.Ended += () => _retro.Host.Later(End);
         scene.Home += () => _retro.Host.Later(Back);
@@ -274,10 +275,13 @@ internal sealed class RoomScreen : Screen
         Sounds.Play(Cue.Select);
         scene.Say("note", null);
         (_coming, _arrived) = (false, false);
-        var play = _play = new PlayScreen(_retro, at.Game, slot, (_window, lent, Leave));
+        var play = _play = new PlayScreen(_retro, at.Game, slot, (_window, lent, Leave, Restart));
         play.Failed += why => { if (_play != play) return; SayNote(why); Leave(); };
         Children.Add(play);
     }
+
+    /// <summary>The console is seen again for a moment, while its button is pressed. Until the game is back the buttons are for the room.</summary>
+    private void Restart() { _arrived = false; _scene?.Restart(); }
 
     private void Leave()
     {

@@ -18,7 +18,7 @@ internal sealed class PlayScreen : Screen
     private readonly Saves _saves;
     private readonly GameView _view;
     private readonly Room.Lent? _lent;
-    private readonly Action? _leave;
+    private readonly Action? _leave, _restart;
     private Task<(byte[] State, BitmapSource? Picture)>? _last;
     private readonly TextBlock _note = Ui.Label("", 26, Ui.Dim);
     private readonly DispatcherTimer _watch = new() { Interval = TimeSpan.FromMilliseconds(400) };
@@ -29,10 +29,10 @@ internal sealed class PlayScreen : Screen
     private DateTime _since = DateTime.UtcNow;
 
     /// <param name="slot">The saved place to go to, or null for the beginning.</param>
-    /// <param name="room">The game room, when the game starts there: its window, the screen that it lends, and the way back. Null for a page of its own.</param>
-    public PlayScreen(Retro retro, Game game, string? slot, (GameView View, Room.Lent Lent, Action Leave)? room = null)
+    /// <param name="room">The game room, when the game starts there: its window, the screen that it lends, the way back, and what shows its console being started again. Null for a page of its own.</param>
+    public PlayScreen(Retro retro, Game game, string? slot, (GameView View, Room.Lent Lent, Action Leave, Action Restart)? room = null)
     {
-        (_view, _lent, _leave) = (room?.View ?? new(), room?.Lent, room?.Leave);
+        (_view, _lent, _leave, _restart) = (room?.View ?? new(), room?.Lent, room?.Leave, room?.Restart);
         (_retro, _game, _slot, _saves) = (retro, game, slot, new Saves(retro.Host.Data, game));
         if (room is null) Background = Brushes.Black;
         _note.HorizontalAlignment = HorizontalAlignment.Center;
@@ -112,6 +112,7 @@ internal sealed class PlayScreen : Screen
     }
 
     private Action? _tell;
+    private bool _told;
     private bool _mouse, _powered, _arrived, _leaving;
     private void OnMouse(int x, int y, bool left, bool right) => _runner?.MoveMouse(x, y, left, right);
 
@@ -121,6 +122,28 @@ internal sealed class PlayScreen : Screen
     public event Action<string>? Failed;
     /// <summary>Its console was turned on.</summary>
     public void Power() { _powered = true; if (_runner is { } r) r.Paused = false; }
+
+    private void StartAgain()
+    {
+        if (_runner is not { } r) return;
+        if (_restart is null) { Reset(); return; }
+        if (!OnTop) return;
+        // From here on it is as before it arrived: it is seen and heard, and the buttons are not for it.
+        _arrived = false;
+        _watch.Stop();
+        _view.TakeMouse(false);
+        (r.Keys, _keys, r.Deaf, r.Paused) = (0, 0, true, false);
+        _retro.Pads.Taken = false;
+        _restart();
+    }
+
+    /// <summary>The button is down. In the room the console stands still until it is up again.</summary>
+    public void Reset()
+    {
+        if (_closed || _leaving || _runner is not { } r) return;
+        if (_restart is not null) r.Paused = true;
+        _ = r.Do(c => { c.Reset(); return true; });
+    }
 
     /// <summary>It fills the screen, so from now on the buttons are for it.</summary>
     public void Arrive()
@@ -133,7 +156,8 @@ internal sealed class PlayScreen : Screen
         _since = DateTime.UtcNow;
         _front = true;
         _watch.Start();
-        _tell?.Invoke();
+        if (!_told) _tell?.Invoke();
+        _told = true;
         if (!_retro.Host.InFront && _wasFront) { Pause(true); Autosave(); }
     }
 
@@ -244,7 +268,7 @@ internal sealed class PlayScreen : Screen
         if (_runner?.Discs > 1) yield return new("Change the disc", () => { }) { Icon = MenuIcons.Update, Value = () => $"{_runner?.Disc + 1} of {_runner?.Discs}", Help = "When the game asks for another one.",
             Sub = () => Enumerable.Range(0, _runner?.Discs ?? 0).Select(i => new MenuItem($"Disc {i + 1}", () => { _ = _runner?.Insert(i); }, Then.Close, _runner?.Disc == i) { Radio = true }) };
         yield return new("Controllers", () => { }) { Icon = MenuIcons.Pad, Value = () => _retro.Pads.All.Count.ToString(), Sub = () => GameMenu.Controllers(_retro, _game.Console) };
-        yield return new("Start again", () => { }) { Icon = MenuIcons.Restart, Sub = () => [new("Yes, press Reset", () => _ = _runner?.Do(c => { c.Reset(); return true; })) { Icon = MenuIcons.Restart, Help = "Like the Reset button of the console. What the game itself has saved stays." }] };
+        yield return new("Start again", () => { }) { Icon = MenuIcons.Restart, Sub = () => [new("Yes, press Reset", StartAgain) { Icon = MenuIcons.Restart, Help = "Like the Reset button of the console. What the game itself has saved stays." }] };
         yield return new("Leave the game", () => { if (_leave is null) _retro.Host.CloseScreen(); else _leave(); }, _leave is null ? Then.Leave : Then.Close) { Icon = MenuIcons.Leave, Help = "You can carry on from here next time." };
     }
 

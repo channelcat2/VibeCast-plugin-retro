@@ -3,7 +3,7 @@ using static SDL.SDL3;
 
 namespace VibeCast.Retro.Room;
 
-internal enum Noise { Slide, Open, Lift, Blow, Down, Insert, Push, Switch, TubeOn, TubeOff }
+internal enum Noise { Slide, Open, Lift, Blow, Down, Insert, Push, Switch, TubeOn, TubeOff, Button }
 
 /// <summary>The small sounds of things in the room. They are worked out here, and not recorded anywhere.</summary>
 internal sealed unsafe class Foley : IDisposable
@@ -92,6 +92,7 @@ internal sealed unsafe class Foley : IDisposable
             case Noise.Insert: s = New(0.45f); Air(s, 12, 900, 4200, 0.45f, t => Bump(t, 0, 0.18f)); Hit(s, 13, 0.16f, 0.42f, (155, 42, 1), (420, 60, 0.6f), (1240, 120, 0.5f), (2650, 190, 0.3f)); Hit(s, 14, 0.19f, 0.22f, (260, 70, 1), (1750, 150, 0.6f)); break;
             case Noise.Push: s = New(0.40f); Hit(s, 15, 0.02f, 0.28f, (190, 55, 1), (820, 100, 0.6f)); Hit(s, 16, 0.12f, 0.36f, (170, 45, 1), (640, 80, 0.6f), (2100, 170, 0.4f)); break;
             case Noise.Switch: s = New(0.20f); Hit(s, 17, 0, 0.26f, (380, 90, 0.8f), (1900, 210, 0.7f), (3300, 300, 0.4f)); Hit(s, 18, 0.045f, 0.34f, (320, 80, 1), (1500, 190, 0.7f), (4100, 320, 0.3f)); break;
+            case Noise.Button: s = New(0.16f); Hit(s, 23, 0, 0.32f, (290, 85, 1), (1150, 170, 0.6f), (2700, 260, 0.3f)); break;
             case Noise.TubeOn: s = New(0.9f); Hit(s, 19, 0, 0.42f, (58, 9, 1), (116, 14, 0.4f)); Air(s, 20, 3000, 11000, 0.34f, t => MathF.Exp(-t * 7) * Math.Min(1, t * 60)); break;
             default: s = New(0.6f); Hit(s, 21, 0, 0.30f, (72, 14, 1), (420, 60, 0.4f)); Air(s, 22, 3500, 12000, 0.30f, t => MathF.Exp(-t * 10) * Math.Min(1, t * 90)); break;
         }
