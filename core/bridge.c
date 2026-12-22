@@ -65,16 +65,18 @@ static LONG CALLBACK stumbles(EXCEPTION_POINTERS *e)
 static void enter_game(void)
 {
     if (gave_up) return;
-    if (!guard) guard = AddVectoredExceptionHandler(1, stumbles);
+    /* Only while the game runs: nothing of this may be left behind when the emulator is unloaded. */
+    guard = AddVectoredExceptionHandler(1, stumbles);
     for (;;)
     {
         runs_on = GetCurrentThreadId();
         co_switch(game_thread);
         runs_on = 0;
-        if (!ask.kind) return;
-        answer();
-        if (gave_up) { RemoveVectoredExceptionHandler(guard); return; }
+        if (ask.kind) answer();
+        else break;
+        if (gave_up) break;
     }
+    RemoveVectoredExceptionHandler(guard);
 }
 
 /* Where the recompiler would end the whole program, because a game runs through what is no code. Only the game ends, and never goes on. */

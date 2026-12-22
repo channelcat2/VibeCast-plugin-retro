@@ -6,7 +6,7 @@ namespace VibeCast.Retro.Tests;
 public sealed class RoomTests
 {
     private static List<Game> Games(int each) =>
-        [.. GameSystem.All.SelectMany(s => Facts.Of(s).Games.Keys.Take(each).Select(crc => Game.Of("x" + s.Endings[0], null, Convert.ToUInt32(crc, 16), 1)))];
+        [.. GameSystem.All.Where(s => Kit.All.ContainsKey(s.Id)).SelectMany(s => Facts.Of(s).Games.Keys.Take(each).Select(crc => Game.Of("x" + s.Endings[0], null, Convert.ToUInt32(crc, 16), 1)))];
 
     [Theory]
     [InlineData(1)]

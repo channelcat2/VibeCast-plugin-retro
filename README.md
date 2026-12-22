@@ -1,6 +1,6 @@
 # Retro games for VibeCast
 
-A plugin for [VibeCast](https://github.com/channelcat2/VibeCast) that plays your old console games from the couch: NES, Super Nintendo, Game Boy, Game Boy Color, Game Boy Advance, Genesis, Master System and Game Gear.
+A plugin for [VibeCast](https://github.com/channelcat2/VibeCast) that plays your old console games from the couch: NES, Super Nintendo, Game Boy, Game Boy Color, Game Boy Advance, Nintendo 64, Genesis, Master System, Game Gear and PlayStation.
 
 Add it under **Settings > Plugins**, which also adds the [video filters](https://github.com/channelcat2/VibeCast-plugin-filters) it needs. Open **Retro games** on the home page and choose the folder with your games. It looks in the folders inside it as well, and knows the console by the file. No games come with it.
 
@@ -9,10 +9,14 @@ Add it under **Settings > Plugins**, which also adds the [video filters](https:/
 | NES | `.nes` `.unf` `.unif` | Mesen |
 | Super Nintendo | `.sfc` `.smc` | bsnes |
 | Game Boy, Color, Advance | `.gb` `.gbc` `.gba` | mGBA |
+| Nintendo 64 | `.z64` `.n64` `.v64` | Mupen64Plus with GLideN64 |
 | Genesis (Mega Drive) | `.md` `.gen` `.smd` `.bin` | BlastEm |
 | Master System, Game Gear | `.sms` `.gg` | Gearsystem |
+| PlayStation | `.cue` with its `.bin`, `.chd`, `.pbp`, `.m3u`, not inside `.zip` | PCSX ReARMed |
 
-None of them needs a file from the console itself.
+None of them needs a file from the console itself. The PlayStation can use the program it starts with, which a few games want: put the file, 512 KB large, into the folder with the games, under any name.
+
+A PlayStation game on several discs is one game in the list, when the files are named “… (Disc 1)”, “… (Disc 2)” or an `.m3u` names them. **Change the disc** is in the menu while you play. An emulator that can't go on with a game ends only that game, and says so.
 
 ## Browsing
 
@@ -37,15 +41,17 @@ The boxes and pictures come from [libretro-thumbnails](https://github.com/libret
 | Cross | Cross or left stick | Arrows |
 | B, A, Y, X | The button in the same place. On a Genesis A, B and C are the left, lower and right one | Z, X, A, S |
 | L, R | Shoulders | Q, W |
+| Nintendo 64 | Left stick is the stick, right stick the four C buttons. A is the lower button, B the left one, Z the left trigger | Arrows are the stick |
+| PlayStation | Each button in its place, with both sticks in games that know them | |
 | Start, Select | Start, Back | Enter, Space |
 | Menu | Hold Back (View, Create, Share or −), or Start and Select together, or the Home button | Esc |
-| Fast forward | Right trigger | |
+| Fast forward | Right trigger, on consoles that have no button there | |
 
 - **Saves**: Save and Load in the menu keep up to 8 moments of a game. It also saves by itself, so that it goes on where you left it. What the game itself saves is kept as well, as a `.srm` file that other emulators read.
 - **Controllers**: up to five. The page at the top shows how many there are and lets you bind each button, for all consoles or for one, choose who is which player, and change which button opens the menu in a game. The adapter for five players is plugged in when a third controller is there and the game knows it.
 - **Filters**: games for the television start on a Trinitron picture tube, those for a handheld on its small screen, and each can have another filter. Plain shows its pixels as they are. “Try them while you play” goes through the filters and their presets while the game goes on.
 - **Sound filters**: a television, an arcade cabinet, a tape and more. Off at first. “Match the picture” chooses the one that belongs to the picture filter.
-- **Settings of a game**: shape, volume and less delay, and what its console has besides: edges, finer tilted ground, a faster console, less flicker, the colours of a handheld, and what is plugged in. Games made for the mouse or the Super Scope get those by themselves.
+- **Settings of a game**: shape, volume and less delay, and what its console has besides: edges, finer tilted ground, a faster console, less flicker, the colours of a handheld, how fine the figures of a Nintendo 64 or PlayStation are drawn, and what is plugged in. Games made for the mouse or the Super Scope get those by themselves.
 
 ## Working on it
 
@@ -74,8 +80,10 @@ GNU General Public License, version 3 or any later version. See [LICENSE](LICENS
   - [Mesen](https://github.com/libretro/Mesen) by Sour, GPL-3.0.
   - [BlastEm](https://github.com/libretro/blastem) by Michael Pavone, GPL-3.0.
   - [Gearsystem](https://github.com/drhelius/Gearsystem) by Ignacio Sanchez, GPL-3.0.
+  - [Mupen64Plus-Next](https://github.com/libretro/mupen64plus-libretro-nx), with [GLideN64](https://github.com/gonetz/GLideN64) by Sergey Lipskiy, GPL-2.0-or-later, with one file under GPL-3.0.
+  - [PCSX ReARMed](https://github.com/libretro/pcsx_rearmed) by notaz and the PCSX team, GPL-2.0-or-later.
   - [mGBA](https://github.com/libretro/mgba) by Jeffrey Pfau, [MPL-2.0](https://mozilla.org/MPL/2.0/).
 - The files in `src/data` are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Names, makers, years, genres and players are from [libretro-database](https://github.com/libretro/libretro-database). The descriptions are the shortened beginnings of articles on [Wikipedia](https://en.wikipedia.org), by its authors. Each game's page names its article.
 - SDL (Zlib), SDL3-CS and Vortice.Windows (MIT).
 
-The names of the consoles are trademarks of Nintendo and Sega, who have nothing to do with this.
+The names of the consoles are trademarks of Nintendo, Sega and Sony, who have nothing to do with this.

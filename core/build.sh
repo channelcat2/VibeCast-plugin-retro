@@ -102,6 +102,9 @@ open('libretro/bridge.c', 'w').write(open(sys.argv[1]).read().replace('\r', ''))
 BRIDGE
   sed -i 's/exit(1);/game_gave_up();/; 1i __attribute__((noreturn)) void game_gave_up(void);' mupen64plus-core/src/device/r4300/new_dynarec/new_dynarec.c
   sed -i 's/exit(1);/game_gave_up();/' mupen64plus-core/src/device/r4300/new_dynarec/x64/assem_x64.c
+  # The console only looks at the lower bits of where sound lies and how much there is. Without that, some games reach for memory that isn't there.
+  sed -i 's|dram\[ai->fifo\[0\].address/4\]|dram[(ai->fifo[0].address \& 0xfffff8)/4]|; s/ai->regs\[AI_LEN_REG\] & ~UINT32_C(7)/ai->regs[AI_LEN_REG] \& 0x3fff8/' mupen64plus-core/src/device/rcp/ai/ai_controller.c
+  grep -c '0xfffff8\|0x3fff8' mupen64plus-core/src/device/rcp/ai/ai_controller.c | grep -qx 4
   # GLideN64 draws. Angrylion says nothing about its licence, and paraLLEl needs Vulkan from whoever shows the picture.
   MSYSTEM=MINGW64 make $jobs platform=win $tools CC_AS=$cross-gcc STRINGS=$cross-strings HAVE_THR_AL=0 HAVE_PARALLEL_RDP=0 HAVE_PARALLEL_RSP=0 LLE=0
   keep mupen64plus_next_libretro.dll

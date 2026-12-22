@@ -113,7 +113,7 @@ internal sealed unsafe class Core
                 }
             }
             finally { Marshal.FreeCoTaskMem(path); }
-            if (!started) { Plain("retro_deinit"); return null; }
+            if (!started) { Plain("retro_deinit"); Forget(); return null; }
             core.Plug(0, one);
             core.Plug(1, two);
             if (library.Contains("pcsx")) for (var i = 2; i < 5; i++) core.Plug(i, two);
@@ -201,19 +201,21 @@ internal sealed unsafe class Core
     /// <summary>Ends the game, which writes down what it saved.</summary>
     public void Close()
     {
-        if (Ended)
-        {
-            // Nobody knows in what state it is, so the next game gets a new one.
-            foreach (var (name, at) in Libraries.ToList()) if (at == _library) Libraries.Remove(name);
-            NativeLibrary.Free(_library);
-        }
-        else
+        if (!Ended)
         {
             if (_gl is not null && _drawing.End != 0) ((delegate* unmanaged[Cdecl]<void>)_drawing.End)();
             Plain("retro_unload_game");
             Plain("retro_deinit");
         }
+        // Nobody knows in what state one is that gave up. And that of the Nintendo 64 remembers the thread of its first game. So the next game gets a new one.
+        if (Ended || _gl is not null) Forget();
         Free();
+    }
+
+    private static void Forget()
+    {
+        foreach (var (name, at) in Libraries.ToList()) if (at == _library) Libraries.Remove(name);
+        NativeLibrary.Free(_library);
     }
 
     private void Free()

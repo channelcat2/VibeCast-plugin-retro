@@ -43,6 +43,33 @@ public unsafe class CoreTests(ITestOutputHelper say) : IDisposable
         return core;
     }
 
+    /// <summary>As in VibeCast, where each game has a thread of its own.</summary>
+    [Fact]
+    public void Games_follow_each_other_on_threads_of_their_own()
+    {
+        var games = ((IEnumerable<object[]>)Roms()).Select(r => (string)r[0]).Where(r => r != "").ToList();
+        foreach (var from in games.Concat(games))
+        {
+            Exception? wrong = null;
+            var ran = false;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    var core = Load(from)!;
+                    for (var i = 0; i < 60 && !core.Ended; i++) core.Run();
+                    core.Close();
+                    ran = true;
+                }
+                catch (Exception e) { wrong = e; }
+            });
+            thread.Start();
+            Assert.True(thread.Join(20_000), from);
+            Assert.Null(wrong);
+            Assert.True(ran);
+        }
+    }
+
     private void Shot(string name)
     {
         if (Environment.GetEnvironmentVariable("VIBECAST_SHOTS") is not { } to) return;
@@ -105,7 +132,8 @@ public unsafe class CoreTests(ITestOutputHelper say) : IDisposable
             // The same again from the same place.
             Assert.True(core.Restore(state));
             for (var i = 0; i < 3; i++) core.Run();
-            Assert.Equal(there, _picture);
+            var apart = there.Zip(_picture).Count(p => p.First != p.Second);
+            Assert.True(apart == 0, $"{apart} bytes of {there.Length} are others after going back.");
             clock.Restart();
             var fast = Array.Empty<byte>();
             for (var i = 0; i < 100; i++) { var size = core.Save(ref fast); core.Restore(fast, size); }
