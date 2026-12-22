@@ -15,6 +15,17 @@ internal sealed class Models
     public readonly Dictionary<Era, (Prop Prop, int Shape)[]> Rooms = [];
     private readonly Dictionary<int, (int, int)> _bays = [];
 
+    /// <summary>Made once, on a thread of its own, when somebody first asks. They are the same for every visit.</summary>
+    public static Task<Models> Ready => Made.Value;
+    private static readonly Lazy<Task<Models>> Made = new(() =>
+    {
+        var done = new TaskCompletionSource<Models>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var t = new Thread(() => { try { done.SetResult(new Models()); } catch (Exception e) { done.SetException(e); } }) { IsBackground = true, Name = "Room models" };
+        t.SetApartmentState(ApartmentState.STA); // For painting the words on things.
+        t.Start();
+        return done.Task;
+    });
+
     /// <summary>Takes a moment, so not on the interface thread. Needs a thread that WPF can draw on.</summary>
     public Models()
     {
@@ -259,7 +270,9 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
     private Era _was = Era.All[1], _is = Era.All[1];
     private float _change = 1, _asked;
     /// <summary>Where the bookcase ends.</summary>
-    private float Ends => Plan.ShelfX + Parts * Plan.BayStep + Plan.BayPost;
+    private float Ends => EndOf(Shelf, Aspect);
+    /// <summary>Where the bookcase ends, which says how long the room is.</summary>
+    public static float EndOf(Shelf shelf, float aspect) => Plan.ShelfX + Math.Min(shelf.Bays.Count, Slots(aspect)) * Plan.BayStep + Plan.BayPost;
     public Look Room => new(_was, _is, _change, Ends);
 
     /// <summary>The room is always one of the years of the console in focus. It changes when somebody has stopped there, or is on the way to the television.</summary>

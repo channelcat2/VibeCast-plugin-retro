@@ -129,6 +129,9 @@ internal sealed class Pictures : ICovers, IDisposable
     /// <summary>Everything around the focus is there, as far as it can be.</summary>
     public bool Settled { get { lock (_lock) return _ready.IsEmpty && _wanted.Take(Now).All(t => _done.Contains((t.Key, t.What))); } }
 
+    /// <summary>How much of what is in the middle of the picture is there, from 0 to 1.</summary>
+    public double First { get { lock (_lock) return _wanted.Count == 0 ? 0 : _wanted.Take(32).Count(t => _done.Contains((t.Key, t.What))) / (double)Math.Min(32, _wanted.Count); } }
+
     /// <summary>The nearest have their real covers too.</summary>
     public bool Real { get { lock (_lock) return Settled && !_wanted.Take(60).Any(t => _plain.Contains((t.Key, t.What))); } }
 

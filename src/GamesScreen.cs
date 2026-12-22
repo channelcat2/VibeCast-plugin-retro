@@ -19,11 +19,14 @@ internal sealed class GamesScreen : Screen
     private Screen? _inner;
     private string _view = "";
     private bool _broken, _shown, _closed;
+    /// <summary>Over everything until there is something to see.</summary>
+    private Loader? _loader;
 
     public GamesScreen(Retro retro)
     {
         _retro = retro;
         Background = Ui.Background;
+        SizeChanged += (_, _) => Spread();
         _retro.Library.Changed += OnLibrary;
         if (!_retro.Library.Looked) _ = _retro.Library.Look(_retro.Settings.Folder);
         Pick();
@@ -36,18 +39,57 @@ internal sealed class GamesScreen : Screen
         var lib = _retro.Library;
         var none = lib.Games.Count == 0;
         // While the games are looked for the first time, nothing is shown that would go away again.
-        if (_retro.Settings.View == Room && !_broken && none && (lib.Looking || !lib.Looked)) { if (_inner is null) Background = Brushes.Black; return; }
+        if (none && (lib.Looking || !lib.Looked)) { if (_inner is null) Load(); return; }
         var view = _retro.Settings.View == Room && !_broken && !none ? Room : List;
         if (view == _view) return;
         if (_inner is Room.RoomScreen { Busy: true }) return;
         var old = _inner;
         _view = view;
-        Children.Clear();
+        if (old is not null) Children.Remove(old);
         old?.Close();
-        Background = view == Room ? Brushes.Black : Ui.Background;
-        _inner = view == Room ? new Room.RoomScreen(_retro, this, old is not null, () => { _broken = true; Pick(); }) : new LibraryScreen(_retro, this, old is null ? null : _retro.At);
-        Children.Add(_inner);
+        if (view == Room) Load();
+        if (view == List || _loader is null) Background = view == Room ? Brushes.Black : Ui.Background;
+        _inner = view == Room ? new Room.RoomScreen(_retro, this, old is not null, () => { _broken = true; Pick(); }, Ready) : new LibraryScreen(_retro, this, old is null ? null : _retro.At);
+        Children.Insert(0, _inner);
         if (_shown) _inner.OnShown();
+        if (view == List) Ready();
+    }
+
+    // ---- While it takes a moment ----
+
+    private void Load()
+    {
+        if (_loader is not null) return;
+        Background = Brushes.Transparent; // VibeCast lets the colour of a page fade in at both its sides, and this one goes on there.
+        Children.Add(_loader = new Loader("Retro games", Doing, _retro.Library.Games.Select(g => g.Crc)));
+        Spread();
+    }
+
+    private (string, double?) Doing()
+    {
+        if (_inner is Room.RoomScreen room) return room.Doing;
+        var (done, all) = _retro.Library.Progress;
+        return all == 0 ? ("Looking for your games", null) : ($"Looking through your games: {done:N0} of {all:N0} files", (double)done / all);
+    }
+
+    private void Ready()
+    {
+        if (_loader is not { } l) { (_inner as Room.RoomScreen)?.Reveal(); return; }
+        l.Leave(() =>
+        {
+            Children.Remove(l);
+            Background = _view == Room ? Brushes.Black : Ui.Background;
+            if (_loader == l) _loader = null;
+            if (!_closed) (_inner as Room.RoomScreen)?.Reveal();
+        });
+    }
+
+    /// <summary>Over the whole width of a screen that is wider than the page.</summary>
+    private void Spread()
+    {
+        if (_loader is null || ActualWidth <= 0 || _retro.Host.UiScale <= 0 || _retro.Host.Window is not { ActualWidth: > 0 } w) return;
+        var side = Math.Max(0, (w.ActualWidth / _retro.Host.UiScale - ActualWidth) / 2);
+        _loader.Margin = new Thickness(-side, 0, -side, 0);
     }
 
     private void OnLibrary() => _retro.Host.Later(Pick);

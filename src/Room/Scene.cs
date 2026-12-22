@@ -33,7 +33,7 @@ internal sealed class Scene : IDisposable
     private bool _hurry, _dark;
     private float _rate = 1;
     private long _touched = Environment.TickCount64;
-    private static Models? _models;
+    private Models? _models;
     private static float _scale = 1;
 
     /// <summary>The console was turned on, the game fills the screen, the console was turned off, and the box is back. On the room's thread.</summary>
@@ -43,6 +43,14 @@ internal sealed class Scene : IDisposable
 
     /// <summary>It takes the place of the list, so the way in is short.</summary>
     public bool Short { get; init; }
+
+    /// <summary>The room can be seen, and stays dark until <see cref="Reveal"/>. On the room's thread.</summary>
+    public event Action? Opened;
+    public void Reveal() { _revealed = true; _wake.Set(); }
+    private volatile bool _revealed;
+
+    /// <summary>What it is doing before that, and how much of it is done.</summary>
+    public (string What, double? Share) Doing => _renderer is null ? (_models is null ? "Setting up the consoles" : "Turning on the lights", null) : ("Putting your games on the shelf", _pictures?.First);
 
     public Scene(nint window, bool hdr, string data, Func<Game, Task<BitmapSource?>> cover, Func<bool> busy, Action<string> log)
     {
@@ -174,9 +182,11 @@ internal sealed class Scene : IDisposable
         {
             // Words can be painted before the order for them is seen here, so others than the wanted ones are kept, not thrown away.
             var next = s.Next is { } ready && ready.Key == s.Wanted ? s.Next : null;
-            var right = s.Shown == s.Wanted && next is null && s.Shown is not null;
+            // A note that counts changes in its place.
+            var counts = name == "note" && s.Shown is not null && s.Wanted is not null;
+            var right = counts || s.Shown == s.Wanted && next is null && s.Shown is not null;
             s.Seen = Math.Clamp(s.Seen + seconds * (right ? 7 : -11), 0, 1);
-            if (!right && s.Seen <= 0)
+            if (counts && next is not null || !right && s.Seen <= 0)
             {
                 s.Shown = null;
                 if (next is { } n)
@@ -199,7 +209,8 @@ internal sealed class Scene : IDisposable
     private Pictures? _pictures;
     private Renderer? _renderer;
     private Stage? _drawnOn;
-    private Foley? _foley;
+    private Task<Foley>? _sounds;
+    private void Sound(Noise n, float loud = 1) { if (_sounds is { IsCompletedSuccessfully: true } s) s.Result.Play(n, loud); }
 
     private void Run()
     {
@@ -209,9 +220,11 @@ internal sealed class Scene : IDisposable
             var painter = new Thread(Paint) { IsBackground = true, Name = "Room words", Priority = ThreadPriority.BelowNormal };
             painter.SetApartmentState(ApartmentState.STA);
             painter.Start();
-            _models ??= new Models();
-            _foley = new Foley(_log);
+            // The sounds may take longer than all the rest, when the loudspeakers have to wake up.
+            var sounds = Task.Run(() => new Foley(_log));
             _pictures = new Pictures(_data, _cover, _busy, _log);
+            _models = Models.Ready.GetAwaiter().GetResult();
+            _sounds = sounds;
             Loop(timer);
         }
         catch (Exception e) when (!Debugger.IsAttached)
@@ -226,7 +239,7 @@ internal sealed class Scene : IDisposable
             _pictures?.Dispose();
             _renderer?.Dispose();
             _stage?.Dispose();
-            _foley?.Dispose();
+            _ = _sounds?.ContinueWith(s => s.Result.Dispose(), TaskContinuationOptions.OnlyOnRanToCompletion);
         }
     }
     /// <summary>It can't go on.</summary>
@@ -262,7 +275,8 @@ internal sealed class Scene : IDisposable
         double Now() => timer.Elapsed.TotalSeconds;
         var (things, motes, panels) = (new List<Thing>(), new List<Mote>(), new List<Panel>());
         var (last, looked, hz) = (Now(), -10.0, 60.0);
-        var (opened, waited, heavy, still) = (false, 0f, 0, 0);
+        var (opened, heavy, still) = (false, 0, 0);
+        var there = 0.0;
         long pictures = 0, late = 0;
         var worst = 0.0;
         while (!_end)
@@ -276,10 +290,11 @@ internal sealed class Scene : IDisposable
                 _world.Look(_focus);
                 _pictures!.Around(_shelf, _focus);
             }
-            // The light of this room first, then that of the others.
-            if (Renderer.Known(_world.Room)) foreach (var e in Era.All) if (!Baker.For(e, _world.Room.End).IsCompleted) break;
             var r = Ready();
             var stage = _stage!;
+            _world.Aspect = (float)stage.Size.W / stage.Size.H; // How long the room is depends on it.
+            // The light of this room first, then that of the others.
+            if (Renderer.Known(_world.Room)) foreach (var e in Era.All) if (!Baker.For(e, _world.Room.End).IsCompleted) break;
             if (Now() - looked > 3) { looked = Now(); hz = Stage.RefreshOf(_window); }
             // Nobody is there: everything stands still, and the graphics card rests.
             var idle = Environment.TickCount64 - _touched > 9000 && _way == Way.Shelf;
@@ -295,17 +310,19 @@ internal sealed class Scene : IDisposable
             var seconds = (float)Math.Min(steps / hz, 0.05);
 
             // The first pictures of the shelf come in while it is dark.
-            if (!opened)
+            if (!opened || !_revealed)
             {
-                waited += seconds;
+                if (there == 0) there = now;
                 _world.Step(seconds);
                 _pictures!.Take(r, 1, 40);
-                if (waited > 0.15f && (_pictures.Real || waited > 2.2f) && (Renderer.Known(_world.Room) || waited > 4)) { opened = true; _pictures.AllIn(); }
+                // The nearest boxes have their covers. All others get theirs while somebody looks, and come in softly.
+                _pictures.AllIn();
+                if (!opened && Renderer.Known(_world.Room) && (_pictures.First >= 1 || now - there > 0.4)) { opened = true; _log($"the room is ready after {timer.ElapsedMilliseconds} ms"); Opened?.Invoke(); }
             }
             else
             {
                 _pictures!.Take(r, seconds, _way == Way.Shelf ? 4 : 1);
-                _world.Fade = Math.Max(0, _world.Fade - seconds / (Short ? 0.3f : 0.6f));
+                _world.Fade = Math.Max(0, _world.Fade - seconds / (Short ? 0.3f : 0.45f));
                 _world.Wide = Math.Max(0, _world.Wide - seconds / 2.1f);
                 Direct(seconds);
                 _world.Life = Math.Clamp(_world.Life + (idle ? -seconds : seconds) / 1.5f, 0, 1);
@@ -348,7 +365,7 @@ internal sealed class Scene : IDisposable
             if (heavy < -400 && _scale < 1) { _scale = Math.Min(1, _scale / 0.84f); heavy = 0; }
             if (heavy > 12 && scale > 0.45f) { _scale = scale * 0.84f; heavy = 0; _log($"the room takes {r.Took:0.0} ms, so it is drawn at {_scale:0.00} of the size"); }
 
-            if ((_way == Way.Going || _way == Way.Again && _world.R >= World.Done) && _world.Z >= 1 && _lent is { } to) { (_world.R, _world.Reach) = (0, 0); _way = Way.Playing; to.ToGame(); Arrived?.Invoke(); }
+            if ((_way == Way.Going || _way == Way.Again && _world.R >= World.Done) && _world.Z >= 1 && _lent is { Number: > 0 } to) { (_world.R, _world.Reach) = (0, 0); _way = Way.Playing; to.ToGame(); Arrived?.Invoke(); }
         }
         _log($"the room: {pictures} pictures at {hz:0} Hz, {late} late, the worst {worst * 1000:0} ms, the last took {_renderer?.Took:0.0} ms at {Math.Min(_scale, 1):0.00} of the size");
     }
@@ -382,7 +399,7 @@ internal sealed class Scene : IDisposable
                 // Its first picture may take a moment to come.
                 if (w.T >= w.On && _lent is { Number: > 0 })
                 {
-                    if (w.Warm == 0 && w.Station?.Own is null) _foley!.Play(Noise.TubeOn, 0.7f);
+                    if (w.Warm == 0 && w.Station?.Own is null) Sound(Noise.TubeOn, 0.7f);
                     w.Warm = Math.Min(1, w.Warm + seconds / 0.55f);
                 }
                 if (w.T >= w.End - 0.05f && w.Warm > 0.6f) w.Z = Math.Min(1, w.Z + seconds / (World.Zoom / (_hurry ? 1.5f : 1)));
@@ -392,9 +409,9 @@ internal sealed class Scene : IDisposable
                 w.Restart(now);
                 bool At(float time) => was < time && now >= time;
                 var reset = w.Focus!.Kit.HasReset;
-                if (At(World.Cut - 0.04f)) _foley!.Play(reset ? Noise.Button : Noise.Switch, 0.9f);
+                if (At(World.Cut - 0.04f)) Sound(reset ? Noise.Button : Noise.Switch, 0.9f);
                 if (At(World.Cut)) Pressed?.Invoke();
-                if (At(World.Again - 0.04f)) _foley!.Play(reset ? Noise.Button : Noise.Switch, reset ? 0.45f : 0.9f);
+                if (At(World.Again - 0.04f)) Sound(reset ? Noise.Button : Noise.Switch, reset ? 0.45f : 0.9f);
                 if (At(World.Again)) Switched?.Invoke();
                 break;
             case Way.Coming:
@@ -405,7 +422,7 @@ internal sealed class Scene : IDisposable
                 if (w.Z > 0) { w.Z = Math.Max(0, w.Z - seconds / (_hurry ? 0.5f : 0.75f)); _rate = 0.5f; if (w.Z > 0.30f) break; }
                 if (w.Warm > 0 && w.Off < 1)
                 {
-                    if (w.Off == 0) { _foley!.Play(Noise.Switch, 0.8f); if (w.Station?.Own is null) _foley.Play(Noise.TubeOff, 0.7f); Dark(); }
+                    if (w.Off == 0) { Sound(Noise.Switch, 0.8f); if (w.Station?.Own is null) Sound(Noise.TubeOff, 0.7f); Dark(); }
                     w.Off = Math.Min(1, w.Off + seconds / 0.30f);
                     if (w.Off < 0.7f || w.Z > 0) break;
                 }
@@ -434,14 +451,14 @@ internal sealed class Scene : IDisposable
         var (k, w) = (_focus!.Kit, _world!);
         bool Past(float at) => from < at && to >= at || to < at && from >= at;
         var there = to > from;
-        if (Past(there ? 0.0001f : 0.30f)) _foley!.Play(Noise.Slide, 0.7f);
-        if (Past(World.OpenBox + (there ? 0 : 0.30f))) _foley!.Play(Noise.Open, 0.7f);
-        if (Past(World.TakeOut + (there ? 0.02f : 0.26f))) _foley!.Play(Noise.Lift, 0.7f);
-        if (there && w.Blow && Past(World.BlowFrom)) _foley!.Play(Noise.Blow, 0.9f);
-        if (Past(World.Out + 0.49f)) _foley!.Play(Noise.Down, 0.45f);
-        if (Past(there ? w.In - 0.16f : w.In)) _foley!.Play(Noise.Insert, there ? 1 : 0.7f);
-        if ((k.HasLid || k.Between is not null) && Past(w.Pushed - 0.06f)) _foley!.Play(Noise.Push, 0.8f);
-        if (there && Past(w.Switch)) { _foley!.Play(Noise.Switch); Switched?.Invoke(); }
+        if (Past(there ? 0.0001f : 0.30f)) Sound(Noise.Slide, 0.7f);
+        if (Past(World.OpenBox + (there ? 0 : 0.30f))) Sound(Noise.Open, 0.7f);
+        if (Past(World.TakeOut + (there ? 0.02f : 0.26f))) Sound(Noise.Lift, 0.7f);
+        if (there && w.Blow && Past(World.BlowFrom)) Sound(Noise.Blow, 0.9f);
+        if (Past(World.Out + 0.49f)) Sound(Noise.Down, 0.45f);
+        if (Past(there ? w.In - 0.16f : w.In)) Sound(Noise.Insert, there ? 1 : 0.7f);
+        if ((k.HasLid || k.Between is not null) && Past(w.Pushed - 0.06f)) Sound(Noise.Push, 0.8f);
+        if (there && Past(w.Switch)) { Sound(Noise.Switch); Switched?.Invoke(); }
     }
 
     public void Dispose()

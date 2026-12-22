@@ -17,6 +17,16 @@ public sealed class RetroPlugin : IPlugin
             [("M7.5 6H16.5A6.5 6.5 0 1 1 13.2 16.8H10.8A6.5 6.5 0 1 1 7.5 6ZM6.6 9V11.1H4.5V12.9H6.6V15H8.4V12.9H10.5V11.1H8.4V9ZM17 8.6A1.2 1.2 0 1 0 17 11A1.2 1.2 0 1 0 17 8.6M17 13A1.2 1.2 0 1 0 17 15.4A1.2 1.2 0 1 0 17 13M14.8 10.8A1.2 1.2 0 1 0 14.8 13.2A1.2 1.2 0 1 0 14.8 10.8M19.2 10.8A1.2 1.2 0 1 0 19.2 13.2A1.2 1.2 0 1 0 19.2 10.8", 1)]),
             () => new GamesScreen(retro)));
         host.AddSettings(() => Options(retro));
+        _ = GetReady(retro);
+    }
+
+    /// <summary>Once VibeCast has started and nobody waits for anything, what the first visit needs is made ready.</summary>
+    private static async Task GetReady(Retro retro)
+    {
+        await Task.Delay(3500);
+        if (retro.Settings.Folder is null && !retro.Shared.Joined) return;
+        if (!retro.Library.Looked) await retro.Library.Look(retro.Settings.Folder);
+        if (retro.Settings.View == GamesScreen.Room && retro.Library.Games.Count > 0) retro.Host.Later(() => Room.RoomScreen.Prepare(retro));
     }
 
     public void Stop()

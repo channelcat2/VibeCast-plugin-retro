@@ -35,7 +35,12 @@ internal sealed class PlayScreen : Screen
     {
         (_view, _lent, _leave, _restart) = (room?.View ?? new(), room?.Lent, room?.Leave, room?.Restart);
         (_retro, _game, _slot, _saves) = (retro, game, slot, new Saves(retro.Host.Data, game));
-        if (room is null) Background = Brushes.Black;
+        if (room is null) Background = Brushes.Transparent; // Until the game is there: see GamesScreen.
+        if (room is null)
+        {
+            Children.Add(_loader = new Loader(game.Title, Telling, [game.Crc], retro.Boxes.Get(game), 0.35, 0.4));
+            SizeChanged += (_, _) => Spread();
+        }
         _note.HorizontalAlignment = HorizontalAlignment.Center;
         _note.VerticalAlignment = VerticalAlignment.Center;
         Children.Add(_note);
@@ -52,6 +57,49 @@ internal sealed class PlayScreen : Screen
     }
 
     public override bool Busy => !_closed;
+
+    // ---- Until it runs ----
+
+    private Loader? _loader;
+    /// <summary>What is being done until the first picture is there, and how much of it is done when that is known. It can be said from any thread.</summary>
+    private (string What, double? Share) _doing = ("Getting the game ready", null);
+    /// <summary>The same, for the room. Null when the game runs, or can't.</summary>
+    public string? Doing => _began || _over ? null : Telling().Item1;
+    private (string, double?) Telling()
+    {
+        if (_runner is null || _game.Console.Patience <= 60) return _doing;
+        var minutes = (int)(DateTime.UtcNow - _since).TotalMinutes;
+        return ($"{_doing.What}{(minutes > 0 ? $", for {minutes} {(minutes == 1 ? "minute" : "minutes")} now" : "")}\nThe first time, the whole game is made ready for this computer. That can take many minutes. {InHand.Say("Press Back to leave.")}", _doing.Share);
+    }
+    public bool Began => _began;
+    private volatile bool _began;
+
+    /// <summary>The first picture is there.</summary>
+    private void Begin()
+    {
+        _began = true;
+        if (_loader is not { } l || _closed || _over) return;
+        if (_wait) _retro.Pads.Taken = _runner?.Paused == false;
+        _wait = false;
+        l.Leave(() =>
+        {
+            Children.Remove(l);
+            Background = Brushes.Black;
+            _loader = null;
+            if (_closed || _over) return;
+            _view.Visibility = Visibility.Visible;
+            UpdateLayout();
+            Settle();
+        });
+    }
+
+    /// <summary>Over the whole width of a screen that is wider than the page.</summary>
+    private void Spread()
+    {
+        if (_loader is null || ActualWidth <= 0 || _retro.Host.UiScale <= 0 || _retro.Host.Window is not { ActualWidth: > 0 } w) return;
+        var side = Math.Max(0, (w.ActualWidth / _retro.Host.UiScale - ActualWidth) / 2);
+        _loader.Margin = new Thickness(-side, 0, -side, 0);
+    }
 
     private Showing Showing() => ShowingOf(_retro, _game);
 
@@ -79,18 +127,18 @@ internal sealed class PlayScreen : Screen
             _retro.Pads.Sticks = Fit.Sticks(_game, settings);
             if (_lent is null && _retro.Settings.Hdr && _retro.Host.Hdr is { Supported: true, On: false }) { _hdr = true; await _retro.Host.UseHdr(true); }
             if (await Task.Run(() => ConsoleFiles.Missing(_retro, _game.Console)) is { } missing) { Fail(missing); return; }
+            if (_game.Inside is not null) _doing = ("Unpacking the game", null);
             var (rom, saves) = await Task.Run(() => _saves.Prepare(_game, _retro.Host.Data));
             var state = _slot is null ? null : await Task.Run(() => _saves.Read(_slot));
             if (_closed) return;
             if (_lent is null)
             {
-                // The window of a game would cover what is written here.
+                // During a long start there is the way back, also on a controller.
                 if (_wait = _game.Console.Patience > 60) _retro.Pads.Taken = false;
-                if (_wait) (_note.Text, _note.TextAlignment, _note.MaxWidth, _note.TextWrapping) = ($"Starting the {_game.Console.Name}…\n\nThe first time a game is started, all of it is made ready for this computer, which can take many minutes. After that it is quick.\nPress Back to leave.", TextAlignment.Center, 1100, TextWrapping.Wrap);
-                else _view.Visibility = Visibility.Visible;
                 UpdateLayout();
                 Settle();
             }
+            _doing = (state is null ? $"Starting the {_game.Console.Name}" : "Going back to where you were", null);
             var library = Path.Combine(_retro.Host.Folder, _game.Console.Library);
             var session = new Session(_game.Console, _game.Console.Hands ? Path.Combine(saves, Path.GetFileNameWithoutExtension(rom)) : null, Fit.Ahead(_game, settings), library, rom, saves, ConsoleFiles.Folder(_retro, _game.Console), Fit.Options(_game, settings, _retro.Pads.All.Count), Fit.First(_game, settings), Fit.Second(_game, settings, _retro.Pads.All.Count), _retro.Host.Hdr.On, settings.Volume ?? 100, GameMenu.SoundNow(_retro, _game));
             var runner = _runner = new Runner(session, _view.Handle, _retro.Pads, Showing(), _retro.Host.Log, _lent) { Deaf = _lent is not null };
@@ -101,7 +149,7 @@ internal sealed class PlayScreen : Screen
             runner.Sticks = Fit.Sticks(_game, settings);
             runner.MenuWith = _retro.Settings.MenuWith;
             _tell = () => _retro.Host.Later(() => { if (!_closed && _runner == runner) runner.Say(Drawn(MenuButton.Say(_retro.Settings.MenuWith, _game.Console, _retro.Pads.Used))); });
-            if (_lent is null) runner.Started += () => _retro.Host.Later(() => { if (_closed || _over || _runner != runner) return; _note.Text = ""; if (_wait) _retro.Pads.Taken = !runner.Paused; _wait = false; _view.Visibility = Visibility.Visible; Settle(); });
+            runner.Started += () => _retro.Host.Later(() => { if (_runner == runner) Begin(); });
             if (_lent is null) runner.Started += _tell;
             else if (_powered) runner.Paused = false;
             if (state is not null) _ = runner.Restore(state, _saves.Disc(_slot!)).ContinueWith(t => { if (!t.Result) _retro.Host.Log("a saved place could not be read"); }, TaskContinuationOptions.OnlyOnRanToCompletion);
@@ -127,14 +175,13 @@ internal sealed class PlayScreen : Screen
         for (var wait = 500; await Task.WhenAny(task, Task.Delay(wait)) != task; wait = 250)
         {
             if (_closed) break;
-            _note.Text = $"Getting {_game.Title} from {_retro.Shared.Title}\n{part:P0}";
-            _note.TextAlignment = TextAlignment.Center;
-            Waiting?.Invoke(_note.Text);
+            _doing = ($"Getting {_game.Title} from {_retro.Shared.Title}\n{part:P0}", part);
+            Waiting?.Invoke(_doing.What);
         }
         try { await task; }
         catch (OperationCanceledException) when (_gone.IsCancellationRequested) { }
         catch (Exception e) when (Shared.IsTrouble(e)) { _retro.Host.Log($"{_game.Title} can't be fetched: {e.Message}"); Fail(Shared.Why(e)); return false; }
-        _note.Text = "";
+        _doing = ("Getting the game ready", null);
         Waiting?.Invoke(null);
         return !_closed && !_leaving;
     }
@@ -217,6 +264,7 @@ internal sealed class PlayScreen : Screen
         if (_closed || _lent is not null) return;
         RenderTransform = Transform.Identity;
         _view.UpdateWindowPos();
+        _view.Measure();
     }
 
     private static bool UsesMouse(Device one, Device two) => one == Device.Mouse || two is Device.Mouse or Device.SuperScope;
@@ -228,6 +276,9 @@ internal sealed class PlayScreen : Screen
         _over = true;
         if (_lent is not null) { Failed?.Invoke(why); return; }
         _view.Visibility = Visibility.Collapsed;
+        Children.Remove(_loader);
+        _loader = null;
+        Background = Brushes.Black;
         _note.Text = why + "\n\n" + InHand.Say("Press Back.");
         _note.TextAlignment = TextAlignment.Center;
         _note.MaxWidth = 1100;

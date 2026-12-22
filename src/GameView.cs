@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Windows;
 using System.Windows.Interop;
 
 namespace VibeCast.Retro;
@@ -35,6 +36,15 @@ internal sealed class GameView : HwndHost
     {
         TakeMouse(false);
         DestroyWindow(hwnd.Handle);
+    }
+
+    /// <summary>WPF gives a hidden window no size. What is made ready for this one has to know it before it is seen.</summary>
+    public void Measure()
+    {
+        if (Visibility == Visibility.Visible || PresentationSource.FromVisual(this) is not { CompositionTarget: { } t, RootVisual: { } root } || Handle == 0) return;
+        var r = TransformToAncestor(root).TransformBounds(new(RenderSize));
+        var (from, to) = (t.TransformToDevice.Transform(r.TopLeft), t.TransformToDevice.Transform(r.BottomRight));
+        SetWindowPos(Handle, 0, (int)Math.Round(from.X), (int)Math.Round(from.Y), (int)Math.Round(to.X - from.X), (int)Math.Round(to.Y - from.Y), 0x4 | 0x10); // Not in front of anything, and not to the front.
     }
 
     /// <summary>How far the mouse itself moves, also at the edge of the screen.</summary>
@@ -91,6 +101,7 @@ internal sealed class GameView : HwndHost
     [DllImport("user32")] private static extern unsafe ushort RegisterClassW(WndClass* wc);
     [DllImport("user32", CharSet = CharSet.Unicode)] private static extern nint CreateWindowExW(uint ex, string cls, string title, uint style, int x, int y, int w, int h, nint parent, nint menu, nint instance, nint param);
     [DllImport("user32")] private static extern nint DefWindowProcW(nint hwnd, uint msg, nint w, nint l);
+    [DllImport("user32")] private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int w, int h, uint flags);
     [DllImport("user32")] private static extern bool DestroyWindow(nint hwnd);
     [DllImport("gdi32")] private static extern nint GetStockObject(int i);
     [DllImport("kernel32", CharSet = CharSet.Unicode)] private static extern nint GetModuleHandleW(string? name);

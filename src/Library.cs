@@ -151,6 +151,8 @@ internal sealed class Library(string data, Action<string> log)
     /// <summary>Why the folder can't be read, or null.</summary>
     public string? Problem { get; private set; }
     public bool Looked { get; private set; }
+    /// <summary>How many files of the folder were looked at, and how many there are. While it is being looked through.</summary>
+    public (int Done, int All) Progress { get; private set; }
     /// <summary>On whatever thread the search was started from.</summary>
     public event Action? Changed;
 
@@ -193,10 +195,11 @@ internal sealed class Library(string data, Action<string> log)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
             // So do all the files of a game that is a folder.
             var whole = files.Where(f => f.Name.Equals("PS3_DISC.SFB", StringComparison.OrdinalIgnoreCase) || f.Name.Equals("PARAM.SFO", StringComparison.OrdinalIgnoreCase)).Select(f => f.DirectoryName!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            bool Inside(FileInfo file) => whole.Count > 0 && DiscFile.Within(whole.Contains(file.DirectoryName!) && file.Extension.ToLowerInvariant() is ".sfb" or ".sfo" ? Path.GetDirectoryName(file.DirectoryName!)! : file.DirectoryName!, whole);
+            files = [.. files.Where(f => !Inside(f) && !listed.Contains(f.FullName))];
+            Examine(files);
             foreach (var file in files)
             {
-                if (whole.Count > 0 && DiscFile.Within(whole.Contains(file.DirectoryName!) && file.Extension.ToLowerInvariant() is ".sfb" or ".sfo" ? Path.GetDirectoryName(file.DirectoryName!)! : file.DirectoryName!, whole)) continue;
-                if (listed.Contains(file.FullName)) continue;
                 if (ConsoleFiles.Of(file) is { } console) { (programs.TryGetValue(console, out var p) ? p : programs[console] = []).Add(file.FullName); continue; }
                 var zip = file.Extension.Equals(".zip", StringComparison.OrdinalIgnoreCase);
                 if (file.Length > (zip ? 128 << 20 : GameSystem.Room(file.Name))) continue;
@@ -239,6 +242,23 @@ internal sealed class Library(string data, Action<string> log)
     {
         if (DiscFile.Look(path) is not ({ } system, var serial)) return new(0, 0, 0, null, 0);
         return new(0, 0, Crc32.HashToUInt32(System.Text.Encoding.UTF8.GetBytes(serial ?? DiscFile.Called(path).ToLowerInvariant())), null, Math.Max(1, length), serial, system);
+    }
+
+    /// <summary>Those that are new here, several at a time: after an update that wants to know more about each game, this is all of them.</summary>
+    private void Examine(List<FileInfo> files)
+    {
+        var fresh = files.Where(f => !_files.TryGetValue(f.FullName, out var k) || k.Size != f.Length || k.Time != f.LastWriteTimeUtc.Ticks)
+            .Where(f => f.Extension.Equals(".zip", StringComparison.OrdinalIgnoreCase) ? f.Length <= 128 << 20 : GameSystem.OfFile(f.Name) is { Discs: false } && f.Length <= GameSystem.Room(f.Name)).Where(f => ConsoleFiles.Of(f) is null).ToList();
+        if (fresh.Count < 8) return;
+        var (known, done) = (new System.Collections.Concurrent.ConcurrentDictionary<string, Known>(), 0);
+        Parallel.ForEach(fresh, new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 2, 8) }, f =>
+        {
+            // What can't be read is tried again below, where it is also said.
+            try { known[f.FullName] = Examine(f, f.Extension.Equals(".zip", StringComparison.OrdinalIgnoreCase)) with { Size = f.Length, Time = f.LastWriteTimeUtc.Ticks }; }
+            catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException) { }
+            Progress = (Interlocked.Increment(ref done), fresh.Count);
+        });
+        foreach (var (name, k) in known) _files[name] = k;
     }
 
     private static Known Examine(FileInfo file, bool zip)

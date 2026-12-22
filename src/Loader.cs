@@ -1,0 +1,248 @@
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using VibeCast.Core;
+
+namespace VibeCast.Retro;
+
+/// <summary>
+/// What is seen while something takes a moment, and what that is. A floor of light runs towards a sun as games once drew them. When the page opens,
+/// the creatures of some games march over it; when a game starts, its box floats there. Everything is drawn from the time, so it is there at once.
+/// </summary>
+internal sealed class Loader : FrameworkElement
+{
+    private const int Marchers = 7, Cols = 11, Rows = 9, Blocks = 28;
+    private const double Out = 0.17;
+
+    private readonly Func<(string What, double? Share)> _ask;
+    private readonly string _title;
+    private readonly double _in, _wait;
+    private readonly BitmapSource? _box;
+    private readonly (Geometry One, Geometry Two, Brush Skin, Brush Shade)[] _creatures;
+    private readonly (double X, double Y, double Size, double Turn)[] _stars;
+    private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
+    private readonly bool _moves = SystemParameters.ClientAreaAnimation;
+    private double _left = -1, _share;
+    private Action? _then;
+    private (string What, FormattedText Text)? _words;
+    private FormattedText? _name;
+
+    private static readonly Brush Sky = Down((0x05040B, 0), (0x140B2E, 0.55), (0x4A1E63, 1)), Ground = Down((0x1B0B38, 0), (0x07050F, 0.55), (0x030207, 1)),
+        Sun = Down((0xFFE27A, 0), (0xFF8A5B, 0.45), (0xF0407F, 1)), Lit = Down((0xFFD36E, 0), (0xF2588A, 1)), Unlit = Pieces.Solid(Colors.White, 0.10), Dim = Pieces.Solid(Color.FromRgb(0xCF, 0xC6, 0xE6));
+    private static readonly Brush Haze = Around(Color.FromArgb(120, 0xF2, 0x58, 0x8A));
+
+    /// <param name="ask">What is being done now, and how much of it is done when that is known. Asked with each picture.</param>
+    /// <param name="seeds">Games whose creatures march. Any numbers will do.</param>
+    /// <param name="box">The box of the game that starts, instead of the creatures.</param>
+    /// <param name="soft">Seconds until it is all there.</param>
+    /// <param name="wait">Seconds before that. What is ready sooner is not covered at all.</param>
+    public Loader(string title, Func<(string, double?)> ask, IEnumerable<uint> seeds, BitmapSource? box = null, double soft = 0.12, double wait = 0)
+    {
+        (_title, _ask, _box, _in, _wait) = (title, ask, box, soft, wait);
+        IsHitTestVisible = false;
+        _creatures = [.. seeds.Concat(Enumerable.Range(1, Marchers).Select(i => (uint)i * 2654435761)).Take(box is null ? Marchers : 1).Select(Creature)];
+        var chance = new Random(7);
+        _stars = [.. Enumerable.Range(0, 70).Select(_ => (chance.NextDouble(), chance.NextDouble() * 0.9, 1 + chance.NextDouble() * 1.8, chance.NextDouble() * 6.3))];
+        Loaded += (_, _) => CompositionTarget.Rendering += Next;
+        Unloaded += (_, _) => CompositionTarget.Rendering -= Next;
+    }
+
+    private void Next(object? s, EventArgs e)
+    {
+        InvalidateVisual();
+        if (_left < 0 || _clock.Elapsed.TotalSeconds - _left < Out) return;
+        CompositionTarget.Rendering -= Next;
+        var then = _then;
+        _then = null;
+        then?.Invoke();
+    }
+
+    /// <summary>It flies towards the sun and is gone. Then comes what was waited for.</summary>
+    public void Leave(Action then)
+    {
+        if (_left >= 0) return;
+        (_then, _left) = (then, _clock.Elapsed.TotalSeconds);
+        if (!IsLoaded || _left <= _wait) { _then = null; then(); }
+    }
+
+    /// <summary>The same creature that is on the box of a game without a cover, with its feet in two places.</summary>
+    private static (Geometry, Geometry, Brush, Brush) Creature(uint seed)
+    {
+        var chance = new Random((int)seed);
+        var (one, two) = (new StreamGeometry(), new StreamGeometry());
+        using (var a = one.Open())
+        using (var b = two.Open())
+            for (var y = 0; y < Rows; y++)
+                for (var x = 0; x <= Cols / 2; x++)
+                {
+                    var edge = Math.Abs(y - Rows / 2.0 + 0.5) / (Rows / 2.0) + (Cols / 2 - x) / (Cols / 2.0);
+                    if (chance.NextDouble() > (x == Cols / 2 ? 1 : 1.12 - edge * 0.55) || y == 3 && x == Cols / 2 - 2) continue; // The eyes stay open.
+                    foreach (var at in new[] { x, Cols - 1 - x }.Distinct())
+                    {
+                        Square(a, at, y);
+                        Square(b, y >= Rows - 2 && at != Cols / 2 ? at + (at < Cols / 2 ? 1 : -1) : at, y);
+                    }
+                }
+        one.Freeze();
+        two.Freeze();
+        var hue = seed % 360;
+        return (one, two, Pieces.Solid(Hue(hue, 0.70)), Pieces.Solid(Hue(hue, 0.42)));
+
+        static void Square(StreamGeometryContext g, double x, double y)
+        {
+            g.BeginFigure(new(x, y), true, true);
+            g.PolyLineTo([new(x + 1.03, y), new(x + 1.03, y + 1.03), new(x, y + 1.03)], false, false);
+        }
+        static Color Hue(double h, double light)
+        {
+            byte F(double k) { k = (k + h / 30) % 12; return (byte)(255 * (light - 0.9 * Math.Min(light, 1 - light) * Math.Max(-1, Math.Min(Math.Min(k - 3, 9 - k), 1)))); }
+            return Color.FromRgb(F(0), F(8), F(4));
+        }
+    }
+
+    private static Brush Down(params (int Colour, double At)[] stops)
+    {
+        var b = new LinearGradientBrush(new GradientStopCollection(stops.Select(s => new GradientStop(Look.Rgb((uint)s.Colour), s.At))), 90);
+        b.Freeze();
+        return b;
+    }
+    private static Brush Around(Color c)
+    {
+        var b = new RadialGradientBrush(c, Color.FromArgb(0, c.R, c.G, c.B));
+        b.Freeze();
+        return b;
+    }
+    private static double Soft(double x) { x = Math.Clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+
+    protected override void OnRender(DrawingContext d)
+    {
+        double w = ActualWidth, h = ActualHeight, now = _clock.Elapsed.TotalSeconds, t = _moves ? now : 0;
+        if (w <= 0 || h <= 0) return;
+        d.PushClip(new RectangleGeometry(new(0, 0, w, h)));
+        d.DrawRectangle(Brushes.Black, null, new(0, 0, w, h));
+        var away = _left < 0 ? 0 : Soft((now - _left) / Out);
+        if (now <= _wait) { d.Pop(); return; }
+        d.PushOpacity(Soft((now - _wait) / _in) * (1 - away));
+        double unit = h / 1080, far = h * 0.60, mid = w / 2;
+        d.PushTransform(new ScaleTransform(1 + away * 0.35, 1 + away * 0.35, mid, far));
+
+        d.DrawRectangle(Sky, null, new(0, 0, w, far + 1));
+        foreach (var (x, y, size, turn) in _stars)
+        {
+            d.PushOpacity(0.35 + 0.35 * Math.Sin(t * 2.1 + turn));
+            d.DrawRectangle(Brushes.White, null, new(x * w, y * far, size * 1.6 * unit, size * 1.6 * unit));
+            d.Pop();
+        }
+        // The sun, in stripes that sink.
+        var r = 235 * unit;
+        d.DrawEllipse(Haze, null, new(mid, far), r * 3.1, r * 1.75);
+        d.PushClip(new RectangleGeometry(new(0, 0, w, far)));
+        d.DrawEllipse(Sun, null, new(mid, far - r * 0.42), r, r);
+        d.PushClip(new EllipseGeometry(new Point(mid, far - r * 0.42), r, r));
+        for (var i = 0; i < 7; i++)
+        {
+            var at = (i + t * 0.32 % 1) / 7;
+            d.DrawRectangle(Sky, null, new(mid - r * 1.05, far - r * 0.78 * (1 - at), r * 2.1, (2 + 15 * at) * unit));
+        }
+        d.Pop();
+        d.Pop();
+
+        d.DrawRectangle(Ground, null, new(0, far, w, h - far));
+        for (var i = 0; i < 13; i++)
+        {
+            // Lines at even distances, seen from a little above the floor.
+            var z = 1 + (i + 1 - t * 1.7 % 1) * 0.42;
+            var y = far + (h - far) * 1.25 / z / z * 0.9;
+            if (y < h + 4) d.DrawLine(Line(Math.Clamp(1.5 / z, 0.08, 0.9)), new(0, y), new(w, y));
+        }
+        var most = (int)Math.Ceiling(mid / (h * 0.045)) + 2;
+        for (var i = -most; i <= most; i++) d.DrawLine(Line(Math.Clamp(0.55 - Math.Abs(i) * 0.4 / most, 0.1, 0.6)), new(mid + i * h * 0.045, far), new(mid + i * h * 0.30, h));
+        d.DrawRectangle(Lit, null, new(0, far - 1.5 * unit, w, 3 * unit));
+
+        if (_box is null) March(d, mid, far, unit, t); else Float(d, mid, far, unit, t, now);
+        Say(d, mid, h, unit, now, t);
+        d.Pop();
+        d.Pop();
+        d.Pop();
+    }
+
+    private static readonly Pen[] Lines = [.. Enumerable.Range(0, 11).Select(i => { var p = new Pen(Pieces.Solid(Color.FromRgb(0xD8, 0x5C, 0xE6), i / 10.0), 1.6); p.Freeze(); return p; })];
+    private static Pen Line(double strong) => Lines[(int)Math.Round(strong * 10)];
+
+    /// <summary>They walk in step, and a wave of jumps goes through them.</summary>
+    private void March(DrawingContext d, double mid, double far, double unit, double t)
+    {
+        double size = 9 * unit, step = 176 * unit, foot = far + 96 * unit;
+        for (var i = 0; i < _creatures.Length; i++)
+        {
+            var (one, two, skin, shade) = _creatures[i];
+            var jump = Math.Pow(Math.Max(0, Math.Sin(t * 3.6 - i * 0.62)), 2);
+            var x = mid + (i - (_creatures.Length - 1) / 2.0) * step - Cols * size / 2;
+            var body = jump < 0.05 && (int)(t * 5) % 2 == 0 ? two : one;
+            d.PushOpacity(0.45 * (1 - 0.55 * jump));
+            d.DrawEllipse(Brushes.Black, null, new(x + Cols * size / 2, foot + 5 * unit), size * (5.4 - 1.6 * jump), 9 * unit);
+            d.Pop();
+            d.PushTransform(new MatrixTransform(size, 0, 0, size * (1 + 0.10 * jump), x, foot - Rows * size * (1 + 0.10 * jump) - jump * 78 * unit));
+            d.PushTransform(new TranslateTransform(0.32, 0.32));
+            d.DrawGeometry(shade, null, body);
+            d.Pop();
+            d.DrawGeometry(skin, null, body);
+            d.Pop();
+        }
+    }
+
+    /// <summary>The box hangs over the floor and turns a little.</summary>
+    private void Float(DrawingContext d, double mid, double far, double unit, double t, double now)
+    {
+        double high = 400 * unit, wide = high * _box!.PixelWidth / _box.PixelHeight;
+        if (wide > 560 * unit) (high, wide) = (high * 560 * unit / wide, 560 * unit);
+        double turn = Math.Sin(t * 1.1), up = Math.Sin(t * 1.7) * 9 * unit, come = 1 - Math.Pow(1 - Math.Clamp(now / 0.5, 0, 1), 3), foot = far + 70 * unit;
+        d.PushTransform(new MatrixTransform((0.94 + 0.06 * Math.Cos(t * 1.1)) * (0.8 + 0.2 * come), turn * 0.035, 0, 0.8 + 0.2 * come, mid, foot - 26 * unit + up));
+        d.DrawRoundedRectangle(Pieces.Solid(Colors.Black, 0.45), null, new(-wide / 2 + 14 * unit, -high + 16 * unit, wide, high), 6 * unit, 6 * unit);
+        d.DrawImage(_box, new(-wide / 2, -high, wide, high));
+        // A light passes over it now and then.
+        var pass = t * 0.55 % 1 * 2.6 - 0.8;
+        if (pass is > -0.3 and < 1.1)
+        {
+            d.PushClip(new RectangleGeometry(new(-wide / 2, -high, wide, high)));
+            d.PushTransform(new SkewTransform(-18, 0));
+            d.DrawRectangle(Shine, null, new(-wide / 2 + pass * wide, -high, wide * 0.30, high));
+            d.Pop();
+            d.Pop();
+        }
+        d.Pop();
+        d.PushOpacity(0.5);
+        d.DrawEllipse(Haze, null, new(mid, foot + 14 * unit), wide * 0.62, 22 * unit);
+        d.Pop();
+    }
+    private static readonly Brush Shine = Across();
+    private static Brush Across()
+    {
+        var b = new LinearGradientBrush(new GradientStopCollection([new(Color.FromArgb(0, 255, 255, 255), 0), new(Color.FromArgb(90, 255, 255, 255), 0.5), new(Color.FromArgb(0, 255, 255, 255), 1)]), 0);
+        b.Freeze();
+        return b;
+    }
+
+    private void Say(DrawingContext d, double mid, double h, double unit, double now, double t)
+    {
+        var (what, share) = _ask();
+        if (_words?.What != what || _words?.Text is null) _words = (what, Words(what, 27 * unit, Dim, false));
+        _name ??= Words(_title, 56 * unit, Brushes.White, true);
+        d.DrawText(_name, new(mid - _name.MaxTextWidth / 2, h * 0.775 - _name.Height / 2));
+        d.DrawText(_words.Value.Text, new(mid - _words.Value.Text.MaxTextWidth / 2, h * 0.888));
+        double size = 15 * unit, gap = 5 * unit, left = mid - (Blocks * (size + gap) - gap) / 2, top = h * 0.848;
+        _share += ((share ?? 0) - _share) * 0.25;
+        for (var i = 0; i < Blocks; i++)
+        {
+            var on = share is null ? Math.Max(0, 1 - Math.Abs(i - (t * 0.8 % 1 * (Blocks + 10) - 5)) / 4.0) : Math.Clamp(_share * Blocks - i, 0, 1);
+            var at = new Rect(left + i * (size + gap), top, size, size);
+            d.DrawRectangle(Unlit, null, at);
+            if (on <= 0) continue;
+            d.PushOpacity(on);
+            d.DrawRectangle(Lit, null, at);
+            d.Pop();
+        }
+    }
+    private static FormattedText Words(string text, double size, Brush brush, bool bold) =>
+        new(text, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface(Ui.Font, FontStyles.Normal, bold ? FontWeights.Bold : FontWeights.Normal, FontStretches.Normal), size, brush, 1) { MaxTextWidth = 1500 * size / (bold ? 56 : 27), MaxLineCount = bold ? 1 : 2, TextAlignment = TextAlignment.Center, Trimming = TextTrimming.CharacterEllipsis };
+}

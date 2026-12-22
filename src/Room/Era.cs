@@ -136,9 +136,10 @@ internal static class Baker
     internal sealed record Grid(Vector4[][] Light, int X, int Y, int Z, Vector3 Min, Vector3 Size);
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<(Era, float), Task<Grid>> Known = [];
 
-    public static Task<Grid> For(Era e, float end) => Known.GetOrAdd((e, MathF.Round(end, 2)), k => Task.Run(() => Make(k.Item1, k.Item2)));
+    /// <param name="early">Nobody waits for it yet, so it leaves more of the computer to others.</param>
+    public static Task<Grid> For(Era e, float end, bool early = false) => Known.GetOrAdd((e, MathF.Round(end, 2)), k => Task.Run(() => Make(k.Item1, k.Item2, Math.Max(1, Environment.ProcessorCount / (early ? 4 : 2)))));
 
-    private static Grid Make(Era era, float end)
+    private static Grid Make(Era era, float end, int threads)
     {
         var right = end + Era.Beyond;
         var (low, high) = (new Vector3(Era.Left, 0, Plan.WallZ), new Vector3(right, Era.High, Era.Front));
@@ -248,7 +249,7 @@ internal static class Baker
         for (var round = 0; round < 3; round++)
         {
             var next = new[] { new Vector4[nx * ny * nz], new Vector4[nx * ny * nz], new Vector4[nx * ny * nz] };
-            Parallel.For(0, ny * nz, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2) }, line =>
+            Parallel.For(0, ny * nz, new ParallelOptions { MaxDegreeOfParallelism = threads }, line =>
             {
                 for (var x = 0; x < nx; x++)
                 {

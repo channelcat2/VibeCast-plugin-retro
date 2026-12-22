@@ -15,7 +15,8 @@ internal sealed class RoomScreen : Screen
     private readonly Retro _retro;
     private readonly GamesScreen _around;
     private readonly bool _short;
-    private readonly Action _broken;
+    private readonly Action _broken, _ready;
+    private bool _revealed;
     private readonly GameView _window = new();
     private Scene? _scene;
     private Shelf? _shelf;
@@ -29,9 +30,10 @@ internal sealed class RoomScreen : Screen
     /// <param name="around">What holds this page, and can show the games in another way.</param>
     /// <param name="swapped">It comes in the place of the list, and not from outside.</param>
     /// <param name="broken">The room can't be drawn on this computer.</param>
-    public RoomScreen(Retro retro, GamesScreen around, bool swapped, Action broken)
+    /// <param name="ready">It can be seen now, and waits for <see cref="Reveal"/>.</param>
+    public RoomScreen(Retro retro, GamesScreen around, bool swapped, Action broken, Action ready)
     {
-        (_retro, _around, _short, _broken) = (retro, around, swapped, broken);
+        (_retro, _around, _short, _broken, _ready) = (retro, around, swapped, broken, ready);
         InHand.Changed += Tell;
         Background = Brushes.Black;
         _window.Visibility = Visibility.Hidden;
@@ -55,12 +57,13 @@ internal sealed class RoomScreen : Screen
         // Once at the beginning, for the screen goes dark for a moment.
         if (_retro.Settings.Hdr && _retro.Host.Hdr is { Supported: true, On: false }) { _hdr = true; await _retro.Host.UseHdr(true); }
         if (_closed) return;
-        _window.Visibility = Visibility.Visible;
+        // It stays hidden until there is something to see: nothing can be shown over it.
         Spread();
         UpdateLayout();
         Settle();
         var scene = _scene = new Scene(_window.Handle, _retro.Host.Hdr.On, _retro.Host.Data, g => _retro.Art.Cover(g, 640), () => _retro.Pads.Taken, _retro.Host.Log) { Short = _short };
-        scene.Switched += () => _retro.Host.Later(() => _play?.Power());
+        scene.Opened += () => _retro.Host.Later(() => { if (!_closed) _ready(); });
+        scene.Switched += () => _retro.Host.Later(() => { _play?.Power(); SayWait(); });
         scene.Pressed += () => _retro.Host.Later(() => _play?.Reset());
         scene.Arrived += () => _retro.Host.Later(() => { _arrived = true; _play?.Arrive(); Fill(true); });
         scene.Ended += () => _retro.Host.Later(End);
@@ -70,6 +73,20 @@ internal sealed class RoomScreen : Screen
         scene.Visible = IsVisible;
         Fill();
         _ = _retro.Library.Look(_retro.Settings.Folder);
+    }
+
+    /// <summary>What it is doing until it can be seen.</summary>
+    public (string, double?) Doing => _scene?.Doing ?? ("Opening the game room", null);
+
+    /// <summary>The light goes on.</summary>
+    public void Reveal()
+    {
+        if (_closed || _scene is not { } scene) return;
+        _revealed = true;
+        _window.Visibility = Visibility.Visible;
+        UpdateLayout();
+        Settle();
+        scene.Reveal();
     }
 
     /// <summary>Pages are 16:9 in the middle of a wider screen. A room has something to show beside that.</summary>
@@ -88,19 +105,36 @@ internal sealed class RoomScreen : Screen
         if (_closed) return;
         for (DependencyObject? e = this; e is FrameworkElement f && f is Screen; e = VisualTreeHelper.GetParent(e)) f.RenderTransform = Transform.Identity;
         _window.UpdateWindowPos();
+        _window.Measure();
     }
 
     private void OnLibrary() => _retro.Host.Later(() => Fill());
+
+    /// <summary>What stands on the shelf.</summary>
+    private static (List<Game> Games, List<Game> Lately, List<Game> Favourites) Wall(Retro retro)
+    {
+        var (games, records) = (retro.Library.Games, retro.Settings.Games);
+        return (games, games.Where(g => Kit.All.ContainsKey(g.Console.Id) && records.GetValueOrDefault(g.Id)?.Played is not null).OrderByDescending(g => records[g.Id].Played).Take(Shelf.Recent).ToList(),
+            games.Where(g => records.GetValueOrDefault(g.Id)?.Favourite == true).ToList());
+    }
+    private static float WideOf(Retro retro) => retro.Host.Window is { ActualHeight: > 0 } w ? (float)(w.ActualWidth / w.ActualHeight) : 16 / 9f;
+
+    /// <summary>What takes the longest when the room is opened, done before anybody does that: its models, and the light of the room that will be seen first. On the thread of the interface.</summary>
+    public static void Prepare(Retro retro)
+    {
+        var (games, lately, favourites) = Wall(retro);
+        var shelf = new Shelf(games, lately, favourites);
+        if (shelf.Places.Count == 0) return;
+        _ = Models.Ready;
+        _ = Baker.For(Era.Of(shelf.Places[0].Kit), World.EndOf(shelf, WideOf(retro)), true);
+    }
 
     /// <param name="playing">While a game runs nobody sees the wall. What was played lately has its new order when they come back.</param>
     private void Fill(bool playing = false)
     {
         if (_closed || _scene is not { } scene || _play is not null != playing) return;
-        var games = _retro.Library.Games;
-        if (games.Count == 0) return; // The page around this one shows the list then.
-        var records = _retro.Settings.Games;
-        var lately = games.Where(g => Kit.All.ContainsKey(g.Console.Id) && records.GetValueOrDefault(g.Id)?.Played is not null).OrderByDescending(g => records[g.Id].Played).Take(Shelf.Recent).ToList();
-        var favourites = games.Where(g => records.GetValueOrDefault(g.Id)?.Favourite == true).ToList();
+        if (_retro.Library.Games.Count == 0) return; // The page around this one shows the list then.
+        var (games, lately, favourites) = Wall(_retro);
         var filled = $"{_retro.Settings.Covers}|{string.Join(',', games.Select(g => g.Id))}|{string.Join(',', lately.Select(g => g.Id))}|{string.Join(',', favourites.Select(g => g.Id))}";
         if (filled != _filled)
         {
@@ -110,6 +144,7 @@ internal sealed class RoomScreen : Screen
             if (_shelf.Places.Count == 0) { _broken(); return; }
             // From the list to the same game. Otherwise what was played last is right there.
             _focus = _focus is { } was ? _shelf.Again(was) ?? _shelf.Places[0] : (_short ? _shelf.Find(_retro.At) : null) ?? _shelf.Places[0];
+            Baker.For(Era.Of(_focus.Kit), World.EndOf(_shelf, WideOf(_retro)));
             scene.Fill(_shelf, _focus);
         }
         if (!playing) Tell();
@@ -212,6 +247,21 @@ internal sealed class RoomScreen : Screen
         if (!_closed) _scene?.Say("note", null);
     }
 
+    /// <summary>The television shows only snow for as long as a console takes. When that is more than a moment, it is said why.</summary>
+    private async void SayWait()
+    {
+        if (_play is not { } play) return;
+        var said = false;
+        await Task.Delay(1200);
+        while (!_closed && _play == play && !_coming && play.Doing is { } what)
+        {
+            said = true;
+            _scene?.Say("note", what, new Size(880, 220), unit => Note(unit, what));
+            await Task.Delay(300);
+        }
+        if (said && !_closed && play.Began) _scene?.Say("note", null);
+    }
+
     // ---- Moving ----
 
     public override bool OnNav(Nav key)
@@ -224,7 +274,7 @@ internal sealed class RoomScreen : Screen
             else if (key is Nav.Select or Nav.Play or Nav.PlayPause) _scene?.Hurry();
             return true;
         }
-        if (_scene is null || _shelf is null || _focus is not { } at) return key != Nav.Back;
+        if (_scene is null || !_revealed || _shelf is null || _focus is not { } at) return key != Nav.Back;
         _scene.Touch();
         switch (key)
         {
