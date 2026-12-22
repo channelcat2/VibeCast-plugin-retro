@@ -96,7 +96,7 @@ internal static partial class DiscFile
     /// <summary>A disc of the Xbox, whose files are in a tree of its maker's own. Null when it is another one, such as of the Xbox 360, which begins with a different program.</summary>
     private static (string, string?)? Box(string path)
     {
-        using var f = File.OpenRead(path);
+        using var f = Open(path);
         // Copies of whole discs have a film for DVD players before the game, whose length has changed over the years.
         foreach (var from in (ReadOnlySpan<long>)[0, 0x18300000, 0xFD90000, 0x2080000])
         {

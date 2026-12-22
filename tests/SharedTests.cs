@@ -14,6 +14,11 @@ public sealed class SharedTests : IDisposable
     {
         public Dictionary<string, (byte[] Bytes, SharedFile File)> Files { get; } = [];
         public int Reads;
+        /// <summary>What has come of files that are not whole yet, and what was asked for.</summary>
+        public Dictionary<string, byte[]> Half { get; } = [];
+        public List<(string Path, object? Body)> Asked { get; } = [];
+        /// <summary>Sending breaks off after so many bytes, once.</summary>
+        public int? SendsTo;
         /// <summary>It breaks off after so many bytes, once.</summary>
         public int? BreaksAt;
         public bool Joined => true;
@@ -30,6 +35,12 @@ public sealed class SharedTests : IDisposable
         public Task<T> Ask<T>(HttpMethod how, string path, object? body, CancellationToken ct)
         {
             if (!Online) throw new HttpRequestException("away");
+            Asked.Add((path, body));
+            if (typeof(T) == typeof(SharedPart))
+            {
+                var to = Uri.UnescapeDataString(path.Split("path=")[1].Split('&')[0]);
+                return Task.FromResult((T)(object)new SharedPart(Half.TryGetValue(to, out var h) ? h.Length : 0, Files.TryGetValue(to, out var f) ? f.Bytes.Length : null));
+            }
             if (typeof(T) != typeof(SharedIndex)) return Task.FromResult<T>(default!);
             var rev = string.Join('|', Files.Select(f => f.Key + f.Value.File.Time));
             return Task.FromResult((T)(object)new SharedIndex(rev, path.EndsWith("have=" + rev) ? [] : [.. Files.Values.Select(f => f.File)]));
@@ -50,9 +61,13 @@ public sealed class SharedTests : IDisposable
             {
                 if (!Online) throw new HttpRequestException("away");
                 var to = Uri.UnescapeDataString(path.Split("path=")[1].Split('&')[0]);
-                if (Files.ContainsKey(to)) throw new ServerRefused(System.Net.HttpStatusCode.Conflict, "It is there");
-                var all = new MemoryStream();
+                if (Files.ContainsKey(to) && !path.Contains("replace=true")) throw new ServerRefused(System.Net.HttpStatusCode.Conflict, "It is there");
+                var (all, before) = (new MemoryStream(), Half.GetValueOrDefault(to) ?? []);
+                Assert.Contains($"&at={before.Length}", path);
+                all.Write(before);
                 await from.CopyToAsync(all, ct);
+                if (SendsTo is { } n) { SendsTo = null; Half[to] = all.ToArray()[..n]; throw new HttpRequestException("broken"); }
+                Half.Remove(to);
                 Put(to, all.ToArray(), 1000, Of(all.ToArray()));
             }
         }
@@ -135,23 +150,105 @@ public sealed class SharedTests : IDisposable
         Assert.Equal(3, shared.Mine().Count);
 
         server.Online = false;
-        await shared.Send(shared.Mine());
+        await shared.Send([.. shared.Mine().Select(Shared.Pack)]);
         Assert.Contains("does not answer", shared.Problem);
         Assert.Null(shared.Working);
 
         // One of them got there the last time.
         server.Online = true;
         server.Put("Super Nintendo/One.sfc", Rom(1), 1000, Of(Rom(1)));
-        await shared.Send(shared.Mine());
+        server.SendsTo = 20_000; // Two goes on from there.
+        await shared.Send([.. shared.Mine().Select(Shared.Pack)]);
         Assert.Null(shared.Problem);
         Assert.Null(shared.Working);
-        Assert.Equal(["Super Nintendo/One.sfc", "Super Nintendo/Three.sfc", "Super Nintendo/b/Two.sfc"], server.Files.Keys.Order(StringComparer.Ordinal));
-        Assert.Equal(Rom(2), server.Files["Super Nintendo/b/Two.sfc"].Bytes);
+        Assert.Equal(["Super Nintendo/One.sfc", "Super Nintendo/Three.sfc", "Super Nintendo/Two.sfc"], server.Files.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(Rom(2), server.Files["Super Nintendo/Two.sfc"].Bytes);
         await shared.Sync();
         await library.Look(settings.Folder);
         Assert.Empty(shared.Mine());
         Assert.Equal(3, library.Games.Count);
     }
+
+    [Fact]
+    public async Task GamesOfSeveralDiscsAreCopiedWholeAndLookedAfter()
+    {
+        var (server, settings, library) = (new Pretend(), new RetroSettings(), new Library(_folder, _ => { }));
+        var usb = Directory.CreateDirectory(Path.Combine(_folder, "usb", "deep", "Long game")).FullName;
+        // Two discs of the PlayStation, each a list and a track, and a picture beside the first.
+        var track = DiscTests.Disc("PSX.EXE", "none", true);
+        foreach (var n in new[] { 1, 2 })
+        {
+            File.WriteAllBytes(Path.Combine(usb, $"track{n}.bin"), track);
+            File.WriteAllText(Path.Combine(usb, $"Long game (Disc {n}).cue"), $"FILE \"track{n}.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n");
+        }
+        File.WriteAllBytes(Path.Combine(usb, "Long game (Disc 1).png"), [1, 2, 3]);
+        File.WriteAllBytes(Path.Combine(_folder, "usb", "One.sfc"), Rom(1));
+        using var shared = new Shared(server, settings, library, _folder, _ => { });
+
+        var elsewhere = new Library(Directory.CreateDirectory(Path.Combine(_folder, "elsewhere")).FullName, _ => { }) { Only = [Path.Combine(_folder, "usb")] };
+        await elsewhere.Look(null);
+        Assert.Equal(["Long game", "One"], elsewhere.Games.Select(g => g.Title));
+        var pack = Shared.Pack(elsewhere.Games[0]);
+        Assert.Equal(5, pack.Files.Count);
+        await shared.Send([.. elsewhere.Games.Select(Shared.Pack)]);
+        Assert.Null(shared.Problem);
+        Assert.Equal(["PlayStation/Long game/Long game (Disc 1).cue", "PlayStation/Long game/Long game (Disc 1).png", "PlayStation/Long game/Long game (Disc 2).cue", "PlayStation/Long game/track1.bin", "PlayStation/Long game/track2.bin", "Super Nintendo/One.sfc"],
+            server.Files.Keys.Order(StringComparer.Ordinal));
+        // The real server says what is in the lists.
+        foreach (var (path, f) in server.Files.Where(f => f.Key.EndsWith(".cue")).ToList()) server.Files[path] = (f.Bytes, f.File with { Text = System.Text.Encoding.UTF8.GetString(f.Bytes) });
+        server.Put("PlayStation/readme.txt", [1], 1000);
+        await shared.Sync();
+        await library.Look(null);
+        Assert.Equal(["Long game", "One"], shared.Theirs.Select(g => g.Title));
+        var game = shared.Theirs[0];
+        Assert.Equal(2, game.Discs.Count);
+        Assert.Equal("PlayStation/readme.txt", Assert.Single(shared.Others()).Path);
+
+        // The tracks keep their names, since the lists name them.
+        Assert.Equal([new("PlayStation/Long game/Long game (Disc 1).cue", "PlayStation/Long game/New (Disc 1).cue"), new("PlayStation/Long game/Long game (Disc 1).png", "PlayStation/Long game/New (Disc 1).png"),
+            new("PlayStation/Long game/Long game (Disc 2).cue", "PlayStation/Long game/New (Disc 2).cue")], shared.Moves(game, "New"));
+        Assert.True(Shared.ByName(game));
+        await shared.Discard([game]);
+        Assert.Equal(5, Assert.IsType<RemoveAsk>(server.Asked.Last(a => a.Path == "v1/games/remove").Body).Files.Count);
+
+        // Another copy: the old files go once it is there.
+        File.WriteAllBytes(Path.Combine(_folder, "usb", "One better.sfc"), Rom(9));
+        await elsewhere.Look(null);
+        await shared.Replace(shared.Theirs[1], elsewhere.Games.Single(g => g.Title == "One better"));
+        Assert.Equal(Rom(9), server.Files["Super Nintendo/One better.sfc"].Bytes);
+        Assert.Equal(["Super Nintendo/One.sfc"], Assert.IsType<RemoveAsk>(server.Asked.Last(a => a.Path == "v1/games/remove").Body).Files);
+
+        // Another file has the name: that one is left out, and the rest arrives.
+        server.Put("Super Nintendo/One.sfc", new byte[9], 1000);
+        File.WriteAllBytes(Path.Combine(_folder, "usb", "Zed.sfc"), Rom(12));
+        await elsewhere.Look(null);
+        await shared.Send([.. elsewhere.Games.Where(g => g.Title is "One" or "Zed").Select(Shared.Pack)]);
+        Assert.Contains("One was not copied", shared.Problem);
+        Assert.Equal(9, server.Files["Super Nintendo/One.sfc"].Bytes.Length);
+        Assert.True(server.Files.ContainsKey("Super Nintendo/Zed.sfc"));
+    }
+
+    [Fact]
+    public async Task ConsolesGetTheirProgramsFromTheServer()
+    {
+        var (server, settings, library) = (new Pretend(), new RetroSettings(), new Library(_folder, _ => { }));
+        var program = new byte[512 << 10];
+        ((ReadOnlySpan<byte>)[0, 8, 0x3C, 0x3F]).CopyTo(program.AsSpan(1));
+        server.Put("System files/PlayStation/mine.bin", program, 1000);
+        server.Put("System files/PlayStation/other.bin", new byte[512 << 10], 1000);
+        using var shared = new Shared(server, settings, library, _folder, _ => { });
+        await shared.Sync();
+        await library.Look(null);
+        Assert.Empty(library.Games);
+        Assert.Empty(shared.Others());
+        Assert.Equal(2, shared.SystemFiles().Count);
+        await shared.Programs(GameSystem.Of("ps2")!, default);
+        Assert.Equal(0, server.Reads);
+        await shared.Programs(GameSystem.Of("psx")!, default);
+        Assert.EndsWith("mine.bin", Assert.Single(library.Programs["psx"]));
+        Assert.Equal("System files/PlayStation/a.bin", Shared.Pack(File.Exists(Put("a.bin", program)) ? Path.Combine(_folder, "a.bin") : "", "psx").Files[0].To);
+    }
+    private string Put(string name, byte[] all) { var f = Path.Combine(_folder, name); File.WriteAllBytes(f, all); return f; }
 
     [Fact]
     public async Task ADiscComesWithItsTracks()

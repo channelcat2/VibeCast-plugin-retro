@@ -425,6 +425,12 @@
         <member name="M:VibeCast.IPluginHost.ShowMenu(System.Func{System.Collections.Generic.IEnumerable{VibeCast.MenuItem}},System.String,VibeCast.MenuCard,System.Action)">
             <summary>A list over the page: at the side, or at a point of the window. It can lie over a native window too.</summary>
         </member>
+        <member name="M:VibeCast.IPluginHost.Write(System.String,System.String,System.String,System.Int32,System.Func{System.String,System.Threading.Tasks.Task{System.String}})">
+            <summary>
+            A page to write a line on, with the remote, a controller or the keyboard. <paramref name="done"/> gets it, and says what is wrong with it,
+            or null, which closes the page. Since version 9.
+            </summary>
+        </member>
         <member name="P:VibeCast.IPluginHost.MenuOpen">
             <summary>Whether a menu lies over the page.</summary>
         </member>

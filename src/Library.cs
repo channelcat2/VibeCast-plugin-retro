@@ -171,6 +171,11 @@ internal sealed class Library(string data, Action<string> log)
 
     public static bool IsGame(string file) => GameSystem.OfFile(file) is not null;
 
+    /// <summary>Looks through these folders and files instead of one folder.</summary>
+    public IReadOnlyList<string>? Only { get; init; }
+
+    private static IEnumerable<FileInfo> All(string place, EnumerationOptions how) => System.IO.File.Exists(place) ? [new(place)] : Directory.Exists(place) ? new DirectoryInfo(place).EnumerateFiles("*", how) : [];
+
     /// <summary>Looks through the folder. Only files that are new or have changed are read.</summary>
     public async Task Look(string? folder)
     {
@@ -186,7 +191,7 @@ internal sealed class Library(string data, Action<string> log)
     private (List<Game>, string?) Search(string? folder)
     {
         string? problem = null;
-        if (folder is not null && !Directory.Exists(folder)) (folder, problem) = (null, "The folder with the games is not there. If it is on another drive or computer, check that it is connected.");
+        if (Only is null && folder is not null && !Directory.Exists(folder)) (folder, problem) = (null, "The folder with the games is not there. If it is on another drive or computer, check that it is connected.");
         try { if (_files.Count == 0 && File.Exists(_known)) _files = JsonSerializer.Deserialize<Dictionary<string, Known>>(File.ReadAllText(_known)) ?? []; }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { }
         var now = new Dictionary<string, Known>(StringComparer.OrdinalIgnoreCase);
@@ -194,9 +199,9 @@ internal sealed class Library(string data, Action<string> log)
         var discs = new List<(string Path, string Name, Known Known)>();
         var programs = new Dictionary<string, List<string>>();
         var how = new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 6, IgnoreInaccessible = true };
-        if (folder is not null) try
+        if (folder is not null || Only is not null) try
         {
-            var files = new DirectoryInfo(folder).EnumerateFiles("*", how).OrderBy(f => f.FullName, StringComparer.OrdinalIgnoreCase).ToList();
+            var files = (Only ?? [folder!]).SelectMany(p => All(p, how)).DistinctBy(f => f.FullName, StringComparer.OrdinalIgnoreCase).OrderBy(f => f.FullName, StringComparer.OrdinalIgnoreCase).ToList();
             // Discs that a list names belong to that list.
             var listed = files.Where(f => f.Extension.Equals(".m3u", StringComparison.OrdinalIgnoreCase) && f.Length < 1 << 16).SelectMany(f => { try { return DiscFile.Listed(f.FullName).ToList(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; } })
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -223,23 +228,18 @@ internal sealed class Library(string data, Action<string> log)
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { problem = $"The folder can't be read: {e.Message}"; }
-        var twice = new HashSet<string>();
+        var (twice, theirs) = (new HashSet<string>(), new List<(string Path, Known Known)>());
         foreach (var (path, k) in Shared?.Games(_files) ?? [])
         {
             now[path] = k;
             if (k.Length == 0) continue;
-            if (GameSystem.OfFile(path)?.Discs == true || k.Packs is { Count: > 0 })
+            theirs.Add((path, k));
+            if (IsDisc((path, k)))
                 foreach (var disc in Found(path, k).ToList()) { if (discs.Any(d => d.Known.Crc == disc.Known.Crc)) twice.Add(disc.Known.Crc.ToString("x8")); discs.Add(disc); }
             else if (!games.TryAdd(k.Crc, Game.Of(path, k.Inside, k.Crc, k.Length))) twice.Add(k.Crc.ToString("x8"));
         }
-        // Several discs are one game, which goes by its first.
-        foreach (var g in discs.GroupBy(d => DiscFile.Part(d.Name) is { Number: > 0 } p ? $"{d.Known.System} {p.Name}" : d.Path, StringComparer.OrdinalIgnoreCase))
-        {
-            var all = g.OrderBy(d => DiscFile.Part(d.Name).Number).DistinctBy(d => DiscFile.Part(d.Name).Number).ToList();
-            var (path, name, k) = all[0];
-            var inside = Packed.Inside(path);
-            games.TryAdd(k.Crc, Game.Of(Packed.File(path), inside, k.Crc, k.Length, k.Serial, all.Count > 1 ? [.. all.Select(d => d.Path)] : null, k.System is { } s ? GameSystem.Of(s) : null, inside is null ? null : name));
-        }
+        foreach (var g in Discs(discs)) games.TryAdd(g.Crc, g);
+        Shared?.Theirs = [.. Discs(theirs.Where(IsDisc).SelectMany(t => Found(t.Path, t.Known))).Concat(theirs.Where(t => !IsDisc(t)).Select(t => Game.Of(t.Path, t.Known.Inside, t.Known.Crc, t.Known.Length))).OrderBy(g => g.Sort, StringComparer.CurrentCultureIgnoreCase).ThenBy(g => g.Tags)];
         (_files, Programs, Twice) = (now, programs, twice);
         try { File.WriteAllText(_known, JsonSerializer.Serialize(now)); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
@@ -257,6 +257,20 @@ internal sealed class Library(string data, Action<string> log)
 
     /// <summary>An archive with discs. Its length is 0 when there are none.</summary>
     internal static Known Discs(string archive) => Packed.Look(archive) is var all && all.Count > 0 ? new(0, 0, all[0].Crc, null, all[0].Length) { Packs = all } : new(0, 0, 0, null, 0) { Packs = [] };
+
+    private static bool IsDisc((string Path, Known Known) f) => GameSystem.OfFile(f.Path)?.Discs == true || f.Known.Packs is { Count: > 0 };
+
+    /// <summary>Several discs are one game, which goes by its first.</summary>
+    private static IEnumerable<Game> Discs(IEnumerable<(string Path, string Name, Known Known)> discs)
+    {
+        foreach (var g in discs.GroupBy(d => DiscFile.Part(d.Name) is { Number: > 0 } p ? $"{d.Known.System} {p.Name}" : d.Path, StringComparer.OrdinalIgnoreCase))
+        {
+            var all = g.OrderBy(d => DiscFile.Part(d.Name).Number).DistinctBy(d => DiscFile.Part(d.Name).Number).ToList();
+            var (path, name, k) = all[0];
+            var inside = Packed.Inside(path);
+            yield return Game.Of(Packed.File(path), inside, k.Crc, k.Length, k.Serial, all.Count > 1 ? [.. all.Select(d => d.Path)] : null, k.System is { } s ? GameSystem.Of(s) : null, inside is null ? null : name);
+        }
+    }
 
     /// <summary>A disc goes by its number, so that it is the same game in any kind of file. Without one it goes by its name.</summary>
     internal static Known Disc(string path, long length)

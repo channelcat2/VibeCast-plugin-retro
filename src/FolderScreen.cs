@@ -12,13 +12,15 @@ internal sealed class FolderScreen : Screen
     private readonly TextBlock _where = Ui.Label("", 26, Ui.Dim);
     private string? _folder; // Null is the list of places.
     private int _turn;
+    private readonly Action<string>? _use;
 
-    public FolderScreen(Retro retro)
+    /// <param name="use">What happens with the folder. Without it, it becomes the one with the games.</param>
+    public FolderScreen(Retro retro, string title = "Where are your games?", Action<string>? use = null)
     {
-        _retro = retro;
+        (_retro, _use) = (retro, use);
         Background = Ui.Background;
         _where.TextWrapping = TextWrapping.NoWrap;
-        var all = Ui.Stack(Ui.Label("Where are your games?", 50, bold: true), _where.Margin(0, 8, 0, 24), _list);
+        var all = Ui.Stack(Ui.Label(title, 50, bold: true), _where.Margin(0, 8, 0, 24), _list);
         (all.HorizontalAlignment, all.VerticalAlignment) = (HorizontalAlignment.Center, VerticalAlignment.Center);
         Children.Add(all);
         _list.Chosen += i => i.Do();
@@ -82,6 +84,7 @@ internal sealed class FolderScreen : Screen
 
     private void Use(string folder)
     {
+        if (_use is not null) { _retro.Host.CloseScreen(); _use(folder); return; }
         _retro.Settings.Folder = folder;
         _retro.Settings.Save();
         _ = _retro.Library.Look(folder);

@@ -63,7 +63,11 @@ internal sealed class SharedScreen : Screen
             else
             {
                 if (all.Count > here.Count) yield return new("Download all games", () => _ = s.Download(all), Then.Stay) { Icon = MenuIcons.Update, Value = () => $"{all.Count} games, {Bytes(size)}", Help = "Brings all of them to this PC now, so that they can also be played while the server is off." };
-                if (mine.Count > 0) yield return new("Copy your games to the server", () => Ask(mine), Then.Stay) { Icon = MenuIcons.Folder, Value = () => $"{mine.Count} games", Help = "Copies the games from your folder that the server does not have, so that everybody on it can play them. Yours stay where they are." };
+                if (set.Shared)
+                {
+                    yield return new("Add games to the server", () => _retro.Host.Open(new AddScreen(_retro)), Then.Open) { Icon = MenuIcons.Plus, Value = () => mine.Count == 0 ? "" : mine.Count == 1 ? "1 new" : $"{mine.Count:N0} new", Help = "Copies games from this PC to the server, one, many or all, so that everybody on it can play them. Yours stay where they are." };
+                    yield return new("Manage the games on the server", () => _retro.Host.Open(new ManageScreen(_retro)), Then.Open) { Icon = MenuIcons.Rows, Value = () => all.Count == 0 ? "" : Bytes(size), Help = "See everything that is there. Admins rename, replace and remove games." };
+                }
             }
         }
         yield return MenuItem.Heading($"On this PC: {Bytes(used)}");
@@ -83,12 +87,6 @@ internal sealed class SharedScreen : Screen
             ], g.Title, LibraryScreen.CardOf(_retro, g)), Then.Stay) { Icon = MenuIcons.Pad, Value = () => (kept ? "Always here · " : "") + Bytes(n), Help = g.Console.Name };
         }
     }
-
-    private void Ask(List<Game> mine) => _retro.Host.ShowMenu(() =>
-    [
-        new($"Copy {mine.Count} games", () => _ = _retro.Shared.Send(mine)) { Icon = MenuIcons.Check, Help = $"Everybody who is connected to {_retro.Shared.Title} can play them then. VibeCast has to stay open until it is done." },
-        new("Not now", () => { }) { Icon = MenuIcons.Previous },
-    ], "Copy your games");
 
     public override void OnShown() => Fill();
     public override void Close() { _closed = true; _retro.Shared.Changed -= Fill; _retro.Library.Changed -= OnLibrary; }

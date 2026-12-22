@@ -10,7 +10,7 @@ namespace VibeCast.Retro;
 /// The games of the VibeCast server. They are in the list like one's own, and a file is only fetched when somebody plays it or wants it
 /// here. Every game has its place in a folder of this plugin from the start, so that all else works with it as with any file.
 /// </summary>
-internal sealed class Shared : IDisposable
+internal sealed partial class Shared : IDisposable
 {
     private readonly IServer _server;
     private readonly RetroSettings _settings;
@@ -155,7 +155,7 @@ internal sealed class Shared : IDisposable
         var listed = files.Where(f => IsList(f.Key)).SelectMany(f => DiscFile.Listed(f.Key)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var (path, f) in files)
         {
-            if (listed.Contains(path) || IsFolder(path)) continue;
+            if (listed.Contains(path) || IsFolder(path) || f.Path.StartsWith(SystemFolder + "/", StringComparison.OrdinalIgnoreCase)) continue;
             Library.Known? k = null;
             if (GameSystem.OfFile(path)?.Discs == true)
             {
@@ -182,7 +182,7 @@ internal sealed class Shared : IDisposable
     }
 
     /// <summary>A game of the PlayStation 3 that is a folder of many files. Those stay where they are, only its .iso files are shared.</summary>
-    private static bool IsFolder(string path) => Path.GetExtension(path).ToLowerInvariant() is ".sfb" or ".sfo";
+    internal static bool IsFolder(string path) => Path.GetExtension(path).ToLowerInvariant() is ".sfb" or ".sfo";
 
     private static bool IsList(string path) => path.EndsWith(".m3u", StringComparison.OrdinalIgnoreCase);
 
@@ -395,75 +395,35 @@ internal sealed class Shared : IDisposable
     }
 
     /// <summary>One's own games that the server does not have.</summary>
-    public List<Game> Mine() => _settings.Folder is { } folder ? [.. _library.Games.Where(g => !Owns(g) && !IsFolder(g.Path) && !_library.Twice.Contains(g.Id) && Path.GetFullPath(g.Path).StartsWith(Path.GetFullPath(folder).TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))] : [];
+    public List<Game> Mine() => [.. _library.Games.Where(g => !Owns(g) && !IsFolder(g.Path) && !_library.Twice.Contains(g.Id))];
 
-    /// <summary>Copies them to the server, in a folder for each console. They stay here as they are.</summary>
-    public async Task Send(List<Game> games)
-    {
-        var from = Path.GetFullPath(_settings.Folder!).TrimEnd('\\');
-        await Work("Copying", games, async (g, tell, ct) =>
-        {
-            var files = await Task.Run(() => Own(g), ct);
-            long total = files.Sum(f => new FileInfo(f).Length), done = 0;
-            foreach (var file in files)
-            {
-                var before = done;
-                done += new FileInfo(file).Length;
-                await using var f = new Told(file, n => tell((double)(before + n) / Math.Max(1, total)));
-                var to = $"{g.Console.Name}/{Path.GetRelativePath(from, file).Replace('\\', '/')}";
-                try { await _server.Write($"v1/games/file?path={Uri.EscapeDataString(to)}&time={File.GetLastWriteTimeUtc(file).Ticks}", f, ct); }
-                catch (ServerRefused e) when (e.Status == System.Net.HttpStatusCode.Conflict) { } // It is there from the last time.
-            }
-        });
-        try { await _server.Ask<JsonElement>(HttpMethod.Post, "v1/games/look", null, _end.Token); }
-        catch (Exception e) when (IsTrouble(e)) { } // It looks by itself every minute.
-    }
+    private Task Work(string what, List<Game> games, Func<Game, Action<double>, CancellationToken, Task> one) => Work(what, games, g => g.Title, one, null);
 
-    /// <summary>All files of a game in one's own folder, with the picture beside it. Lists come last, when all is there that they name.</summary>
-    private static List<string> Own(Game g)
+    /// <param name="more">Said behind it, instead of how far the one is that it is at.</param>
+    private async Task Work<T>(string what, List<T> all, Func<T, string> title, Func<T, Action<double>, CancellationToken, Task> one, Func<string>? more)
     {
-        var all = new List<string>();
-        void Add(string path)
-        {
-            if (!File.Exists(path) || all.Contains(path)) return;
-            if (path.EndsWith(".cue", StringComparison.OrdinalIgnoreCase)) foreach (var t in DiscFile.Tracks(path)) Add(t);
-            else if (IsList(path)) foreach (var d in DiscFile.Listed(path)) Add(d);
-            all.Add(path);
-        }
-        foreach (var d in g.Discs.Count > 1 ? g.Discs : [g.Path]) Add(Packed.File(d));
-        if (Art.Endings.Select(e => Path.ChangeExtension(g.Path, e)).FirstOrDefault(File.Exists) is { } picture) all.Add(picture);
-        return all;
-    }
-
-    /// <summary>A file that says how far it was read.</summary>
-    private sealed class Told(string path, Action<long> tell) : FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 17, true)
-    {
-        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) { var n = await base.ReadAsync(buffer, ct).ConfigureAwait(false); tell(Position); return n; }
-    }
-
-    private async Task Work(string what, List<Game> games, Func<Game, Action<double>, CancellationToken, Task> one)
-    {
-        if (Working is not null || games.Count == 0) return;
+        if (Working is not null || all.Count == 0) return;
         using var stop = _work = CancellationTokenSource.CreateLinkedTokenSource(_end.Token);
         (Problem, long shown) = (null, 0);
-        var part = 0.0;
-        for (var i = 0; i < games.Count && !stop.IsCancellationRequested; i++)
+        for (var i = 0; i < all.Count && !stop.IsCancellationRequested; i++)
         {
-            Working = games.Count == 1 ? $"{what} {games[0].Title}" : $"{what} {i + 1} of {games.Count}";
-            if (games.Count == 1 || Environment.TickCount64 - shown > 250) { shown = Environment.TickCount64; Changed?.Invoke(); }
+            var part = 0.0;
+            var now = all.Count == 1 ? $"{what} {title(all[0])}" : $"{what} {i + 1} of {all.Count}";
+            Working = more is null ? now : $"{now}, {more()}";
+            if (all.Count == 1 || Environment.TickCount64 - shown > 250) { shown = Environment.TickCount64; Changed?.Invoke(); }
             try
             {
-                var task = one(games[i], p => part = p, stop.Token);
+                var task = one(all[i], p => part = p, stop.Token);
                 // Large ones say how far they are.
                 while (await Task.WhenAny(task, Task.Delay(500)) != task)
                 {
-                    Working = (games.Count == 1 ? $"{what} {games[0].Title}" : $"{what} {i + 1} of {games.Count}") + $", {part:P0}";
+                    Working = $"{now}, {more?.Invoke() ?? $"{part:P0}"}";
                     Changed?.Invoke();
                 }
                 await task;
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
-            catch (Exception e) { Problem = e is HttpRequestException ? $"{what} stopped, since the VibeCast server does not answer. Start it again when it does, and it goes on from there." : what == "Copying" && e is not ServerRefused ? "Copying stopped: " + e.Message : Why(e); _log($"{games[i].Title}: {e.Message}"); break; }
+            catch (Exception e) { Problem = e is HttpRequestException ? $"{what} stopped, since the VibeCast server does not answer. Start it again when it does, and it goes on from there." : what == "Copying" && e is not ServerRefused ? "Copying stopped: " + e.Message : Why(e); _log($"{title(all[i])}: {e.Message}"); break; }
         }
         (Working, _work) = (null, null);
         Changed?.Invoke();

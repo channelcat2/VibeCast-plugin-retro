@@ -135,6 +135,7 @@ internal sealed class PlayScreen : Screen
             var settings = _retro.Settings.Of(_game).Settings;
             _retro.Pads.Sticks = Fit.Sticks(_game, settings);
             if (_lent is null && _retro.Settings.Hdr && _retro.Host.Hdr is { Supported: true, On: false }) { _hdr = true; await _retro.Host.UseHdr(true); }
+            await _retro.Shared.Programs(_game.Console, _gone.Token);
             if (await Task.Run(() => ConsoleFiles.Missing(_retro, _game.Console)) is { } missing) { Fail(missing); return; }
             if (_game.Inside is not null) _doing = ("Unpacking the game", null);
             var (rom, saves) = await Task.Run(() => _saves.Prepare(_game, _retro.Host.Data, _discs));
