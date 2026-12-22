@@ -42,6 +42,8 @@ The boxes are fetched once, all of them bit by bit after the list was first open
 
 The boxes and pictures come from [libretro-thumbnails](https://github.com/libretro-thumbnails) on GitHub, which can be turned off. A picture beside a game, with the same name, comes first.
 
+In the game room each cartridge has its real label and each disc its real print. They are cut out of the scans of the [LaunchBox Games Database](https://gamesdb.launchbox-app.com), and fetched for the games you come to. `tools/media.py` makes the lists that say which scan belongs to which game, and `src/Room/Stickers.cs` cuts them out. A game without a scan gets the middle of its box instead, and on the Master System its title on the red strip. The same setting turns them off.
+
 ### The game room
 
 While something takes a moment, such as looking through the games, fetching one from the server or starting a later console, a screen says what is being done and how far it is. The room is made ready a few seconds after VibeCast has started, so that it opens at once.
@@ -51,7 +53,7 @@ The games are shown as a list or in the game room. One button goes from the one 
 - OK while it is on its way makes it go faster, Back turns around.
 - Up from the top shelf leads to a bar with all consoles, each with a small drawing of it (`Badge.cs`), the games played lately and the favourites, and below them the letters of the console. The shelf goes along with the choice. Another console begins at its middle letter, so that both ends are as near. Down or OK stays there, Back returns to the game one came from. See `Browse.cs`.
 - Behind a menu the room holds still, so that the graphics card has time for the menu (`Scene.Under`).
-- Everything in the room is made by the code in `src/Room`: the furniture, the posters, the consoles, the light and the sounds. Nothing was recorded or taken from elsewhere, except for the covers.
+- Everything in the room is made by the code in `src/Room`: the furniture, the posters, the consoles, the light and the sounds. Nothing was recorded or taken from elsewhere, except for the covers, the labels and the prints of the discs.
 - It draws fewer points on a slow graphics card, and rests when nobody has pressed anything for a while.
 
 ## Playing

@@ -78,7 +78,7 @@ internal sealed class RoomScreen : Screen
         Spread();
         UpdateLayout();
         Settle();
-        var scene = _scene = new Scene(_window.Handle, _retro.Host.Hdr.On, _retro.Host.Data, g => _retro.Art.Cover(g, 640), () => _retro.Pads.Taken, _retro.Host.Log) { Short = _short };
+        var scene = _scene = new Scene(_window.Handle, _retro.Host.Hdr.On, _retro.Host.Data, g => _retro.Art.Cover(g, 640), _retro.Art.Scan, () => _retro.Pads.Taken, _retro.Host.Log) { Short = _short };
         scene.Opened += () => _retro.Host.Later(() => { if (!_closed) _ready(); });
         scene.Switched += () => _retro.Host.Later(() => { _play?.Power(); SayWait(); });
         scene.Pressed += () => _retro.Host.Later(() => _play?.Reset());

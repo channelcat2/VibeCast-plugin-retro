@@ -51,6 +51,10 @@ internal abstract class Kit
     /// <summary>Standing, its sticker to the front and its contacts down, around its middle.</summary>
     public abstract Mesh Media(Ink ink);
     public abstract Vector3 MediaSize { get; }
+    /// <summary>The width of its sticker by the height.</summary>
+    public virtual float Sticker => 1;
+    /// <summary>Half as wide as the hole of its disc.</summary>
+    public float Hole => 0.0075f;
     /// <summary>Somebody blows on it when it is dusty. Nobody does that with a disc.</summary>
     public virtual bool Blown => true;
     /// <summary>What holds the game in its open box.</summary>
@@ -214,6 +218,9 @@ internal abstract class Kit
     }
 
     /// <summary>A hollow shell of a cartridge, so that its contacts are seen from below.</summary>
+    /// <summary>Its sticker, with round corners, around a place on its front.</summary>
+    protected static void Label(Mesh m, float x, float y, float z, float w, float h, float round) => m.Fill(Mesh.Round(w, h, round, 5, x, y), z, true, Matter.Label);
+
     protected static Mesh Husk(Vector2[] line, float thick, float round, Matter m, float opening, float openingThick, float bottom)
     {
         // The plate itself is whole; the opening is a dark block that comes out of it by a hair.

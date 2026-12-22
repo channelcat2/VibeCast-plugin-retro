@@ -18,7 +18,7 @@ internal sealed class Scene : IDisposable
 
     private readonly nint _window;
     private readonly string _data;
-    private readonly Func<Game, Task<BitmapSource?>> _cover;
+    private readonly Func<Game, Task<BitmapSource?>> _cover, _scan;
     private readonly Func<bool> _busy;
     private readonly Action<string> _log;
     private readonly ConcurrentQueue<Action> _orders = new();
@@ -52,9 +52,9 @@ internal sealed class Scene : IDisposable
     /// <summary>What it is doing before that, and how much of it is done.</summary>
     public (string What, double? Share) Doing => _renderer is null ? (_models is null ? "Setting up the consoles" : "Turning on the lights", null) : ("Putting your games on the shelf", _pictures?.First);
 
-    public Scene(nint window, bool hdr, string data, Func<Game, Task<BitmapSource?>> cover, Func<bool> busy, Action<string> log)
+    public Scene(nint window, bool hdr, string data, Func<Game, Task<BitmapSource?>> cover, Func<Game, Task<BitmapSource?>> scan, Func<bool> busy, Action<string> log)
     {
-        (_window, _hdr, _data, _cover, _busy, _log) = (window, hdr, data, cover, busy, log);
+        (_window, _hdr, _data, _cover, _scan, _busy, _log) = (window, hdr, data, cover, scan, busy, log);
         _thread = new Thread(Run) { IsBackground = true, Name = "Room", Priority = ThreadPriority.Highest };
         // For painting the words on things.
         _thread.SetApartmentState(ApartmentState.STA);
@@ -304,7 +304,7 @@ internal sealed class Scene : IDisposable
             painter.Start();
             // The sounds may take longer than all the rest, when the loudspeakers have to wake up.
             var sounds = Task.Run(() => new Foley(_log));
-            _pictures = new Pictures(_data, _cover, _busy, _log);
+            _pictures = new Pictures(_data, _cover, _busy, _log, _scan);
             _models = Models.Ready.GetAwaiter().GetResult();
             _sounds = sounds;
             Loop(timer);

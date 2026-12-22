@@ -79,7 +79,7 @@ public sealed class RetroPlugin : IPlugin
             Value = () => GamesScreen.Views.First(v => v.Id == s.View).Name, Choices = () => [.. GamesScreen.Views.Select(v => v.Name)],
             At = () => GamesScreen.Views.ToList().FindIndex(v => v.Id == s.View), Pick = i => { s.View = GamesScreen.Views[i].Id; s.Save(); },
         };
-        yield return new("Games", MenuIcons.Film, "Boxes and pictures from the internet", () => "Gets the box and two pictures of each known game from the collection of libretro on GitHub. They are fetched once, about 250 MB for 800 games, and kept much smaller. A picture beside a game, with the same name, comes first. Off, nothing is fetched.")
+        yield return new("Games", MenuIcons.Film, "Boxes and pictures from the internet", () => "Gets the box and two pictures of each known game from the collection of libretro on GitHub. They are fetched once, about 250 MB for 800 games, and kept much smaller. The game room also gets the real label or disc print of the games you come to, from the LaunchBox Games Database. A picture beside a game, with the same name, comes first. Off, nothing is fetched.")
             { On = () => s.Covers, Do = () => { s.Covers = !s.Covers; s.Save(); r.Boxes.Again(); } };
         yield return new("Games", MenuIcons.People, "Games in a party", () => Far.ShareMenu.Ways[s.Netplay ? 1 : 0].Help)
         {
@@ -128,6 +128,6 @@ public sealed class RetroPlugin : IPlugin
         int[] nits = [150, 200, 250, 300, 400, 500];
         yield return new("Picture", MenuIcons.Sun, "Brightness in HDR", () => "How bright white is, in nits. A picture tube had about 150, and a bright room wants more.")
             { Value = () => $"{s.White} nits", Choices = () => [.. nits.Select(n => $"{n} nits")], At = () => Array.IndexOf(nits, s.White), Pick = i => { s.White = nits[i]; s.Save(); } };
-        yield return new("About", MenuIcons.About, "Where it all comes from", () => "The emulators are bsnes by Near, Mesen by Sour, BlastEm by Mike Pavone and Gearsystem by Ignacio Sanchez, Mupen64Plus with GLideN64 by Sergey Lipskiy, PCSX ReARMed by notaz, LRPS2 from PCSX2, and Dolphin, under the GPL 2 or 3, and mGBA by Jeffrey Pfau, under the MPL 2, each with its contributors. SharpCompress by Adam Hathcock, under the MIT licence, unpacks games. What is known about games is from libretro-database and Wikipedia, under CC BY-SA 4.0. Boxes and pictures belong to their makers.") { Do = () => { } };
+        yield return new("About", MenuIcons.About, "Where it all comes from", () => "The emulators are bsnes by Near, Mesen by Sour, BlastEm by Mike Pavone and Gearsystem by Ignacio Sanchez, Mupen64Plus with GLideN64 by Sergey Lipskiy, PCSX ReARMed by notaz, LRPS2 from PCSX2, and Dolphin, under the GPL 2 or 3, and mGBA by Jeffrey Pfau, under the MPL 2, each with its contributors. SharpCompress by Adam Hathcock, under the MIT licence, unpacks games. What is known about games is from libretro-database and Wikipedia, under CC BY-SA 4.0. The boxes are from libretro-thumbnails, the labels of cartridges and the prints of discs from the LaunchBox Games Database. All of them belong to their makers.") { Do = () => { } };
     }
 }

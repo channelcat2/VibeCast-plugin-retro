@@ -11,6 +11,7 @@ internal sealed class Snes : Kit
     public override Vector3 Box => new(0.178f, 0.127f, 0.030f);
     public override uint Band => 0x3A2E78;
     public override Vector3 MediaSize => new(0.136f, 0.087f, 0.020f);
+    public override float Sticker => 0.0838f / 0.0370f;
     public override Pose Slot => new(0, 0.0905f, -0.018f);
     public override Pose Above => new(0, 0.185f, -0.018f);
 
@@ -26,9 +27,10 @@ internal sealed class Snes : Kit
             for (var i = 0; i < 6; i++) m.Block(new(s * w * 0.427f, 0.031f - i * 0.0048f, t * 0.40f), new(w * 0.115f, 0.0020f, 0.0018f), 0.0008f, Matter.CartGrey, 1);
             m.Block(new(s * w * 0.425f, -h / 2 + 0.012f, t * 0.40f), new(w * 0.10f, 0.010f, 0.0004f), 0, Matter.Hole);
         }
-        m.Block(new(0, 0.010f, t / 2 - 0.0001f), new(0.0905f, 0.0535f, 0.0012f), 0.0005f, Matter.CartGrey, 1);
-        m.Quad(new(0, 0.010f, t / 2 + 0.00065f), X * 0.0880f, Y * 0.0510f, Matter.Label, 0.02f, 0.10f, 0.98f, 0.90f);
-        m.Block(new(0, -0.0285f, t / 2), new(0.032f, 0.0075f, 0.0010f), 0.0004f, Matter.CartGrey, 1);
+        // The sticker begins at the upper edge. Below is the place for the thumb.
+        Label(m, 0, 0.0224f, t / 2 + 0.0002f, 0.0838f, 0.0370f, 0.0022f);
+        m.Block(new(0, -0.0255f, t / 2 - 0.0002f), new(0.0860f, 0.0300f, 0.0012f), 0.0005f, Matter.CartGrey, 1);
+        m.Block(new(0, -0.0205f, t / 2 + 0.0002f), new(0.0270f, 0.0200f, 0.0012f), 0.0005f, Matter.CartGrey, 1);
         Contacts(m, 0.074f, 0.0095f, -h / 2 - 0.0004f, 25);
         return m;
     }
@@ -126,6 +128,7 @@ internal sealed class Nes : Kit
     public override Vector3 Box => new(0.127f, 0.178f, 0.023f);
     public override uint Band => 0x1B1B1C;
     public override Vector3 MediaSize => new(0.120f, 0.133f, 0.0165f);
+    public override float Sticker => 0.0554f / 0.0876f;
     public override bool HasLid => true;
     // It lies on its back, contacts first, and is pushed down when it is in.
     public override Pose Above => new(-0.031f, 0.0700f, 0.215f, -90, 180);
@@ -140,10 +143,10 @@ internal sealed class Nes : Kit
         const float w = 0.120f, h = 0.133f, t = 0.0165f;
         var m = Husk(Mesh.Round(w, h, 0.0022f), t, 0.0014f, Matter.CartGrey, 0.098f, 0.009f, -h / 2);
         // A recess for the sticker, that goes over the top, and grooves beside it.
-        m.Quad(new(0.0125f, 0.0165f, t / 2 + 0.0002f), X * 0.0790f, Y * 0.0960f, Matter.Label, 0.04f, 0.02f, 0.96f, 0.98f);
-        for (var i = 0; i < 12; i++) m.Block(new(-0.0430f, 0.0560f - i * 0.0093f, t / 2 + 0.0001f), new(0.0230f, 0.0022f, 0.0004f), 0, Matter.Hole);
+        Label(m, 0.0161f, 0.0212f, t / 2 + 0.0002f, 0.0554f, 0.0876f, 0.0012f);
+        for (var i = 0; i < 19; i++) m.Block(new(-0.0285f, 0.0560f - i * 0.0058f, t / 2 + 0.0001f), new(0.0255f, 0.0016f, 0.0004f), 0, Matter.Hole);
         foreach (var s in new[] { -1, 1 }) m.Block(new(s * 0.0585f, 0.02f, 0), new(0.0035f, 0.070f, t * 0.55f), 0.0006f, Matter.Hole, 1);
-        for (var i = 0; i < 3; i++) m.Block(new(0.0125f, -0.0430f - i * 0.0050f, t / 2 + 0.0001f), new(0.0110f - i * 0.003f, 0.0012f, 0.0003f), 0, Matter.Hole);
+        for (var i = 0; i < 3; i++) m.Block(new(0.0161f, -0.0300f - i * 0.0022f, t / 2 + 0.0001f), new(0.0110f - i * 0.003f, 0.0012f, 0.0003f), 0, Matter.Hole);
         Contacts(m, 0.092f, 0.0085f, -h / 2 - 0.0004f, 36);
         return m;
     }
@@ -265,6 +268,7 @@ internal sealed class GameBoy : Handheld
     public override Vector3 Box => new(0.125f, 0.125f, 0.024f);
     public override uint Band => 0x6E6E74;
     public override Vector3 MediaSize => new(0.057f, 0.065f, 0.0078f);
+    public override float Sticker => 0.0423f / 0.0371f;
     protected override float High => 0.148f;
     protected override float Deep => 0.030f;
     protected override Vector3 SlotAt => new(0, 0.0500f, -0.0085f);
@@ -280,8 +284,8 @@ internal sealed class GameBoy : Handheld
         var m = Husk(line, t, 0.0010f, c, 0.046f, 0.0042f, -h / 2);
         for (var i = 0; i < 3; i++) foreach (var s in new[] { -1, 1 }) m.Block(new(s * 0.0215f, 0.0295f - i * 0.0026f, t / 2 + 0.0001f), new(0.0100f, 0.0012f, 0.0003f), 0, Matter.Hole);
         m.Put(new Mesh().Plate(Mesh.Round(0.030f, 0.0078f, 0.0038f), 0.0008f, 0.0003f, c), -0.0005f, 0.0268f, t / 2);
-        m.Quad(new(0, -0.0010f, t / 2 + 0.0002f), X * 0.0425f, Y * 0.0375f, Matter.Label, 0.04f, 0.04f, 0.96f, 0.96f);
-        m.Block(new(0, -0.0262f, t / 2 + 0.0001f), new(0.0070f, 0.0030f, 0.0003f), 0, Matter.Hole);
+        Label(m, 0, -0.0055f, t / 2 + 0.0002f, 0.0423f, 0.0371f, 0.0010f);
+        m.Block(new(0, -0.0280f, t / 2 + 0.0001f), new(0.0070f, 0.0030f, 0.0003f), 0, Matter.Hole);
         Contacts(m, 0.042f, 0.0040f, -h / 2 - 0.0003f, 32);
         return m;
     }
@@ -334,6 +338,7 @@ internal sealed class GameBoyColor : Handheld
     public override Vector3 Box => new(0.125f, 0.125f, 0.024f);
     public override uint Band => 0x4B2F8E;
     public override Vector3 MediaSize => new(0.057f, 0.065f, 0.0078f);
+    public override float Sticker => 0.0423f / 0.0371f;
     protected override float High => 0.1335f;
     protected override float Deep => 0.027f;
     protected override Vector3 SlotAt => new(0, 0.0420f, -0.0075f);
@@ -368,6 +373,7 @@ internal sealed class GameBoyAdvance : Handheld
     public override Vector3 Box => new(0.125f, 0.125f, 0.024f);
     public override uint Band => 0x3B34A0;
     public override Vector3 MediaSize => new(0.057f, 0.0345f, 0.0078f);
+    public override float Sticker => 0.0414f / 0.0224f;
     protected override float High => 0.082f;
     protected override float Deep => 0.0245f;
     protected override Vector3 SlotAt => new(0, 0.0310f, -0.0060f);
@@ -382,7 +388,7 @@ internal sealed class GameBoyAdvance : Handheld
         const float w = 0.057f, h = 0.0345f, t = 0.0078f;
         Vector2[] line = Soften([new(w / 2 - 0.0020f, -h / 2), new(w / 2 - 0.0020f, 0.0080f), new(w / 2, 0.0095f), new(w / 2, h / 2), new(-w / 2, h / 2), new(-w / 2, 0.0095f), new(-w / 2 + 0.0020f, 0.0080f), new(-w / 2 + 0.0020f, -h / 2)], 0.0012f);
         var m = Husk(line, t, 0.0010f, Matter.GbcCart, 0.046f, 0.0042f, -h / 2);
-        m.Quad(new(0, 0.0000f, t / 2 + 0.0002f), X * 0.0420f, Y * 0.0225f, Matter.Label, 0.02f, 0.18f, 0.98f, 0.72f);
+        Label(m, 0, -0.0014f, t / 2 + 0.0002f, 0.0414f, 0.0224f, 0.0014f);
         m.Block(new(0, 0.0146f, t / 2 + 0.0001f), new(0.030f, 0.0010f, 0.0003f), 0, Matter.Hole);
         Contacts(m, 0.042f, 0.0040f, -h / 2 - 0.0003f, 32);
         return m;

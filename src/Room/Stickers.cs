@@ -1,0 +1,230 @@
+using System.IO;
+using System.IO.Compression;
+using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace VibeCast.Retro.Room;
+
+/// <summary>
+/// The real stickers of cartridges and the real prints of discs, out of the scans of the LaunchBox Games Database. Which scan belongs to which game is
+/// in src/data/media, made by tools/media.py. A scan of a cartridge shows all of it, so its sticker is cut out here: nearly all of one kind of
+/// cartridge were scanned or drawn to the same outline, which is known by its shape.
+/// </summary>
+internal static class Stickers
+{
+    private sealed class Scans
+    {
+        [JsonPropertyName("pictures")] public string[] Pictures { get; init; } = [];
+        [JsonPropertyName("games")] public Dictionary<string, int> Games { get; init; } = [];
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<Scans>> Read = [];
+    private static Scans Of(string system) => Read.GetOrAdd(system, id => new(() =>
+    {
+        using var packed = Assembly.GetExecutingAssembly().GetManifestResourceStream("media." + id + ".json.gz");
+        if (packed is null) return new();
+        using var open = new GZipStream(packed, CompressionMode.Decompress);
+        return JsonSerializer.Deserialize<Scans>(open)!;
+    })).Value;
+
+    /// <summary>Where the scan of a game is, or null when there is none.</summary>
+    public static string? Address(Game g) => g.Fact is { } f && Of(g.Console.Id) is var all && all.Games.TryGetValue(f.Name, out var n) && n < all.Pictures.Length
+        ? "https://images.launchbox-app.com/" + Uri.EscapeDataString(all.Pictures[n]) : null;
+
+    /// <summary>A kind of cartridge: the shapes its scans have, as width by height, and where its sticker is in them, from 0 to 1.</summary>
+    /// <param name="Loose">These are photographs, which differ a little, so the edges are looked for near by.</param>
+    private sealed record Shape(double From, double To, double Left, double Top, double Right, double Bottom, bool Loose = false);
+
+    private static readonly Dictionary<string, Shape[]> Shapes = new()
+    {
+        ["snes"] = [new(1.51, 1.63, 0.195, 0.004, 0.808, 0.436), new(1.32, 1.50, 0.066, 0.056, 0.934, 0.466)], // The American one, and that of everywhere else.
+        ["nes"] = [new(0.86, 0.92, 0.404, 0.004, 0.864, 0.672, true)],
+        ["genesis"] = [new(1.47, 1.62, 0.146, 0.004, 0.860, 0.885), new(1.04, 1.12, 0.222, 0.022, 0.905, 0.795)], // The usual one, and the tall one of Electronic Arts.
+        ["n64"] = [new(1.44, 1.56, 0.256, 0.088, 0.744, 0.910)],
+        ["gb"] = [new(0.905, 0.94, 0.133, 0.307, 0.873, 0.871), new(0.84, 0.905, 0.135, 0.297, 0.865, 0.868, true)],
+        ["gbc"] = [new(0.905, 0.94, 0.133, 0.307, 0.873, 0.871), new(0.84, 0.905, 0.128, 0.320, 0.872, 0.900, true)],
+        ["gba"] = [new(1.64, 1.72, 0.144, 0.234, 0.858, 0.858), new(1.72, 1.80, 0.135, 0.230, 0.865, 0.874)],
+        ["gg"] = [new(0.95, 1.01, 0.113, 0.192, 0.911, 0.769)],
+        ["sms"] = [new(1.50, 1.62, 0.010, 0.010, 0.990, 0.215)],
+    };
+
+    /// <summary>The sticker or the print, as large as a cover is on the graphics card. Null when the scan shows something else than expected.</summary>
+    public static byte[]? Cut(BitmapSource scan, Kit kit, bool disc)
+    {
+        var (w, h) = (scan.PixelWidth, scan.PixelHeight);
+        if (w < 100 || h < 60 || (long)w * h > 40_000_000) return null;
+        var all = new FormatConvertedBitmap(scan, PixelFormats.Bgra32, null, 0);
+        var p = new byte[w * h * 4];
+        all.CopyPixels(p, w * 4, 0);
+        var (left, top, right, bottom) = Seen(p, w, h, disc);
+        double wide = right - left, high = bottom - top, shape = wide / high;
+        if (wide < 90 || high < 50) return null;
+        if (disc) return shape is < 0.94 or > 1.06 ? null : Print(Whole(p, w, h), new(left, top, wide, high));
+        if (Shapes.GetValueOrDefault(kit.Id)?.FirstOrDefault(s => shape >= s.From && shape < s.To) is not { } s) return null;
+        double x0 = left + s.Left * wide, x1 = left + s.Right * wide, y0 = top + s.Top * high, y1 = top + s.Bottom * high;
+        if (s.Loose)
+        {
+            var (px, py) = (wide * 0.022, high * 0.022);
+            (x0, x1) = (Edge(p, w, x0, px, y0, y1, true, 1), Edge(p, w, x1, px, y0, y1, true, -1));
+            if (s.Top > 0.01) y0 = Edge(p, w, y0, py, x0, x1, false, 1);
+            y1 = Edge(p, w, y1, py, x0, x1, false, -1);
+        }
+        return Paste(Whole(p, w, h), new(x0, y0, x1 - x0, y1 - y0), kit.Sticker);
+    }
+
+    private static BitmapSource Whole(byte[] p, int w, int h)
+    {
+        var b = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, p, w * 4);
+        b.Freeze();
+        return b;
+    }
+
+    /// <summary>What is not empty around it. Some scans of discs lie on a white or black ground instead.</summary>
+    private static (int Left, int Top, int Right, int Bottom) Seen(byte[] p, int w, int h, bool disc)
+    {
+        bool Clear(int x, int y) => p[(y * w + x) * 4 + 3] <= 40;
+        var ground = 0;
+        var plain = false;
+        if (disc)
+        {
+            var c = new[] { 0, w - 1, (h - 1) * w, h * w - 1 };
+            plain = c.All(i => p[i * 4 + 3] > 200 && Enumerable.Range(0, 3).All(k => Math.Abs(p[i * 4 + k] - p[k]) < 12));
+        }
+        bool Empty(int x, int y)
+        {
+            if (Clear(x, y)) return true;
+            if (!plain) return false;
+            var i = (y * w + x) * 4;
+            return Math.Abs(p[i] - p[ground]) + Math.Abs(p[i + 1] - p[ground + 1]) + Math.Abs(p[i + 2] - p[ground + 2]) < 40;
+        }
+        // A few stray points are nothing.
+        bool Row(int y) { var n = 0; for (var x = 0; x < w; x++) if (!Empty(x, y) && ++n > 2) return true; return false; }
+        bool Column(int x) { var n = 0; for (var y = 0; y < h; y++) if (!Empty(x, y) && ++n > 2) return true; return false; }
+        var (left, top, right, bottom) = (0, 0, w, h);
+        while (top < bottom && !Row(top)) top++;
+        while (bottom > top && !Row(bottom - 1)) bottom--;
+        while (left < right && !Column(left)) left++;
+        while (right > left && !Column(right - 1)) right--;
+        return (left, top, right, bottom);
+    }
+
+    /// <summary>The strongest straight edge near a place. What is nearer counts more, so that nothing within the picture is taken for it.</summary>
+    private static double Edge(byte[] p, int w, double at, double reach, double from, double to, bool upright, int inwards)
+    {
+        var h = p.Length / 4 / w;
+        var most = (upright ? w : h) - 2;
+        var (best, place) = (0.0, at);
+        double a = from + (to - from) * 0.12, b = to - (to - from) * 0.12, step = Math.Max(1, (b - a) / 160);
+        for (var i = (int)Math.Max(1, at - reach); i <= Math.Min(most, at + reach); i++)
+        {
+            double sum = 0;
+            var n = 0;
+            for (var t = a; t < b; t += step, n++)
+            {
+                var (q, r) = upright ? (((int)t * w + i - 1) * 4, ((int)t * w + i + 1) * 4) : (((i - 1) * w + (int)t) * 4, ((i + 1) * w + (int)t) * 4);
+                sum += Math.Min(90, Math.Abs(p[q] - p[r]) + Math.Abs(p[q + 1] - p[r + 1]) + Math.Abs(p[q + 2] - p[r + 2]));
+            }
+            var strong = sum / n * (1 - 0.5 * Math.Abs(i - at) / reach);
+            if (strong > best) (best, place) = (strong, i);
+        }
+        // Without a clear one it stays where it mostly is.
+        return best < 14 ? at : place + inwards * 1.5;
+    }
+
+    private const int N = Renderer.CoverSize;
+
+    private static byte[] Paste(BitmapSource from, Rect part, double shape)
+    {
+        var v = new DrawingVisual();
+        RenderOptions.SetBitmapScalingMode(v, BitmapScalingMode.HighQuality);
+        using (var d = v.RenderOpen())
+        {
+            var own = part.Width / part.Height;
+            var to = new Rect(0, 0, N, N);
+            // A sticker of quite another shape stays whole, on the colour it has at its edge.
+            if (own / shape is < 0.84 or > 1.19)
+            {
+                d.DrawRectangle(new SolidColorBrush(Around(from, part)), null, to);
+                var (w, h) = own > shape ? ((double)N, N * shape / own) : (N * own / shape, (double)N);
+                to = new((N - w) / 2, (N - h) / 2, w, h);
+            }
+            d.DrawRectangle(Part(from, part), null, to);
+        }
+        return Ink.Pixels(v, N, N);
+    }
+
+    private static ImageBrush Part(BitmapSource from, Rect part) => new(from) { ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new(part.X * from.Width / from.PixelWidth, part.Y * from.Height / from.PixelHeight, part.Width * from.Width / from.PixelWidth, part.Height * from.Height / from.PixelHeight), Stretch = Stretch.Fill };
+
+    private static Color Around(BitmapSource from, Rect part)
+    {
+        var p = new byte[4];
+        var colours = new List<Color>();
+        for (var i = 1; i < 10; i++)
+            foreach (var y in new[] { 0.04, 0.96 })
+            {
+                from.CopyPixels(new Int32Rect((int)(part.X + part.Width * i / 10), (int)(part.Y + part.Height * y), 1, 1), p, 4, 0);
+                colours.Add(Color.FromRgb(p[2], p[1], p[0]));
+            }
+        return colours.OrderBy(c => c.R + c.G * 2 + c.B).ElementAt(colours.Count / 2);
+    }
+
+    /// <summary>A disc from edge to edge. Where one sees through it, there is the silver of ours.</summary>
+    private static byte[] Print(BitmapSource from, Rect part)
+    {
+        var v = new DrawingVisual();
+        RenderOptions.SetBitmapScalingMode(v, BitmapScalingMode.HighQuality);
+        using (var d = v.RenderOpen())
+        {
+            d.DrawRectangle(Silver, null, new Rect(0, 0, N, N));
+            d.DrawRectangle(Part(from, part), null, new Rect(0, 0, N, N));
+        }
+        return Ink.Pixels(v, N, N);
+    }
+    private static readonly Brush Silver = Ink.Solid(0x9A9DA6);
+
+    /// <summary>For a game without a scan: the middle of its cover. The title in the pattern of the maker on the narrow strip of a Master System cartridge, which never had a picture.</summary>
+    /// <param name="cover">The whole front of its box, as it is on the graphics card.</param>
+    public static byte[] Instead(byte[] cover, Game g, Kit kit)
+    {
+        var from = BitmapSource.Create(N, N, 96, 96, PixelFormats.Bgr32, null, cover, N * 4);
+        from.Freeze();
+        var v = new DrawingVisual();
+        RenderOptions.SetBitmapScalingMode(v, BitmapScalingMode.HighQuality);
+        using (var d = v.RenderOpen())
+        {
+            var all = new Rect(0, 0, N, N);
+            // The front of the box is squeezed into a square, so a part of it with the right shape is another one there.
+            var box = (double)kit.Box.X / kit.Box.Y;
+            if (g.Console.Discs)
+            {
+                var high = 0.96 * box;
+                d.DrawRectangle(Part(from, new(N * 0.02, N * (0.48 - high / 2), N * 0.96, N * high)), null, all);
+                double hub = N * (kit.Hole + 0.010) / kit.MediaSize.X;
+                d.DrawEllipse(Silver, null, new(N / 2.0, N / 2.0), hub, hub);
+            }
+            else if (kit.Sticker > 3.5)
+            {
+                d.DrawRectangle(Ink.Solid(kit.Band), null, all);
+                var (line, thin) = (new Pen(Ink.Solid(0x000000, 0.35), 5), new Pen(Ink.Solid(0x000000, 0.35), 1));
+                for (var x = 0.0; x < N; x += 11) d.DrawLine(thin, new(x, 0), new(x, N));
+                for (var y = 0.0; y < N; y += 11 * kit.Sticker) d.DrawLine(line, new(0, y), new(N, y));
+                d.PushTransform(new ScaleTransform(1 / kit.Sticker, 1));
+                var t = Ink.Text(g.Title, 190, Brushes.White, true);
+                var room = N * kit.Sticker * 0.90;
+                if (t.Width > room) t.SetFontSize(190 * room / t.Width);
+                d.DrawText(t, new(N * kit.Sticker * 0.05, (N - t.Height) / 2));
+            }
+            else
+            {
+                var (w, h) = (0.96, 0.96 * box / kit.Sticker);
+                if (h > 0.90) (w, h) = (0.90 * kit.Sticker / box, 0.90);
+                d.DrawRectangle(Part(from, new(N * (1 - w) / 2, N * (0.48 - h / 2 < 0.02 ? 0.02 : 0.48 - h / 2), N * w, N * h)), null, all);
+            }
+        }
+        return Ink.Pixels(v, N, N);
+    }
+}
