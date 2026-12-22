@@ -254,6 +254,18 @@ internal static class PadSketch
     /// <summary>What is printed on it, as far as it has room.</summary>
     private static string Short(string name) => name switch { "Up" or "Down" or "Left" or "Right" => "", "White" => "Wh", "Black" => "Bl", _ => name.StartsWith('C') && name.Length == 2 ? name[1..] : name.Length > 2 ? name[..2] : name };
 
+    /// <summary>The body, by which one tells whose controller it is.</summary>
+    private static Geometry Outline(GameSystem console) => console.Id switch
+    {
+        "nes" or "sms" => new RectangleGeometry(new Rect(4, 16, 200, 90), 7, 7),
+        "gb" or "gbc" or "gba" or "gg" => new RectangleGeometry(new Rect(3, 15, 202, 92), 30, 30),
+        "genesis" => Geometry.Parse("M48 17H160C190 17 206 40 206 66C206 92 190 108 168 108C150 108 142 98 128 97H80C66 98 58 108 40 108C18 108 2 92 2 66C2 40 18 17 48 17Z"),
+        "n64" => Geometry.Parse("M44 17C66 12 142 12 164 17C192 21 204 38 206 64C208 92 203 110 193 111C183 111 178 100 174 88C160 92 142 92 128 89C126 104 116 117 104 117C92 117 82 104 80 89C66 92 48 92 34 88C30 100 25 111 15 111C5 110 0 92 2 64C4 38 16 21 44 17Z"),
+        "psx" or "ps2" or "ps3" or "gc" or "xbox" => Geometry.Parse("M44 17C58 13 78 13 86 17H122C130 13 150 13 164 17C188 21 200 48 205 84C207 102 202 111 193 111C181 110 174 98 166 88C154 100 142 108 129 106H79C66 108 54 100 42 88C34 98 27 110 15 111C6 111 1 102 3 84C8 48 20 21 44 17Z"),
+        _ => new CombinedGeometry(GeometryCombineMode.Union, new RectangleGeometry(new Rect(46, 20, 116, 72), 14, 14),
+            new CombinedGeometry(GeometryCombineMode.Union, new EllipseGeometry(new Point(48, 62), 45, 45), new EllipseGeometry(new Point(160, 62), 45, 45))),
+    };
+
     /// <summary>The whole controller with nothing pressed.</summary>
     public static void Draw(DrawingContext dc, GameSystem console)
     {
@@ -261,8 +273,7 @@ internal static class PadSketch
         var parts = Of(console);
         // What lies on the upper edge comes from behind the body.
         foreach (var p in parts.Where(p => p.Shape.Bounds.Top < 10)) Draw(dc, p, false);
-        Geometry shape = new CombinedGeometry(GeometryCombineMode.Union, new RectangleGeometry(new Rect(46, 20, 116, 72), 14, 14),
-            new CombinedGeometry(GeometryCombineMode.Union, new EllipseGeometry(new Point(48, 62), 45, 45), new EllipseGeometry(new Point(160, 62), 45, 45)));
+        var shape = Outline(console);
         dc.DrawGeometry(body, new Pen(Pieces.Solid(Look.Rgb(0x565B69)), 1.5), shape);
         foreach (var p in parts.Where(p => p.Knob)) dc.DrawEllipse(Pieces.Solid(Dark), null, new Point(p.Shape.Bounds.X + 10, 86), 18, 18);
         var up = parts.First(p => p.Button == Button.Up).Shape.Bounds;

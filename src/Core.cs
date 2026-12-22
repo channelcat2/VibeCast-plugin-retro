@@ -49,6 +49,10 @@ internal unsafe class Core
     /// <summary>How far a mouse can go in one picture. That of the SNES had only so many bits.</summary>
     private int Farthest => _whole ? 127 : short.MaxValue;
     private bool _whole = true; // False when a saved place has another size each time.
+    /// <summary>Goes up with everything done to the game from outside but its buttons: a place, a disc, Reset, other settings.</summary>
+    public int Touched { get; protected set; }
+    /// <summary>A place was kept on the side, which some emulators notice.</summary>
+    public void Touch() => Touched++;
 
     public double Fps { get; protected set; }
     public int SampleRate { get; protected set; }
@@ -56,6 +60,7 @@ internal unsafe class Core
 
     private readonly Dictionary<string, nint> _options = [];
     private readonly nint _saves, _system;
+    private nint _own; // Its library, when there are two.
     private bool _optionsNew;
     private int _format; // As libretro numbers them: 0 has 15 bits for a point, 1 has 32 and 2 has 16.
     private byte[] _wide = [];
@@ -131,12 +136,28 @@ internal unsafe class Core
             core.Plug(0, one);
             core.Plug(1, two);
             if (library.Contains("pcsx")) for (var i = 2; i < 5; i++) core.Plug(i, two);
+            core._own = _library;
             core.Measure();
             if (core._gl is not null) ((delegate* unmanaged[Cdecl]<void>)core._drawing.Begin)();
             return core;
         }
         finally { if (!started) core.Free(); }
     }
+
+    /// <summary>
+    /// A second one of the same game beside this one, on the same thread, from a copy of the emulator: it keeps what it knows in its library, so
+    /// one library is one console. Before anything is done with either of them, <see cref="Use"/> says which it is. Closed before the first.
+    /// </summary>
+    public Core? Twin(string library, string rom, string saves, string system, IReadOnlyDictionary<string, string> options, Device one, Device two)
+    {
+        var copy = Path.Combine(saves, "twin", Path.GetFileName(library));
+        Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+        if (!Libraries.ContainsKey(copy)) File.Copy(library, copy, true);
+        Core? twin = null;
+        try { twin = Load(copy, rom, saves, system, options, one, two); return twin; }
+        finally { if (twin is null) Use(); }
+    }
+    public void Use() { if (_own != 0) (_library, _now) = (_own, this); }
 
     private static void Plain(string name) => ((delegate* unmanaged[Cdecl]<void>)Export(name))();
 
@@ -148,9 +169,11 @@ internal unsafe class Core
         if (_gl is not null && !_gl.Prepare((int)info.MaxWidth, (int)info.MaxHeight)) throw new InvalidOperationException("The graphics card has no room for the picture.");
     }
 
-    public virtual void Plug(int port, Device device) => ((delegate* unmanaged[Cdecl]<uint, uint, void>)Export("retro_set_controller_port_device"))((uint)port, (uint)device);
+    public virtual void Plug(int port, Device device) { Touched++; ((delegate* unmanaged[Cdecl]<uint, uint, void>)Export("retro_set_controller_port_device"))((uint)port, (uint)device); }
     /// <summary>Emulates one picture.</summary>
-    public virtual void Run() => ((delegate* unmanaged[Cdecl]<void>)Export("retro_run"))();
+    public virtual void Run() { Ran++; ((delegate* unmanaged[Cdecl]<void>)Export("retro_run"))(); }
+    /// <summary>How many it has worked out since it was turned on or reset.</summary>
+    public int Ran { get; private set; }
     /// <summary>A key of a keyboard, by the number SDL gave it.</summary>
     public virtual void Type(uint key, bool down)
     {
@@ -159,8 +182,7 @@ internal unsafe class Core
     }
     /// <summary>Lets go of every key.</summary>
     public void Untype() { foreach (var k in _down.ToList()) Type(k, false); }
-
-    public virtual void Reset() => Plain("retro_reset");
+    public virtual void Reset() { Touched++; Ran = 0; Plain("retro_reset"); }
     /// <summary>How many lines the console sends just now, from the emulators that say so. Else 0.</summary>
     public virtual int Lines => NativeLibrary.TryGetExport(_library, "retro_console_lines", out var f) ? ((delegate* unmanaged[Cdecl]<int>)f)() : 0;
 
@@ -172,6 +194,7 @@ internal unsafe class Core
             if (_options.TryGetValue(k, out var old)) { if (Marshal.PtrToStringUTF8(old) == v) continue; Marshal.FreeCoTaskMem(old); }
             _options[k] = Marshal.StringToCoTaskMemUTF8(v);
             _optionsNew = true;
+            Touched++;
         }
     }
 
@@ -182,6 +205,7 @@ internal unsafe class Core
         set
         {
             if (_change.Take == 0 || value == Disc || value < 0 || value >= Discs) return;
+            Touched++;
             var lid = (delegate* unmanaged[Cdecl]<byte, byte>)_change.Open;
             lid(1);
             ((delegate* unmanaged[Cdecl]<uint, byte>)_change.Take)((uint)value);
@@ -202,6 +226,7 @@ internal unsafe class Core
     {
         // A shorter one would make the emulator read past its end.
         if (data.Length == 0 || _whole && data.Length != (int)((delegate* unmanaged[Cdecl]<nuint>)Export("retro_serialize_size"))()) return false;
+        Touched++;
         fixed (byte* p = data) return ((delegate* unmanaged[Cdecl]<byte*, nuint, byte>)Export("retro_unserialize"))(p, (nuint)data.Length) != 0;
     }
 

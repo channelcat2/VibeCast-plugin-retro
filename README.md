@@ -1,6 +1,6 @@
 # Retro games for VibeCast
 
-A plugin for [VibeCast](https://github.com/channelcat2/VibeCast) that plays your old console games from the couch: NES, Super Nintendo, Game Boy, Game Boy Color, Game Boy Advance, Nintendo 64, Genesis, Master System, Game Gear, PlayStation, PlayStation 2, GameCube, Xbox and PlayStation 3.
+A plugin for [VibeCast](https://github.com/channelcat2/VibeCast) that plays your old console games from the couch: NES, Super Nintendo, Game Boy, Game Boy Color, Game Boy Advance, Nintendo 64, Genesis, Master System, Game Gear, PlayStation, PlayStation 2, GameCube, Xbox and PlayStation 3. It plays games for DOS too.
 
 ![A cartridge on its way into the console](https://channelcat2.github.io/VibeCast/pictures/room.webp)
 
@@ -21,6 +21,7 @@ Add it under **Settings > Plugins**, which also adds the [video filters](https:/
 | GameCube | `.iso` `.gcm` `.rvz` `.gcz` `.ciso` `.dol` `.m3u`, not inside `.zip` | Dolphin |
 | Xbox | `.iso` `.xiso`, not inside `.zip` | xemu |
 | PlayStation 3 | `.iso`, or a folder with `PS3_DISC.SFB` or `PARAM.SFO` in it, not inside `.zip` | RPCS3 |
+| DOS PC | A folder for each game, or a `.zip` or `.dosz` for each | DOSBox Pure |
 
 Games of the PlayStation can stay in their `.zip` and `.7z` files. Which of the two it is, its first bytes tell, not its name. They are listed without being unpacked. The first start of a game unpacks it, with a screen that says how far it is, and from then on it starts at once. Unpacked discs may take 20 GB, or what you choose under **Room for unpacked discs**: those not played for the longest time go first. Several discs can be in one archive or in one each. Saves go by the game, so they are the same for a packed and an unpacked copy.
 
@@ -33,6 +34,18 @@ The PlayStation 3 needs its system software, a file called `PS3UPDAT.PUP`, which
 What an `.iso` is for is read from the disc, not from its name. The PlayStation 2 and the GameCube need a graphics card that knows Direct3D 11, the Xbox one that knows OpenGL 4, the PlayStation 3 one that knows Vulkan, and all four a fast processor.
 
 A game on several discs is one game in the list, when the files are named “… (Disc 1)”, “… (Disc 2)” or an `.m3u` names them. **Change the disc** is in the menu while you play. An emulator that can't go on with a game ends only that game, and says so.
+
+### Games for DOS
+
+Each game is a folder with all its files, or a `.zip` file of that folder, in the folder with your games. The name of the folder is the name in the list, such as `Doom (1993)`: the year chooses how fast the PC is. Nothing else is needed. VibeCast finds the program that starts the game. If it takes the wrong one, choose another under **Starts with** in the settings of the game. What a game writes, such as its own saves, is kept apart, so your files stay as they are. A game that has to be installed from floppy disks or a CD first is best installed on another PC or in DOSBox, and its folder copied.
+
+- **Keyboard and mouse** go to the game, as on a PC. Because games use Esc themselves, hold Esc for the menu of VibeCast.
+- **Controller**: for many known games the emulator chooses fitting keys itself. In others the cross is the arrow keys, Start is Enter, Back is Esc, and the four buttons are Ctrl, Alt, Shift and Space. **Controller**, in the settings of a game, makes the left stick the mouse instead, or a gamepad or joystick of that time.
+- **Remote**: the arrows and OK are the arrow keys and Enter, Play/Pause is Space, Page up is Esc and Page down is Ctrl. That is enough for calm games and menus.
+- **On-screen keyboard**, in the menu, types with a controller, a remote or the mouse. The left stick pressed in brings it too. **Start another program**, also there, shows all programs of the game, such as its SETUP.
+- Quit the game in the game itself, and you are back in VibeCast. Leave it by the menu, and you carry on from the same moment next time.
+
+The programs in a folder tell which game it is, by the list of libretro. Else its name does. See `src/Dos.cs`.
 
 ## Browsing
 
@@ -63,7 +76,7 @@ The games are shown as a list or in the game room. One button goes from the one 
 | Cross | Cross or left stick | Arrows |
 | B, A, Y, X | The button in the same place. On a Genesis A, B and C are the left, lower and right one | Z, X, A, S |
 | L, R | Shoulders | Q, W |
-| Nintendo 64 | Left stick is the stick, right stick the four C buttons. A is the lower button, B the left one, Z the left trigger | Arrows are the stick |
+| Nintendo 64 | Left stick is the stick, right stick the four C buttons. A is the lower button, B the left one, Z the left trigger, L the left shoulder, R the right shoulder and the right trigger. The right and the upper button are C down and C up as well | Arrows are the stick |
 | PlayStation, PlayStation 2 | Each button in its place, with both sticks in games that know them | |
 | GameCube | A is the lower button, B the left one, X the right one, Y the upper one, Z the right shoulder, right stick the C stick | |
 | Xbox | Each button in its place. White is the left shoulder, Black the right one | |
@@ -74,9 +87,10 @@ The games are shown as a list or in the game room. One button goes from the one 
 
 - **Saves**: Save and Load in the menu keep up to 8 moments of a game. It also saves by itself, so that it goes on where you left it. What the game itself saves is kept as well, as a `.srm` file that other emulators read. The PlayStation 3 can't keep moments, so there only the saves of the games themselves count.
 - **Play together**: in a party on a VibeCast server, the others see and hear the game you open and play along from their homes. You choose who is which controller, and whoever has none looks on. It works with every console. Everybody is at the sides of the picture with their icon and a controller, which lights up as they press its buttons. **People beside the game**, in the menu, turns that off for your screen.
+- **Netplay**: the host of a party chooses whether games are streamed, as they are by default, or whether everybody's PC runs the game and only the buttons are sent, as in RetroArch. The picture is then as sharp as at home. The choice is under **Play together** in the menu of a game, in the settings, and in the menu **More** on the page of the party. It needs the same game and the same version of its emulator on each PC. A game of the VibeCast server up to 80 MB is fetched by itself. Whoever has something else, or a PC that is too slow, gets it streamed, and the menu says why. The host decides what counts, and whoever joins begins in the middle of the game with the host's state; their own saves are left alone. It works for the NES, Super Nintendo, Genesis, Master System, Game Gear, Game Boy, Game Boy Advance, Nintendo 64 and PlayStation; the later consoles are always streamed, as is a game with a mouse or a Super Scope. How it works is in `src/Far/Netplay.cs`.
 - **The host's games**: while you are in somebody's party, the list and the game room show what the host has. When they open a game, you see in your game room how it goes into its console, and how it comes back out when they are done. Choosing one suggests it to them. **Show your own games**, in the menu of a game, brings yours back, and so does leaving the party.
 - **Saves on a VibeCast server**: connected to one, your saves are the same on every VibeCast you use. For each game you choose between your own and those that everybody on the server shares. Only one person at a time plays with the shared ones.
-- **Controllers**: up to five. The page at the top shows how many there are and lets you bind each button, for all consoles or for one, choose who is which player, and change which button opens the menu in a game. The first game after opening VibeCast says which one it is, unless that is turned off in the settings. The adapter for five players is plugged in when a third controller is there and the game knows it.
+- **Controllers**: up to five. The page shows the real controller of each console, whose buttons light up and whose sticks move with yours. The page at the top shows how many there are and lets you bind each button, for all consoles or for one, choose who is which player, and change which button opens the menu in a game. The first game after opening VibeCast says which one it is, unless that is turned off in the settings. The adapter for five players is plugged in when a third controller is there and the game knows it.
 - **Filters**: games for the television start on the picture tube of a living room television, those for a handheld on its small screen, and each can have another filter. Plain shows its pixels as they are. “Try them while you play” goes through the filters and their presets while the game goes on.
 - **Sound filters**: a television, an arcade cabinet, a tape and more. Off at first. “Match the picture” chooses the one that belongs to the picture filter.
 - **Sound modes**: Game, Cinema, Big hall and others fill surround speakers with the stereo or mono sound of a game. Off at first. They add about 12 ms of delay, or 16 with some consoles.
@@ -93,7 +107,7 @@ dotnet build src -c Release
 ```
 
 - `core/build.sh` builds the emulators in `core` from their source, each at a fixed version. `core/build.sh mesen` builds one.
-- `core/build-heavy.ps1` builds the emulators of the PlayStation 2 and the GameCube, and `retro_player.exe`, with Visual Studio. Those two, the Xbox and the PlayStation 3 run in that program of their own (`core/player`, and `src/Apart.cs` on this side), since they want a whole process for themselves. Pictures, sound and buttons go through shared memory. `RETRO_PLAYER_LOG=1` writes down all that they say.
+- `core/build-heavy.ps1` builds the emulators of the PlayStation 2, the GameCube and DOS, and `retro_player.exe`, with Visual Studio. The first two, the Xbox and the PlayStation 3 run in that program of their own (`core/player`, and `src/Apart.cs` on this side), since they want a whole process for themselves. Pictures, sound and buttons go through shared memory. `RETRO_PLAYER_LOG=1` writes down all that they say.
 - `core/build-xemu.sh` builds the emulator of the Xbox, inside the image that xemu is built in for Windows.
 - `core/build-rpcs3.sh` builds the emulator of the PlayStation 3, with MSYS2.
 - `src/Packed.cs` looks into archives, `src/Unpacked.cs` keeps what was unpacked. SharpCompress stays at 0.50: its version 1.0.0 starts from the beginning for every file of a `.7z`, which takes minutes for a disc with many tracks. `tools/archives.py` makes the archives for the tests.
@@ -110,7 +124,7 @@ dotnet build src -c Release
 
 GNU General Public License, version 3 or any later version. See [LICENSE](LICENSE).
 
-- The emulators are used in the versions made for libretro. The exact commit of each, and all that is changed in it, is in `core/build.sh` and, for LRPS2 and Dolphin, `core/build-heavy.ps1` and `core/patches`, for xemu `core/build-xemu.sh`, for RPCS3 `core/build-rpcs3.sh`:
+- The emulators are used in the versions made for libretro. The exact commit of each, and all that is changed in it, is in `core/build.sh` and, for LRPS2, Dolphin and DOSBox Pure, `core/build-heavy.ps1` and `core/patches`, for xemu `core/build-xemu.sh`, for RPCS3 `core/build-rpcs3.sh`:
   - [bsnes](https://github.com/libretro/bsnes-libretro) by byuu/Near and its contributors, GPL-3.0-or-later.
   - [Mesen](https://github.com/libretro/Mesen) by Sour, GPL-3.0.
   - [BlastEm](https://github.com/libretro/blastem) by Michael Pavone, GPL-3.0.
@@ -121,6 +135,7 @@ GNU General Public License, version 3 or any later version. See [LICENSE](LICENS
   - [Dolphin](https://github.com/libretro/dolphin) by the Dolphin Emulator project, GPL-2.0-or-later. `core/dolphin-emu` is from the same source.
   - [xemu](https://xemu.app) by the xemu project, made from QEMU, in the [version for libretro](https://github.com/WizzardSK/xemu-libretro) by WizzardSK, GPL-2.0.
   - [RPCS3](https://rpcs3.net) by the RPCS3 team, in the [version for libretro](https://github.com/WizzardSK/rpcs3-libretro) by WizzardSK, GPL-2.0.
+  - [DOSBox Pure](https://codeberg.org/schelling/dosbox-pure) by Bernhard Schelling, made from [DOSBox](https://www.dosbox.com) by the DOSBox team, GPL-2.0-or-later.
   - [mGBA](https://github.com/libretro/mgba) by Jeffrey Pfau, [MPL-2.0](https://mozilla.org/MPL/2.0/).
 - `core/player/player.cpp`, the program that runs LRPS2, Dolphin, xemu and RPCS3, may also be used under version 2 of the GNU General Public License, which xemu and RPCS3 want.
 - The files in `src/data` are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Names, makers, years, genres and players are from [libretro-database](https://github.com/libretro/libretro-database). The descriptions are the shortened beginnings of articles on [Wikipedia](https://en.wikipedia.org), by its authors. Each game's page names its article.

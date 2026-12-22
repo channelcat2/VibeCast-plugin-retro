@@ -25,7 +25,7 @@ public sealed class RetroPlugin : IPlugin
         host.AddMenu(() => CopyScreen.Lines(retro));
         host.AddApp(new PluginApp("retro", new Look("Retro games", "Nintendo, Sega and more", Look.Rgb(0x2B1B5A), Look.Rgb(0x7E62C9), Look.Rgb(0xB9A7EE),
             [("M7.5 6H16.5A6.5 6.5 0 1 1 13.2 16.8H10.8A6.5 6.5 0 1 1 7.5 6ZM6.6 9V11.1H4.5V12.9H6.6V15H8.4V12.9H10.5V11.1H8.4V9ZM17 8.6A1.2 1.2 0 1 0 17 11A1.2 1.2 0 1 0 17 8.6M17 13A1.2 1.2 0 1 0 17 15.4A1.2 1.2 0 1 0 17 13M14.8 10.8A1.2 1.2 0 1 0 14.8 13.2A1.2 1.2 0 1 0 14.8 10.8M19.2 10.8A1.2 1.2 0 1 0 19.2 13.2A1.2 1.2 0 1 0 19.2 10.8", 1)]),
-            () => new GamesScreen(retro)) { Join = item => Join(retro, item), Takes = (page, item) => page is GamesScreen games && games.Takes(item), With = () => retro.With is not null });
+            () => new GamesScreen(retro)) { Join = item => Join(retro, item), Takes = (page, item) => page is GamesScreen games && games.Takes(item), With = () => retro.With is not null, Party = () => [Far.ShareMenu.Way(retro)] });
         host.AddSettings(() => Options(retro));
         Room.Baker.Folder = System.IO.Path.Combine(host.Data, "light");
         _ = GetReady(retro);
@@ -81,6 +81,10 @@ public sealed class RetroPlugin : IPlugin
         };
         yield return new("Games", MenuIcons.Film, "Boxes and pictures from the internet", () => "Gets the box and two pictures of each known game from the collection of libretro on GitHub. They are fetched once, about 250 MB for 800 games, and kept much smaller. The game room also gets the real label or disc print of the games you come to, from the LaunchBox Games Database. A picture beside a game, with the same name, comes first. Off, nothing is fetched.")
             { On = () => s.Covers, Do = () => { s.Covers = !s.Covers; s.Save(); r.Boxes.Again(); } };
+        yield return new("Games", MenuIcons.People, "Games in a party", () => Far.ShareMenu.Ways[s.Netplay ? 1 : 0].Help)
+        {
+            Value = () => Far.ShareMenu.Ways[s.Netplay ? 1 : 0].Name, Choices = () => [.. Far.ShareMenu.Ways.Select(w => w.Name)], At = () => s.Netplay ? 1 : 0, Pick = i => r.Netplay(i == 1),
+        };
         yield return new("Controllers", MenuIcons.Pad, "Controllers", () => "Who plays with which, what their buttons do, and a place to try them.") { Value = () => Pieces.Count(r.Pads).Split('.')[0], Do = () => r.Host.Open(new PadsScreen(r)) };
         yield return new("Controllers", MenuIcons.Remote, "Controllers move through VibeCast", () => "All of VibeCast can be used with a controller, not only the games. The lower button is OK, the right one is Back.")
             { On = () => s.PadsMove, Do = () => { s.PadsMove = !s.PadsMove; s.Save(); } };

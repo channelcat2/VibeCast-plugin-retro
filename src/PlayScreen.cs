@@ -54,6 +54,7 @@ internal sealed class PlayScreen : Room.Running
         _count = retro.Pads.All.Count;
         _crowd = new(retro);
         retro.Pads.Changed += OnPads;
+        retro.NetplayChanged += OnNetplay;
         Loaded += (_, _) => Start();
     }
 
@@ -161,6 +162,7 @@ internal sealed class PlayScreen : Room.Running
             var runner = _runner = new Runner(session, _view.Handle, _retro.Pads, Showing(), _retro.Host.Log, _lent) { Deaf = _lent is not null, Taken = () => _retro.Host.ButtonsTaken };
             _ = runner.Mode(GameMenu.ModeOf(_retro, _game));
             runner.Shares = _sharing;
+            if (_sharing?.Net is not null) Apply();
             runner.Failed += why => _retro.Host.Later(() => Fail(why));
             runner.Over += () => _retro.Host.Later(() => { if (_runner == runner) Quit(); });
             runner.MenuAsked += () => _retro.Host.Later(OpenMenu);
@@ -490,9 +492,29 @@ internal sealed class PlayScreen : Room.Running
         server.Changed += OnParty;
         OnParty();
         if (_runner is { } r) r.Shares = sharing;
+        OnNetplay();
         Say(say);
         // Somebody may have asked for it.
         foreach (var wish in server.Party?.Queue.Where(i => i.App == PartyItem.Game && i.Key == _game.Id) ?? []) Far.ShareMenu.Ask(_retro, new(PartyDo.Drop, wish.Id));
+    }
+
+    /// <summary>Whether the others run the game too, as it is chosen now.</summary>
+    private async void OnNetplay()
+    {
+        if (_sharing is not { } s) return;
+        var settings = _retro.Settings.Of(_game).Settings;
+        Far.NetGame? net = null;
+        if (_retro.Settings.Netplay && Far.Netplay.Knows(_game.Console) && Far.Netplay.Plugs(Fit.First(_game, settings), Fit.Second(_game, settings, Playing)))
+            try
+            {
+                var (program, system) = (Path.Combine(_retro.Host.Folder, _game.Console.Library), ConsoleFiles.Folder(_retro, _game.Console));
+                net = new(_game.Id, await Task.Run(() => Far.Netplay.Mark(program, _game.Console, system)));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _retro.Host.Log($"no netplay: {e.Message}"); }
+        // It may have been chosen anew meanwhile.
+        if (_closed || _sharing != s || _retro.Settings.Netplay != (net is not null) && net is not null || s.Net == net) return;
+        s.Net = net;
+        Apply();
     }
 
     private int _playing;
@@ -520,6 +542,7 @@ internal sealed class PlayScreen : Room.Running
         (_sharing, _alone) = (null, _retro.Host.Server.Party?.Id);
         _retro.Host.Server.Changed -= OnParty;
         if (_runner is { } r) r.Shares = null;
+        if (s.Net is not null && !_closed && !_leaving) Apply();
         if (tell) Far.ShareMenu.Ask(_retro, new(PartyDo.Stop));
         Task.Run(s.Dispose);
         if (!_closed) OnShared();
@@ -564,12 +587,17 @@ internal sealed class PlayScreen : Room.Running
         if (_runner is not { } r) return;
         var s = _retro.Settings.Of(_game).Settings;
         var (options, one, two) = (Fit.Options(_game, s, Playing, Intro), Fit.First(_game, s), Fit.Second(_game, s, Playing));
+        if (_sharing?.Net is not null)
+        {
+            if (Far.Netplay.Plugs(one, two)) options = Far.Netplay.Options(_game.Console, options);
+            else OnNetplay(); // A mouse is not sent.
+        }
         _mouse = UsesMouse(one, two);
         if (_lent is null || _arrived && !_leaving) _view.TakeMouse(_mouse);
         _retro.Pads.Sticks = r.Sticks = Fit.Sticks(_game, s);
         if (_game.Console.Id == "gc") r.Finer = Fit.Finer(_game, s); // The others go on as they began.
         if (_sharing is { } far) far.Sticks = r.Sticks;
-        _ = r.Change(options, one, two, s.Volume ?? 100, Fit.Ahead(_game, s));
+        _ = r.Change(options, one, two, s.Volume ?? 100, _sharing?.Net is not null ? 0 : Fit.Ahead(_game, s));
         Refresh();
     }
 
@@ -642,6 +670,7 @@ internal sealed class PlayScreen : Room.Running
         _gone.Cancel();
         _watch.Stop();
         _retro.Pads.Changed -= OnPads;
+        _retro.NetplayChanged -= OnNetplay;
         if (_runner is { } r)
         {
             if (!r.Paused && !_leaving) Count();

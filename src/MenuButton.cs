@@ -14,7 +14,7 @@ internal sealed class MenuButton
     public static string For(string way, GameSystem console, Pad? pad) => way switch
     {
         Trigger when console.Has(Button.L2) || pad?.Uses(Pad.LeftTrigger) == true => Back,
-        Stick when console.Has(Button.R3) || pad?.Uses(Pad.OtherIn) == true => Back,
+        Stick when console.Has(Button.R3) && console.Id != "n64" || pad?.Uses(Pad.OtherIn) == true => Back,
         Trigger or Stick when pad?.Known == false => Back,
         _ => way,
     };

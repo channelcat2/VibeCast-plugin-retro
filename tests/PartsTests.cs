@@ -509,6 +509,35 @@ public class PadNameTests
     }
 
     [Fact]
+    public void The_Nintendo_64_has_a_layout_of_its_own()
+    {
+        var pad = new Pads.Pretended(0) { For = "n64", Sticks = true };
+        int Held(params int[] inputs) { pad.Down1.Clear(); pad.Down1.UnionWith(inputs); return pad.Buttons; }
+        static int Bit(Button b) => 1 << (int)b;
+        Assert.Equal(Bit(Button.B), Held(Pad.South)); // A
+        Assert.Equal(Bit(Button.Y), Held(Pad.West)); // B
+        Assert.Equal(Bit(Button.L2), Held(Pad.LeftTrigger)); // Z
+        Assert.Equal(Bit(Button.R), Held(Pad.RightTrigger));
+        Assert.Equal(Bit(Button.R), Held(Pad.RightShoulder));
+        Assert.Equal((Bit(Button.L3), Bit(Button.R3), Bit(Button.X), Bit(Button.A)), (Held(Pad.OtherLeft), Held(Pad.OtherRight), Held(Pad.OtherUp), Held(Pad.OtherDown))); // The yellow ones.
+        Assert.Equal(0, Held(Pad.StickIn, Pad.OtherIn));
+        Assert.Equal(0, Held(Pad.StickLeft)); // That is the stick, not the cross.
+        Assert.True(pad.Uses(Pad.RightTrigger)); // So it is not fast forward.
+        Assert.Equal(MenuButton.Stick, MenuButton.For(MenuButton.Stick, GameSystem.Of("n64")!, pad));
+
+        // What somebody bound for every console stays, but for the two buttons that no other console has.
+        pad.Bound = Pad.Usual.ToDictionary(u => u.Key, u => u.Value);
+        (pad.Bound[Button.B], pad.Bound[Button.Y]) = ([Pad.West], [Pad.South]);
+        Assert.Equal(Bit(Button.Y), Held(Pad.South));
+        Assert.Equal(Bit(Button.L3), Held(Pad.OtherLeft));
+        // And what they bound for this one stays altogether.
+        pad.Own["n64"] = new() { [Button.L3] = [Pad.StickIn] };
+        Assert.Equal((Bit(Button.L3), 0), (Held(Pad.StickIn), Held(Pad.OtherLeft)));
+        pad.For = "psx";
+        Assert.Equal(0, Held(Pad.OtherLeft));
+    }
+
+    [Fact]
     public void A_picture_lights_what_is_held()
     {
         var pad = new Pads.Pretended(1);

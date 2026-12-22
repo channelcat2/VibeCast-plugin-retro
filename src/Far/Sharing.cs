@@ -38,6 +38,14 @@ internal sealed class Sharing : IDisposable
         public uint Taken { get; set; }
         public int Delay { get; set; }
         public long Heard { get; set; }
+        /// <summary>It runs the game itself.</summary>
+        public bool Net { get; set; }
+        /// <summary>Why it does not.</summary>
+        public string? Why { get; set; }
+        /// <summary>What it holds, by the picture it is for, and what it held last.</summary>
+        public Queue<(int Frame, Held[] Held)> Later { get; } = [];
+        public Held[] Last { get; set; } = [];
+        public int Newest { get; set; }
     }
 
     private readonly IServer _server;
@@ -88,6 +96,30 @@ internal sealed class Sharing : IDisposable
     /// <summary>The sticks of the controllers are sticks in this game.</summary>
     public bool Sticks { get => _sticks; set { if (_sticks == value) return; _sticks = value; Tell(); } }
 
+    private Leading? _lead;
+    /// <summary>For the game's thread, when somebody else runs the game too.</summary>
+    public Leading? Lead { get { lock (_gate) return _guests.Values.Any(g => g.Net) ? _lead : null; } }
+    /// <summary>What it takes for the others to run the game themselves. Null when it is streamed to everybody.</summary>
+    public NetGame? Net
+    {
+        get { lock (_gate) return _lead?.Game; }
+        set
+        {
+            lock (_gate)
+            {
+                if (_lead?.Game == value) return;
+                _lead = value is null ? null : new(_game.Console, value, _wire.Send, _wire.Slowly);
+                foreach (var g in _guests.Values) { (g.Net, g.Why, g.Last) = (false, null, []); g.Later.Clear(); }
+            }
+            _whole = true;
+            _wake.Set();
+            Tell();
+            Changed?.Invoke();
+        }
+    }
+    /// <summary>Whether somebody runs the game too, and if not, why. Null while nobody asked for that.</summary>
+    public (bool Net, string? Why)? HowOf(string who) { lock (_gate) return _lead is not null && _guests.Values.FirstOrDefault(g => g.Who == who) is { } g ? (g.Net, g.Why) : null; }
+
     /// <summary>Makes a controller another player, or lets it only look on with -1. Two may hold the same one.</summary>
     public void Seat(FarPad pad, int player)
     {
@@ -98,8 +130,12 @@ internal sealed class Sharing : IDisposable
 
     // ---- On the game's thread ----
 
+    /// <summary>Somebody needs the picture and the sound.</summary>
+    private bool Watched => _guests.Values.Any(g => g.Who is not null && !g.Net);
+
     public void Heard(ReadOnlySpan<short> sound, int rate)
     {
+        lock (_gate) if (!Watched) return;
         lock (_wake)
         {
             if (_rate != rate) (_rate, _heard) = (rate, 0);
@@ -114,6 +150,7 @@ internal sealed class Sharing : IDisposable
     {
         if (w <= 0 || h <= 0 || w > 4096 || h > 4096 || picture.Length < w * h * 4) return;
         List<(byte, uint)> answers;
+        lock (_gate) if (!Watched) return;
         lock (_gate) answers = [.. _guests.Values.Where(g => g.Who is not null).Select(g => (g.Number, g.Taken))];
         lock (_wake)
         {
@@ -125,12 +162,38 @@ internal sealed class Sharing : IDisposable
         _wake.Set();
     }
 
+    private readonly List<(byte Guest, int Lead)> _leads = [];
+    /// <summary>How many pictures ahead the buttons of those who run the game too came.</summary>
+    public IReadOnlyCollection<(byte Guest, int Lead)> Leads => _leads;
+
+    /// <summary>What somebody who runs the game too holds in a picture. A short press that came too late still counts, in this one.</summary>
+    private static Held[] At(Guest g, int frame)
+    {
+        Held[]? now = null;
+        while (g.Later.TryPeek(out var l) && l.Frame <= frame)
+        {
+            g.Later.Dequeue();
+            now = now is null ? l.Held : [.. l.Held.Select((h, i) => i < now.Length ? h with { Buttons = h.Buttons | now[i].Buttons } : h)];
+            g.Last = l.Held;
+        }
+        return now ?? g.Last;
+    }
+
     /// <summary>Adds what the others hold to what is held here.</summary>
-    public void Read(Span<int> held, (float X, float Y, float OtherX, float OtherY)[] sticks)
+    /// <param name="frame">The number of the picture, while others run the game too.</param>
+    public void Read(Span<int> held, (float X, float Y, float OtherX, float OtherY)[] sticks, int? frame = null)
     {
         var now = Environment.TickCount64;
         lock (_gate)
         {
+            _leads.Clear();
+            if (frame is { } f)
+                foreach (var g in _guests.Values.Where(g => g.Net))
+                {
+                    var all = At(g, f);
+                    _leads.Add((g.Number, g.Newest == 0 ? -127 : g.Newest - f));
+                    foreach (var p in _pads) if (p.Who == g.Who) p.Held = p.Index < all.Length ? all[p.Index] : default;
+                }
             foreach (var g in _guests.Values) g.Taken = g.Stamp;
             foreach (var p in _pads)
             {
@@ -139,10 +202,9 @@ internal sealed class Sharing : IDisposable
                 held[p.Player] |= p.Held.Buttons;
                 if (!_sticks) continue;
                 var (mine, far) = (sticks[p.Player], p.Held);
-                sticks[p.Player] = (More(mine.X, far.X), More(mine.Y, far.Y), More(mine.OtherX, far.OtherX), More(mine.OtherY, far.OtherY));
+                sticks[p.Player] = (Netplay.More(mine.X, far.X), Netplay.More(mine.Y, far.Y), Netplay.More(mine.OtherX, far.OtherX), Netplay.More(mine.OtherY, far.OtherY));
             }
         }
-        static float More(float a, float b) => Math.Abs(b) > Math.Abs(a) ? b : a;
     }
 
     private byte[] _shown = [];
@@ -167,7 +229,14 @@ internal sealed class Sharing : IDisposable
         {
             if (!_guests.TryGetValue(m[0], out var guest)) return;
             var said = m.AsSpan(1);
-            if (said[0] == Msg.Buttons && Msg.TryPads(said, out var stamp, out var delay, out var pads))
+            if (said[0] == Msg.Asks) { if (guest.Net) _lead?.Ask(guest.Number); }
+            else if (said[0] == Msg.Plays && guest.Net && Msg.TryPads(said, out var frame, out _, out var plays))
+            {
+                if (guest.Later.Count > 600) guest.Later.Clear();
+                guest.Later.Enqueue(((int)frame, plays));
+                (guest.Newest, guest.Heard) = ((int)frame, Environment.TickCount64);
+            }
+            else if (said[0] == Msg.Buttons && !guest.Net && Msg.TryPads(said, out var stamp, out var delay, out var pads))
             {
                 if (guest.Stamp != stamp) { (guest.Stamp, guest.Delay) = (stamp, delay); _pace?.Late(guest.Number, delay); }
                 guest.Heard = Environment.TickCount64;
@@ -178,6 +247,9 @@ internal sealed class Sharing : IDisposable
                 // Nobody can take the place of somebody else.
                 if (_guests.Values.Any(g => g != guest && g.Who == hello.Who) || _pads.Any(p => p.Who == hello.Who && p.Person != guest.Person)) return;
                 guest.Who = hello.Who;
+                // Whoever goes back to the stream needs a picture that stands on its own.
+                if (guest.Net && !hello.Net) { _whole = true; _wake.Set(); }
+                (guest.Net, guest.Why) = (hello.Net && _lead is not null, ServerText.Clean(hello.Why, 120));
                 for (var i = 0; i < Math.Max(titles.Count, _pads.Count(p => p.Who == hello.Who)); i++)
                 {
                     var pad = _pads.Find(p => p.Who == hello.Who && p.Index == i);
@@ -243,7 +315,7 @@ internal sealed class Sharing : IDisposable
         Info info;
         lock (_gate)
             info = new(_game.Title, _game.Console.Id, _sticks, _paused, [.. _pads.Where(p => p.Here).Select(p => new Seat(p.Who, p.Index, _name(p.Person), p.Title, p.Player))],
-                _guests.Values.Where(g => g.Who is not null).ToDictionary(g => g.Who!, g => g.Number), All());
+                _guests.Values.Where(g => g.Who is not null).ToDictionary(g => g.Who!, g => g.Number), All(), _lead?.Game);
         _wire.Send(Msg.Say(Msg.About, info));
     }
 
@@ -273,7 +345,7 @@ internal sealed class Sharing : IDisposable
                     if (fresh) (_now, _next) = (_next, _now);
                 }
                 bool any;
-                lock (_gate) any = _guests.Count > 0;
+                lock (_gate) any = Watched;
                 if (!any || !_wire.Open) { skips = true; continue; }
                 if (heard > 0) _wire.Send(Msg.Heard(sound.AsSpan(0, heard), rate));
                 if (size.W == 0 || !fresh && !_whole) continue;

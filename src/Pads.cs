@@ -22,6 +22,16 @@ internal abstract class Pad
         [Button.Up] = [Up, StickUp], [Button.Down] = [Down, StickDown], [Button.Left] = [Left, StickLeft], [Button.Right] = [Right, StickRight],
     };
 
+    /// <summary>
+    /// The Nintendo 64, as its emulators have it on a controller of today: A and B are where the thumb lies, the right stick is the four
+    /// yellow buttons, Z is the left trigger, and R both at the right. Two of the yellow ones are on the free buttons too, for quick presses.
+    /// </summary>
+    private static readonly Dictionary<Button, int[]> Usual64 = new()
+    {
+        [Button.B] = [South], [Button.Y] = [West], [Button.A] = [East, OtherDown], [Button.X] = [North, OtherUp], [Button.L3] = [OtherLeft], [Button.R3] = [OtherRight],
+        [Button.L2] = [LeftTrigger], [Button.L] = [LeftShoulder], [Button.R] = [RightShoulder, RightTrigger], [Button.R2] = [],
+    };
+
     public abstract string Name { get; }
     /// <summary>The same for every controller of this kind. What was bound is kept under it.</summary>
     public abstract string Kind { get; }
@@ -60,7 +70,8 @@ internal abstract class Pad
     private Dictionary<Button, int[]> Now => For is { } f && Own.TryGetValue(f, out var own) ? own : Bound;
     /// <summary>What is played has sticks of its own, so that these don't stand for the cross.</summary>
     public bool Sticks { get; set; }
-    public bool Uses(int input) => Now.Values.Any(v => v.Contains(input));
+    public bool Uses(int input) => Now.Values.Any(v => v.Contains(input)) || Is64 && Now.Count == 0 && Usual64.Values.Any(v => v.Contains(input));
+    private bool Is64 => Known && For == "n64";
 
     public abstract bool Holds(int input);
     /// <summary>From -1 to 1.</summary>
@@ -73,10 +84,13 @@ internal abstract class Pad
 
     public int[] InputsOf(Button b)
     {
-        var all = Now.TryGetValue(b, out var own) ? own : Known ? Usual[b] : [];
+        // What was bound for every console says nothing about the yellow buttons at the left and right, for no other console has them.
+        var bound = Now.TryGetValue(b, out var own) && !(Is64 && Now == Bound && b is (Button.L3 or Button.R3));
+        var all = bound ? own! : !Known ? [] : Is64 && Usual64.TryGetValue(b, out var here) ? here : Usual[b];
         return Sticks && Array.Exists(all, IsStick) ? [.. all.Where(i => !IsStick(i))] : all;
     }
-    private static bool IsStick(int input) => input is >= StickLeft and <= OtherDown;
+    /// <summary>The right stick stays four buttons on the Nintendo 64.</summary>
+    private bool IsStick(int input) => input >= StickLeft && input <= (Is64 ? StickDown : OtherDown);
     public bool Holds(Button b) { foreach (var i in InputsOf(b)) if (Holds(i)) return true; return false; }
     /// <summary>A bit for each <see cref="Button"/> that is held.</summary>
     public int Buttons

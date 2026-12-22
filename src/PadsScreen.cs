@@ -2,80 +2,58 @@ using VibeCast.Core;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Windows.Shapes;
 using System.Windows.Threading;
 
 namespace VibeCast.Retro;
 
-/// <summary>A controller, drawn, with the letters that a console has on its buttons. They light up.</summary>
-internal sealed class PadDrawing : Canvas
+/// <summary>The own controller of a console, drawn. Its buttons light up and its sticks move.</summary>
+internal sealed class PadDrawing : FrameworkElement
 {
-    private readonly Dictionary<Button, (Shape Shape, Brush Calm)> _buttons = [];
-    private static readonly Brush Body = Pieces.Slope(Color.FromRgb(0xD9, 0xDA, 0xE0), Color.FromRgb(0xA9, 0xAA, 0xB6), 90), Dark = Pieces.Solid(Color.FromRgb(0x4A, 0x4B, 0x57)), Well = Pieces.Solid(Color.FromRgb(0x8E, 0x8F, 0x9E));
-
-    private readonly Func<Button, string?> _letter;
+    private readonly PadPlan _plan;
+    private int _held;
+    private Button? _asked;
+    private (float X, float Y, float OtherX, float OtherY) _sticks;
 
     public PadDrawing(GameSystem? console)
     {
-        _letter = b => (console ?? GameSystem.Snes).Buttons.GetValueOrDefault(b);
-        (Width, Height) = (760, 380);
-        // Shoulders first, for they lie behind, and the triggers behind those.
-        if (_letter(Button.L2) is not null) Put(Button.L2, new Rectangle { Width = 130, Height = 60, RadiusX = 26, RadiusY = 26 }, 115, -26, Pieces.Solid(Color.FromRgb(0x5E, 0x5F, 0x6E)), "L2", 0, -14, Colors.White);
-        if (_letter(Button.R2) is not null) Put(Button.R2, new Rectangle { Width = 130, Height = 60, RadiusX = 26, RadiusY = 26 }, 515, -26, Pieces.Solid(Color.FromRgb(0x5E, 0x5F, 0x6E)), "R2", 0, -14, Colors.White);
-        Put(Button.L, new Rectangle { Width = 190, Height = 60, RadiusX = 28, RadiusY = 28 }, 85, 12, Pieces.Solid(Color.FromRgb(0x7C, 0x7D, 0x8C)), "L", 0, -17, Colors.White);
-        Put(Button.R, new Rectangle { Width = 190, Height = 60, RadiusX = 28, RadiusY = 28 }, 485, 12, Pieces.Solid(Color.FromRgb(0x7C, 0x7D, 0x8C)), "R", 0, -17, Colors.White);
-        Add(new Path { Data = Geometry.Parse("M180 45H580A155 155 0 1 1 488 325H272A155 155 0 1 1 180 45Z"), Fill = Body }, 0, 0);
-        Add(new Ellipse { Width = 220, Height = 220, Fill = Well, Opacity = 0.35 }, 470, 90);
-        Add(new Rectangle { Width = 62, Height = 62, Fill = Dark }, 149, 169);
-        const string up = "M4 64V10A8 8 0 0 1 12 2H50A8 8 0 0 1 58 10V64Z";
-        Put(Button.Up, new Path { Data = Geometry.Parse(up) }, 149, 107, Dark);
-        Put(Button.Down, new Path { Data = Geometry.Parse(up), RenderTransform = new RotateTransform(180, 31, 32) }, 149, 229, Dark);
-        Put(Button.Left, new Path { Data = Geometry.Parse(up), RenderTransform = new RotateTransform(-90, 31, 31) }, 87, 169, Dark);
-        Put(Button.Right, new Path { Data = Geometry.Parse(up), RenderTransform = new RotateTransform(90, 31, 31) }, 211, 169, Dark);
-        Add(new Ellipse { Width = 26, Height = 26, Fill = Pieces.Solid(Color.FromRgb(0x3A, 0x3B, 0x45)) }, 167, 187);
-        if (_letter(Button.L3) is not null) Put(Button.L3, new Ellipse { Width = 66, Height = 66 }, 240, 254, Dark, "L3");
-        if (_letter(Button.R3) is not null) Put(Button.R3, new Ellipse { Width = 66, Height = 66 }, 454, 254, Dark, "R3");
-        foreach (var (b, x) in new[] { (Button.Select, 300.0), (Button.Start, 385.0) })
-        {
-            Put(b, new Rectangle { Width = 64, Height = 20, RadiusX = 10, RadiusY = 10, RenderTransform = new RotateTransform(-38, 32, 10) }, x, 205, Dark);
-            if (_letter(b) is not { } word) continue;
-            var t = Pieces.OneLine(word.ToUpperInvariant(), 15, Pieces.Solid(Color.FromRgb(0x5A, 0x5B, 0x68)), true);
-            Add(t, x + 2, 246);
-        }
-        Put(Button.X, Round(), 545, 98, Pieces.Solid(Color.FromRgb(0x3E, 0x6F, 0xD0)), "X");
-        Put(Button.Y, Round(), 479, 166, Pieces.Solid(Color.FromRgb(0x2E, 0x9A, 0x55)), "Y");
-        Put(Button.A, Round(), 611, 166, Pieces.Solid(Color.FromRgb(0xD6, 0x3C, 0x3C)), "A");
-        Put(Button.B, Round(), 545, 234, Pieces.Solid(Color.FromRgb(0xE0, 0xB0, 0x2A)), "B");
-    }
-
-    private static Ellipse Round() => new() { Width = 70, Height = 70 };
-    private void Add(UIElement e, double x, double y) { SetLeft(e, x); SetTop(e, y); Children.Add(e); }
-
-    private void Put(Button b, Shape s, double x, double y, Brush calm, string? letter = null, double dx = 0, double dy = 0, Color? ink = null)
-    {
-        // A button that this console never had is only a dent.
-        if (_letter(b) is not { } own) { (s.Fill, s.Opacity) = (Well, 0.6); Add(s, x, y); return; }
-        s.Fill = calm;
-        _buttons[b] = (s, calm);
-        Add(s, x, y);
-        if (letter is null) return;
-        letter = own;
-        var t = Pieces.OneLine(letter, b is Button.L or Button.R or Button.L2 or Button.R2 or Button.L3 or Button.R3 ? 22 : 28, Pieces.Solid(ink ?? Colors.White), true);
-        t.IsHitTestVisible = false;
-        t.Measure(new Size(200, 200));
-        Add(t, x + (s.Width - t.DesiredSize.Width) / 2 + dx, y + (s.Height - t.DesiredSize.Height) / 2 - 2 + dy);
+        _plan = PadPlan.Of(console);
+        (Width, Height) = (_plan.Frame.Width, _plan.Frame.Height);
     }
 
     /// <summary>Lights the buttons that are held, and the one that is asked for.</summary>
-    public void Light(int held, Button? asked = null, bool bright = true)
+    public void Light(int held, Button? asked = null, bool bright = true, (float X, float Y, float OtherX, float OtherY) sticks = default)
     {
-        foreach (var (b, (s, calm)) in _buttons)
+        if (asked is { } a && bright) held |= 1 << (int)a;
+        if (held == _held && asked == _asked && sticks == _sticks) return;
+        (_held, _asked, _sticks) = (held, asked, sticks);
+        InvalidateVisual();
+    }
+
+    private static readonly Pen Ring = new(Brushes.White, 5), Edge = new(Pieces.Solid(Color.FromArgb(0x70, 0, 0, 0)), 2);
+
+    private void Draw(DrawingContext dc, PadPart p)
+    {
+        var on = (_held & (1 << (int)p.Button)) != 0;
+        dc.DrawGeometry(on ? Ui.Accent : Pieces.Solid(p.Colour), on || p.Button == _asked ? Ring : Edge, p.Shape);
+        PadPlan.Write(dc, p.Label, p.At, p.Size, on && p.Shape.Bounds.Contains(p.At) ? Look.Rgb(0x1B1C21) : p.Ink);
+    }
+
+    protected override void OnRender(DrawingContext dc)
+    {
+        dc.PushTransform(new TranslateTransform(-_plan.Frame.X, -_plan.Frame.Y));
+        foreach (var p in _plan.Parts.Where(p => p.Behind)) Draw(dc, p);
+        foreach (var body in _plan.Body) body(dc);
+        foreach (var p in _plan.Parts.Where(p => !p.Behind)) Draw(dc, p);
+        foreach (var s in _plan.Sticks)
         {
-            var on = (held & (1 << (int)b)) != 0;
-            var ask = b == asked;
-            s.Fill = on || ask && bright ? Ui.Accent : calm;
-            (s.Stroke, s.StrokeThickness) = on || ask ? (Brushes.White, 5) : (null, 0);
+            var on = s.Button is { } b && (_held & (1 << (int)b)) != 0;
+            var (x, y) = s.Other ? (_sticks.OtherX, _sticks.OtherY) : (_sticks.X, _sticks.Y);
+            var at = new Point(s.Middle.X + x * s.Size * 0.4, s.Middle.Y + y * s.Size * 0.4);
+            dc.DrawEllipse(on ? Ui.Accent : Pieces.Solid(s.Colour), on || s.Button is { } own && own == _asked ? Ring : Edge, at, s.Size, s.Size);
+            dc.DrawEllipse(null, Edge, at, s.Size * 0.66, s.Size * 0.66);
+            PadPlan.Write(dc, s.Label, at, s.Size * 0.5, s.Colour.R + s.Colour.G + s.Colour.B > 380 ? Look.Rgb(0x1B1C21) : Colors.White);
         }
+        dc.Pop();
     }
 }
 
@@ -135,6 +113,8 @@ internal sealed class PadsScreen : Screen
         _retro.Pads.For = console?.Id;
         _order = [.. Places.Where(p => (console ?? GameSystem.Snes).Has(p.Button)).Select(p => (console ?? GameSystem.Snes).Buttons[p.Button] is var l ? (p.Button, l, l + p.Place) : default)];
         _picture.Child = _drawing = new PadDrawing(console);
+        // One that is held upright gets more room, or its buttons would be tiny.
+        _picture.Height = _drawing.Height > _drawing.Width ? 470 : Math.Min(400, 760 * _drawing.Height / _drawing.Width);
         Fill();
     }
 
@@ -204,7 +184,7 @@ internal sealed class PadsScreen : Screen
             _hint.Text = _console is null
                 ? "Left and Right show another console. What you bind here goes for all of them, except where a console has buttons of its own."
                 : "Left and Right show another console. What you bind now is only for this one: go up to a controller and " + InHand.Say("press OK.")
-                + (_console.Id == "n64" ? " The left stick is its stick, and the right one all four yellow C buttons." : _console.Sticks ? " Both sticks are its sticks, in games that know them. In the others the left one is the cross." : "");
+                + (_console.Computer ? " These are the keys most games start with. For many known games the emulator chooses fitting ones itself, and its own page for the controller, behind On-screen keyboard in the menu of a game, changes them for one game." : _console.Id == "n64" ? " The left stick is its stick, and the right one all four yellow C buttons." : _console.Sticks ? " Both sticks are its sticks, in games that know them. In the others the left one is the cross." : "");
             _keys.Text = "";
             Legend(_retro.Pads.All.FirstOrDefault());
             return;
@@ -286,8 +266,9 @@ internal sealed class PadsScreen : Screen
         {
             var held = 0;
             var lit = 0u;
-            if (Chosen is { } p) _retro.Pads.Read(_ => (held, lit) = (p.Buttons, p.Lit));
-            _drawing.Light(held);
+            (float, float, float, float) sticks = default;
+            if (Chosen is { } p) _retro.Pads.Read(_ => (held, lit, sticks) = (p.Buttons, p.Lit, (Runner.Dead(p.Axis(0)), Runner.Dead(p.Axis(1)), Runner.Dead(p.Axis(2)), Runner.Dead(p.Axis(3)))));
+            _drawing.Light(held, sticks: sticks);
             _ownPicture?.Light(lit);
             return;
         }

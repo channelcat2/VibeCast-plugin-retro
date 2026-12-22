@@ -5,7 +5,7 @@ namespace VibeCast.Retro.Far;
 
 /// <summary>
 /// A game that runs at somebody else's: draws the pictures and plays the sound that arrive, on a thread of its own, and sends what the
-/// controllers here hold, on another.
+/// controllers here hold, on another. With netplay the game runs here too, and then this is only the line and the buttons.
 /// </summary>
 internal sealed class Joining : IDisposable
 {
@@ -18,7 +18,9 @@ internal sealed class Joining : IDisposable
     private readonly Wire _wire;
     private readonly ConcurrentQueue<byte[]> _came = new();
     private readonly AutoResetEvent _wake = new(false);
-    private readonly Thread _screen, _buttons;
+    private readonly Thread _buttons;
+    private Thread? _screen;
+    private volatile bool _rest;
     private readonly Dictionary<Pad, MenuButton> _menus = [];
     private volatile bool _end, _redraw, _ready;
     private volatile Info? _info;
@@ -51,12 +53,47 @@ internal sealed class Joining : IDisposable
         (_window, _hdr, _pads, _showing, _log, _lent) = (window, hdr, pads, showing, log, lent);
         lent?.Bind(() => _wake.Set());
         _wire = new(server, $"v1/game?watch={key}", Take, on => { _ready = on; if (on) _titles = null; else _held = []; Changed?.Invoke(); }, log);
-        _screen = new(Draw) { IsBackground = true, Name = "Game from afar", Priority = ThreadPriority.AboveNormal };
-        _screen.SetApartmentState(ApartmentState.MTA);
-        _screen.Start();
         _buttons = new(Press) { IsBackground = true, Name = "Buttons for afar" };
         _buttons.Start();
     }
+
+    /// <summary>Shows what is streamed, or leaves the screen to somebody else. On the thread of the interface.</summary>
+    public void Stream(bool on)
+    {
+        if (on == _screen is not null || _end) return;
+        if (!on)
+        {
+            _rest = true;
+            _wake.Set();
+            _screen!.Join(3000);
+            _screen = null;
+            return;
+        }
+        _rest = false;
+        _screen = new(Draw) { IsBackground = true, Name = "Game from afar", Priority = ThreadPriority.AboveNormal };
+        _screen.SetApartmentState(ApartmentState.MTA);
+        _screen.Start();
+    }
+
+    /// <summary>The game that runs here too, for what comes over the line. Null while it is streamed.</summary>
+    public Following? Follow
+    {
+        get => _follow;
+        set { _follow = value; _came.Clear(); }
+    }
+    private volatile Following? _follow;
+    private volatile bool _net;
+    private volatile string? _why;
+    /// <summary>Tells whoever runs the game whether it runs here too, and if not, why.</summary>
+    public void Say(bool net, string? why) { (_net, _why) = (net, why); _titles = null; }
+    public void Send(byte[] m) => _wire.Send(m);
+    /// <summary>What the controllers here hold just now, for netplay.</summary>
+    public Held[] Holding => _holding;
+    private volatile Held[] _holding = [];
+    /// <summary>Which player each of the controllers here is, or -1.</summary>
+    public int[] Players => [.. Enumerable.Range(0, _holding.Length).Select(i => Mine.FirstOrDefault(s => s.Index == i)?.Player ?? -1)];
+    /// <summary>What this one is called there.</summary>
+    public byte? Number => _info is { } i && i.Numbers.TryGetValue(_who, out var n) ? n : null;
 
     public bool Connected => _ready;
     public Info? Info => _info;
@@ -89,7 +126,8 @@ internal sealed class Joining : IDisposable
             foreach (var s in Mine) if (s.Player == m[1] && s.Player >= 0) _pads.Shake(Order(s.Index), m[2] / 255f, m[3] / 255f);
         }
         else if (m[0] == Msg.Holds) { if (Msg.TryPads(m, out _, out _, out var held)) _held = held; } // It comes just before the picture it belongs to.
-        else if (m[0] is Msg.Whole or Msg.Part or Msg.Sound) { _came.Enqueue(m); _wake.Set(); }
+        else if (m[0] is Msg.Turns or Msg.Places or Msg.Truths) _follow?.Take(m);
+        else if (m[0] is Msg.Whole or Msg.Part or Msg.Sound && _follow is null) { _came.Enqueue(m); _wake.Set(); }
     }
 
     // ---- Picture and sound ----
@@ -109,7 +147,7 @@ internal sealed class Joining : IDisposable
         {
             stage = _lent?.Stage ?? new Stage(_window, _hdr) { Ahead = 1 };
             var away = _lent is not null;
-            while (!_end)
+            while (!_end && !_rest)
             {
                 // The room has the screen: the pictures go onto the glass of the television there.
                 if (_lent is not null && _lent.Look() is var room && room != away)
@@ -120,7 +158,7 @@ internal sealed class Joining : IDisposable
                 var how = _showing;
                 if (_came.IsEmpty) _wake.WaitOne(how.Filter.Moves ? 12 : 100);
                 var fresh = 0;
-                while (!_end && _came.TryDequeue(out var m))
+                while (!_end && !_rest && _came.TryDequeue(out var m))
                 {
                     if (m[0] == Msg.Sound)
                     {
@@ -138,8 +176,7 @@ internal sealed class Joining : IDisposable
                         audio!.Steer(1);
                         continue;
                     }
-                    byte? number = _info is { } i && i.Numbers.TryGetValue(_who, out var n) ? n : null;
-                    if (!Msg.TryPicture(m, number, out var fit, out var shape, out var answer, out var at)) continue;
+                    if (!Msg.TryPicture(m, Number, out var fit, out var shape, out var answer, out var at)) continue;
                     if (decoder is null || decoder.Fit != fit)
                     {
                         if (m[0] != Msg.Whole) continue;
@@ -164,7 +201,7 @@ internal sealed class Joining : IDisposable
                     if (answer is { } a) Answered(a);
                 }
                 if (fresh > 1) _behind += fresh - 1;
-                if (!seen || _end) continue;
+                if (!seen || _end || _rest) continue;
                 if (away)
                 {
                     if (fresh == 0) continue;
@@ -204,7 +241,7 @@ internal sealed class Joining : IDisposable
         {
             decoder?.Dispose();
             audio?.Dispose();
-            _lent?.End();
+            if (!_rest) _lent?.End();
             if (_lent is null) try { stage?.Dispose(); } catch (Exception e) { _log(e.Message); }
         }
     }
@@ -268,8 +305,10 @@ internal sealed class Joining : IDisposable
                 {
                     _titles = titles;
                     count = titles!.Count;
-                    _wire.Send(Msg.Say(Msg.Joins, new Hello(_who, titles)));
+                    _wire.Send(Msg.Say(Msg.Joins, new Hello(_who, titles, _net, _why)));
                 }
+                if (_holding.Length != count || !_holding.AsSpan().SequenceEqual(held.AsSpan(0, count))) _holding = held[..count];
+                if (_follow is not null) continue; // They go with the pictures there.
                 // At once when something changed, and else now and then, for the way is measured with it.
                 if (held.AsSpan().SequenceEqual(last) && tick - sent < 60) continue;
                 sent = tick;
@@ -286,7 +325,7 @@ internal sealed class Joining : IDisposable
         _end = true;
         _wake.Set();
         _wire.Dispose();
-        _screen.Join(3000);
+        _screen?.Join(3000);
         _buttons.Join(1000);
         _pads.Calm();
     }

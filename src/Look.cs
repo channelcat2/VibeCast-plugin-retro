@@ -29,6 +29,15 @@ internal sealed record Retro(IPluginHost Host, RetroSettings Settings, Library L
     public double Wide => Math.Max(1000, Host.ViewSize.Width / Math.Max(0.1, Host.UiScale));
     public double High => Math.Max(700, Host.ViewSize.Height / Math.Max(0.1, Host.UiScale));
     public Action? FiltersOrGamesChanged;
+    /// <summary>A game of a party is streamed from now on, or everybody runs it.</summary>
+    public event Action? NetplayChanged;
+    public void Netplay(bool on)
+    {
+        if (Settings.Netplay == on) return;
+        Settings.Netplay = on;
+        Settings.Save();
+        NetplayChanged?.Invoke();
+    }
     /// <summary>The games of whoever hosts the party.</summary>
     public Far.HostGames Theirs { get; } = new(Host, Library, Settings);
     /// <summary>The games that are shown: one's own, or those of the host.</summary>
