@@ -61,6 +61,14 @@ internal static class GameMenu
 
     public static IEnumerable<string> Slots(Saves s) => Enumerable.Range(1, Saves.Slots).Select(n => n.ToString()).Where(n => s.When(n) is not null);
 
+    /// <summary>What a filter is called here. A preset of somebody's own can have any name, also one with "Off" or a comma in it.</summary>
+    /// <param name="only">Just its preset, when it has one, for where there is little room.</param>
+    public static string FilterName(IReadOnlyList<VideoFilter> all, FilterChoice c, string none = "Plain", bool only = false)
+    {
+        if (all.FirstOrDefault(f => f.Id == c.Filter) is not { } filter) return none;
+        var name = FilterMenu.Describe(all, c);
+        return only && name.StartsWith(filter.Name + ", ") ? name[(filter.Name.Length + 2)..] : name;
+    }
     public static FilterChoice FilterOf(Retro r, Game g) =>
         (r.Settings.Games.GetValueOrDefault(g.Id)?.Settings.Filter ?? r.Settings.FilterFor(g.Console)) is { Filter: not Retro.Plain } f ? f : new();
 
@@ -127,7 +135,7 @@ internal static class GameMenu
     /// <param name="live">Tries them while the game goes on. Null when none runs.</param>
     public static MenuItem Filter(Retro r, Game g, Action? changed, Action? live = null) => new("Picture filter", () => { })
     {
-        Icon = FilterMenu.Icon, Value = () => FilterMenu.Describe(r.Filters, FilterOf(r, g)).Replace("Off", "Plain").Split(", ")[^1], Help = "How the picture looks. Chosen here, it is only for this game.",
+        Icon = FilterMenu.Icon, Value = () => FilterName(r.Filters, FilterOf(r, g), only: true), Help = "How the picture looks. Chosen here, it is only for this game.",
         Sub = () => (live is null ? [] : new[] { new MenuItem("Try them while you play", live) { Icon = MenuIcons.Play, Help = "The game goes on. Up and Down change the filter, Left and Right its preset." } })
             .Concat(FilterMenu.Build(r.Filters, () => FilterOf(r, g), c => SetFilter(r, g, c, changed), "Plain"))
             .Append(MenuItem.Heading("Which games"))

@@ -186,7 +186,15 @@ internal static class Stickers
     }
     private static readonly Brush Silver = Ink.Solid(0x9A9DA6);
 
-    /// <summary>For a game without a scan: the middle of its cover. The title in the pattern of the maker on the narrow strip of a Master System cartridge, which never had a picture.</summary>
+    /// <summary>The picture with nothing sharp in it.</summary>
+    private static BitmapSource Soft(BitmapSource from)
+    {
+        var few = new TransformedBitmap(from, new ScaleTransform(1.0 / 64, 1.0 / 64));
+        few.Freeze();
+        return few;
+    }
+
+    /// <summary>For a game without a scan: the cover of its box. The title in the pattern of the maker on the narrow strip of a Master System cartridge, which never had a picture.</summary>
     /// <param name="cover">The whole front of its box, as it is on the graphics card.</param>
     public static byte[] Instead(byte[] cover, Game g, Kit kit)
     {
@@ -201,6 +209,7 @@ internal static class Stickers
             var box = (double)kit.Box.X / kit.Box.Y;
             if (g.Console.Discs)
             {
+                // It fills the disc, as real prints do.
                 var high = 0.96 * box;
                 d.DrawRectangle(Part(from, new(N * 0.02, N * (0.48 - high / 2), N * 0.96, N * high)), null, all);
                 double hub = N * (kit.Hole + 0.010) / kit.MediaSize.X;
@@ -220,9 +229,14 @@ internal static class Stickers
             }
             else
             {
-                var (w, h) = (0.96, 0.96 * box / kit.Sticker);
-                if (h > 0.90) (w, h) = (0.90 * kit.Sticker / box, 0.90);
-                d.DrawRectangle(Part(from, new(N * (1 - w) / 2, N * (0.48 - h / 2 < 0.02 ? 0.02 : 0.48 - h / 2), N * w, N * h)), null, all);
+                // All of the front, as large as it fits, so that no title is cut off. Around it is the same picture, out of focus and darker.
+                d.DrawImage(Soft(from), new(-N * 0.1, -N * 0.1, N * 1.2, N * 1.2));
+                d.DrawRectangle(Ink.Solid(0x000000, 0.35), null, all);
+                var wide = Math.Min(1, box / kit.Sticker);
+                var high = Math.Min(1, kit.Sticker / box);
+                // A little is left free, except where it almost fills it.
+                if (wide < 0.97 && high >= 1 || high < 0.97 && wide >= 1) (wide, high) = (wide * 0.94, high * 0.94);
+                d.DrawRectangle(Part(from, new(N * 0.01, N * 0.01, N * 0.98, N * 0.98)), null, new(N * (1 - wide) / 2, N * (1 - high) / 2, N * wide, N * high));
             }
         }
         return Ink.Pixels(v, N, N);

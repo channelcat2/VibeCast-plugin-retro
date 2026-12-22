@@ -126,7 +126,7 @@ internal sealed class GameScreen : Screen
         if (_retro.Saves.News(_game) is { } news) said.Add(news);
         if (left is { } then && _retro.Saves.Together(_game) && _saves.By("auto") is { } by) said.Add($"{(by == _retro.Host.Server.Me?.Name ? "You" : by)} left it here {Pieces.Ago(then)}.");
         if (record?.Played is { } played) said.Add($"Last played {Pieces.Ago(played.ToLocalTime())}" + (Pieces.Played(record.Seconds) is { Length: > 0 } t ? $", {t} in all" : ""));
-        said.Add($"Filter: {FilterMenu.Describe(_retro.Filters, GameMenu.FilterOf(_retro, _game)).Replace("Off", "plain")}" + (GameMenu.SoundNow(_retro, _game) is { } sound ? $"  ·  Sound: {sound.Name}" : ""));
+        said.Add($"Filter: {GameMenu.FilterName(_retro.Filters, GameMenu.FilterOf(_retro, _game), "plain")}" + (GameMenu.SoundNow(_retro, _game) is { } sound ? $"  ·  Sound: {sound.Name}" : ""));
         said.Add($"{MenuButton.Say(_retro.Settings.MenuWith, _game.Console, _retro.Pads.Used)} while you play.");
         if (_retro.Shared.Owns(_game)) said.Add(_retro.Shared.Working is { } now ? now + "…" : $"From {_retro.Shared.Title}, " + (_retro.Shared.Here(_game) ? "and on this PC." : $"{SharedScreen.Bytes(_retro.Shared.Size(_game))}. It is fetched when you play."));
         _note.Text = string.Join("\n", said);

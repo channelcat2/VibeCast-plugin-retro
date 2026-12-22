@@ -63,12 +63,45 @@ internal sealed class Art(IPluginHost host, RetroSettings settings)
         if (await Task.Run(() => Endings.Select(e => System.IO.Path.ChangeExtension(g.Path, e)).FirstOrDefault(File.Exists)) is { } own) return await Task.Run(() => Open(own, width));
         return await Find(g, "Named_Boxarts", g.Fact?.Box, width);
     }
-    /// <summary>A scan of its cartridge or its disc, as large as it is.</summary>
+    private static readonly System.Net.Http.HttpClient Scans = new() { Timeout = TimeSpan.FromSeconds(20), MaxResponseContentBufferSize = 40 << 20 };
+    private readonly SemaphoreSlim _three = new(3);
+    private long _rest;
+    private int _refused, _came;
+
+    /// <summary>A scan of its cartridge or its disc, as large as it is. Null when there is none. An <see cref="IOException"/> says that it may be there later.</summary>
     public async Task<BitmapSource?> Scan(Game g)
     {
         if (!settings.Covers || Room.Stickers.Address(g) is not { } url) return null;
-        try { return await host.Picture(url, 0); }
-        catch (Exception e) when (e is IOException or System.Net.Http.HttpRequestException or OperationCanceledException) { return null; }
+        await _three.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            // While the site is away it is left alone, and asked again after longer and longer pauses.
+            if (Environment.TickCount64 < Volatile.Read(ref _rest)) throw new IOException("the site with the scans is left alone for a while");
+            byte[] bytes;
+            try { bytes = await Scans.GetByteArrayAsync(url).ConfigureAwait(false); }
+            catch (System.Net.Http.HttpRequestException e) when (e.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Gone)
+            {
+                host.Log($"the scan of {g.Title} is not there any more: {url}");
+                return null;
+            }
+            catch (Exception e) when (e is System.Net.Http.HttpRequestException or OperationCanceledException)
+            {
+                var pause = 30 << Math.Min(_refused++, 5);
+                Volatile.Write(ref _rest, Environment.TickCount64 + pause * 1000L);
+                host.Log($"the scan of {g.Title} did not come: {((e as System.Net.Http.HttpRequestException)?.StatusCode is { } s ? $"{(int)s} {s}" : e.Message)}. Asking again in {pause} s");
+                throw new IOException(e.Message, e);
+            }
+            if (_refused > 0 || _came == 0) host.Log($"scans of cartridges and discs are coming, the first one is of {g.Title}");
+            (_refused, _came) = (0, _came + 1);
+            var b = new BitmapImage();
+            b.BeginInit();
+            (b.CacheOption, b.CreateOptions, b.StreamSource) = (BitmapCacheOption.OnLoad, BitmapCreateOptions.IgnoreColorProfile, new MemoryStream(bytes, false));
+            b.EndInit();
+            b.Freeze();
+            return b;
+        }
+        catch (Exception e) when (e is NotSupportedException or FileFormatException or ArgumentException or System.Runtime.InteropServices.COMException) { host.Log($"the scan of {g.Title} can't be read: {e.Message}"); return null; }
+        finally { _three.Release(); }
     }
     public Task<BitmapSource?> Scene(Game g) => Find(g, "Named_Snaps", g.Fact?.Scene, 512);
     public Task<BitmapSource?> Opening(Game g) => Find(g, "Named_Titles", g.Fact?.Opening, 512);

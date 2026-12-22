@@ -101,21 +101,21 @@ public sealed class RetroPlugin : IPlugin
             { Value = () => $"PlayStation 2: {(ConsoleFiles.Has(r, GameSystem.Of("ps2")!) ? "found" : "missing")}, PlayStation: {(ConsoleFiles.Has(r, GameSystem.Of("psx")!) ? "found" : "built in")}, Xbox: {(ConsoleFiles.Has(r, GameSystem.Of("xbox")!) ? "found" : "missing")}, PlayStation 3: {(ConsoleFiles.Has(r, GameSystem.Of("ps3")!) ? "found" : "missing")}", Do = () => { } };
         yield return new("Picture", FilterMenu.Icon, "Picture filter for consoles", () => "For everything that was played on a television. Each game can have another one. Its presets and parts are in the menu of a game, where you see what they do.")
         {
-            Value = () => FilterMenu.Describe(r.Filters, s.Filter).Replace("Off", "Plain"),
+            Value = () => GameMenu.FilterName(r.Filters, s.Filter),
             Choices = () => [.. r.Filters.Select(f => f.Name).Prepend("Plain")],
             At = () => r.Filters.ToList().FindIndex(f => f.Id == s.Filter.Filter) + 1,
             Pick = i => { s.Filter = i == 0 ? new() : new() { Filter = r.Filters[i - 1].Id, Preset = r.Filters[i - 1].Presets.FirstOrDefault()?.Id }; s.Save(); },
         };
         yield return new("Picture", FilterMenu.Icon, "Picture filter for computers", () => "For DOS. Its monitor had finer dots than a television, so that text could be read.")
         {
-            Value = () => FilterMenu.Describe(r.Filters, s.Monitor).Replace("Off", "Plain"),
+            Value = () => GameMenu.FilterName(r.Filters, s.Monitor),
             Choices = () => [.. r.Filters.Select(f => f.Name).Prepend("Plain")],
             At = () => r.Filters.ToList().FindIndex(f => f.Id == s.Monitor.Filter) + 1,
             Pick = i => { s.Monitor = i == 0 ? new() : new() { Filter = r.Filters[i - 1].Id, Preset = r.Filters[i - 1].Id == "crt" ? "computer" : r.Filters[i - 1].Presets.FirstOrDefault()?.Id }; s.Save(); },
         };
         yield return new("Picture", FilterMenu.Icon, "Picture filter for handhelds", () => "For the Game Boy and others with a screen of their own.")
         {
-            Value = () => FilterMenu.Describe(r.Filters, s.Handheld).Replace("Off", "Plain"),
+            Value = () => GameMenu.FilterName(r.Filters, s.Handheld),
             Choices = () => [.. r.Filters.Select(f => f.Name).Prepend("Plain")],
             At = () => r.Filters.ToList().FindIndex(f => f.Id == s.Handheld.Filter) + 1,
             Pick = i => { s.Handheld = i == 0 ? new() : new() { Filter = r.Filters[i - 1].Id, Preset = r.Filters[i - 1].Presets.FirstOrDefault()?.Id }; s.Save(); },

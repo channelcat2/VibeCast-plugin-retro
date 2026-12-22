@@ -424,6 +424,16 @@ public sealed class PartsTests : IDisposable
     }
 
     [Fact]
+    public void ANameWithOffOrACommaInItStaysWhole()
+    {
+        VideoFilter[] all = [new Pretend("a", "Office, dim")];
+        string Name(FilterChoice c, bool only = false) => GameMenu.FilterName(all, c, only: only);
+        Assert.Equal(("Plain", "Plain"), (Name(new()), Name(new(), true)));
+        Assert.Equal(("A", "A"), (Name(new() { Filter = "a" }), Name(new() { Filter = "a" }, true)));
+        Assert.Equal(("A, Office, dim", "Office, dim"), (Name(new() { Filter = "a", Preset = "Office, dim" }), Name(new() { Filter = "a", Preset = "Office, dim" }, true)));
+    }
+
+    [Fact]
     public void GoesThroughFiltersAndPresets()
     {
         var now = new FilterChoice { Filter = "a", Preset = "two", Values = { ["x"] = 3 } };

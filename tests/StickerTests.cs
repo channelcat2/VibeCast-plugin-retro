@@ -74,7 +74,7 @@ public class StickerTests
         var shelf = new Shelf([Known("n64", "Super Mario 64 (USA)")], [], []);
         var blue = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgr32, null, new byte[] { 230, 20, 20, 0 }, 4);
         blue.Freeze();
-        using var p = new Pictures(folder, _ => Task.FromResult<BitmapSource?>(blue), () => false, _ => { }, scan);
+        using var p = new Pictures(folder, _ => Task.FromResult<BitmapSource?>(blue), () => false, _ => { }, scan) { Pause = 50 };
         var to = new Places();
         p.Around(shelf, shelf.Places[0]);
         for (var i = 0; i < 1500 && !p.Real; i++) { p.Take(to, 1, 40); Thread.Sleep(5); }
@@ -97,6 +97,10 @@ public class StickerTests
         var folder = Folder();
         Assert.True(Real(folder, async _ => { await Task.Delay(600); return scan; }));
         Assert.True(Real(folder, _ => throw new InvalidOperationException("It is kept, so nobody asks for it.")));
+        // When the site was away, it is asked again, until it comes.
+        var asked = 0;
+        Assert.True(Real(Folder(), _ => Interlocked.Increment(ref asked) < 5 ? Task.FromException<BitmapSource?>(new IOException("away")) : Task.FromResult<BitmapSource?>(scan)));
+        Assert.True(asked >= 5);
         // Without one, or with one that shows something else, the cover stands in for it.
         Assert.False(Real(Folder(), _ => Task.FromResult<BitmapSource?>(null)));
         Assert.False(Real(Folder(), _ => Task.FromResult<BitmapSource?>(Scan(500, 500, 0, 0, 1, 1))));
