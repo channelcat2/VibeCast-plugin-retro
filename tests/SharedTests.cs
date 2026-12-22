@@ -299,4 +299,39 @@ public sealed class SharedTests : IDisposable
         Assert.False(shared.Here(game));
         Assert.Equal(0, cache.Used());
     }
+
+    [Fact]
+    public async Task ArchivesAreCopiedRenamedAndRemovedAsOneFile()
+    {
+        var (server, library) = (new Pretend(), new Library(_folder, _ => { }));
+        var usb = Directory.CreateDirectory(Path.Combine(_folder, "usb")).FullName;
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "archives", "discs.7z"), Path.Combine(usb, "Long.7z"));
+        // Two games that have nothing to do with each other.
+        var track = DiscTests.Disc("PSX.EXE", "none", true);
+        using (var zip = System.IO.Compression.ZipFile.Open(Path.Combine(usb, "Two.zip"), System.IO.Compression.ZipArchiveMode.Create))
+            foreach (var name in new[] { "Apple", "Pear" })
+            {
+                using (var s = zip.CreateEntry($"{name}.bin").Open()) s.Write(track);
+                using (var s = zip.CreateEntry($"{name}.cue").Open()) s.Write(System.Text.Encoding.UTF8.GetBytes($"FILE \"{name}.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n"));
+            }
+        using var shared = new Shared(server, new RetroSettings(), library, _folder, _ => { });
+        var elsewhere = new Library(Directory.CreateDirectory(Path.Combine(_folder, "elsewhere")).FullName, _ => { }) { Only = [usb] };
+        await elsewhere.Look(null);
+        Assert.Equal(3, elsewhere.Games.Count);
+        await shared.Send([.. elsewhere.Games.Select(Shared.Pack)]);
+        Assert.Null(shared.Problem);
+        Assert.Equal(["PlayStation/Long.7z", "PlayStation/Two.zip"], server.Files.Keys.Order(StringComparer.Ordinal));
+        await shared.Sync();
+        await library.Look(null);
+        Assert.Equal(3, shared.Theirs.Count);
+        Assert.Empty(shared.Others());
+        var game = shared.Theirs.Single(g => g.Discs.Count > 1);
+        Assert.Equal([new("PlayStation/Long.7z", "PlayStation/New.7z")], shared.Moves(game, "New"));
+        Assert.Empty(shared.Beside([game]));
+        var apple = shared.Theirs.Single(g => g.Title == "Apple");
+        Assert.Equal("Pear", Assert.Single(shared.Beside([apple])).Title);
+        Assert.False(Shared.ByName(apple));
+        await shared.Discard([game]);
+        Assert.Equal(["PlayStation/Long.7z"], Assert.IsType<RemoveAsk>(server.Asked.Last(a => a.Path == "v1/games/remove").Body).Files);
+    }
 }

@@ -53,7 +53,7 @@ internal sealed class FarScreen : Screen
         if (_closed) return;
         UpdateLayout();
         Settle();
-        var far = _far = new Joining(_retro.Host.Server, _item.Key, _view.Handle, _retro.Host.Hdr.On, _retro.Pads, PlayScreen.ShowingOf(_retro, _game), _retro.Host.Log) { MenuWith = _retro.Settings.MenuWith };
+        var far = _far = new Joining(_retro.Host.Server, _item.Key, _view.Handle, _retro.Host.Hdr.On, _retro.Pads, PlayScreen.ShowingOf(_retro, _game), _retro.Host.Log) { MenuWith = _retro.Settings.MenuWith, Taken = () => _retro.Host.ButtonsTaken };
         Refresh();
         far.Started += () => _retro.Host.Later(Begin);
         far.Changed += () => _retro.Host.Later(OnFar);

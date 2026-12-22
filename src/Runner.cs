@@ -46,6 +46,9 @@ internal sealed unsafe class Runner : IDisposable
     /// <summary>The controllers are used for something over the game, which goes on without them.</summary>
     public bool Deaf { get => _deaf; set { if (_deaf && !value) _ignored = 1; _deaf = value; } }
     private volatile bool _deaf;
+    /// <summary>VibeCast itself asks for something with the controllers just now, and the game goes on without them.</summary>
+    public Func<bool>? Taken { get; init; }
+    private bool _taken;
     /// <summary>How far a mouse went since the last picture, and its buttons.</summary>
     public (int X, int Y, bool Left, bool Right) Mouse { get { lock (_wake) return _mouse; } }
     private (int X, int Y, bool Left, bool Right) _mouse;
@@ -386,7 +389,10 @@ internal sealed unsafe class Runner : IDisposable
         fixed (int* n = now)
         {
             var to = n;
-            if (!_deaf) _pads.Read(all =>
+            var taken = Taken?.Invoke() == true;
+            if (_taken && !taken) _ignored = 1;
+            _taken = taken;
+            if (!_deaf && !taken) _pads.Read(all =>
             {
                 foreach (var p in all)
                 {

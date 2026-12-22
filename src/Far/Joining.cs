@@ -29,6 +29,8 @@ internal sealed class Joining : IDisposable
     public volatile int Keys;
     /// <summary>The controllers are used for something else.</summary>
     public volatile bool Deaf;
+    /// <summary>VibeCast itself asks for something with them just now.</summary>
+    public Func<bool>? Taken { get; init; }
     public volatile string MenuWith = MenuButton.Back;
     public SoundFilter? Filter { get => _filter; set => _filter = value; }
     private volatile SoundFilter? _filter;
@@ -205,7 +207,7 @@ internal sealed class Joining : IDisposable
                 Runner.Sleep(timer, 0.004);
                 var tick = Environment.TickCount64;
                 if (!_ready || tick < looked) continue;
-                var menu = false;
+                var (menu, deaf) = (false, Deaf || Taken?.Invoke() == true);
                 Array.Clear(held);
                 var titles = _titles;
                 _pads.Read(all =>
@@ -221,12 +223,12 @@ internal sealed class Joining : IDisposable
                     {
                         var (p, b) = (pads[i], pads[i].Buttons);
                         if (!_menus.TryGetValue(p, out var asks)) _menus[p] = asks = new();
-                        menu |= !Deaf && asks.Look(p, ref b, MenuWith, console, tick);
-                        if (!Deaf) held[i] = new(b, Runner.Dead(p.Axis(0)), Runner.Dead(p.Axis(1)), Runner.Dead(p.Axis(2)), Runner.Dead(p.Axis(3)));
+                        menu |= !deaf && asks.Look(p, ref b, MenuWith, console, tick);
+                        if (!deaf) held[i] = new(b, Runner.Dead(p.Axis(0)), Runner.Dead(p.Axis(1)), Runner.Dead(p.Axis(2)), Runner.Dead(p.Axis(3)));
                     }
                 });
                 if (menu) MenuAsked?.Invoke();
-                if (!Deaf) held[0] = held[0] with { Buttons = held[0].Buttons | Keys };
+                if (!deaf) held[0] = held[0] with { Buttons = held[0].Buttons | Keys };
                 if (titles != _titles)
                 {
                     _titles = titles;
