@@ -36,6 +36,8 @@ internal sealed class Facts
     /// <summary>The names of the pictures there are, in the collection of libretro.</summary>
     [JsonPropertyName("pictures")] public string[] Pictures { get; init; } = [];
     [JsonPropertyName("games")] public Dictionary<string, Fact> Games { get; init; } = [];
+    /// <summary>Those that only their name tells.</summary>
+    [JsonPropertyName("more")] public Fact[] More { get; init; } = [];
 
     private Dictionary<string, Fact>? _names;
     /// <summary>For files that can only be told by their name.</summary>
@@ -44,7 +46,7 @@ internal sealed class Facts
         if (_names is null)
         {
             var all = new Dictionary<string, Fact>(StringComparer.OrdinalIgnoreCase);
-            foreach (var f in Games.Values) all.TryAdd(f.Name, f);
+            foreach (var f in Games.Values.Concat(More)) all.TryAdd(f.Name, f);
             _names = all;
         }
         return _names.GetValueOrDefault(name);
@@ -57,7 +59,7 @@ internal sealed class Facts
         if (_like is null)
         {
             var all = new Dictionary<string, Fact>();
-            foreach (var f in Games.Values.OrderBy(f => f.Text is null).ThenBy(f => f.Box is null)) all.TryAdd(Dos.Plain(Game.Split(f.Name).Title), f);
+            foreach (var f in Games.Values.Concat(More).OrderBy(f => f.Text is null).ThenBy(f => f.Box is null)) all.TryAdd(Dos.Plain(Game.Split(f.Name).Title), f);
             _like = all;
         }
         return _like.GetValueOrDefault(Dos.Plain(name));
@@ -136,6 +138,8 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
         var title = Regex.Replace(name, @"\s*[\(\[].*$", "").Trim();
         if (title.Length == 0) title = name;
         title = Regex.Replace(title, @"^(.+?), (The|A|An|Les|Le|La|Der|Die|Das)(?= - |$)", "$2 $1").Replace('_', ' ');
+        // "7th Guest The" lost its comma on the way.
+        title = Regex.Replace(title, @"^(.+[^\s,:-]) The$", "The $1");
         return (Regex.Replace(title, " - ", ": "), tags);
     }
 

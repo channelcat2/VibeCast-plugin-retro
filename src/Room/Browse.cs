@@ -9,7 +9,7 @@ namespace VibeCast.Retro.Room;
 /// </summary>
 internal sealed class Browse
 {
-    /// <summary>One choice, and the game it leads to. Consoles have a small drawing above their name, letters have none.</summary>
+    /// <summary>One choice, and the game it leads to. Consoles have a small drawing and the number of games above their name, letters have none.</summary>
     internal sealed record Choice(string Name, Place First, int Count, float X, float Wide, Badge? Badge = null);
     /// <summary>One line of choices.</summary>
     internal sealed class Line(IReadOnlyList<Choice> all, int at)
@@ -24,7 +24,7 @@ internal sealed class Browse
     }
 
     public const float Page = 1920, Edge = 81, TabsTop = 26, TabsHigh = 108, LettersTop = 146, LettersHigh = 54, HintTop = 26, HintHigh = 46;
-    private const float Gap = 8, Side = 20, Larger = 1.25f;
+    private const float Gap = 8, Side = 20, Larger = 1.25f, Apart = 12;
 
     private readonly Shelf _shelf;
     /// <summary>Where they came from. That is where Back returns to.</summary>
@@ -63,7 +63,7 @@ internal sealed class Browse
         var (line, x) = (new List<Choice>(), 0f);
         foreach (var (name, badge, first, count) in all)
         {
-            var wide = counted ? (float)Math.Ceiling(Math.Max(Word(name).Width + 10 + Number(count).Width, (badge?.Wide ?? 0) * Larger)) + 2 * Side : 54;
+            var wide = counted ? (float)Math.Ceiling(Math.Max(Word(name).Width, Above(badge, count))) + 2 * Side : 54;
             line.Add(new(name, first, count, x, wide, badge));
             x += wide + Gap;
         }
@@ -123,7 +123,10 @@ internal sealed class Browse
 
     private static readonly Brush Bright = Pieces.Solid(Color.FromRgb(0xF4, 0xF5, 0xF7)), Dim = Pieces.Solid(Color.FromRgb(0xC4, 0xC8, 0xD0), 0.85);
     private static FormattedText Word(string text) => Ink.Text(text, 25, Bright, true);
-    private static FormattedText Number(int count) => Ink.Text(count.ToString("N0"), 18, Dim);
+    private static FormattedText Number(int count) => Ink.Text(count.ToString("N0"), 22, Dim);
+
+    /// <summary>How wide the drawing is with the number of games beside it.</summary>
+    private static double Above(Badge? badge, int count) => (badge is null ? 0 : badge.Wide * Larger + Apart) + Number(count).Width;
 
     public static Visual Paint(Line line, float high, bool counted, double unit) => Draw(unit, d =>
     {
@@ -131,17 +134,17 @@ internal sealed class Browse
         {
             var t = Word(c.Name);
             if (!counted) { d.DrawText(t, new Point(c.X + (c.Wide - t.Width) / 2, (high - t.Height) / 2)); continue; }
-            // The drawing above, the name with the count below, both in the middle.
+            // The drawing with the number of games beside it, and the name below. Both lines in the middle.
+            var (n, x) = (Number(c.Count), c.X + (c.Wide - Above(c.Badge, c.Count)) / 2);
             if (c.Badge is { } badge)
             {
-                d.PushTransform(new MatrixTransform(Larger, 0, 0, Larger, c.X + (c.Wide - badge.Wide * Larger) / 2, 10));
+                d.PushTransform(new MatrixTransform(Larger, 0, 0, Larger, x, 10));
                 badge.Draw(new(d));
                 d.Pop();
+                x += badge.Wide * Larger + Apart;
             }
-            var n = Number(c.Count);
-            var (x, y) = (c.X + (c.Wide - t.Width - 10 - n.Width) / 2, high - t.Height - 6);
-            d.DrawText(t, new Point(x, y));
-            d.DrawText(n, new Point(x + t.Width + 10, y + t.Baseline - n.Baseline));
+            d.DrawText(n, new Point(x, 10 + (Badge.High * Larger - n.Height) / 2));
+            d.DrawText(t, new Point(c.X + (c.Wide - t.Width) / 2, high - t.Height - 6));
         }
     });
 

@@ -1,0 +1,76 @@
+diff --git a/dosbox_pure_libretro.cpp b/dosbox_pure_libretro.cpp
+index 4f1dbcf..bff2277 100644
+--- a/dosbox_pure_libretro.cpp
++++ b/dosbox_pure_libretro.cpp
+@@ -736,7 +736,9 @@ static bool DBP_ExtractPathInfo(const char* path, const char ** out_path_file =
+ {
+ 	if (!path || !*path) return false;
+ 	// Skip any slashes at the very end of path, then find the next slash as the start of the loaded file/directory name
+-	const char *path_end = path + strlen(path), *path_file = path_end;
++	// VibeCast: behind the # of a list is the program to start, which can be in a folder ('game.m3u#FOLDER\\RUN.BAT')
++	const char *list_fragment = strstr(path, ".m3u#");
++	const char *path_end = (list_fragment ? list_fragment + 4 : path + strlen(path)), *path_file = path_end;
+ 	for (bool had_other = false; path_file > path; path_file--)
+ 	{
+ 		bool is_slash = (path_file[-1] == '/' || path_file[-1] == '\\');
+@@ -940,6 +942,21 @@ static bool DBP_IsDiskCDISO(imageDisk* id)
+ 	return false;
+ }
+ 
++// VibeCast: keys to press when the program was started, from a line '#EXT-VIBECAST-KEYS 1' in the list
++static std::string dbp_first_keys;
++
++// VibeCast: a drive that is the only folder on the given one, for a line '#EXT-VIBECAST-INSIDE' in the list
++static DOS_Drive* DBP_InsideOnlyFolder(DOS_Drive* drv)
++{
++	struct Local { static void FileIter(const char* path, bool is_dir, Bit32u, Bit16u, Bit16u, Bit8u, Bitu data)
++	{
++		if (is_dir && *path && !strchr(path, '\\')) ((std::vector<std::string>*)data)->push_back(path);
++	}};
++	std::vector<std::string> folders;
++	DriveFileIterator(drv, Local::FileIter, (Bitu)&folders);
++	return (folders.size() == 1 ? new mirrorDrive(*drv, true, folders[0].c_str(), NULL) : drv);
++}
++
+ static DOS_Drive* DBP_Mount(unsigned image_index = 0, bool unmount_existing = true, char remount_letter = 0, const char* boot = NULL, bool no_register_just_get_drive = false)
+ {
+ 	DBP_Image* dbpimage = (!boot ? &dbp_images[image_index] : NULL);
+@@ -1078,7 +1095,8 @@ static DOS_Drive* DBP_Mount(unsigned image_index = 0, bool unmount_existing = tr
+ 		if (!fread(m3u, m3u_file_size, 1, m3u_file_h)) { DBP_ASSERT(0); }
+ 		fclose(m3u_file_h);
+ 		m3u[m3u_file_size] = '\0';
+-		bool overlay = false;
++		bool overlay = false, inside = false;
++		dbp_first_keys.clear();
+ 		patchDrive* pd = NULL;
+ 		for (char* p = m3u, *pEnd = p + m3u_file_size; p <= pEnd; p++)
+ 		{
+@@ -1086,7 +1104,7 @@ static DOS_Drive* DBP_Mount(unsigned image_index = 0, bool unmount_existing = tr
+ 			char* m3u_line = p;
+ 			while (*p != '\0' && *p != '\r' && *p != '\n') p++;
+ 			*p = '\0';
+-			if (*m3u_line == '#') { overlay |= !strcasecmp(m3u_line, "#EXT-DOSBOX-PURE-OVERLAY"); continue; }
++			if (*m3u_line == '#') { overlay |= !strcasecmp(m3u_line, "#EXT-DOSBOX-PURE-OVERLAY"); inside |= !strcasecmp(m3u_line, "#EXT-VIBECAST-INSIDE"); if (!strncasecmp(m3u_line, "#EXT-VIBECAST-KEYS ", 19)) dbp_first_keys.assign(m3u_line + 19); continue; }
+ 			size_t m3u_baselen = (m3u_line[0] == '\\' || m3u_line[0] == '/' || m3u_line[1] == ':' ? 0 : path_file - path);
+ 			std::string m3u_path = std::string(path, m3u_baselen) + m3u_line;
+ 			if (overlay)
+@@ -1095,6 +1113,7 @@ static DOS_Drive* DBP_Mount(unsigned image_index = 0, bool unmount_existing = tr
+ 				if (m3u_path == path) continue;
+ 				DOS_Drive* drv = DBP_Mount(0, true, 0, m3u_path.c_str(), true);
+ 				if (!drv) continue;
++				if (inside) { inside = false; drv = DBP_InsideOnlyFolder(drv); }
+ 				if (!drive) { drive = drv; continue; }
+ 				if (!pd) { pd = new patchDrive(); pd->AddLayer(*drive, true, NULL, dbp_strict_mode); drive = pd; }
+ 				pd->AddLayer(*drv, true, NULL, dbp_strict_mode);
+diff --git a/dosbox_pure_run.h b/dosbox_pure_run.h
+index 80d02b0..3108e5c 100644
+--- a/dosbox_pure_run.h
++++ b/dosbox_pure_run.h
+@@ -715,6 +715,7 @@ struct DBP_Run
+ 		}
+ 		autoboot.use = (autoboot.startup.mode != RUN_NONE);
+ 		autoboot.hash = HashAutoBoot();
++		if (autoboot.use && !autoboot.have && dbp_first_keys.size()) autoinput.str = dbp_first_keys; // VibeCast
+ 	}
+ 
+ 	static void WriteAutoBoot(EMode mode, int info, const std::string& str)

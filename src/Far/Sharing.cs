@@ -117,6 +117,14 @@ internal sealed class Sharing : IDisposable
             Changed?.Invoke();
         }
     }
+    private Lending? _lends;
+    /// <summary>Lets those who don't have the game fetch it from here, for netplay. Not on the thread of the interface: it reads the drive.</summary>
+    public void Lend()
+    {
+        if (_lends is not null) return;
+        var lends = Lending.Of(_game, _wire, _log);
+        lock (_gate) _lends = lends;
+    }
     /// <summary>Whether somebody runs the game too, and if not, why. Null while nobody asked for that.</summary>
     public (bool Net, string? Why)? HowOf(string who) { lock (_gate) return _lead is not null && _guests.Values.FirstOrDefault(g => g.Who == who) is { } g ? (g.Net, g.Why) : null; }
 
@@ -229,7 +237,8 @@ internal sealed class Sharing : IDisposable
         {
             if (!_guests.TryGetValue(m[0], out var guest)) return;
             var said = m.AsSpan(1);
-            if (said[0] == Msg.Asks) { if (guest.Net) _lead?.Ask(guest.Number); }
+            if (said[0] == Msg.Asking) { if (_lead is not null) _lends?.Want(guest.Number, said); }
+            else if (said[0] == Msg.Asks) { if (guest.Net) _lead?.Ask(guest.Number); }
             else if (said[0] == Msg.Plays && guest.Net && Msg.TryPads(said, out var frame, out _, out var plays))
             {
                 if (guest.Later.Count > 600) guest.Later.Clear();
@@ -315,7 +324,7 @@ internal sealed class Sharing : IDisposable
         Info info;
         lock (_gate)
             info = new(_game.Title, _game.Console.Id, _sticks, _paused, [.. _pads.Where(p => p.Here).Select(p => new Seat(p.Who, p.Index, _name(p.Person), p.Title, p.Player))],
-                _guests.Values.Where(g => g.Who is not null).ToDictionary(g => g.Who!, g => g.Number), All(), _lead?.Game);
+                _guests.Values.Where(g => g.Who is not null).ToDictionary(g => g.Who!, g => g.Number), All(), _lead?.Game, _lead is null ? null : _lends?.Files);
         _wire.Send(Msg.Say(Msg.About, info));
     }
 
@@ -376,6 +385,7 @@ internal sealed class Sharing : IDisposable
     {
         _end = true;
         _wake.Set();
+        _lends?.Dispose();
         _wire.Dispose();
         _thread.Join(2000);
     }

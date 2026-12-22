@@ -155,7 +155,7 @@ public sealed class FarTests(ITestOutputHelper output)
     }
 
     /// <summary>A server without a network: what is opened ends in this program.</summary>
-    private sealed class Near : IServer
+    internal sealed class Near : IServer
     {
         public WebSocket? Other { get; private set; }
         public Task<WebSocket> Open(string path, CancellationToken ct = default)
@@ -176,8 +176,8 @@ public sealed class FarTests(ITestOutputHelper output)
         public string Title => "Near";
         public Person? Me => null;
         public IReadOnlyList<Person> People => [];
-        public Party? Party => null;
-        public event Action? Changed { add { } remove { } }
+        public Party? Party { get; set { field = value; Changed?.Invoke(); } }
+        public event Action? Changed;
         public event Action<Live>? Heard { add { } remove { } }
         public void Say(Live message) { }
         public Task<T> Ask<T>(HttpMethod how, string path, object? body = null, CancellationToken ct = default) => throw new NotSupportedException();

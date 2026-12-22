@@ -97,6 +97,10 @@ public sealed class DosTests(ITestOutputHelper say) : IDisposable
     {
         Folder("Adventures", ("Cave/CAVE.EXE", Exe("")), ("Cave/TOOLS/EDIT.COM", Program()), ("Hill/HILL.EXE", [.. Exe(""), 1]));
         Assert.Equal(["Cave", "Hill"], (await Look()).Games.Select(g => Path.GetFileName(g.Path)).Order());
+        // One alone in there is still not called after the shelf it is on, unless that is the game's own.
+        Folder("Shelf", ("Keep/KEEP.EXE", [.. Exe(""), 2]));
+        Folder("Tower (1990)", ("TW/TOWER.EXE", [.. Exe(""), 3]));
+        Assert.Equal(["Cave", "Hill", "Keep", "Tower (1990)"], (await Look()).Games.Select(g => Path.GetFileName(g.Path)).Order());
     }
 
     [Theory, InlineData("The Secret of Monkey Island", "Secret of Monkey Island, The", true), InlineData("Doom II", "Doom 2", true), InlineData("Doom", "Doom 2", false)]
@@ -162,5 +166,105 @@ public sealed class DosTests(ITestOutputHelper say) : IDisposable
             Assert.False(core.Ended);
         }
         finally { core.Close(); }
+    }
+
+    /// <summary>A CD with one file, T7G\HERE.TXT, in blocks as a copier writes them.</summary>
+    private static byte[] Cd(string text)
+    {
+        var all = new byte[2352 * 200];
+        Span<byte> At(int block) => all.AsSpan(block * 2352 + 16, 2048);
+        for (var b = 0; b < 200; b++) { all.AsSpan(b * 2352 + 1, 10).Fill(0xFF); all[b * 2352 + 15] = 1; }
+        static void Both(Span<byte> to, int n) { BitConverter.TryWriteBytes(to, n); System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(to[4..], n); }
+        static int Entry(Span<byte> to, string name, int block, int size, bool folder)
+        {
+            var length = 33 + name.Length + (name.Length % 2 == 0 ? 1 : 0);
+            to[0] = (byte)length;
+            Both(to[2..], block); Both(to[10..], size);
+            (to[18], to[19], to[20], to[25], to[28], to[31]) = (93, 4, 1, (byte)(folder ? 2 : 0), 1, 1);
+            to[32] = (byte)name.Length;
+            Encoding.Latin1.GetBytes(name, to[33..]);
+            return length;
+        }
+        var head = At(16);
+        head[0] = 1; "CD001"u8.CopyTo(head[1..]); head[6] = 1;
+        head[8..72].Fill((byte)' '); "TEST"u8.CopyTo(head[40..]);
+        Both(head[80..], 200); (head[120], head[123], head[124], head[127], head[129], head[130]) = (1, 1, 1, 1, 8, 8);
+        Entry(head[156..], "\0", 18, 2048, true);
+        head[881] = 1;
+        var end = At(17);
+        end[0] = 255; "CD001"u8.CopyTo(end[1..]); end[6] = 1;
+        foreach (var (block, name, to, size) in new[] { (18, "T7G", 19, 2048), (19, "HERE.TXT;1", 20, text.Length) })
+        {
+            var at = Entry(At(block), "\0", block, 2048, true);
+            at += Entry(At(block)[at..], "\u0001", 18, 2048, true);
+            Entry(At(block)[at..], name, to, size, block == 18);
+        }
+        Encoding.ASCII.GetBytes(text, At(20));
+        return all;
+    }
+
+    /// <summary>As collections pack it: all in one folder that was the drive, with the CDs beside the game, and a text that asks for the sound first.</summary>
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task AGameOnTwoCdsStartsFromAFolderInside(bool zip)
+    {
+        const string run = "@echo off\r\ncls\r\necho.\r\necho Press 1 for SoundBlaster\r\necho Press 2 for Roland MT32\r\necho Press 3 to Quit\r\nchoice /C:123 /N Please choose:\r\n"
+            + "if errorlevel = 3 goto quit\r\nif errorlevel = 2 goto quit\r\nif errorlevel = 1 goto SB\r\n:SB\r\ncopy D:\\T7G\\HERE.TXT ONE.TXT\r\ncall T7G\r\ncopy D:\\T7G\\HERE.TXT TWO.TXT\r\n:quit\r\n";
+        static byte[] Cue(string of) => Encoding.ASCII.GetBytes($"FILE \"{of}\" BINARY\r\n  TRACK 01 MODE1/2352\r\n    INDEX 01 00:00:00\r\n");
+        (string, byte[])[] files = [("7thguest/T7G/run.bat", Encoding.ASCII.GetBytes(run)), ("7thguest/T7G/T7G.BAT", "@v !"u8.ToArray()), ("7thguest/T7G/V.COM", Program()), ("7thguest/T7G/GROOVIE.INI", "ProgDir=C:\\t7g\\"u8.ToArray()),
+            ("7thguest/cd/T7G1.cue", Cue("T7G1.img")), ("7thguest/cd/T7G1.img", Cd("the first")), ("7thguest/cd/T7G2.cue", Cue("T7G2.img")), ("7thguest/cd/T7G2.img", Cd("the second")), ("7th Guest, The (1993).exo", "x"u8.ToArray())];
+        if (zip) Zip("7th Guest The (1993).zip", files); else Folder("7th Guest The (1993)", files);
+        var g = Assert.Single((await Look()).Games);
+        Assert.Equal(("The 7th Guest", "Trilobyte", 1993), (g.Title, g.Fact?.Developer, g.Fact?.Year));
+        Assert.NotNull(g.Fact!.Box);
+        Assert.Contains("Trilobyte", g.About.Text);
+        Assert.EndsWith("run.bat", g.Programs[0]);
+
+        var core = Start(g, out var saves);
+        try
+        {
+            Run(core, 600);
+            Assert.Equal((2, 0), (core.Discs, core.Disc));
+            Press(core, 'c');
+            Assert.NotEqual(0u, _middle);
+            core.Disc = 1;
+            Run(core, 30);
+            Assert.Equal(1, core.Disc);
+            Press(core, DosKeys.Escape);
+            Run(core, 100);
+        }
+        finally { core.Close(); }
+        using var written = ZipFile.OpenRead(Path.Combine(saves, "game.pure.zip"));
+        string Said(string name) { using var r = new StreamReader(written.Entries.Single(e => e.FullName.Equals("T7G/" + name, StringComparison.OrdinalIgnoreCase)).Open()); return r.ReadToEnd(); }
+        Assert.Equal(("the first", "the second"), (Said("ONE.TXT"), Said("TWO.TXT")));
+        Assert.Empty(_log);
+    }
+
+    private static Dos.Piece File_(string path, string text) => new(path, text.Length, () => new MemoryStream(Encoding.Latin1.GetBytes(text)));
+
+    [Fact]
+    public void TheFolderThatWasTheDriveIsFound()
+    {
+        string? In(params Dos.Piece[] files) => Dos.Within(files);
+        Assert.Null(In(File_("GAME.EXE", "x"), File_(@"DATA\A.COM", "x")));
+        Assert.Null(In(File_(@"BALL\BALL.COM", "x"), File_(@"BALL\DATA\A.DAT", "x")));
+        Assert.Null(In(File_(@"BALL\BALL.COM", "x"), File_(@"BALL\DATA\A.DAT", "x"), File_(@"BALL\B.CFG", @"C:\BALL C:\DATA")));
+        Assert.Equal("ball", In(File_(@"ball\BALL.COM", "x"), File_(@"ball\DATA\A.DAT", "x"), File_(@"ball\B.CFG", @"path=c:\data\")));
+        Assert.Equal("pack", In(File_(@"pack\BALL\BALL.COM", "x"), File_(@"pack\cd\A.cue", "x"), File_("a.txt", "x")));
+        Assert.Null(In(File_(@"ONE\A.COM", "x"), File_(@"TWO\B.COM", "x")));
+    }
+
+    [Theory]
+    [InlineData("echo 1. SoundBlaster\nchoice /c:12\n", "1")]
+    [InlineData("echo (1) Roland with Sound Blaster\necho (2) Sound Blaster 16\nchoice /n /c12 >nul\n", "2")]
+    [InlineData("echo Sound Blaster\nchoice /c:12\n", "")]
+    [InlineData("echo 1. SoundBlaster\nchoice /c:12\nchoice /c:yn\n", "")]
+    [InlineData("echo 1. Play\nchoice /c:12\n", "")]
+    public void AQuestionForTheSoundIsAnswered(string text, string key) => Assert.Equal(key, Dos.Answer(File_("RUN.BAT", text)));
+
+    [Fact]
+    public void ATextForAnotherEmulatorIsNotTheGame()
+    {
+        var found = Dos.Look("Cave", [File_("RUN.BAT", "@echo off\nimgmount d c:\\my\\cave.iso -t iso\ncave"), new("CV.COM", 9, () => new MemoryStream(new byte[9]))])!;
+        Assert.Equal(["CV.COM", "RUN.BAT"], found.Programs);
     }
 }
