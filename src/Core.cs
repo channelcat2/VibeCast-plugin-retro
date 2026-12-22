@@ -233,7 +233,8 @@ internal unsafe class Core
             Plain("retro_deinit");
         }
         // Nobody knows in what state one is that gave up. And that of the Nintendo 64 remembers the thread of its first game. So the next game gets a new one.
-        if (Ended || _gl is not null) Forget();
+        // That for DOS can't start a second time at all.
+        if (Ended || _gl is not null || !_whole) Forget();
         Free();
     }
 

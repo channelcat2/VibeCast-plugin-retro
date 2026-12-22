@@ -168,15 +168,41 @@ internal static partial class Dos
         var own = Directory.CreateDirectory(Path.Combine(data, "dos", g.Id)).FullName;
         if (Year(g) is { } year) own = Directory.CreateDirectory(Path.Combine(own, year.ToString())).FullName;
         var list = Path.Combine(own, Name + ".m3u");
-        File.WriteAllText(list, $"#EXT-DOSBOX-PURE-OVERLAY\n{g.Path}\n");
+        File.WriteAllText(list, $"#EXT-DOSBOX-PURE-OVERLAY\n{Place(g.Path, own)}\n");
         var written = Path.Combine(folder, Written);
         // From the server it comes under a shorter name.
         if (Path.Combine(folder, Name + ".zip") is var came && File.Exists(came)) File.Move(came, written, true);
         // The emulator writes down which program was started last from its own menu, and would start that one again: a setup, mostly.
         if (File.Exists(written))
-            try { using var zip = ZipFile.Open(written, ZipArchiveMode.Update); if (zip.GetEntry("AUTOBOOT.DBP") is { } last) last.Delete(); }
+            try
+            {
+                bool last;
+                using (var zip = ZipFile.OpenRead(written)) last = zip.GetEntry("AUTOBOOT.DBP") is not null;
+                if (last) using (var zip = ZipFile.Open(written, ZipArchiveMode.Update)) zip.GetEntry("AUTOBOOT.DBP")!.Delete();
+            }
             catch (InvalidDataException) { }
         return Starts(g, s) is { } program && Short(program) ? $"{list}#{program}" : list;
+    }
+
+    /// <summary>
+    /// The emulator finds folders only by plain letters, and only when the way to them is not long. Another one is given to it as a .zip, which is
+    /// made again when something in the folder changed.
+    /// </summary>
+    private static string Place(string path, string own)
+    {
+        if (!Directory.Exists(path) || path.All(char.IsAscii) && path.Length < 180) return path;
+        var (zip, files) = (Path.Combine(own, "folder.zip"), new DirectoryInfo(path).GetFiles("*", SearchOption.AllDirectories));
+        var newest = files.Max(f => f.LastWriteTimeUtc);
+        // The time of a .zip is that of the newest file in it, and it knows how many there are.
+        if (File.Exists(zip) && Math.Abs((File.GetLastWriteTimeUtc(zip) - newest).TotalSeconds) < 2)
+            try { using var there = ZipFile.OpenRead(zip); if (there.Entries.Count(e => e.Name.Length > 0) == files.Length) return zip; }
+            catch (InvalidDataException) { }
+        File.Delete(zip);
+        File.Delete(zip + ".part");
+        ZipFile.CreateFromDirectory(path, zip + ".part", CompressionLevel.Fastest, false);
+        File.Move(zip + ".part", zip, true);
+        File.SetLastWriteTimeUtc(zip, newest);
+        return zip;
     }
 
     /// <summary>The file on the drive, without the program behind it.</summary>
