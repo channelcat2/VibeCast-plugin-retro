@@ -46,6 +46,10 @@ internal sealed class Pictures : ICovers, IDisposable
     /// <summary>What could not be painted: how often, and when it is tried again.</summary>
     private readonly Dictionary<(string, What), (int Times, long Next)> _failed = [];
     private const int Tries = 5;
+    /// <summary>Scans that did not come and are asked for again, and the labels in whose place a cover stands.</summary>
+    private readonly HashSet<string> _late = [], _stood = [];
+    /// <summary>How long until then, in milliseconds.</summary>
+    public int Pause = 20000;
     private readonly HashSet<(string, What)> _lost = [];
     /// <summary>Goes up when the graphics card has nothing any more. What was begun before that is not for the new one.</summary>
     private int _round;
@@ -282,7 +286,13 @@ internal sealed class Pictures : ICovers, IDisposable
                         if (!failed) _failed.Remove(which);
                         _done.Add(which);
                     }
-                    if (round != _round || failed && again && times < Tries) { }
+                    if (t.What == What.Label && round == _round && !failed && _late.Contains(t.Key))
+                    {
+                        _plain.Add(which);
+                        // While the cover is on its way, another thread waits for that first.
+                        if (again || _stood.Contains(t.Key)) _failed[which] = (0, Environment.TickCount64 + Pause); else Monitor.PulseAll(_lock);
+                    }
+                    else if (round != _round || failed && again && times < Tries) { }
                     else if (again) _plain.Remove(which); else if (_plain.Contains(which)) Monitor.PulseAll(_lock);
                 }
             }
@@ -312,18 +322,39 @@ internal sealed class Pictures : ICovers, IDisposable
         if (file is not null && File.Exists(file) && Read(file, Renderer.CoverSize, Renderer.CoverSize) is { } kept) return new(t.Key, What.Label, kept.Sizes, default);
         if (file is not null)
         {
+            // Nothing can be cut out of this one, as was found before.
+            if (new FileInfo(file) is { Exists: true, Length: 0 }) return Stand(t, again, wordsOnly);
             var scan = _scan(t.Game!);
-            if (!scan.Wait(again ? 25000 : 120)) { if (!again) lock (_lock) _plain.Add((t.Key, t.What)); }
+            bool here;
+            try { here = scan.Wait(again ? 25000 : 120); lock (_lock) _late.Remove(t.Key); }
+            catch (AggregateException e) when (e.InnerException is IOException)
+            {
+                bool stands;
+                lock (_lock) { _late.Add(t.Key); stands = _stood.Contains(t.Key); }
+                return stands && again ? null : Stand(t, again, wordsOnly);
+            }
+            if (!here) { if (!again) lock (_lock) _plain.Add((t.Key, t.What)); }
             else if (scan.Result is { } s && Stickers.Cut(s, t.Kit, t.Game!.Console.Discs) is { } cut)
             {
                 var sizes = Sizes(cut, Renderer.CoverSize, Renderer.CoverSize);
                 Keep(file, default, sizes);
                 return new(t.Key, What.Label, sizes, default);
             }
+            else if (scan.Result is { } odd)
+            {
+                _log($"no label can be cut out of the scan of {t.Name}, which is {odd.PixelWidth}x{odd.PixelHeight}: {address}");
+                try { File.WriteAllBytes(file, []); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            }
         }
-        // The cover may be on its way as well.
+        return Stand(t, again, wordsOnly);
+    }
+
+    /// <summary>What stands in for a label. The cover it is made of may be on its way as well.</summary>
+    private Ready? Stand(Task_ t, bool again, bool wordsOnly)
+    {
         var cover = wordsOnly ? null : Cover(t, again);
         if (cover is null && again) return null;
+        if (cover is not null) lock (_lock) _stood.Add(t.Key);
         return new(t.Key, What.Label, Sizes(Stickers.Instead(cover is null ? PaintPlain(t.Game!, t.Kit) : Fitted(cover, t.Kit), t.Game!, t.Kit), Renderer.CoverSize, Renderer.CoverSize), default);
     }
 

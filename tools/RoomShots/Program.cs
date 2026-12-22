@@ -32,7 +32,7 @@ internal static class Shots
         // Known games stand in for a collection. Their covers are fetched as the app does it, and kept.
         var kept = Directory.CreateDirectory(Path.Combine(folder, "covers")).FullName;
         var many = int.Parse(Environment.GetEnvironmentVariable("ROOM_GAMES") ?? "230");
-        var games = GameSystem.All.Where(s => Kit.All.ContainsKey(s.Id)).SelectMany(s => Facts.Of(s).Games.Where(f => f.Value.Box is not null && (s.Id == "dos" || f.Value.Name.Contains("(USA")) && f.Value.Text is not null).Take(many)
+        var games = GameSystem.All.Where(s => Kit.All.ContainsKey(s.Id)).SelectMany(s => Facts.Of(s).Games.Where(f => f.Value.Box is not null && (s.Id == "dos" || f.Value.Name.Contains("(USA")) && (f.Value.Text is not null || Environment.GetEnvironmentVariable("ROOM_TITLE") is not null)).Take(many)
             .Select(f => Game.Example(s, f.Key)).DistinctBy(g => g.Title).OrderBy(g => g.Sort)).ToList();
         if (args.Length > 2 && args[2] == "list") { foreach (var g in games) Console.WriteLine($"{g.Console.Id} {g.Crc:X8} {g.Console.Endings[0]}"); return; }
         if (args.Length > 3 && args[2] == "stickers")
@@ -87,7 +87,7 @@ internal static class Shots
         }
         var some = games.Where(g => g.Crc % 7 == 0).OrderBy(g => g.Crc * 2654435761u).ToList();
         var shelf = new Shelf(games, some, some.Skip(5).Take(20));
-        using var pictures = new Pictures(folder, g => Environment.GetEnvironmentVariable("ROOM_PLAIN") is null ? Fetch(g, kept) : Task.FromResult<BitmapSource?>(null), () => false, Console.WriteLine, g => Stickers.Address(g) is { } scan ? Fetch(scan, Path.Combine(kept, scan[(scan.LastIndexOf('/') + 1)..]), 0) : Task.FromResult<BitmapSource?>(null)) { Now = 2000 };
+        using var pictures = new Pictures(folder, g => Environment.GetEnvironmentVariable("ROOM_PLAIN") is null ? Fetch(g, kept) : Task.FromResult<BitmapSource?>(null), () => false, Console.WriteLine, g => Environment.GetEnvironmentVariable("ROOM_NOSCAN") is null && Stickers.Address(g) is { } scan ? Fetch(scan, Path.Combine(kept, scan[(scan.LastIndexOf('/') + 1)..]), 0) : Task.FromResult<BitmapSource?>(null)) { Now = 2000 };
         var world = new World(models, shelf, pictures) { Aspect = (float)w / h, Wide = 0 };
         using var target = new Sheet(device!, w, h, Format.B8G8R8A8_UNorm);
         using var read = device!.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm, (uint)w, (uint)h, 1, 1, BindFlags.None, ResourceUsage.Staging, CpuAccessFlags.Read));
@@ -98,6 +98,8 @@ internal static class Shots
             var p = shot.Split(':');
             var kit = p[0];
             var place = shelf.Places.Where(q => kit is "lately" ? q.Section == Section.Lately : kit is "favourites" ? q.Section == Section.Favourites : !q.Prized && q.Kit.Id == kit).Take(1 + int.Parse(p.ElementAtOrDefault(4) ?? "33")).Last();
+            // ROOM_TITLE names the game.
+            if (Environment.GetEnvironmentVariable("ROOM_TITLE") is { } title) place = shelf.Places.FirstOrDefault(q => q.Kit.Id == kit && q.Game.Title.Contains(title, StringComparison.OrdinalIgnoreCase)) ?? place;
             world.Look(place);
             (world.T, world.Z, world.Wide) = (0, 0, 0);
             world.Aspect = (float)w / h;
