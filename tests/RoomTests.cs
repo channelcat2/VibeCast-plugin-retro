@@ -81,6 +81,44 @@ public sealed class RoomTests
     }
 
     [Fact]
+    public void EveryBoxHasRoomOnItsShelf()
+    {
+        var games = Games(230).ToList();
+        var shelf = new Shelf(games, games.Where((_, i) => i % 97 == 3), games.Where((_, i) => i % 31 == 5));
+        Assert.Equal(Shelf.Recent, shelf.Places.Count(p => p.Section == Section.Lately));
+        foreach (var bay in shelf.Bays)
+            for (var r = 0; r < bay.Rows; r++)
+            {
+                var end = bay.X + Plan.BayPost;
+                foreach (var p in bay.Lines[r])
+                {
+                    Assert.True(p.At.X - p.Kit.Box.X / 2 >= end, $"{p.Game.Title} stands in the one before");
+                    end = p.At.X + p.Kit.Box.X / 2 + p.Beside;
+                    Assert.True(p.Kit.Box.Y + 0.03f < bay.Pitch, $"{p.Game.Title} is too high");
+                }
+                Assert.True(end <= bay.X + Plan.BayStep, $"{bay.Name} is too narrow");
+            }
+    }
+
+    [Fact]
+    public void AGameIsFoundAgainWhereItWas()
+    {
+        var games = Games(20).ToList();
+        var (a, b, c) = (games[3], games[30], games[50]);
+        var shelf = new Shelf(games, [a, b], [b, c]);
+        Assert.Equal(Section.Favourites, shelf.Find(b.Id, Section.Favourites)!.Section);
+        Assert.Equal(Section.Console, shelf.Find(b.Id)!.Section);
+        Assert.Null(shelf.Find("none"));
+        // It is played: now it is the first of them.
+        var next = new Shelf(games, [b, a], [b, c]);
+        Assert.Equal((b, 0), (next.Again(shelf.Find(b.Id, Section.Lately)!)!.Game, next.Again(shelf.Find(b.Id, Section.Lately)!)!.Index));
+        // No favourite any more: the one next to it, and at the end its place in its console.
+        var liked = shelf.Find(b.Id, Section.Favourites)!;
+        Assert.Equal((c, Section.Favourites), (new Shelf(games, [a, b], [c]).Again(liked)!.Game, new Shelf(games, [a, b], [c]).Again(liked)!.Section));
+        Assert.Equal((b, Section.Console), (new Shelf(games).Again(liked)!.Game, new Shelf(games).Again(liked)!.Section));
+    }
+
+    [Fact]
     public void OnlyOldGamesAreDusty()
     {
         var now = new DateTime(2026, 12, 21, 12, 0, 0, DateTimeKind.Utc);

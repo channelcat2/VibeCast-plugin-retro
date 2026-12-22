@@ -297,7 +297,7 @@ internal enum Matter
 {
     Wall, Floor, Wood, DarkWood, Rug, Skirting, Cover, Spine, BoxSide, BoxBack, Inside, Label, Tube, TvShell, TvFront, TvTrim, Rubber, Metal, Gold, Hole,
     Led, SnesLight, SnesDark, SnesPurple, SnesPale, CartGrey, NesLight, NesDark, NesRed, NesBlack, GenBlack, GenGloss, GenRed, SmsBlack, SmsRed, CaseBlack, CaseWhite,
-    DmgGrey, DmgDark, DmgMagenta, DmgGlass, GbcShell, GbaShell, GbaGlass, GgShell, GgGlass, GbCart, ButtonGrey, ButtonWhite, Decal, LampShade, LampFoot, Cable, Sign, Leaf, Pot, Cardboard, Board, White, LampBulb, GbcCart,
+    DmgGrey, DmgDark, DmgMagenta, DmgGlass, GbcShell, GbaShell, GbaGlass, GgShell, GgGlass, GbCart, ButtonGrey, ButtonWhite, Decal, LampShade, LampFoot, Cable, Sign, Leaf, Pot, Cardboard, Board, White, LampBulb, GbcCart, Panel, Strip, Star,
     Count,
 }
 
@@ -326,6 +326,7 @@ internal static class Matters
         Is(Matter.GgShell, new(0x1C1D21, 0.45f)); Is(Matter.GgGlass, new(0x0C0C10, 0.08f, Grain: 0)); Is(Matter.GbCart, new(0x7A7978, 0.5f)); Is(Matter.GbcCart, new(0x34343A, 0.35f)); Is(Matter.ButtonGrey, new(0x4C4C52, 0.45f)); Is(Matter.ButtonWhite, new(0xCFCFD2, 0.4f));
         Is(Matter.Decal, new(0xFFFFFF, 0.5f, Kind: 9)); Is(Matter.LampShade, new(0xFFD9A0, 0.9f, Kind: 8)); Is(Matter.LampBulb, new(0xFFE2B4, 0.9f, Kind: 8)); Is(Matter.LampFoot, new(0xA98A58, 0.42f, 1)); Is(Matter.Cable, new(0x121214, 0.55f)); Is(Matter.Sign, new(0xC9A25A, 0.3f, 1));
         Is(Matter.Leaf, new(0x2F5A2C, 0.45f, Grain: 0.5f)); Is(Matter.Pot, new(0x9A5A3C, 0.8f)); Is(Matter.Cardboard, new(0xA98C68, 0.9f, Kind: 0)); Is(Matter.Board, new(0x1E4D2B, 0.35f)); Is(Matter.White, new(0xE6E4DE, 0.5f));
+        Is(Matter.Panel, new(0x4A4E57, 0.85f, Kind: 3)); Is(Matter.Strip, new(0xFFDCA8, 0.9f, Kind: 8)); Is(Matter.Star, new(0xFFC23A, 0.30f, 0.25f, 0, Coat: 0.5f));
         return all;
     }
 }

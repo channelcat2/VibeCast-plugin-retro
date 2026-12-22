@@ -25,7 +25,7 @@ cbuffer Frame : register(b0)
     float4 Way;               // for steps over the whole picture
 };
 
-struct Object { float4 X, Y, Z; float4 Tint; float4 Slots; float4 More; }; // Slots: cover, spine, how far each has come in. More: led, screen, bulb, -
+struct Object { float4 X, Y, Z; float4 Tint; float4 Slots; float4 More; float4 Front; }; // Slots: cover, spine, how far each has come in. More: led, screen, bulb, -. Front: small cover, how far it has come in, from one strip of light to the next, how much of it
 StructuredBuffer<Object> Objects : register(t0);
 cbuffer Draw : register(b1) { uint First; uint3 _; };
 cbuffer Finishes : register(b2) { float4 Finish[128]; }; // colour and roughness; metal, kind, grain, coat
@@ -36,6 +36,7 @@ Texture2D<float4> Game : register(t3);
 Texture2DArray<float4> Covers : register(t4);
 Texture2DArray<float4> Spines : register(t5);
 Texture2D<float4> Writing : register(t6);
+Texture2DArray<float4> Fronts : register(t10);
 Texture2D<float4> A : register(t7);
 Texture2D<float4> B : register(t8);
 SamplerState Smooth : register(s0);
@@ -289,7 +290,22 @@ void Glow(float3 at, float3 n, float3 v, float3 albedo, float3 f0, float rough, 
     }
 }
 
-float3 Shade(float3 at, Surface s, float3 geo, float ao)
+/// The strips of light under the boards of the shelves. Each is as long as the shelf, so only the distance from its line counts.
+static const float ShelfLow = 0.10, ShelfHigh = 1.36, Board = 0.016, StripZ = -0.553;
+void Strips(float3 at, float3 n, float3 v, float3 albedo, float3 f0, float rough, float ao, float pitch, float lit, inout float3 sum)
+{
+    if (pitch <= 0 || lit <= 0) return;
+    float y = ShelfLow + (floor((at.y - ShelfLow) / pitch) + 1) * pitch - Board - 0.004;
+    if (y > ShelfHigh || at.y < ShelfLow - Board) return;
+    float3 l = float3(0, y - at.y, StripZ - at.z);
+    float r = length(l); l /= max(r, 1e-4);
+    float down = saturate(l.y * 0.92 + 0.30); // It shines down, and a little into the shelf.
+    float3 light = float3(1.0, 0.80, 0.56) * lit * 0.62 * down / (r + 0.13);
+    sum += light * albedo * saturate(dot(n, l) * 0.85 + 0.15) * lerp(ao, 1, 0.25);
+    sum += light * Shine(n, v, l, f0, max(rough, 0.42)) * 0.25 * ao;
+}
+
+float3 Shade(float3 at, Surface s, float3 geo, float ao, float4 shelf)
 {
     float3 v = normalize(Eye.xyz - at), n = s.Normal;
     float nv = saturate(dot(n, v));
@@ -308,11 +324,20 @@ float3 Shade(float3 at, Surface s, float3 geo, float ao)
     float3 l = Lamp.xyz - at; float dd = dot(l, l); l /= sqrt(dd);
     float fall = 1 / (dd + 0.02);
     sum += LampColour.rgb * fall * ao * (albedo * saturate(dot(n, l) * 0.8 + 0.2) + Shine(n, v, l, f0, max(rough, 0.35)));
+    Strips(at, n, v, albedo, f0, rough, ao, shelf.z, shelf.w, sum);
     Glow(at, n, v, albedo, f0, rough, ao, sum);
     return min(sum, 24);
 }
 
 float Rim(float2 uv, float2 size, float width) { float2 d = min(uv, 1 - uv) * size; return min(d.x, d.y) / width; }
+
+/// The cover as far as it is there: first a plain colour, then the small one, then the large one.
+float3 CoverOf(Object o, float2 uv, float3 plain)
+{
+    if (o.Front.x >= 0 && o.Slots.z < 1) plain = lerp(plain, Fronts.Sample(Fine, float3(uv, o.Front.x)).rgb, o.Front.y);
+    if (o.Slots.x >= 0) plain = lerp(plain, Covers.Sample(Fine, float3(uv, o.Slots.x)).rgb, o.Slots.z);
+    return plain;
+}
 
 float4 Solid(V v) : SV_Target
 {
@@ -352,7 +377,7 @@ float4 Solid(V v) : SV_Target
     else if (kind == 5)
     {
         float3 plain = o.Tint.rgb * (0.75 + 0.35 * v.Uv.y);
-        s.Colour = o.Slots.x >= 0 ? lerp(plain, Covers.Sample(Fine, float3(v.Uv, o.Slots.x)).rgb, o.Slots.z) : plain;
+        s.Colour = CoverOf(o, v.Uv, plain);
         s.Coat = 0.35;
     }
     else if (kind == 6)
@@ -365,10 +390,10 @@ float4 Solid(V v) : SV_Target
     else if (kind == 10)
     {
         // A sticker with the middle of the cover.
-        s.Colour = o.Slots.x >= 0 ? lerp(o.Tint.rgb, Covers.Sample(Fine, float3(v.Uv, o.Slots.x)).rgb, o.Slots.z) : o.Tint.rgb;
+        s.Colour = CoverOf(o, v.Uv, o.Tint.rgb);
         s.Coat = 0.3;
     }
-    else if (kind == 9) { float4 w = Writing.Sample(Fine, v.Uv); if (w.a < 0.004) discard; s.Colour = w.rgb / max(w.a, 0.01); return float4(Shade(v.At, s, geo, ao), w.a); }
+    else if (kind == 9) { float4 w = Writing.Sample(Fine, v.Uv); if (w.a < 0.004) discard; s.Colour = w.rgb / max(w.a, 0.01); return float4(Shade(v.At, s, geo, ao, o.Front), w.a); }
     else if (kind == 8)
     {
         float light = v.Matter == LED ? o.More.x : o.More.z;
@@ -386,7 +411,7 @@ float4 Solid(V v) : SV_Target
         float3 mirror = Around(reflect(-look, geo), 0.05) * (0.04 + 0.96 * pow(1 - nv, 5)) * lerp(0.55, 1, ao);
         return float4((base + mirror) * (1 - Glass.z), o.More.y > 0.5 ? 1 : 0);
     }
-    return float4(Shade(v.At, s, geo, ao), 0);
+    return float4(Shade(v.At, s, geo, ao, o.Front), 0);
 }
 
 // ---- What is seen through ----

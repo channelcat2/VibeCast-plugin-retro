@@ -177,7 +177,15 @@ internal static class Furniture
         var top = Plan.ShelfLow + rows * pitch;
         m.Block(new(Plan.BayPost / 2, (top + 0.02f) / 2, mid), new(Plan.BayPost, top + 0.02f, deep), 0.002f, Matter.Wood, 1);
         m.Quad(new(Plan.BayPost + Plan.BayWide / 2, top / 2 + 0.03f, back + 0.004f), X * Plan.BayWide, Y * top, Matter.DarkWood);
+        // Right behind the boxes, so that the light of the shelves is seen on it.
+        m.Quad(new(Plan.BayPost + Plan.BayWide / 2, (top + Plan.ShelfLow) / 2, Plan.ShelfFront - 0.112f), X * Plan.BayWide, Y * (top - Plan.ShelfLow), Matter.Panel);
         for (var i = 0; i <= rows; i++) m.Block(new(Plan.BayPost + Plan.BayWide / 2, Plan.ShelfLow + i * pitch - Plan.Board / 2, mid), new(Plan.BayWide, Plan.Board, deep - 0.003f), 0.002f, Matter.Wood, 1);
+        for (var i = 0; i < rows; i++)
+        {
+            // A rail in front of the boxes, and a strip of light under the board above them.
+            m.Block(new(Plan.BayPost + Plan.BayWide / 2, Plan.ShelfLow + i * pitch + 0.003f, front - 0.006f), new(Plan.BayWide, 0.006f, 0.0025f), 0.0008f, Matter.Sign, 1);
+            m.Block(new(Plan.BayPost + Plan.BayWide / 2, Plan.ShelfLow + (i + 1) * pitch - Plan.Board - 0.002f, front - 0.010f), new(Plan.BayWide - 0.02f, 0.004f, 0.008f), 0.001f, Matter.Strip, 1);
+        }
         m.Block(new(Plan.BayPost + Plan.BayWide / 2, (Plan.ShelfLow - Plan.Board) / 2, front - 0.03f), new(Plan.BayWide, Plan.ShelfLow - Plan.Board, 0.014f), 0, Matter.Wood);
         // A board on top that sticks out a little, for the sign.
         m.Block(new(Plan.BayPost + Plan.BayWide / 2, top + 0.032f, mid + 0.004f), new(Plan.BayStep + 0.002f, 0.064f, deep + 0.008f), 0.002f, Matter.Wood, 1);
@@ -195,6 +203,10 @@ internal static class Furniture
         m.Indices.AddRange([a, a + 1, a + 2, a, a + 2, a + 3]);
         return m;
     }
+
+    /// <summary>For the favourites, on the edge of the board below them.</summary>
+    public static Mesh Star() =>
+        new Mesh().Plate([.. Enumerable.Range(0, 10).Select(i => { var (s, c) = MathF.SinCos(MathF.PI / 2 + i * MathF.PI / 5); var r = i % 2 == 0 ? 0.0105f : 0.0047f; return new Vector2(c * r, s * r); })], 0.004f, 0.0006f, Matter.Star, 2);
 
     /// <summary>A framed print for the wall.</summary>
     public static Mesh Print(Ink ink, int which)

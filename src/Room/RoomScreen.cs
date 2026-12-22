@@ -59,7 +59,7 @@ internal sealed class RoomScreen : Screen
         Settle();
         var scene = _scene = new Scene(_window.Handle, _retro.Host.Hdr.On, _retro.Host.Data, g => _retro.Art.Cover(g, 640), () => _retro.Pads.Taken, _retro.Host.Log) { Short = _short };
         scene.Switched += () => _retro.Host.Later(() => _play?.Power());
-        scene.Arrived += () => _retro.Host.Later(() => { _arrived = true; _play?.Arrive(); });
+        scene.Arrived += () => _retro.Host.Later(() => { _arrived = true; _play?.Arrive(); Fill(true); });
         scene.Ended += () => _retro.Host.Later(End);
         scene.Home += () => _retro.Host.Later(Back);
         scene.Broken += () => _retro.Host.Later(() => { if (!_closed) { End(); _play = null; _broken(); } });
@@ -87,25 +87,29 @@ internal sealed class RoomScreen : Screen
         _window.UpdateWindowPos();
     }
 
-    private void OnLibrary() => _retro.Host.Later(Fill);
+    private void OnLibrary() => _retro.Host.Later(() => Fill());
 
-    private void Fill()
+    /// <param name="playing">While a game runs nobody sees the wall. What was played lately has its new order when they come back.</param>
+    private void Fill(bool playing = false)
     {
-        if (_closed || _scene is not { } scene || _play is not null) return;
+        if (_closed || _scene is not { } scene || _play is not null != playing) return;
         var games = _retro.Library.Games;
         if (games.Count == 0) return; // The page around this one shows the list then.
-        var filled = $"{_retro.Settings.Covers}|{string.Join(',', games.Select(g => g.Id))}";
+        var records = _retro.Settings.Games;
+        var lately = games.Where(g => Kit.All.ContainsKey(g.Console.Id) && records.GetValueOrDefault(g.Id)?.Played is not null).OrderByDescending(g => records[g.Id].Played).Take(Shelf.Recent).ToList();
+        var favourites = games.Where(g => records.GetValueOrDefault(g.Id)?.Favourite == true).ToList();
+        var filled = $"{_retro.Settings.Covers}|{string.Join(',', games.Select(g => g.Id))}|{string.Join(',', lately.Select(g => g.Id))}|{string.Join(',', favourites.Select(g => g.Id))}";
         if (filled != _filled)
         {
-            _filled = filled;
-            _shelf = new Shelf(games);
+            var shelf = new Shelf(games, lately, favourites);
+            if (playing && (_focus is null || shelf.Find(_focus.Game.Id) is null)) return;
+            (_filled, _shelf) = (filled, shelf);
             if (_shelf.Places.Count == 0) { _broken(); return; }
-            var records = _retro.Settings.Games;
-            var last = _shelf.Places.Where(p => records.GetValueOrDefault(p.Game.Id)?.Played is not null).MaxBy(p => records[p.Game.Id].Played);
-            _focus = _shelf.Places.FirstOrDefault(p => p.Game.Id == (_focus?.Game.Id ?? _retro.At)) ?? last ?? _shelf.Places[0];
+            // From the list to the same game. Otherwise what was played last is right there.
+            _focus = _focus is { } was ? _shelf.Again(was) ?? _shelf.Places[0] : (_short ? _shelf.Find(_retro.At) : null) ?? _shelf.Places[0];
             scene.Fill(_shelf, _focus);
         }
-        Tell();
+        if (!playing) Tell();
     }
 
     // ---- Words ----
@@ -237,28 +241,22 @@ internal sealed class RoomScreen : Screen
         if (_play is not null || _focus is not { } at || _shelf is null) return;
         c = char.ToUpperInvariant(c);
         // On the shelf of this console, or else the next one that has it.
-        if (_shelf.Places.FirstOrDefault(p => p.Kit == at.Kit && p.Game.Letter == c) is { } here) To(here);
-        else if (_shelf.Places.FirstOrDefault(p => p.Game.Letter == c) is { } there) To(there);
+        if (_shelf.Places.FirstOrDefault(p => !p.Prized && p.Kit == at.Kit && p.Game.Letter == c) is { } here) To(here);
+        else if (_shelf.Places.FirstOrDefault(p => !p.Prized && p.Game.Letter == c) is { } there) To(there);
     }
 
     private IEnumerable<MenuItem> Items()
     {
         if (_focus is not { } at || _shelf is not { } shelf) yield break;
-        foreach (var i in GameMenu.For(_retro, at.Game, Tell, Play, _around.SwapItem)) yield return i;
+        foreach (var i in GameMenu.For(_retro, at.Game, () => Fill(), Play, _around.SwapItem)) yield return i;
         yield return MenuItem.Heading("The room");
-        yield return new("Go to a letter", () => { }) { Icon = MenuIcons.Rows, Sub = () => shelf.Places.Where(p => p.Kit == at.Kit).GroupBy(p => p.Game.Letter).Select(l => new MenuItem(l.Key.ToString(), () => To(l.First()), Current: l.Key == at.Game.Letter) { Value = () => l.Count().ToString() }) };
+        yield return new("Go to a letter", () => { }) { Icon = MenuIcons.Rows, Sub = () => shelf.Places.Where(p => !p.Prized && p.Kit == at.Kit).GroupBy(p => p.Game.Letter).Select(l => new MenuItem(l.Key.ToString(), () => To(l.First()), Current: l.Key == at.Game.Letter) { Value = () => l.Count().ToString() }) };
         if (shelf.Places.Select(p => p.Kit).Distinct().Count() > 1)
-            yield return new("Go to a console", () => { }) { Icon = MenuIcons.Pad, Value = () => at.Game.Console.Name, Sub = () => shelf.Places.GroupBy(p => p.Kit).Select(k => new MenuItem(k.First().Game.Console.Name, () => To(k.First()), Current: k.Key == at.Kit) { Icon = MenuIcons.Pad, Value = () => k.Count().ToString() }) };
-        if (Recent() is { Count: > 0 } recent)
-            yield return new("Played lately", () => { }) { Icon = MenuIcons.Clock, Sub = () => recent.Select(p => new MenuItem(p.Game.Title, () => To(p), Current: p == at) { Value = () => p.Game.Console.Name }) };
+            yield return new("Go to a console", () => { }) { Icon = MenuIcons.Pad, Value = () => at.Game.Console.Name, Sub = () => shelf.Places.Where(p => !p.Prized).GroupBy(p => p.Kit).Select(k => new MenuItem(k.First().Game.Console.Name, () => To(k.First()), Current: k.Key == at.Kit) { Icon = MenuIcons.Pad, Value = () => k.Count().ToString() }) };
+        if (at.Section != Section.Lately && shelf.Places.FirstOrDefault(p => p.Section == Section.Lately) is { } recent) yield return new("Go to those played lately", () => To(recent)) { Icon = MenuIcons.Clock };
+        if (at.Section != Section.Favourites && shelf.Places.FirstOrDefault(p => p.Section == Section.Favourites) is { } liked) yield return new("Go to the favourites", () => To(liked)) { Icon = GameMenu.Star };
         yield return new("Controllers", () => _retro.Host.Open(new PadsScreen(_retro)), Then.Leave) { Icon = MenuIcons.Pad };
         yield return new("Settings", () => _retro.Host.ShowSettings(_retro.Host.Manifest.Name), Then.Leave) { Icon = MenuIcons.Settings };
-
-        List<Place> Recent()
-        {
-            var records = _retro.Settings.Games;
-            return [.. shelf.Places.Where(p => records.GetValueOrDefault(p.Game.Id)?.Played is not null).OrderByDescending(p => records[p.Game.Id].Played).Take(12)];
-        }
     }
 
     // ---- Playing ----

@@ -38,8 +38,6 @@ internal abstract class Kit
     public abstract Vector3 Box { get; }
     public virtual BoxKind Kind => BoxKind.Carton;
     public virtual Matter Shell => Matter.Cardboard;
-    /// <summary>From one board of the shelf to the next.</summary>
-    public virtual float Pitch => Box.Y + 0.045f;
     /// <summary>The colour of the band at the top of a spine.</summary>
     public abstract uint Band { get; }
 
@@ -118,6 +116,11 @@ internal abstract class Kit
     /// <summary>The game in its box, and where it is when it has just left it.</summary>
     public Pose Kept => new(0, Kind == BoxKind.Carton ? Math.Min(0, -Box.Y / 2 + MediaSize.Y / 2 + 0.004f) : 0, Kind == BoxKind.Carton ? 0 : -Box.Z * 0.12f);
     public Pose Taken => Kind == BoxKind.Carton ? new(0, Box.Y / 2 + MediaSize.Y / 2 + 0.02f, 0) : new(0.0f, 0.0f, 0.075f);
+
+    /// <summary>The game while its box is on the wall, seen from the box: hidden behind it, a part of it beside it, or all of it for whoever looks.</summary>
+    public Pose Behind => new(0, -Box.Y / 2 + MediaSize.Y / 2 + 0.003f, -(Box.Z + MediaSize.Z) / 2 - 0.003f);
+    public Pose Peeking(float seen) => Behind with { At = Behind.At + new Vector3(Box.X / 2 + seen - MediaSize.X / 2 + 0.004f, 0, 0) };
+    public Pose Beside => new(Box.X / 2 + MediaSize.X / 2 + 0.012f, -Box.Y / 2 + MediaSize.Y / 2 + 0.010f, 0.004f, 2, -20, -4);
 
     // ---- Pieces that many have ----
 

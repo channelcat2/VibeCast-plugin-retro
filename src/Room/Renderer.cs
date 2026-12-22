@@ -17,6 +17,11 @@ internal struct Thing(int shape, Matrix4x4 at)
     /// <summary>The places of its cover and its spine in the arrays of pictures, or -1, and how far each has come in.</summary>
     public int Cover = -1, Spine = -1;
     public float CoverIn, SpineIn;
+    /// <summary>The place of its smaller cover, which is there for many more games.</summary>
+    public int Front = -1;
+    public float FrontIn;
+    /// <summary>From one strip of light to the next in the shelf it stands in, and how much of that light it gets.</summary>
+    public float Pitch, Lit;
     /// <summary>How bright its small lamp is, and its bulb.</summary>
     public float Led, Bulb;
     /// <summary>Its glass shows the picture.</summary>
@@ -56,7 +61,7 @@ internal struct FrameValues
 }
 
 [StructLayout(LayoutKind.Sequential)]
-internal struct ObjectValues { public Vector4 X, Y, Z, Tint, Slots, More; }
+internal struct ObjectValues { public Vector4 X, Y, Z, Tint, Slots, More, Front; }
 
 /// <summary>A texture that one step draws and the next one reads.</summary>
 internal sealed class Sheet : IDisposable
@@ -81,7 +86,7 @@ internal sealed class Sheet : IDisposable
 /// <summary>Draws the room. Belongs to the thread that has the graphics device.</summary>
 internal sealed unsafe class Renderer : IDisposable
 {
-    public const int CoverSize = 512, CoverSlots = 40, SpineW = 128, SpineH = 512, SpineSlots = 1024, WritingSize = 2048;
+    public const int CoverSize = 512, CoverSlots = 24, FrontSlots = 512, SpineW = 128, SpineH = 512, SpineSlots = 192, WritingSize = 2048;
     private const int CastSize = 1536, MostThings = 4096;
     private static readonly ConcurrentDictionary<string, byte[]> Code = [];
 
@@ -96,9 +101,9 @@ internal sealed unsafe class Renderer : IDisposable
     private readonly ID3D11RasterizerState _solid, _cast, _flat;
     private readonly ID3D11DepthStencilState _deep, _see, _no;
     private readonly ID3D11BlendState _over, _add, _panelOver;
-    private readonly ID3D11Texture2D _castDepth, _covers, _spines;
+    private readonly ID3D11Texture2D _castDepth, _covers, _spines, _fronts;
     private readonly ID3D11DepthStencilView _castDepthView;
-    private readonly ID3D11ShaderResourceView _coversView, _spinesView;
+    private readonly ID3D11ShaderResourceView _coversView, _spinesView, _frontsView;
     private readonly Sheet _shadow, _shadowWay;
     private ID3D11ShaderResourceView? _writing;
     private ID3D11Buffer? _points, _corners;
@@ -159,7 +164,8 @@ internal sealed unsafe class Renderer : IDisposable
         _castDepthView = device.CreateDepthStencilView(_castDepth);
         _covers = device.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm_SRgb, CoverSize, CoverSize, CoverSlots, 0, BindFlags.ShaderResource));
         _spines = device.CreateTexture2D(new Texture2DDescription(Format.BC1_UNorm_SRgb, SpineW, SpineH, SpineSlots, 0, BindFlags.ShaderResource));
-        (_coversView, _spinesView) = (device.CreateShaderResourceView(_covers), device.CreateShaderResourceView(_spines));
+        _fronts = device.CreateTexture2D(new Texture2DDescription(Format.BC1_UNorm_SRgb, CoverSize, CoverSize, FrontSlots, 0, BindFlags.ShaderResource));
+        (_coversView, _spinesView, _frontsView) = (device.CreateShaderResourceView(_covers), device.CreateShaderResourceView(_spines), device.CreateShaderResourceView(_fronts));
         for (var i = 0; i < _clocks.Length; i++) _clocks[i] = (device.CreateQuery(QueryType.TimestampDisjoint), device.CreateQuery(QueryType.Timestamp), device.CreateQuery(QueryType.Timestamp), false);
         var finish = stackalloc Vector4[128];
         for (var i = 0; i < Matters.All.Length; i++)
@@ -245,9 +251,11 @@ internal sealed unsafe class Renderer : IDisposable
         for (var i = 0; i < sizes.Length; i++) fixed (byte* p = sizes[i]) _context.UpdateSubresource(_covers, (uint)(slot * sizes.Length + i), null, (nint)p, (uint)(Math.Max(1, CoverSize >> i) * 4), 0);
     }
 
-    public void Spine(int slot, byte[][] sizes)
+    public void Spine(int slot, byte[][] sizes) => Packed(_spines, SpineW, slot, sizes);
+    public void Front(int slot, byte[][] sizes) => Packed(_fronts, CoverSize, slot, sizes);
+    private void Packed(ID3D11Texture2D to, int width, int slot, byte[][] sizes)
     {
-        for (var i = 0; i < sizes.Length; i++) fixed (byte* p = sizes[i]) _context.UpdateSubresource(_spines, (uint)(slot * sizes.Length + i), null, (nint)p, (uint)(Math.Max(1, (SpineW >> i) + 3 >> 2) * 8), 0);
+        for (var i = 0; i < sizes.Length; i++) fixed (byte* p = sizes[i]) _context.UpdateSubresource(to, (uint)(slot * sizes.Length + i), null, (nint)p, (uint)(Math.Max(1, (width >> i) + 3 >> 2) * 8), 0);
     }
 
     /// <summary>A picture for a <see cref="Panel"/>. Premultiplied.</summary>
@@ -331,7 +339,7 @@ internal sealed unsafe class Renderer : IDisposable
             _values[i] = new()
             {
                 X = new(m.M11, m.M21, m.M31, m.M41), Y = new(m.M12, m.M22, m.M32, m.M42), Z = new(m.M13, m.M23, m.M33, m.M43),
-                Tint = new(t.Tint, 0), Slots = new(t.Cover, t.Spine, t.CoverIn, t.SpineIn), More = new(t.Led, t.Screen ? 1 : 0, t.Bulb, t.Upright ? 1 : 0),
+                Tint = new(t.Tint, 0), Slots = new(t.Cover, t.Spine, t.CoverIn, t.SpineIn), More = new(t.Led, t.Screen ? 1 : 0, t.Bulb, t.Upright ? 1 : 0), Front = new(t.Front, t.FrontIn, t.Pitch, t.Lit),
             };
         }
         fixed (ObjectValues* v = _values) Write(_things, v, count * sizeof(ObjectValues));
@@ -352,6 +360,7 @@ internal sealed unsafe class Renderer : IDisposable
         _context.PSSetShaderResource(4, _coversView);
         _context.PSSetShaderResource(5, _spinesView);
         _context.PSSetShaderResource(6, _writing!);
+        _context.PSSetShaderResource(10, _frontsView);
         Values();
 
         // Shadows.
@@ -523,6 +532,6 @@ internal sealed unsafe class Renderer : IDisposable
         foreach (var p in _pixel.Values) p.Dispose();
         foreach (var c in _clocks) { c.Frame.Dispose(); c.From.Dispose(); c.To.Dispose(); }
         foreach (var d in new IDisposable?[] { _place, _castPlace, _whole, _motePlace, _panelPlace, _layout, _frame, _draw, _finishes, _panel, _thingsView, _things, _motesView, _motes, _smooth, _fine, _border, _solid, _cast, _flat,
-            _deep, _see, _no, _over, _add, _panelOver, _shadow, _shadowWay, _castDepthView, _castDepth, _coversView, _covers, _spinesView, _spines, _writing, _points, _corners }) d?.Dispose();
+            _deep, _see, _no, _over, _add, _panelOver, _shadow, _shadowWay, _castDepthView, _castDepth, _coversView, _covers, _spinesView, _spines, _frontsView, _fronts, _writing, _points, _corners }) d?.Dispose();
     }
 }

@@ -2,49 +2,71 @@ using System.Numerics;
 
 namespace VibeCast.Retro.Room;
 
-/// <summary>The place of one game on the shelf.</summary>
-internal sealed class Place(Game game, Kit kit, int index)
+/// <summary>What a part of the wall is for.</summary>
+internal enum Section
+{
+    /// <summary>All games of a console.</summary>
+    Console,
+    /// <summary>What was played lately, and what is liked best. Their games are out beside their boxes. Each of them has its place among the others too.</summary>
+    Lately, Favourites,
+}
+
+/// <summary>The place of one game on the wall.</summary>
+internal sealed class Place(Game game, Kit kit, int index, Section section)
 {
     public Game Game => game;
     public Kit Kit => kit;
-    /// <summary>Its number among all places, in the order of the shelf.</summary>
+    /// <summary>Its number among all places, in the order of the wall.</summary>
     public int Index => index;
+    public Section Section => section;
+    public bool Prized => section != Section.Console;
     public int Bay, Row, Column;
     /// <summary>The middle of its box while it stands there.</summary>
     public Vector3 At;
-    /// <summary>In its place its spine is to the front.</summary>
-    public Pose Home => new(At, Pose.Turned(0, 90));
+    /// <summary>Its cover is to the front, and it leans back a little.</summary>
+    public Pose Home => new(At, Pose.Turned(-Lean, 0));
+    public const float Lean = 6;
+    /// <summary>How much of its cartridge or disc is seen beside the box, on the shelves where that is out.</summary>
+    public float Beside;
+    /// <summary>It has a star.</summary>
+    public bool Starred;
 }
 
-internal sealed record Bay(Kit Kit, float X, int Rows, float Pitch, List<Place>[] Lines)
+internal sealed record Bay(Section Section, float X, int Rows, float Pitch, List<Place>[] Lines)
 {
     /// <summary>What the plate above it says.</summary>
     public string Name { get; init; } = "";
-    public bool First { get; init; }
+    /// <summary>The top of the board that a line stands on.</summary>
+    public float Floor(int row) => Plan.ShelfHigh - (row + 1) * Pitch;
 }
 
 /// <summary>
-/// All games side by side: one part after the other for each console, in the order of the alphabet, line by line within a part. Never changes, so
-/// that any thread can look at it. When games come or go, there is a new one.
+/// A wall of all games with their covers to the front: what was played lately and the favourites next to the table, then one part after the other
+/// for each console, in the order of the alphabet, line by line within a part. Never changes, so that any thread can look at it. When games come or
+/// go, there is a new one.
 /// </summary>
 internal sealed class Shelf
 {
     public IReadOnlyList<Place> Places { get; }
     public IReadOnlyList<Bay> Bays { get; }
+    /// <summary>Between two boxes, and above one: the light is there.</summary>
+    private const float Gap = 0.020f, Air = 0.056f;
+    /// <summary>How many games are among those that were played lately.</summary>
+    public const int Recent = 9;
 
-    public Shelf(IEnumerable<Game> games)
+    public Shelf(IEnumerable<Game> games, IEnumerable<Game>? lately = null, IEnumerable<Game>? favourites = null)
     {
         var (places, bays) = (new List<Place>(), new List<Bay>());
         var x = Plan.ShelfX;
-        foreach (var system in games.Where(g => Kit.All.ContainsKey(g.Console.Id)).GroupBy(g => g.Console).OrderBy(g => GameSystem.All.ToList().IndexOf(g.Key)))
+        var stars = (favourites ?? []).Where(g => Kit.All.ContainsKey(g.Console.Id)).ToList();
+        var starred = stars.Select(g => g.Id).ToHashSet();
+
+        // One part after the other for these games, until all have a place.
+        void Fill(Section section, string name, List<Game> all, int columns, int rows)
         {
-            var kit = Kit.All[system.Key.Id];
-            var all = system.ToList();
-            var rows = (int)((Plan.ShelfHigh - Plan.ShelfLow) / kit.Pitch);
-            var step = kit.Box.Z + 0.0014f;
-            var columns = (int)((Plan.BayWide - 0.008f) / step);
-            // Pitch so that all parts are about as high as each other.
+            // All parts are about as high as each other.
             var pitch = (Plan.ShelfHigh - Plan.ShelfLow) / rows;
+            var step = (Plan.BayWide - 0.012f) / columns;
             for (var from = 0; from < all.Count; from += rows * columns)
             {
                 var here = all.Skip(from).Take(rows * columns).ToList();
@@ -52,32 +74,55 @@ internal sealed class Shelf
                 // A few games stand where they are easy to see, and not up at the ceiling.
                 var top = needed >= rows - 1 ? 0 : Math.Clamp((int)((Plan.ShelfHigh - 0.94f) / pitch) - (needed - 1) / 2, 0, rows - needed);
                 var lines = Enumerable.Range(0, rows).Select(_ => new List<Place>()).ToArray();
+                var bay = new Bay(section, x, rows, pitch, lines);
                 for (var i = 0; i < here.Count; i++)
                 {
                     var (row, column) = (top + i / columns, i % columns);
-                    var p = new Place(here[i], kit, places.Count)
+                    var kit = Kit.All[here[i].Console.Id];
+                    var beside = section == Section.Console ? 0 : Math.Min(kit.MediaSize.X, step - kit.Box.X - 0.016f);
+                    var lean = Place.Lean * MathF.PI / 180;
+                    var p = new Place(here[i], kit, places.Count, section)
                     {
-                        Bay = bays.Count, Row = row, Column = column,
-                        At = new(x + Plan.BayPost + 0.005f + (column + 0.5f) * step, Plan.ShelfHigh - (row + 1) * pitch + kit.Box.Y / 2 + 0.0004f, Plan.ShelfFront - kit.Box.X / 2 - 0.006f),
+                        Bay = bays.Count, Row = row, Column = column, Beside = beside, Starred = starred.Contains(here[i].Id),
+                        At = new(x + Plan.BayPost + 0.006f + (column + 0.5f) * step - beside / 2, bay.Floor(row) + kit.Box.Y / 2 * MathF.Cos(lean) + kit.Box.Z / 2 * MathF.Sin(lean) + 0.0004f, Plan.ShelfFront - 0.046f),
                     };
                     lines[row].Add(p);
                     places.Add(p);
                 }
                 var (a, b) = (here[0].Letter, here[^1].Letter);
-                bays.Add(new(kit, x, rows, pitch, lines) { Name = system.Key.Name + (from == 0 && all.Count <= rows * columns ? "" : a == b ? $"  {a}" : $"  {a} – {b}"), First = from == 0 });
+                bays.Add(bay with { Name = name + (section != Section.Console || all.Count <= rows * columns ? "" : a == b ? $"  {a}" : $"  {a} – {b}") });
                 x += Plan.BayStep;
             }
+        }
+
+        Fill(Section.Lately, "Played lately", [.. (lately ?? []).Where(g => Kit.All.ContainsKey(g.Console.Id)).Take(Recent)], 3, 5);
+        Fill(Section.Favourites, "Favourites", stars, 3, 5);
+        foreach (var system in games.Where(g => Kit.All.ContainsKey(g.Console.Id)).GroupBy(g => g.Console).OrderBy(g => GameSystem.All.ToList().IndexOf(g.Key)))
+        {
+            var kit = Kit.All[system.Key.Id];
+            Fill(Section.Console, system.Key.Name, system.ToList(), (int)((Plan.BayWide - 0.012f) / (kit.Box.X + Gap)), (int)((Plan.ShelfHigh - Plan.ShelfLow) / (kit.Box.Y + Air)));
         }
         (Places, Bays) = (places, bays);
     }
 
-    public float End => Bays.Count == 0 ? Plan.ShelfX : Bays[^1].X + Plan.BayStep;
+    /// <summary>The place of a game: in the same section as it was, or else among those of its console.</summary>
+    public Place? Find(string? id, Section section = Section.Console) => id is null ? null
+        : Places.FirstOrDefault(p => p.Game.Id == id && p.Section == section) ?? Places.LastOrDefault(p => p.Game.Id == id);
+
+    /// <summary>Where to look after something changed: at the same game, or at what stands in its place when it is no favourite any more.</summary>
+    public Place? Again(Place was)
+    {
+        var same = Find(was.Game.Id, was.Section);
+        if (same?.Section == was.Section || !was.Prized) return same;
+        return Places.Where(p => p.Section == was.Section).MinBy(p => Math.Abs(p.Index - was.Index)) ?? same;
+    }
 
     /// <summary>The game next to this one in some direction, or the same when there is none.</summary>
     public Place Next(Place from, Nav way)
     {
         var bay = Bays[from.Bay];
         var line = bay.Lines[from.Row];
+        bool Same(int a, int b) => Places[a].Section == Places[b].Section && (Places[a].Prized || Places[a].Kit == Places[b].Kit && Places[a].Game.Letter == Places[b].Game.Letter);
         switch (way)
         {
             case Nav.Left when from.Column > 0: return line[from.Column - 1];
@@ -93,11 +138,10 @@ internal sealed class Shelf
                 return from;
             // To the next letter, and from the last one to the next console.
             case Nav.PageDown:
-                for (var i = from.Index + 1; i < Places.Count; i++) if (Places[i].Kit != from.Kit || Places[i].Game.Letter != from.Game.Letter) return Places[i];
+                for (var i = from.Index + 1; i < Places.Count; i++) if (!Same(i, from.Index)) return Places[i];
                 return Places[^1];
             case Nav.PageUp:
                 var at = from.Index;
-                bool Same(int a, int b) => Places[a].Kit == Places[b].Kit && Places[a].Game.Letter == Places[b].Game.Letter;
                 if (at > 0 && !Same(at, at - 1)) at--;
                 while (at > 0 && Same(at, at - 1)) at--;
                 return Places[at];

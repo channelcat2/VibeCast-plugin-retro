@@ -33,8 +33,9 @@ internal static class Shots
         var games = GameSystem.All.Where(s => Kit.All.ContainsKey(s.Id)).SelectMany(s => Facts.Of(s).Games.Where(f => f.Value.Box is not null && f.Value.Name.Contains("(USA") && f.Value.Text is not null).Take(many)
             .Select(f => Game.Of($"C:\\none\\x{s.Endings[0]}", null, Convert.ToUInt32(f.Key, 16), 1)).DistinctBy(g => g.Title).OrderBy(g => g.Sort)).ToList();
         if (args.Length > 2 && args[2] == "list") { foreach (var g in games) Console.WriteLine($"{g.Console.Id} {g.Crc:X8} {g.Console.Endings[0]}"); return; }
-        var shelf = new Shelf(games);
-        using var pictures = new Pictures(folder, g => Fetch(g, kept), () => false, Console.WriteLine) { Now = 2000 };
+        var some = games.Where(g => g.Crc % 7 == 0).OrderBy(g => g.Crc * 2654435761u).ToList();
+        var shelf = new Shelf(games, some, some.Skip(5).Take(20));
+        using var pictures = new Pictures(folder, g => Environment.GetEnvironmentVariable("ROOM_PLAIN") is null ? Fetch(g, kept) : Task.FromResult<BitmapSource?>(null), () => false, Console.WriteLine) { Now = 2000 };
         var world = new World(models, shelf, pictures) { Aspect = (float)w / h, Wide = 0 };
         using var target = new Sheet(device!, w, h, Format.B8G8R8A8_UNorm);
         using var read = device!.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm, (uint)w, (uint)h, 1, 1, BindFlags.None, ResourceUsage.Staging, CpuAccessFlags.Read));
@@ -44,11 +45,13 @@ internal static class Shots
         {
             var p = shot.Split(':');
             var kit = p[0];
-            var place = shelf.Places.Where(q => q.Kit.Id == kit).Take(1 + int.Parse(p.ElementAtOrDefault(4) ?? "33")).Last();
+            var place = shelf.Places.Where(q => kit is "lately" ? q.Section == Section.Lately : kit is "favourites" ? q.Section == Section.Favourites : !q.Prized && q.Kit.Id == kit).Take(1 + int.Parse(p.ElementAtOrDefault(4) ?? "33")).Last();
             world.Look(place);
             (world.T, world.Z, world.Wide) = (0, 0, 0);
             for (var i = 0; i < 400; i++) world.Step(0.02f);
+            var looking = System.Diagnostics.Stopwatch.StartNew();
             pictures.Around(shelf, place);
+            Console.WriteLine($"  {shelf.Places.Count} games, looked around in {looking.Elapsed.TotalMilliseconds:0.0} ms");
             Thread.Sleep(100);
             for (var i = 0; i < 900 && !pictures.Settled; i++) { pictures.Take(r, 1, 50); Thread.Sleep(30); }
             pictures.Take(r, 1, 500);
