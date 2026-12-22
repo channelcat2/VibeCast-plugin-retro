@@ -187,10 +187,11 @@ internal sealed unsafe class Stage : IDisposable
         return true;
     }
 
-    private (int Lines, int Columns) Grid()
+    private (int Lines, int Columns) Grid() => GridOf(_pictureSize.W, _pictureSize.H);
+    internal static (int Lines, int Columns) GridOf(int width, int height)
     {
-        var lines = LinesOf(_pictureSize.H);
-        return (lines, _pictureSize.W < 512 ? _pictureSize.W : _pictureSize.H <= 480 ? 512 : _pictureSize.W * lines / _pictureSize.H);
+        var lines = LinesOf(height);
+        return (lines, width < 512 ? width : height <= 480 ? 512 : width * lines / height);
     }
 
     private (float X, float Y, float W, float H) Where(Showing how, float aspect)

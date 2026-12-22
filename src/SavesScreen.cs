@@ -15,6 +15,7 @@ internal sealed class SavesScreen : Screen
     private const double W = 400, H = 300;
     private readonly Retro _retro;
     private readonly Saves _saves;
+    private readonly Game _game;
     private readonly Func<string, Task<bool>>? _save;
     private readonly Action<string>? _load;
     private readonly Action? _saved;
@@ -41,7 +42,7 @@ internal sealed class SavesScreen : Screen
         Build(game, "Load a save", "Choose where you want to play on. The newest is first.");
     }
 
-    private SavesScreen(Retro retro, Game game, Saves saves) => (_retro, _saves) = (retro, saves);
+    private SavesScreen(Retro retro, Game game, Saves saves) => (_retro, _game, _saves) = (retro, game, saves);
 
     private void Build(Game game, string title, string what)
     {
@@ -64,6 +65,7 @@ internal sealed class SavesScreen : Screen
     {
         _grid.Children.Clear();
         _all.Clear();
+        var filled = new List<(string Slot, Border Ring)>();
         var slots = Enumerable.Range(1, Saves.Slots).Select(n => n.ToString());
         if (_load is not null) slots = slots.Prepend("auto").Where(s => _saves.When(s) is not null).OrderByDescending(s => _saves.When(s));
         foreach (var slot in slots)
@@ -79,18 +81,39 @@ internal sealed class SavesScreen : Screen
             var at = _all.Count;
             box.MouseLeftButtonUp += (_, e) => { e.Handled = true; _at = at; Paint(); Choose(); };
             _all.Add((slot, ring, name));
-            if (when is not null) Draw(slot, ring);
+            if (when is not null) filled.Add((slot, ring));
             _grid.Children.Add(box);
         }
         if (_all.Count == 0) _grid.Children.Add(Ui.Label("There are no saves of this game yet. While you play, open the menu and choose Save.", 26).Margin(8, 30, 0, 30));
         _at = Math.Clamp(_at, 0, Math.Max(0, _all.Count - 1));
         Paint();
+        Draw(filled);
     }
 
-    private async void Draw(string slot, Border ring)
+    /// <summary>The pictures, through the filter that the game has now. They are kept as the game made them, so another filter counts for old saves as well.</summary>
+    private void Draw(List<(string Slot, Border Ring)> filled)
     {
-        if (await Task.Run(() => _saves.Picture(slot)) is { } p) ring.Child = LibraryScreen.Frame(p, W - 20, H - 15);
+        if (filled.Count == 0) return;
+        var how = PlayScreen.ShowingOf(_retro, _game);
+        var round = ++_round;
+        Task.Run(() =>
+        {
+            Stills? stills = null;
+            try
+            {
+                foreach (var (slot, ring) in filled)
+                {
+                    if (_closed || round != _round) return;
+                    if (_saves.Picture(slot) is not { } p) continue;
+                    try { p = (stills ??= new(how, _game.Console.Handheld)).Draw(p); }
+                    catch (Exception e) { _retro.Host.Log($"The picture of a save is shown without its filter: {e.Message}"); }
+                    Dispatcher.BeginInvoke(() => { if (round == _round) ring.Child = LibraryScreen.Frame(p, W - 20, H - 15); });
+                }
+            }
+            finally { stills?.Dispose(); }
+        });
     }
+    private volatile int _round;
 
     private bool Filled => _at < _all.Count && _saves.When(_all[_at].Slot) is not null;
 
@@ -138,7 +161,7 @@ internal sealed class SavesScreen : Screen
         (_hint.Foreground, _hint.FontWeight, _busy) = (Ui.Dim, FontWeights.Normal, false);
         Paint();
     }
-    private bool _closed;
+    private volatile bool _closed;
     public override void Close() => _closed = true;
 
     private void Delete(string slot) => _retro.Host.ShowMenu(() =>
