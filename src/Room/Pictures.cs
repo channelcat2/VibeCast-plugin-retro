@@ -41,6 +41,12 @@ internal sealed class Pictures : ICovers, IDisposable
     private List<Task_> _wanted = [];
     /// <summary>What was painted, what is being painted, and what has only words so far because its cover is not here yet.</summary>
     private readonly HashSet<(string, What)> _done = [], _doing = [], _plain = [];
+    /// <summary>What could not be painted: how often, and when it is tried again.</summary>
+    private readonly Dictionary<(string, What), (int Times, long Next)> _failed = [];
+    private const int Tries = 5;
+    private readonly HashSet<(string, What)> _lost = [];
+    /// <summary>Goes up when the graphics card has nothing any more. What was begun before that is not for the new one.</summary>
+    private int _round;
     private readonly Queue<int>[] _free = Empty();
     private static Queue<int>[] Empty() => [new(Enumerable.Range(0, Renderer.FrontSlots)), new(Enumerable.Range(0, Renderer.CoverSlots)), new(Enumerable.Range(0, Renderer.SpineSlots))];
     private volatile bool _end;
@@ -136,7 +142,7 @@ internal sealed class Pictures : ICovers, IDisposable
     public bool Real { get { lock (_lock) return Settled && !_wanted.Take(60).Any(t => _plain.Contains((t.Key, t.What))); } }
 
     /// <summary>Takes a few finished pictures and lets the others come in softly.</summary>
-    public void Take(Renderer r, float seconds, int most = 3)
+    public void Take(IPlaces r, float seconds, int most = 3)
     {
         _clock++;
         for (var i = 0; i < most && _ready.TryDequeue(out var n); i++)
@@ -147,11 +153,30 @@ internal sealed class Pictures : ICovers, IDisposable
             var k = (int)n.What;
             if (e.Slot[k] < 0) e.Slot[k] = Free(n.What);
             (e.In[k], e.Used) = (0, _clock);
-            if (e.Slot[k] < 0) continue;
+            if (e.Slot[k] < 0) { lock (_lock) _gone.Add((n.Key, n.What)); continue; }
             if (n.What == What.Cover) r.Cover(e.Slot[k], n.Sizes); else if (n.What == What.Front) r.Front(e.Slot[k], n.Sizes); else r.Spine(e.Slot[k], n.Sizes);
         }
         foreach (var e in _entries.Values)
             for (var k = 0; k < 3; k++) if (e.Slot[k] >= 0 && e.In[k] < 1) e.In[k] = Math.Min(1, e.In[k] + seconds * 5);
+        if (_clock % 120 == 0) Check();
+    }
+
+    /// <summary>What is near and was painted has to be there. If it is not, whatever the reason, it is painted again.</summary>
+    private void Check()
+    {
+        lock (_lock)
+        {
+            if (!_ready.IsEmpty) return;
+            foreach (var t in _wanted.Take(Now))
+            {
+                var which = (t.Key, t.What);
+                if (!_done.Contains(which) || _failed.ContainsKey(which) || _lost.Contains(which) || _entries.TryGetValue(t.Key, out var e) && e.Slot[(int)t.What] >= 0) continue;
+                _log($"the box of {t.Name} had lost its picture ({t.What})");
+                _lost.Add(which); // Once is enough.
+                _done.Remove(which);
+                Monitor.PulseAll(_lock);
+            }
+        }
     }
 
     /// <summary>The graphics card has none of them any more.</summary>
@@ -164,6 +189,9 @@ internal sealed class Pictures : ICovers, IDisposable
             _done.Clear();
             _gone.Clear();
             _plain.Clear();
+            _failed.Clear();
+            _lost.Clear();
+            _round++;
             Empty().CopyTo(_free, 0);
             Monitor.PulseAll(_lock);
         }
@@ -186,43 +214,61 @@ internal sealed class Pictures : ICovers, IDisposable
 
     // ---- Painting ----
 
+    private bool Due(Task_ t) => !_failed.TryGetValue((t.Key, t.What), out var f) || f.Next <= Environment.TickCount64;
+
     private void Work(bool fetches)
     {
         while (!_end)
         {
             Task_? t = null;
             var again = false;
+            var round = 0;
+            Ready? made = null;
+            var failed = false;
+            var wordsOnly = false; // The last try, with nothing that may be the cause.
             lock (_lock)
             {
-                foreach (var w in _wanted) if (!_done.Contains((w.Key, w.What)) && _doing.Add((w.Key, w.What))) { t = w; break; }
-                if (t is null && fetches) foreach (var w in _wanted) if (_plain.Contains((w.Key, w.What)) && _doing.Add((w.Key, w.What))) { (t, again) = (w, true); break; }
+                foreach (var w in _wanted) if (!_done.Contains((w.Key, w.What)) && Due(w) && _doing.Add((w.Key, w.What))) { t = w; break; }
+                if (t is null && fetches) foreach (var w in _wanted) if (_plain.Contains((w.Key, w.What)) && Due(w) && _doing.Add((w.Key, w.What))) { (t, again) = (w, true); break; }
                 if (t is null) { Monitor.Wait(_lock, 500); continue; }
+                (round, wordsOnly) = (_round, _failed.GetValueOrDefault((t.Key, t.What)).Times >= Tries - 1);
             }
             try
             {
                 while (!_end && _wait()) Thread.Sleep(300);
-                if (t.Game is null) _ready.Enqueue(new(t.Key, What.Spine, Sizes(PaintSign(t.Name), Renderer.SpineW, Renderer.SpineH), default));
+                if (t.Game is null) made = new(t.Key, What.Spine, Sizes(PaintSign(t.Name), Renderer.SpineW, Renderer.SpineH), default);
                 else if (t.What != What.Spine)
                 {
-                    var c = Cover(t, again);
+                    var c = wordsOnly ? null : Cover(t, again);
                     if (c is null && again) continue;
                     var all = c is null ? PaintPlain(t.Game, t.Kit) : Fitted(c, t.Kit);
-                    if (t.What == What.Cover) _ready.Enqueue(new(t.Key, t.What, Shrink(all, Renderer.CoverSize, Renderer.CoverSize), default));
-                    else _ready.Enqueue(new(t.Key, t.What, Sizes(all, Renderer.CoverSize, Renderer.CoverSize), c is null ? default : Main(c).Colour));
+                    if (t.What == What.Cover) made = new(t.Key, t.What, Shrink(all, Renderer.CoverSize, Renderer.CoverSize), default);
+                    else made = new(t.Key, t.What, Sizes(all, Renderer.CoverSize, Renderer.CoverSize), c is null ? default : Main(c).Colour);
                 }
-                else Spine(t, again);
+                else made = Spine(t, again);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException or FileFormatException or ArgumentException or InvalidOperationException or System.Runtime.InteropServices.COMException or OverflowException or AggregateException)
             {
-                _log($"the box of {t.Name} can't be painted: {(e.InnerException ?? e).Message}");
+                failed = true;
+                _log($"the box of {t.Name} can't be painted ({t.What}): {(e.InnerException ?? e).GetType().Name}: {(e.InnerException ?? e).Message}");
             }
             finally
             {
                 lock (_lock)
                 {
-                    _doing.Remove((t.Key, t.What));
-                    _done.Add((t.Key, t.What));
-                    if (again) _plain.Remove((t.Key, t.What)); else if (_plain.Contains((t.Key, t.What))) Monitor.PulseAll(_lock);
+                    var which = (t.Key, t.What);
+                    _doing.Remove(which);
+                    // The picture and the word that it is there go together. When the graphics card began anew meanwhile, it is painted once more.
+                    var times = failed ? _failed.GetValueOrDefault(which).Times + 1 : 0;
+                    if (failed && round == _round) _failed[which] = (times, Environment.TickCount64 + 300 * times * times);
+                    if (round == _round && (!failed || times >= Tries))
+                    {
+                        if (made is not null) _ready.Enqueue(made);
+                        if (!failed) _failed.Remove(which);
+                        _done.Add(which);
+                    }
+                    if (round != _round || failed && again && times < Tries) { }
+                    else if (again) _plain.Remove(which); else if (_plain.Contains(which)) Monitor.PulseAll(_lock);
                 }
             }
         }
@@ -240,24 +286,29 @@ internal sealed class Pictures : ICovers, IDisposable
         return null;
     }
 
-    private void Spine(Task_ t, bool again)
+    private Ready? Spine(Task_ t, bool again)
     {
         var file = Path.Combine(_folder, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{Version}|{t.Key}|{t.Kit.Id}|{t.Name}")), 0, 12) + ".spine");
-        if (File.Exists(file) && Read(file) is { } kept) { _ready.Enqueue(new(t.Key, What.Spine, kept.Sizes, kept.Colour)); return; }
+        if (File.Exists(file) && Read(file) is { } kept) return new(t.Key, What.Spine, kept.Sizes, kept.Colour);
         var cover = Cover(t, again);
         // Until it is here there is a plain one, with the same words.
-        if (cover is null && again) return;
+        if (cover is null && again) return null;
         var (colour, light) = cover is null ? (Plain(t.Game!.Crc), false) : Main(cover);
         var sizes = Sizes(PaintSpine(t.Game!, t.Kit, cover, colour, light), Renderer.SpineW, Renderer.SpineH);
-        _ready.Enqueue(new(t.Key, What.Spine, sizes, colour));
-        if (cover is null) return;
+        var made = new Ready(t.Key, What.Spine, sizes, colour);
+        if (cover is null) return made;
         var to = $"{file}.{Environment.CurrentManagedThreadId}";
-        using (var f = new BinaryWriter(File.Create(to)))
+        try
         {
-            f.Write(colour.X); f.Write(colour.Y); f.Write(colour.Z);
-            foreach (var s in sizes) f.Write(s);
+            using (var f = new BinaryWriter(File.Create(to)))
+            {
+                f.Write(colour.X); f.Write(colour.Y); f.Write(colour.Z);
+                foreach (var s in sizes) f.Write(s);
+            }
+            File.Move(to, file, true);
         }
-        File.Move(to, file, true);
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // It is only kept for the next time.
+        return made;
     }
 
     private static (byte[][] Sizes, Vector3 Colour)? Read(string file)

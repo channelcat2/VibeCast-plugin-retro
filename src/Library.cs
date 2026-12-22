@@ -12,8 +12,10 @@ namespace VibeCast.Retro;
 internal sealed record Fact
 {
     [JsonPropertyName("n")] public string Name { get; init; } = "";
-    [JsonPropertyName("d")] public string? Developer { get; init; }
-    [JsonPropertyName("p")] public string? Publisher { get; init; }
+    /// <summary>The list says "Sega ???" when it does not know which part of a company it was. Then there is only the publisher.</summary>
+    [JsonPropertyName("d")] public string? Developer { get; init => field = Certain(value); }
+    [JsonPropertyName("p")] public string? Publisher { get; init => field = Certain(value); }
+    private static string? Certain(string? name) => name?.Contains("???") == true ? null : name;
     [JsonPropertyName("g")] public string? Genre { get; init; }
     [JsonPropertyName("y")] public int? Year { get; init; }
     [JsonPropertyName("u")] public int? Players { get; init; }

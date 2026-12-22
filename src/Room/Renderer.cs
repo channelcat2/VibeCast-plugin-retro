@@ -100,7 +100,15 @@ internal sealed class Sheet : IDisposable
 }
 
 /// <summary>Draws the room. Belongs to the thread that has the graphics device.</summary>
-internal sealed unsafe class Renderer : IDisposable
+/// <summary>Where finished pictures go: into one of the places there are for their kind, with all their smaller sizes.</summary>
+internal interface IPlaces
+{
+    void Cover(int slot, byte[][] sizes);
+    void Front(int slot, byte[][] sizes);
+    void Spine(int slot, byte[][] sizes);
+}
+
+internal sealed unsafe class Renderer : IPlaces, IDisposable
 {
     public const int CoverSize = 512, CoverSlots = 24, FrontSlots = 512, SpineW = 128, SpineH = 512, SpineSlots = 192, WritingSize = 4096;
     private const int CastSize = 1536, MostThings = 4096;
