@@ -266,6 +266,7 @@ internal sealed class Scene : IDisposable
                 _world.Look(_focus);
                 _pictures!.Around(_shelf, _focus);
             }
+            foreach (var e in Era.All) _ = Baker.For(e, _world.Room.End);
             var r = Ready();
             var stage = _stage!;
             if (Now() - looked > 3) { looked = Now(); hz = Stage.RefreshOf(_window); }
@@ -288,7 +289,7 @@ internal sealed class Scene : IDisposable
                 waited += seconds;
                 _world.Step(seconds);
                 _pictures!.Take(r, 1, 40);
-                if (waited > 0.15f && (_pictures.Real || waited > 2.2f)) { opened = true; _pictures.AllIn(); }
+                if (waited > 0.15f && (_pictures.Real || waited > 2.2f) && (Renderer.Known(_world.Room) || waited > 4)) { opened = true; _pictures.AllIn(); }
             }
             else
             {
@@ -318,13 +319,15 @@ internal sealed class Scene : IDisposable
             }
             var white = _showing?.White ?? 200;
             _world.Bright = _hdr ? 80f / white : 1;
+            // Now and then one side of the room is looked at for the reflections.
+            if (r.Curious(_world.Room)) { _world.Show(things, motes, true); r.Reflect(things, _world.Room); }
             _world.Show(things, motes);
             panels.Clear();
             var seen = (1 - Ease.Soft(_world.T, 0, 0.30f)) * (1 - Ease.Soft(_world.Wide, 0.05f, 0.45f)) * (1 - _world.Fade);
             if (seen > 0) panels.Add(new(null, new(0, -0.62f, 1, 0.38f), 0.94f * seen, true));
             Words(r, panels, seconds, seen, w, h);
             var scale = Math.Min(_scale, MathF.Sqrt(8.3e6f / ((float)w * h)));
-            r.Draw(stage.Target!, w, h, scale, _world.Camera(), _world.Screen(), _world.Dark, things, motes, panels, game, stage.Hdr, white, now, 1);
+            r.Draw(stage.Target!, w, h, scale, _world.Camera(), _world.Screen(), _world.Dark, things, motes, panels, game, stage.Hdr, white, now, _world.Room, seconds);
             if (!stage.Present(1)) { Lost(); continue; }
             pictures++;
             still = _world.Life <= 0 && _world.Still && _pictures!.Settled && _slots.Values.All(s => s.Seen is 0 or 1 && s.Shown == s.Wanted) ? still + 1 : 0;

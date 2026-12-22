@@ -33,6 +33,8 @@ internal struct Thing(int shape, Matrix4x4 at)
     public float Slide;
     /// <summary>How much of it is there, while one room is changed for another.</summary>
     public float Seen = 1;
+    /// <summary>It is chosen, and a lamp shines on it.</summary>
+    public float Picked;
 }
 
 internal struct Mote { public Vector3 At; public float Size; public Vector3 Colour; public float Strength; }
@@ -65,6 +67,16 @@ internal struct FrameValues
 }
 
 [StructLayout(LayoutKind.Sequential)]
+internal struct RoomValues
+{
+    public Vector4 VolMin, VolInv, BoxMin, BoxMax, BoxAt, WinAt, WinX, WinY, WinZ, Cone, WallA, WallA2, WallB, WallB2, FloorA, FloorA2, FloorB, FloorB2, RugA, RugA2, RugB, RugB2, Track, Mix;
+}
+
+/// <summary>Which room it is, or how far it has changed from one to the other.</summary>
+/// <param name="End">Where the bookcase ends: the room is as long as it has to be.</param>
+internal readonly record struct Look(Era From, Era To, float Mix, float End);
+
+[StructLayout(LayoutKind.Sequential)]
 internal struct ObjectValues { public Vector4 X, Y, Z, Tint, Slots, More, Front, Extra; }
 
 /// <summary>A texture that one step draws and the next one reads.</summary>
@@ -90,7 +102,7 @@ internal sealed class Sheet : IDisposable
 /// <summary>Draws the room. Belongs to the thread that has the graphics device.</summary>
 internal sealed unsafe class Renderer : IDisposable
 {
-    public const int CoverSize = 512, CoverSlots = 24, FrontSlots = 512, SpineW = 128, SpineH = 512, SpineSlots = 192, WritingSize = 2048;
+    public const int CoverSize = 512, CoverSlots = 24, FrontSlots = 512, SpineW = 128, SpineH = 512, SpineSlots = 192, WritingSize = 4096;
     private const int CastSize = 1536, MostThings = 4096;
     private static readonly ConcurrentDictionary<string, byte[]> Code = [];
 
@@ -99,15 +111,19 @@ internal sealed unsafe class Renderer : IDisposable
     private readonly ID3D11VertexShader _place, _castPlace, _whole, _motePlace, _panelPlace;
     private readonly Dictionary<string, ID3D11PixelShader> _pixel = [];
     private readonly ID3D11InputLayout _layout;
-    private readonly ID3D11Buffer _frame, _draw, _finishes, _panel, _things, _motes;
+    private readonly ID3D11Buffer _frame, _draw, _finishes, _panel, _things, _motes, _rooms;
     private readonly ID3D11ShaderResourceView _thingsView, _motesView;
-    private readonly ID3D11SamplerState _smooth, _fine, _border;
+    private readonly ID3D11SamplerState _smooth, _fine, _border, _repeat;
+    private readonly ID3D11ShaderResourceView _grains;
     private readonly ID3D11RasterizerState _solid, _cast, _flat;
     private readonly ID3D11DepthStencilState _deep, _see, _no;
     private readonly ID3D11BlendState _over, _add, _panelOver;
     private readonly ID3D11Texture2D _castDepth, _covers, _spines, _fronts;
     private readonly ID3D11DepthStencilView _castDepthView;
     private readonly ID3D11ShaderResourceView _coversView, _spinesView, _frontsView;
+    private readonly Mirror[] _mirrors;
+    private readonly ID3D11DepthStencilView _mirrorDepth;
+    private readonly ID3D11ShaderResourceView _bright;
     private readonly Sheet _shadow, _shadowWay;
     private ID3D11ShaderResourceView? _writing;
     private ID3D11Buffer? _points, _corners;
@@ -146,12 +162,21 @@ internal sealed unsafe class Renderer : IDisposable
             new InputElementDescription("TEXCOORD", 0, Format.R32G32_Float, 24, 0), new InputElementDescription("TEXCOORD", 1, Format.R32_Float, 32, 0)], code);
         ID3D11Buffer Constants(int size) => device.CreateBuffer(new BufferDescription((uint)(size + 15 & ~15), BindFlags.ConstantBuffer, ResourceUsage.Dynamic, CpuAccessFlags.Write));
         (_frame, _draw, _finishes, _panel) = (Constants(sizeof(FrameValues)), Constants(16), Constants(256 * 16), Constants(32));
+        _rooms = Constants(sizeof(RoomValues));
         _things = device.CreateBuffer(new BufferDescription((uint)(MostThings * sizeof(ObjectValues)), BindFlags.ShaderResource, ResourceUsage.Dynamic, CpuAccessFlags.Write, ResourceOptionFlags.BufferStructured, (uint)sizeof(ObjectValues)));
         _thingsView = device.CreateShaderResourceView(_things);
         _motes = device.CreateBuffer(new BufferDescription((uint)(256 * sizeof(Mote)), BindFlags.ShaderResource, ResourceUsage.Dynamic, CpuAccessFlags.Write, ResourceOptionFlags.BufferStructured, (uint)sizeof(Mote)));
         _motesView = device.CreateShaderResourceView(_motes);
         _smooth = device.CreateSamplerState(new SamplerDescription(Filter.MinMagMipLinear, TextureAddressMode.Clamp));
         _fine = device.CreateSamplerState(new SamplerDescription(Filter.Anisotropic, TextureAddressMode.Clamp, 0, 8));
+        _repeat = device.CreateSamplerState(new SamplerDescription(Filter.MinMagMipLinear, TextureAddressMode.Wrap));
+        var grain = new ushort[64 * 64 * 64];
+        new Random(5).NextBytes(MemoryMarshal.AsBytes(grain.AsSpan()));
+        fixed (ushort* g = grain)
+        {
+            using var t = device.CreateTexture3D(new Texture3DDescription(Format.R16_UNorm, 64, 64, 64, 1, BindFlags.ShaderResource, ResourceUsage.Immutable), [new SubresourceData((nint)g, 128, 128 * 64)]);
+            _grains = device.CreateShaderResourceView(t);
+        }
         _border = device.CreateSamplerState(new SamplerDescription(Filter.MinMagMipPoint, TextureAddressMode.Border));
         _solid = device.CreateRasterizerState(new RasterizerDescription(CullMode.Back, FillMode.Solid) { FrontCounterClockwise = true, MultisampleEnable = true, DepthClipEnable = true });
         _cast = device.CreateRasterizerState(new RasterizerDescription(CullMode.None, FillMode.Solid) { FrontCounterClockwise = true, DepthClipEnable = false });
@@ -171,14 +196,10 @@ internal sealed unsafe class Renderer : IDisposable
         _fronts = device.CreateTexture2D(new Texture2DDescription(Format.BC1_UNorm_SRgb, CoverSize, CoverSize, FrontSlots, 0, BindFlags.ShaderResource));
         (_coversView, _spinesView, _frontsView) = (device.CreateShaderResourceView(_covers), device.CreateShaderResourceView(_spines), device.CreateShaderResourceView(_fronts));
         for (var i = 0; i < _clocks.Length; i++) _clocks[i] = (device.CreateQuery(QueryType.TimestampDisjoint), device.CreateQuery(QueryType.Timestamp), device.CreateQuery(QueryType.Timestamp), false);
-        var finish = stackalloc Vector4[256];
-        for (var i = 0; i < Matters.All.Length; i++)
-        {
-            var m = Matters.All[i];
-            finish[i * 2] = new(Linear(m.Colour), m.Rough);
-            finish[i * 2 + 1] = new(m.Metal, m.Kind, m.Grain, m.Coat);
-        }
-        Write(_finishes, finish, 256 * 16);
+        _mirrors = [new(device), new(device)];
+        using (var t = device.CreateTexture2D(new Texture2DDescription(Format.D32_Float, Mirror.Size, Mirror.Size, 1, 1, BindFlags.DepthStencil))) _mirrorDepth = device.CreateDepthStencilView(t);
+        var full = 0xFFFFFFFFu;
+        using (var t = device.CreateTexture2D(new Texture2DDescription(Format.R8G8B8A8_UNorm, 1, 1, 1, 1, BindFlags.ShaderResource, ResourceUsage.Immutable), [new SubresourceData((nint)(&full), 4)])) _bright = device.CreateShaderResourceView(t);
 
         ID3D11BlendState Blend(Blend from, Blend to, ColorWriteEnable mask)
         {
@@ -207,6 +228,153 @@ internal sealed unsafe class Renderer : IDisposable
         var map = _context.Map(to, MapMode.WriteDiscard);
         Buffer.MemoryCopy(from, (void*)map.DataPointer, size, size);
         _context.Unmap(to);
+    }
+
+    // ---- The room itself ----
+
+    /// <summary>All that is seen from the middle of the room, for reflections.</summary>
+    private sealed class Mirror : IDisposable
+    {
+        public const int Size = 256;
+        public readonly ID3D11Texture2D Texture;
+        public readonly ID3D11ShaderResourceView View;
+        public readonly ID3D11RenderTargetView[] Sides;
+        public bool There;
+        public Mirror(ID3D11Device device)
+        {
+            Texture = device.CreateTexture2D(new Texture2DDescription(Format.R16G16B16A16_Float, Size, Size, 6, 0, BindFlags.RenderTarget | BindFlags.ShaderResource, miscFlags: ResourceOptionFlags.GenerateMips | ResourceOptionFlags.TextureCube));
+            View = device.CreateShaderResourceView(Texture);
+            Sides = [.. Enumerable.Range(0, 6).Select(i => device.CreateRenderTargetView(Texture, new RenderTargetViewDescription(Texture, RenderTargetViewDimension.Texture2DArray, Format.R16G16B16A16_Float, 0, (uint)i, 1)))];
+        }
+        public void Dispose() { foreach (var s in Sides) s.Dispose(); View.Dispose(); Texture.Dispose(); }
+    }
+    public static readonly Vector3 LampAt = new(-0.78f, 0.98f, -0.45f), MirrorAt = new(0.35f, 1.05f, 0.75f);
+    /// <summary>How wide the light leaves the shade of the lamp, and how much of it goes through the cloth.</summary>
+    public const float ShadeUp = 1.0f, ShadeDown = 1.30f, ShadeThrough = 0.20f;
+
+    private RoomValues _r;
+    private Look _look;
+    private readonly ID3D11Texture3D?[] _grids = new ID3D11Texture3D?[3];
+    private readonly ID3D11ShaderResourceView?[] _gridViews = new ID3D11ShaderResourceView?[3];
+    private (int, int, int) _gridSize;
+    private (Baker.Grid?, Baker.Grid?, float) _gridShown;
+    private Vector4[] _mixed = [];
+    private float _mirrorIn = 1;
+    private int _side = 6, _newest;
+    private Look? _mirrored;
+
+    /// <summary>The light of this room has been worked out.</summary>
+    public static bool Known(in Look look) => Baker.For(look.To, look.End).IsCompletedSuccessfully;
+    /// <summary>What is mirrored has to be looked at again.</summary>
+    public void Again() => _mirrored = null;
+
+    private void Room(in Look look, float seconds)
+    {
+        var (a, b, mix) = (look.From, look.To, Ease.Soft(look.Mix));
+        var same = _look.From == look.From && _look.To == look.To && _look.Mix == look.Mix && _look.End == look.End;
+        _look = look;
+        if (!same)
+        {
+            var finish = stackalloc Vector4[256];
+            for (var i = 0; i < Matters.All.Length; i++)
+            {
+                Finish Of(Era e) => e.Finishes.TryGetValue((Matter)i, out var f) ? f : Matters.All[i];
+                var (m, n) = (Of(a), Of(b));
+                finish[i * 2] = Vector4.Lerp(new(Linear(m.Colour), m.Rough), new(Linear(n.Colour), n.Rough), mix);
+                finish[i * 2 + 1] = new(Ease.Mix(m.Metal, n.Metal, mix), mix < 0.5f ? m.Kind : n.Kind, Ease.Mix(m.Grain, n.Grain, mix), Ease.Mix(m.Coat, n.Coat, mix));
+            }
+            Write(_finishes, finish, 256 * 16);
+        }
+        // The light, from the one room to the other.
+        var (ga, gb) = (Baker.For(a, look.End), Baker.For(b, look.End));
+        var (la, lb) = (ga.IsCompletedSuccessfully ? ga.Result : null, gb.IsCompletedSuccessfully ? gb.Result : null);
+        var want = (la ?? lb, lb ?? la, mix);
+        if (want.Item1 is { } first && want.Item2 is { } second && want != _gridShown)
+        {
+            _gridShown = want;
+            if (_gridSize != (first.X, first.Y, first.Z))
+            {
+                _gridSize = (first.X, first.Y, first.Z);
+                for (var i = 0; i < 3; i++)
+                {
+                    _gridViews[i]?.Dispose(); _grids[i]?.Dispose();
+                    _grids[i] = _device.CreateTexture3D(new Texture3DDescription(Format.R32G32B32A32_Float, (uint)first.X, (uint)first.Y, (uint)first.Z, 1, BindFlags.ShaderResource));
+                    _gridViews[i] = _device.CreateShaderResourceView(_grids[i]!);
+                }
+                _mixed = new Vector4[first.Light[0].Length];
+            }
+            for (var i = 0; i < 3; i++)
+            {
+                for (var k = 0; k < _mixed.Length; k++) _mixed[k] = Vector4.Lerp(first.Light[i][k], second.Light[i][k], mix);
+                fixed (Vector4* p = _mixed) _context.UpdateSubresource(_grids[i]!, 0, null, (nint)p, (uint)first.X * 16, (uint)(first.X * first.Y * 16));
+            }
+            // From the middle of one place to that of the next.
+            var each = first.Size / new Vector3(first.X - 1, first.Y - 1, first.Z - 1);
+            var all = each * new Vector3(first.X, first.Y, first.Z);
+            (_r.VolMin, _r.VolInv) = (new(first.Min - each / 2, 0), new(1 / all.X, 1 / all.Y, 1 / all.Z, 1));
+        }
+        _mirrorIn = Math.Min(1, _mirrorIn + seconds / 0.5f);
+        (_r.BoxMin, _r.BoxMax, _r.BoxAt) = (new(Era.Left, 0, Plan.WallZ, 0), new(look.End + Era.Beyond, Era.High, Era.Front, _mirrorIn), new(MirrorAt, _mirrors[_newest].There ? 1 : 0));
+        var m2 = mix;
+        float M(float x, float y) => Ease.Mix(x, y, m2);
+        (_r.WinAt, _r.WinX, _r.WinY, _r.WinZ) = (new(Era.WindowAt, M(a.Through, b.Through)), new(0, 0, Era.WindowHalfWide, mix < 0.5f ? a.Slats : b.Slats), new(0, Era.WindowHalfHigh, 0, M(a.Soft, b.Soft)), new(1, 0, 0, 0));
+        _r.Cone = new(ShadeUp, ShadeDown, ShadeThrough, 0);
+        (_r.WallA, _r.WallA2, _r.WallB, _r.WallB2) = (a.Wall.A, a.Wall.B, b.Wall.A, b.Wall.B);
+        (_r.FloorA, _r.FloorA2, _r.FloorB, _r.FloorB2) = (a.Floor.A, a.Floor.B, b.Floor.A, b.Floor.B);
+        (_r.RugA, _r.RugA2, _r.RugB, _r.RugB2) = (a.Rug.A, a.Rug.B, b.Rug.A, b.Rug.B);
+        _r.Track = new(Vector3.Lerp(a.Track, b.Track, mix), 0);
+        _r.Mix = new(mix, a.Stars, b.Stars, 0);
+        var sun = Vector3.Normalize(Vector3.Lerp(Vector3.Normalize(a.Sun), Vector3.Normalize(b.Sun), mix));
+        (_f.Sun, _f.SunColour) = (new(sun, 1), new(Vector3.Lerp(a.SunColour, b.SunColour, mix), 0));
+        (_f.Lamp, _f.LampColour) = (new(LampAt, 0), new(Vector3.Lerp(a.Lamp, b.Lamp, mix), 0));
+    }
+
+    /// <summary>There is something to look at again for the reflections: then everything in the room is wanted, not only what the camera sees.</summary>
+    public bool Curious(in Look look) => _side < 6 || (look.Mix is <= 0 or >= 1) && (_mirrored is not { } m || m.To != look.To || m.End != look.End) && Known(look);
+
+    /// <summary>One of the six sides of what is mirrored. After the last one it comes in.</summary>
+    public void Reflect(List<Thing> things, in Look look)
+    {
+        if (_changed) Upload();
+        if (_side >= 6) { _side = 0; _mirrored = look; }
+        Room(look, 0);
+        var to = _mirrors[1 - _newest];
+        // As the sides of a cube are laid out: to the right, left, up, down, front, back.
+        var (way, up) = _side switch { 0 => (Vector3.UnitX, Vector3.UnitY), 1 => (-Vector3.UnitX, Vector3.UnitY), 2 => (Vector3.UnitY, -Vector3.UnitZ), 3 => (-Vector3.UnitY, Vector3.UnitZ), 4 => (Vector3.UnitZ, Vector3.UnitY), _ => (-Vector3.UnitZ, Vector3.UnitY) };
+        var right = Vector3.Cross(up, way);
+        var at = MirrorAt;
+        var view = new Matrix4x4(right.X, up.X, -way.X, 0, right.Y, up.Y, -way.Y, 0, right.Z, up.Z, -way.Z, 0, -Vector3.Dot(right, at), -Vector3.Dot(up, at), Vector3.Dot(way, at), 1);
+        var lens = new Matrix4x4(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, -1, 0, 0, 0.02f, 0);
+        _f.View = Matrix4x4.Transpose(view);
+        _f.ViewProj = Matrix4x4.Transpose(view * lens);
+        _f.LightProj = Matrix4x4.Transpose(Light(new(_f.Sun.X, _f.Sun.Y, _f.Sun.Z), new() { At = at, To = at + way * 1.6f }, way));
+        _f.Eye = new(at, 0);
+        (_f.RayX, _f.RayY, _f.RayZ) = (new(right, 0), new(up, 0), new(way, 0));
+        _f.Picture = new(0, 1, 1, 0);
+        _f.Glass = default;
+        _f.Size = new(Mirror.Size, Mirror.Size, 1f / Mirror.Size, 1f / Mirror.Size);
+        _f.Output = new(0, 200, 1, 0);
+        var count = Give(things);
+        _r.BoxAt.W = 0; // What is mirrored doesn't mirror itself.
+        Begin(null);
+        _context.PSUnsetShaderResource(14);
+        _context.PSUnsetShaderResource(15);
+        Shadows(things, count);
+        _context.PSSetShaderResource(1, _shadow.View!);
+        _context.PSSetShaderResource(2, _bright);
+        _context.RSSetState(_flat); // Seen from here, right and left are the other way round.
+        _context.OMSetDepthStencilState(_deep);
+        _context.OMSetBlendState(null);
+        _context.ClearRenderTargetView(to.Sides[_side], new Color4(0.02f, 0.018f, 0.016f, 0));
+        _context.ClearDepthStencilView(_mirrorDepth, DepthStencilClearFlags.Depth, 0, 0);
+        _context.OMSetRenderTargets(to.Sides[_side], _mirrorDepth);
+        _context.RSSetViewport(new Viewport(0, 0, Mirror.Size, Mirror.Size));
+        Mesh();
+        Things(things, count, _place, "Solid", static _ => true);
+        _context.ClearState();
+        if (++_side < 6) return;
+        _context.GenerateMips(to.View);
+        (to.There, _newest, _mirrorIn) = (true, 1 - _newest, _mirrors[_newest].There ? 0 : 1);
     }
 
     // ---- What there is ----
@@ -303,9 +471,10 @@ internal sealed unsafe class Renderer : IDisposable
     /// <param name="scale">How many points are drawn for each of the screen, in each direction.</param>
     /// <param name="game">The picture on the glass, as light with all its smaller sizes. Null for none.</param>
     public void Draw(ID3D11RenderTargetView target, int width, int height, float scale, in Eye eye, in Glass glass, float dark, List<Thing> things, List<Mote> motes, List<Panel> panels,
-        ID3D11ShaderResourceView? game, bool pq, float white, double time, float lamp, float exposure = 1)
+        ID3D11ShaderResourceView? game, bool pq, float white, double time, in Look look, float seconds)
     {
         if (_changed) Upload();
+        Room(look, seconds);
         Fit(Math.Max(16, (int)(width * scale) & ~1), Math.Max(16, (int)(height * scale) & ~1));
         Read();
         ref var clock = ref _clocks[_clock];
@@ -319,66 +488,20 @@ internal sealed unsafe class Renderer : IDisposable
         var view = new Matrix4x4(x.X, y.X, -z.X, 0, x.Y, y.Y, -z.Y, 0, x.Z, y.Z, -z.Z, 0, -Vector3.Dot(x, eye.At), -Vector3.Dot(y, eye.At), Vector3.Dot(z, eye.At), 1);
         const float near = 0.02f; // Nothing is too far: depth goes from 1 here to 0 at the end of the world.
         var lens = new Matrix4x4(1 / (eye.Lens * aspect), 0, 0, 0, 0, 1 / eye.Lens, 0, 0, 0, 0, 0, -1, 0, 0, near, 0);
-        var sun = Vector3.Normalize(new(-0.42f, 0.92f, 0.72f));
         _f.View = Matrix4x4.Transpose(view);
         _f.ViewProj = Matrix4x4.Transpose(view * lens);
-        _f.LightProj = Matrix4x4.Transpose(Light(sun, eye, z));
+        _f.LightProj = Matrix4x4.Transpose(Light(new(_f.Sun.X, _f.Sun.Y, _f.Sun.Z), eye, z));
         _f.Eye = new(eye.At, (float)(time % 3600));
         (_f.RayX, _f.RayY, _f.RayZ) = (new(x * eye.Lens * aspect, 0), new(y * eye.Lens, 0), new(z, 0));
-        (_f.Sun, _f.SunColour) = (new(sun, 1), new(new Vector3(1.70f, 1.48f, 1.20f) * 0.72f, 0));
-        (_f.Lamp, _f.LampColour) = (new(LampAt, 0), new(new Vector3(1.0f, 0.62f, 0.30f) * 0.16f * lamp, 0));
         (_f.ScreenAt, _f.ScreenX, _f.ScreenY, _f.ScreenZ) = (new(glass.At, 0), new(glass.X, 0), new(glass.Y, 0), new(glass.Z, glass.Bulge));
         _f.Picture = new(game is null ? 0 : glass.Bright, glass.Wide, glass.High, glass.Flash);
         _f.Glass = new(0, 0, dark, glass.Snow);
         _f.Size = new(_size.W, _size.H, 1f / _size.W, 1f / _size.H);
-        _f.Output = new(pq ? 1 : 0, white, exposure, _number++ % 4096);
+        _f.Output = new(pq ? 1 : 0, white, Ease.Mix(look.From.Exposure, look.To.Exposure, Ease.Soft(look.Mix)), _number++ % 4096);
 
-        // Things of the same shape are drawn at once.
-        things.Sort(static (a, b) => a.Shape.CompareTo(b.Shape));
-        var count = Math.Min(things.Count, MostThings);
-        for (var i = 0; i < count; i++)
-        {
-            var t = things[i];
-            var m = t.At;
-            _values[i] = new()
-            {
-                X = new(m.M11, m.M21, m.M31, m.M41), Y = new(m.M12, m.M22, m.M32, m.M42), Z = new(m.M13, m.M23, m.M33, m.M43),
-                Tint = new(t.Tint, 0), Slots = new(t.Cover, t.Spine, t.CoverIn, t.SpineIn), More = new(t.Led, t.Screen ? 1 : 0, t.Bulb, t.Upright ? 1 : 0), Front = new(t.Front, t.FrontIn, t.Pitch, t.Lit), Extra = new(t.Slide, t.Seen, 0, 0),
-            };
-        }
-        fixed (ObjectValues* v = _values) Write(_things, v, count * sizeof(ObjectValues));
-
-        _context.ClearState();
-        _context.IASetInputLayout(_layout);
-        _context.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
-        _context.IASetVertexBuffer(0, _points!, Vertex.Size);
-        _context.IASetIndexBuffer(_corners, Format.R32_UInt, 0);
-        foreach (var (slot, b) in new[] { (0u, _frame), (1u, _draw), (2u, _finishes), (3u, _panel) }) { _context.VSSetConstantBuffer(slot, b); _context.PSSetConstantBuffer(slot, b); }
-        _context.VSSetShaderResource(0, _thingsView);
-        _context.PSSetShaderResource(0, _thingsView);
-        _context.VSSetShaderResource(9, _motesView);
-        _context.PSSetSampler(0, _smooth);
-        _context.PSSetSampler(1, _fine);
-        _context.PSSetSampler(2, _border);
-        _context.PSSetShaderResource(3, game!);
-        _context.PSSetShaderResource(4, _coversView);
-        _context.PSSetShaderResource(5, _spinesView);
-        _context.PSSetShaderResource(6, _writing!);
-        _context.PSSetShaderResource(10, _frontsView);
-        Values();
-
-        // Shadows.
-        _context.RSSetState(_cast);
-        _context.OMSetDepthStencilState(_deep);
-        _context.ClearRenderTargetView(_shadow.Target, new Color4(3.585e9f, 1.285e19f, -0.0024788f, 6.1442e-6f)); // The moments of the farthest place.
-        _context.ClearDepthStencilView(_castDepthView, DepthStencilClearFlags.Depth, 0, 0);
-        _context.OMSetRenderTargets(_shadow.Target, _castDepthView);
-        _context.RSSetViewport(new Viewport(0, 0, CastSize, CastSize));
-        Things(things, count, _castPlace, "Cast", static t => !t.NoShadow);
-        Step("CastBlur", _shadowWay, _shadow.View!, null, new(1f / CastSize, 0, 0, 0));
-        Step("CastBlur", _shadow, _shadowWay.View!, null, new(0, 1f / CastSize, 0, 0));
-        _context.OMSetRenderTargets((ID3D11RenderTargetView)null!);
-        _context.GenerateMips(_shadow.View!);
+        var count = Give(things);
+        Begin(game);
+        Shadows(things, count);
 
         // The dark in corners.
         _context.RSSetState(_solid);
@@ -452,8 +575,68 @@ internal sealed unsafe class Renderer : IDisposable
         if (!clock.Asked) { _context.End(clock.To); _context.End(clock.Frame); clock.Asked = true; _clock = (_clock + 1) % _clocks.Length; }
     }
 
-    /// <summary>In the lamp's shade, on the table.</summary>
-    public Vector3 LampAt = new(-0.78f, 0.98f, -0.45f);
+    private int Give(List<Thing> things)
+    {
+        // Things of the same shape are drawn at once.
+        things.Sort(static (a, b) => a.Shape.CompareTo(b.Shape));
+        var count = Math.Min(things.Count, MostThings);
+        for (var i = 0; i < count; i++)
+        {
+            var t = things[i];
+            var m = t.At;
+            _values[i] = new()
+            {
+                X = new(m.M11, m.M21, m.M31, m.M41), Y = new(m.M12, m.M22, m.M32, m.M42), Z = new(m.M13, m.M23, m.M33, m.M43),
+                Tint = new(t.Tint, 0), Slots = new(t.Cover, t.Spine, t.CoverIn, t.SpineIn), More = new(t.Led, t.Screen ? 1 : 0, t.Bulb, t.Upright ? 1 : 0), Front = new(t.Front, t.FrontIn, t.Pitch, t.Lit), Extra = new(t.Slide, t.Seen, t.Picked, 0),
+            };
+        }
+        fixed (ObjectValues* v = _values) Write(_things, v, count * sizeof(ObjectValues));
+        return count;
+    }
+
+    private void Begin(ID3D11ShaderResourceView? game)
+    {
+        _context.ClearState();
+        _context.IASetInputLayout(_layout);
+        _context.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
+        _context.IASetVertexBuffer(0, _points!, Vertex.Size);
+        _context.IASetIndexBuffer(_corners, Format.R32_UInt, 0);
+        foreach (var (slot, b) in new[] { (0u, _frame), (1u, _draw), (2u, _finishes), (3u, _panel), (4u, _rooms) }) { _context.VSSetConstantBuffer(slot, b); _context.PSSetConstantBuffer(slot, b); }
+        _context.VSSetShaderResource(0, _thingsView);
+        _context.PSSetShaderResource(0, _thingsView);
+        _context.VSSetShaderResource(9, _motesView);
+        _context.PSSetSampler(0, _smooth);
+        _context.PSSetSampler(1, _fine);
+        _context.PSSetSampler(2, _border);
+        _context.PSSetSampler(3, _repeat);
+        _context.PSSetShaderResource(16, _grains);
+        _context.PSSetShaderResource(3, game!);
+        _context.PSSetShaderResource(4, _coversView);
+        _context.PSSetShaderResource(5, _spinesView);
+        _context.PSSetShaderResource(6, _writing!);
+        _context.PSSetShaderResource(10, _frontsView);
+        for (var i = 0; i < 3; i++) _context.PSSetShaderResource((uint)(11 + i), _gridViews[i]!);
+        _context.PSSetShaderResource(14, _mirrors[1 - _newest].View);
+        _context.PSSetShaderResource(15, _mirrors[_newest].View);
+        fixed (RoomValues* v = &_r) Write(_rooms, v, sizeof(RoomValues));
+        Values();
+    }
+
+    private void Shadows(List<Thing> things, int count)
+    {
+        // Shadows.
+        _context.RSSetState(_cast);
+        _context.OMSetDepthStencilState(_deep);
+        _context.ClearRenderTargetView(_shadow.Target, new Color4(3.585e9f, 1.285e19f, -0.0024788f, 6.1442e-6f)); // The moments of the farthest place.
+        _context.ClearDepthStencilView(_castDepthView, DepthStencilClearFlags.Depth, 0, 0);
+        _context.OMSetRenderTargets(_shadow.Target, _castDepthView);
+        _context.RSSetViewport(new Viewport(0, 0, CastSize, CastSize));
+        Things(things, count, _castPlace, "Cast", static t => !t.NoShadow);
+        Step("CastBlur", _shadowWay, _shadow.View!, null, new(1f / CastSize, 0, 0, 0));
+        Step("CastBlur", _shadow, _shadowWay.View!, null, new(0, 1f / CastSize, 0, 0));
+        _context.OMSetRenderTargets((ID3D11RenderTargetView)null!);
+        _context.GenerateMips(_shadow.View!);
+    }
 
     private void Read()
     {
@@ -534,8 +717,10 @@ internal sealed unsafe class Renderer : IDisposable
     {
         Let();
         foreach (var p in _pixel.Values) p.Dispose();
+        foreach (var m in _mirrors) m.Dispose();
+        for (var i = 0; i < 3; i++) { _gridViews[i]?.Dispose(); _grids[i]?.Dispose(); }
         foreach (var c in _clocks) { c.Frame.Dispose(); c.From.Dispose(); c.To.Dispose(); }
         foreach (var d in new IDisposable?[] { _place, _castPlace, _whole, _motePlace, _panelPlace, _layout, _frame, _draw, _finishes, _panel, _thingsView, _things, _motesView, _motes, _smooth, _fine, _border, _solid, _cast, _flat,
-            _deep, _see, _no, _over, _add, _panelOver, _shadow, _shadowWay, _castDepthView, _castDepth, _coversView, _covers, _spinesView, _spines, _frontsView, _fronts, _writing, _points, _corners }) d?.Dispose();
+            _deep, _see, _no, _over, _add, _panelOver, _shadow, _shadowWay, _castDepthView, _castDepth, _coversView, _covers, _spinesView, _spines, _frontsView, _fronts, _writing, _points, _corners, _mirrorDepth, _bright, _rooms, _repeat, _grains }) d?.Dispose();
     }
 }

@@ -30,6 +30,24 @@ StructuredBuffer<Object> Objects : register(t0);
 cbuffer Draw : register(b1) { uint First; uint3 _; };
 cbuffer Finishes : register(b2) { float4 Finish[256]; }; // colour and roughness; metal, kind, grain, coat
 
+cbuffer Rooms : register(b4)
+{
+    float4 VolMin, VolInv;             // the grid of light that was worked out beforehand; w: 1 when it is there
+    float4 BoxMin, BoxMax, BoxAt;      // the walls, and from where the room was looked at for its reflections. BoxAt.w: 1 when that is there. BoxMax.w: from the last one to the next
+    float4 WinAt, WinX, WinY, WinZ;    // the window the sun comes through. w: how much of the sun has to; slats; how soft
+    float4 Cone;                       // how wide the light leaves the shade upwards and downwards, and how much goes through the cloth
+    float4 WallA, WallA2, WallB, WallB2; // colours. w: kind, height of the lower part
+    float4 FloorA, FloorA2, FloorB, FloorB2;
+    float4 RugA, RugA2, RugB, RugB2;
+    float4 Track;                      // the lamps along the ceiling
+    float4 Mix;                        // from the one room to the other; y, z: how much the stars shine; w: ceiling
+};
+Texture3D<float4> GridR : register(t11);
+Texture3D<float4> GridG : register(t12);
+Texture3D<float4> GridB : register(t13);
+TextureCube<float4> MirrorA : register(t14);
+TextureCube<float4> MirrorB : register(t15);
+
 Texture2D<float4> Shadow : register(t1);
 Texture2D<float4> Corners : register(t2);
 Texture2D<float4> Game : register(t3);
@@ -42,6 +60,8 @@ Texture2D<float4> B : register(t8);
 SamplerState Smooth : register(s0);
 SamplerState Fine : register(s1); // anisotropic, repeats nothing
 SamplerState Border : register(s2);
+SamplerState Repeat : register(s3);
+Texture3D<float> Grains : register(t16); // chance, 64 places each way
 
 struct In { float3 At : POSITION; float3 Normal : NORMAL; float2 Uv : TEXCOORD0; float Matter : TEXCOORD1; uint Id : SV_InstanceID; };
 struct V
@@ -112,8 +132,10 @@ float Lit(float3 at, float3 n)
     if (min(edge.x, edge.y) <= 0) return 1;
     float z = (1 - saturate(p.z)) * 2 - 1;
     // The farther away what stands in the light is, the softer its shadow.
-    float before = log(max(Shadow.SampleLevel(Smooth, uv, 4).x, 1e-12)) / Exp.x;
-    float lod = clamp(log2(1 + max(0, z - before) * 130), 0, 6);
+    float w = 11.0 / 1536;
+    float near = Shadow.SampleLevel(Smooth, uv, 3).x * 2 + Shadow.SampleLevel(Smooth, uv + float2(w, w * 0.4), 3).x + Shadow.SampleLevel(Smooth, uv + float2(-w, -w * 0.4), 3).x + Shadow.SampleLevel(Smooth, uv + float2(-w * 0.4, w), 3).x + Shadow.SampleLevel(Smooth, uv + float2(w * 0.4, -w), 3).x;
+    float before = log(max(near / 6, 1e-12)) / Exp.x;
+    float lod = clamp(log2(1 + max(0, z - before) * 90), 0, 3.6);
     float s = exp2(lod) / 1536 * 0.75;
     float4 m = (Shadow.SampleLevel(Smooth, uv + float2(s, s * 0.5), lod) + Shadow.SampleLevel(Smooth, uv + float2(-s, -s * 0.5), lod) + Shadow.SampleLevel(Smooth, uv + float2(-s * 0.5, s), lod) + Shadow.SampleLevel(Smooth, uv + float2(s * 0.5, -s), lod)) * 0.25;
     float2 e = float2(exp(Exp.x * z), -exp(-Exp.y * z));
@@ -174,8 +196,7 @@ float Hash(float3 p) { p = frac(p * float3(0.1031, 0.1030, 0.0973)); p += dot(p,
 float Noise(float3 p)
 {
     float3 i = floor(p), f = p - i; f = f * f * (3 - 2 * f);
-    return lerp(lerp(lerp(Hash(i), Hash(i + float3(1, 0, 0)), f.x), lerp(Hash(i + float3(0, 1, 0)), Hash(i + float3(1, 1, 0)), f.x), f.y),
-                lerp(lerp(Hash(i + float3(0, 0, 1)), Hash(i + float3(1, 0, 1)), f.x), lerp(Hash(i + float3(0, 1, 1)), Hash(i + 1), f.x), f.y), f.z);
+    return Grains.SampleLevel(Repeat, (i + f + 0.5) / 64, 0);
 }
 float Clouds(float3 p) { return Noise(p) * 0.5 + Noise(p * 2.03 + 7) * 0.25 + Noise(p * 4.1 + 13) * 0.125 + Noise(p * 8.2 + 29) * 0.0625; }
 
@@ -195,22 +216,27 @@ void Bumps(inout Surface s, float3 p, float size, float amount)
     s.Normal = normalize(s.Normal - (g - s.Normal * dot(g, s.Normal)) * seen);
 }
 
+/// Wood that was cut along its length: rings that run together to long bows, fine fibres and pores.
 float3 Timber(float3 p, float3 dark, float3 light, float along)
 {
-    // Rings of a tree that was cut along its length.
-    float3 q = float3(p.x * (along > 0.5 ? 0.45 : 9), p.y * (along > 0.5 ? 9 : 0.45), p.z * 9);
-    float ring = Clouds(q * 0.8) * 4.5 + (along > 0.5 ? q.y : q.x) * 1.0 + q.z * 1.3;
-    float r = abs(frac(ring) - 0.5) * 2;
-    r = smoothstep(0.05, 0.95, r);
-    float pores = Noise(float3(p.x * (along > 0.5 ? 9 : 900), p.y * (along > 0.5 ? 900 : 9), p.z * 900));
-    float seen = Seen(p, 0.0016);
-    return lerp(dark, light, saturate(0.35 + r * 0.38 + (Clouds(q * 5) - 0.45) * 0.7)) * lerp(0.94, 0.82 + 0.24 * pores, seen);
+    float3 q = along > 0.5 ? p.yxz : p.xyz; // across, along, deep
+    float bend = Clouds(float3(q.x * 2.3, q.y * 0.55, q.z * 2.3)) - 0.47;
+    float wave = Clouds(float3(q.x * 9, q.y * 1.3, q.z * 9 + 5)) - 0.47;
+    float ring = (q.x + bend * 0.20 + wave * 0.014) * 78 + q.z * 47;
+    float f = frac(ring), year = Hash(float3(floor(ring), 1, 5));
+    // Each year grows light first and ends in a dark line.
+    float late = smoothstep(0.25, 0.93, f) * smoothstep(1.0, 0.95, f);
+    float seen = Seen(p, 0.007), fine = Seen(p, 0.0012);
+    float fibre = Noise(float3(q.x * 1150, q.y * 14, q.z * 1150)), streak = Noise(float3(q.x * 210, q.y * 3.1, q.z * 210));
+    float t = 0.62 - late * (0.16 + 0.26 * year) * seen + (streak - 0.5) * 0.34 * Seen(p, 0.004) + (fibre - 0.5) * 0.22 * fine + wave * 0.35;
+    float pore = smoothstep(0.80, 0.93, Noise(float3(q.x * 760, q.y * 34, q.z * 760))) * fine * (0.35 + 0.65 * late);
+    return lerp(dark, light, saturate(t)) * (1 - 0.45 * pore);
 }
 
 // ---- Light ----
 
 /// What the room itself looks like from its middle, for surfaces of this roughness: light from above, a window, warm walls and a dark floor.
-float3 Around(float3 d, float rough)
+float3 AroundPlain(float3 d, float rough)
 {
     float soft = rough * rough;
     float up = smoothstep(-0.25 - soft, 0.7 + soft, d.y);
@@ -231,6 +257,70 @@ float3 Around(float3 d, float rough)
     float3 l = normalize(float3(0.25, 0.92, 0.30));
     c += float3(2.4, 1.9, 1.35) * pow(saturate(dot(d, l)), lerp(90, 2.5, saturate(soft * 1.6 + 0.02))) * lerp(1, 0.13, saturate(soft * 1.8));
     return c * Sun.w;
+}
+
+/// The light that comes to a place from all sides, on a surface that looks this way: the sun and the lamps after they went around the room.
+float3 Bounced(float3 at, float3 n)
+{
+    float3 c = 0;
+    [branch] if (VolInv.w < 0.5) c = AroundPlain(n, 1) * 2.3;
+    else
+    {
+        float3 uv = (at + n * 0.09 - VolMin.xyz) * VolInv.xyz;
+        float4 q = float4(n, 1);
+        c = max(0, float3(dot(GridR.SampleLevel(Smooth, uv, 0), q), dot(GridG.SampleLevel(Smooth, uv, 0), q), dot(GridB.SampleLevel(Smooth, uv, 0), q)));
+    }
+    return c;
+}
+
+/// What is mirrored at a place: the room as it was looked at from its middle, put right for where the place is.
+float3 Around(float3 at, float3 d, float rough)
+{
+    float3 m = 0;
+    [branch] if (BoxAt.w < 0.5) m = AroundPlain(d, rough);
+    else
+    {
+        float3 e = float3(abs(d.x) < 1e-5 ? 1e-5 : d.x, abs(d.y) < 1e-5 ? 1e-5 : d.y, abs(d.z) < 1e-5 ? 1e-5 : d.z);
+        float3 far = max((BoxMax.xyz - at) / e, (BoxMin.xyz - at) / e);
+        float t = max(0.05, min(far.x, min(far.y, far.z)));
+        float3 c = lerp(at + d * t - BoxAt.xyz, d, rough * rough * 0.6);
+        float lod = max(sqrt(saturate(rough)) * 1.15 * 7 - 1.0, 0);
+        m = MirrorB.SampleLevel(Smooth, c, lod).rgb;
+        if (BoxMax.w < 1) m = lerp(MirrorA.SampleLevel(Smooth, c, lod).rgb, m, BoxMax.w);
+    }
+    return m;
+}
+
+/// How much of the sun comes through the window to this place, with the stripes of its blinds.
+float Window(float3 at)
+{
+    if (WinAt.w <= 0) return 1;
+    float3 l = WinAt.xyz - at;
+    float t = dot(l, WinZ.xyz) / dot(Sun.xyz, WinZ.xyz);
+    if (t <= 0) return 1 - WinAt.w;
+    float3 q = Sun.xyz * t - l;
+    float2 half_ = float2(length(WinX.xyz), length(WinY.xyz)), c = float2(dot(q, WinX.xyz) / half_.x, dot(q, WinY.xyz) / half_.y);
+    float soft = 0.004 + t * WinY.w;
+    float2 in_ = smoothstep(half_ + soft, half_ - soft, abs(c));
+    // The bars between the panes.
+    float2 bar = float2(half_.x > 0.9 ? abs(abs(c.x) - half_.x * 0.0) : abs(c.x), abs(c.y));
+    in_.x *= smoothstep(0.022 - soft, 0.022 + soft, bar.x);
+    if (WinX.w <= 0) in_.y *= smoothstep(0.018 - soft, 0.018 + soft, bar.y);
+    else
+    {
+        float s = abs(frac(c.y / WinX.w) - 0.5) * WinX.w, open = WinX.w * 0.26;
+        in_.y *= lerp(smoothstep(open + soft, open - soft, s), 0.52, saturate(soft / WinX.w * 1.6 - 0.35));
+    }
+    return lerp(1, in_.x * in_.y, WinAt.w);
+}
+
+/// The lamp's cloth shade lets the light out above and below, and a little through it.
+float Shaded(float3 l)
+{
+    float side = length(l.xz), up = -l.y; // l goes to the lamp
+    float wide = up > 0 ? Cone.x : Cone.y;
+    float edge = side / max(abs(up), 1e-3) / wide;
+    return lerp(Cone.z, 1, smoothstep(1.12, 0.82, edge));
 }
 
 float3 Fresnel(float3 f0, float rough, float nv) { return f0 + (max(1 - rough, f0) - f0) * pow(1 - nv, 5); }
@@ -295,7 +385,7 @@ static const float ShelfLow = 0.10, ShelfHigh = 1.36, Board = 0.016, StripZ = -0
 void Strips(float3 at, float3 n, float3 v, float3 albedo, float3 f0, float rough, float ao, float pitch, float lit, inout float3 sum)
 {
     if (pitch <= 0 || lit <= 0) return;
-    float y = ShelfLow + (floor((at.y - ShelfLow) / pitch) + 1) * pitch - Board - 0.004;
+    float y = ShelfLow + (floor((at.y + 0.004 - ShelfLow) / pitch) + 1) * pitch - Board - 0.004; // The top of a board belongs to what is above it.
     if (y > ShelfHigh || at.y < ShelfLow - Board) return;
     float3 l = float3(0, y - at.y, StripZ - at.z);
     float r = length(l); l /= max(r, 1e-4);
@@ -305,7 +395,7 @@ void Strips(float3 at, float3 n, float3 v, float3 albedo, float3 f0, float rough
     sum += light * Shine(n, v, l, f0, max(rough, 0.42)) * 0.25 * ao;
 }
 
-float3 Shade(float3 at, Surface s, float3 geo, float ao, float4 shelf)
+float3 Shade(float3 at, Surface s, float3 geo, float ao, float4 shelf, float picked)
 {
     float3 v = normalize(Eye.xyz - at), n = s.Normal;
     float nv = saturate(dot(n, v));
@@ -313,20 +403,168 @@ float3 Shade(float3 at, Surface s, float3 geo, float ao, float4 shelf)
     // Where the surface turns quickly, a pixel sees many directions: a highlight there would sparkle.
     float3 dx = ddx(geo), dy = ddy(geo);
     float rough = sqrt(saturate(s.Rough * s.Rough + min(0.35, 0.6 * (dot(dx, dx) + dot(dy, dy)))));
-    float lit = Lit(at, geo) * saturate(dot(geo, Sun.xyz) * 6 + 0.1);
+    float lit = Lit(at, geo) * saturate(dot(geo, Sun.xyz) * 6 + 0.1) * Window(at);
     float3 sum = SunColour.rgb * lit * (albedo * saturate(dot(n, Sun.xyz)) + Shine(n, v, Sun.xyz, f0, max(rough, 0.16)) * 0.55);
     float3 r = reflect(-v, n);
     float2 b = Brdf(rough, nv);
     float so = saturate(pow(abs(nv + ao), exp2(-16 * rough - 1)) - 1 + ao);
-    sum += Around(n, 1) * 2.3 * albedo * lerp(ao, 1, saturate(albedo * 0.7) * (1 - ao)); // Bright things light their own corners.
-    sum += Around(r, rough) * (f0 * b.x + b.y) * so;
-    if (s.Coat > 0) sum += Around(r, 0.12) * s.Coat * (0.04 + 0.96 * pow(1 - nv, 5)) * so;
+    float3 bounced = Bounced(at, n);
+    sum += bounced * albedo * lerp(ao, 1, saturate(albedo * 0.7) * (1 - ao)); // Bright things light their own corners.
+    // A mirror image from the middle of the room is too bright for dark corners: there the light that really gets to them says how much.
+    float3 lum = float3(0.3, 0.6, 0.1);
+    float dim = BoxAt.w > 0.5 ? lerp(1, saturate(0.15 + dot(bounced, lum) * 7), saturate(rough * 1.6)) : 1;
+    sum += Around(at, r, rough) * dim * (f0 * b.x + b.y) * so;
+    if (s.Coat > 0) sum += Around(at, r, 0.12) * dim * s.Coat * (0.04 + 0.96 * pow(1 - nv, 5)) * so;
     float3 l = Lamp.xyz - at; float dd = dot(l, l); l /= sqrt(dd);
-    float fall = 1 / (dd + 0.02);
+    float fall = Shaded(l * sqrt(dd)) / (dd + 0.02);
     sum += LampColour.rgb * fall * ao * (albedo * saturate(dot(n, l) * 0.8 + 0.2) + Shine(n, v, l, f0, max(rough, 0.35)));
+    // The lamps along the ceiling, and what the boards and the table keep of their light.
+    float3 t = float3(0, 2.36 - at.y, 0.95 - at.z); float td = length(t); t /= td;
+    float over = 1;
+    if (shelf.z > 0 && shelf.w > 0)
+    {
+        float up = ShelfLow + (floor((at.y + 0.004 - ShelfLow) / shelf.z) + 1) * shelf.z - Board - at.y;
+        over = smoothstep(-0.03, 0.03, at.z + t.z / t.y * up - (StripZ + 0.012));
+    }
+    else if (at.y < 0.50 && at.x > -1.10 && at.x < 0.80) over = smoothstep(-0.04, 0.04, at.z + t.z / max(t.y, 0.05) * (0.52 - at.y) - 0.13) * 0.85 + 0.15;
+    sum += Track.rgb * over * ao / (0.35 + td) * (albedo * saturate(dot(n, t) * 0.9 + 0.1 + abs(n.x) * 0.32) + Shine(n, v, t, f0, max(rough, 0.30)) * 0.6);
+    sum += picked * albedo * (Track.rgb + 0.4) * 0.30 * nv * ao; // Whoever holds a box turns it to the light.
     Strips(at, n, v, albedo, f0, rough, ao, shelf.z, shelf.w, sum);
     Glow(at, n, v, albedo, f0, rough, ao, sum);
     return min(sum, 24);
+}
+
+// ---- The walls and floors of each time ----
+
+float Tri(float2 p, float r) { p.y += r * 0.3; return max(abs(p.x) * 0.866 + p.y * 0.5, -p.y) - r * 0.5; }
+float Soft(float d) { float w = max(fwidth(d), 1e-5); return saturate(0.5 - d / w); }
+
+/// The wall at u (along) and v (height). Paint, panels with wallpaper over them, a border with shapes, stars that shine at night, or stripes.
+void Wall(float3 at, float2 p, float4 a, float4 b, float shine, inout Surface s, inout float3 glow)
+{
+    int kind = (int)(a.w + 0.5);
+    s.Colour = a.rgb;
+    float cloud = Clouds(at * 1.7);
+    [branch] if (kind == 1)
+    {
+        if (p.y < b.w)
+        {
+            // Panels of wood, each with its own grain.
+            float wide = 0.122, n = floor(p.x / wide), f = (frac(p.x / wide) - 0.5) * wide;
+            s.Colour = Timber(float3(p.x + n * 3.1, p.y, n * 0.77), b.rgb * 0.50, b.rgb * 1.25, 0) * (0.86 + 0.28 * Hash(float3(n, 2, 3)));
+            float groove = smoothstep(0.0565, 0.0595, abs(f));
+            s.Colour *= 1 - 0.82 * groove * Seen(at, 0.012);
+            s.Normal = normalize(s.Normal + cross(float3(0, 1, 0), s.Normal) * -sign(f) * groove * 0.5);
+            s.Rough = 0.42 + (cloud - 0.45) * 0.15; s.Coat = 0.10;
+        }
+        else
+        {
+            // Rings within rings, as they were printed then.
+            float2 q = p / 0.165; q.x += 0.5 * (floor(q.y) % 2);
+            float d = length(frac(q) - 0.5);
+            float w = max(length(fwidth(q)), 1e-4), seen = saturate(1.4 - w * 3);
+            float ring = smoothstep(0.40 + w, 0.40 - w, d) * smoothstep(0.29 - w, 0.29 + w, d), dot_ = smoothstep(0.15 + w, 0.15 - w, d);
+            s.Colour = lerp(s.Colour, s.Colour * float3(1.35, 1.18, 0.80), ring * seen);
+            s.Colour = lerp(s.Colour, s.Colour * float3(0.72, 0.42, 0.24), dot_ * 0.9 * seen);
+            s.Colour *= 0.95 + 0.10 * Noise(float3(p * 700, 1)) * Seen(at, 0.003);
+            s.Rough = 0.78;
+        }
+    }
+    else
+    {
+        // Paint from a roller.
+        Bumps(s, at, 0.0042, 0.22); Bumps(s, at, 0.021, 0.07);
+        s.Colour *= 0.95 + 0.10 * cloud;
+        s.Rough = 0.62;
+        [branch] if (kind == 2)
+        {
+            float y = p.y - b.w; // a paper border with bright shapes
+            if (abs(y) < 0.095)
+            {
+                float cell = 0.19, n = floor(p.x / cell);
+                float2 q = float2((frac(p.x / cell) - 0.5) * cell, y);
+                float k = Hash(float3(n, 7, 1));
+                q = q + float2(0, (Hash(float3(n, 3, 1)) - 0.5) * 0.05);
+                s.Colour = float3(0.86, 0.84, 0.78);
+                float dots = length((frac(p / 0.023) - 0.5) * 0.023) - 0.0026;
+                s.Colour = lerp(s.Colour, float3(0.05, 0.05, 0.08), Soft(dots) * Seen(at, 0.01) * step(0.5, Hash(float3(floor(p.x / (cell * 2)), 9, 2))));
+                float d = k < 0.34 ? Tri(q, 0.056) : k < 0.67 ? abs(length(q) - 0.036) - 0.011 : max(abs(q.y - 0.020 * sin(q.x * 95)) - 0.0085, abs(q.x) - 0.070);
+                s.Colour = lerp(s.Colour, k < 0.2 ? float3(0.90, 0.09, 0.30) : k < 0.45 ? float3(0.02, 0.42, 0.50) : k < 0.75 ? float3(0.96, 0.55, 0.03) : float3(0.30, 0.10, 0.52), Soft(d));
+                s.Colour = lerp(s.Colour, float3(0.90, 0.09, 0.30), Soft(0.086 - abs(y)));
+                s.Rough = 0.5;
+            }
+        }
+        else if (kind == 3)
+        {
+            // Plastic stars that shine in the dark.
+            float2 q = p / 0.34, n = floor(q);
+            float2 r = float2(Hash(float3(n, 1)), Hash(float3(n, 2)));
+            if ((n.y + 0.2) * 0.34 > b.w && r.x + r.y > 0.62)
+            {
+                q = (frac(q) - 0.25 - r * 0.5) * 0.34;
+                float a_ = atan2(q.y, q.x) + r.x * 6, size = 0.012 + 0.016 * Hash(float3(n, 4));
+                float d = length(q) - size * (0.74 + 0.26 * cos(a_ * 5));
+                float in_ = Soft(d);
+                s.Colour = lerp(s.Colour, float3(0.62, 0.72, 0.42), in_);
+                glow += float3(0.34, 0.75, 0.30) * in_ * shine * 0.42;
+            }
+        }
+        else if (kind == 4)
+        {
+            // Two stripes at the height of the eyes, the thin one below.
+            float d = min(abs(p.y - b.w) - 0.070, abs(p.y - b.w + 0.115) - 0.014);
+            s.Colour = lerp(s.Colour, b.rgb * (0.95 + 0.10 * cloud), Soft(d));
+        }
+    }
+}
+
+void Ground(float3 at, float slide, float4 a, float4 b, inout Surface s)
+{
+    int kind = (int)(a.w + 0.5);
+    float3 p = at + float3(slide, 0, 0);
+    [branch] if (kind == 1 || kind == 2)
+    {
+        // A carpet: long threads that lie in all directions, or short loops with specks of other colours.
+        float size = kind == 1 ? 0.0105 : 0.0042;
+        float2 lie = float2(Noise(p * 7) - 0.5, Noise(p * 7 + 31) - 0.5);
+        float3 q = float3(p.xz + lie * (kind == 1 ? 0.05 : 0.006), 0) / size;
+        float h = Noise(q) * 0.6 + Noise(q * 2.3 + 4) * 0.4, seen = Seen(p, size * 1.5);
+        float worn = Clouds(p * 2.2);
+        s.Colour = a.rgb * (0.80 + 0.45 * worn);
+        if (kind == 2) { float k = Hash(float3(floor(q.xy * 0.45), 3)); s.Colour = lerp(s.Colour, b.rgb, step(0.86, k) * lerp(0.14, 1, seen) * 0.8); }
+        else s.Colour = lerp(s.Colour, b.rgb, saturate((Noise(p * 45) - 0.45) * 1.6) * 0.6);
+        s.Colour *= lerp(0.78, 0.35 + 0.90 * h, seen);
+        s.Rough = 0.95;
+        Bumps(s, p + float3(lie.x, 0, lie.y) * 0.05, size, 0.9);
+        Bumps(s, p, 0.05, 0.25);
+    }
+    else
+    {
+        float wide = kind == 3 ? 0.19 : 0.095, far = 1.5;
+        float row = floor(p.z / wide), start = Hash(float3(row, 3, 7)) * far, board = floor((p.x + start) / far);
+        s.Colour = Timber(p + float3(board * 3.7, 0, row * 0.31), a.rgb * 0.50, a.rgb * 1.2, 1) * (0.80 + 0.40 * Hash(float3(row, board, 1)));
+        float2 g = float2(0.5 - abs(frac(p.z / wide) - 0.5), 0.5 - abs(frac((p.x + start) / far) - 0.5)) * float2(wide, far);
+        float gap = max(smoothstep(0.0022, 0.0008, g.x), smoothstep(0.0020, 0.0008, g.y));
+        s.Colour *= 1 - 0.8 * gap * Seen(p, 0.02);
+        s.Rough = 0.34 + 0.14 * Clouds(p * 5) + (kind == 3 ? 0.05 : 0);
+        s.Coat = 0.15;
+    }
+}
+
+void Cloth(float2 uv, float2 size, float3 at, float4 a, float4 b, inout Surface s)
+{
+    int kind = (int)(a.w + 0.5);
+    float2 p = (uv - 0.5) * size;
+    float d;
+    if (kind == 1) { float r = length(p / float2(1, 0.75)); d = abs(frac(r / 0.19) - 0.5) - 0.24; }          // rings
+    else if (kind == 2) d = abs(frac((p.y + 0.07 * abs(frac(p.x / 0.28) - 0.5) * 4) / 0.21) - 0.5) - 0.17;      // zigzag
+    else if (kind == 3) { float2 c = floor(p / 0.17); d = frac((c.x + c.y) * 0.5) - 0.25; }                       // squares
+    else d = 0.085 - min(size.x * 0.5 - abs(p.x), size.y * 0.5 - abs(p.y)); d = kind == 0 ? abs(d) - 0.018 : d;  // a line around it
+    s.Colour = lerp(a.rgb, b.rgb, kind == 3 ? step(0, d) : Soft(d));
+    float seen = Seen(at, 0.006), knot = Noise(float3(at.xz * 260, 0));
+    s.Colour *= lerp(0.78, 0.45 + 0.70 * knot, seen);
+    s.Rough = 0.95;
+    Bumps(s, at, 0.0045, 0.8);
 }
 
 float Rim(float2 uv, float2 size, float width) { float2 d = min(uv, 1 - uv) * size; return min(d.x, d.y) / width; }
@@ -350,29 +588,58 @@ float4 Solid(V v) : SV_Target
     float3 geo = s.Normal;
     float ao = Corners.SampleLevel(Smooth, v.Pos.xy * Size.zw, 0).x;
 
+    float3 glow = 0;
+    // While one room is changed for another, their things come and go in fine points.
+    if (o.Extra.y < 0.999 && kind != 9 && Ign(v.Pos.xy) >= o.Extra.y) discard;
+
     if (kind == 1) Bumps(s, v.Own, 0.00045, f1.z * 0.8);
     else if (kind == 2)
     {
-        s.Colour = Timber(v.At + float3(0, 0, v.At.y * 0.3), s.Colour * 0.55, s.Colour * 1.25, 1 - o.More.w); // More.w: its grain runs upwards.
+        s.Colour = Timber(v.At + float3(o.Extra.x, 0, v.At.y * 0.3), s.Colour * 0.50, s.Colour * 1.30, abs(geo.x) > 0.7 ? 0 : 1 - o.More.w); // More.w: its grain runs upwards.
         s.Rough += (Clouds(v.At * 22) - 0.45) * 0.12;
     }
-    else if (kind == 3) { Bumps(s, v.At, 0.004, 0.35); Bumps(s, v.At, 0.03, 0.10); s.Colour *= 0.94 + 0.12 * Clouds(v.At * 1.7); }
-    else if (kind == 4)
+    else if (kind == 14)
     {
-        float seen = Seen(v.At, 0.004);
-        float t = Noise(v.At * float3(420, 420, 420));
-        float border = smoothstep(0.02, 0.0, abs(Rim(v.Uv, float2(2.6, 1.6), 1) - 0.12));
-        s.Colour = lerp(s.Colour, float3(0.55, 0.42, 0.25), border * 0.8) * lerp(0.75, 0.45 + 0.7 * t, seen);
-        Bumps(s, v.At, 0.003, 0.9);
+        float2 p = float2(abs(geo.x) > 0.5 ? v.At.z : v.At.x + o.Extra.x, v.At.y);
+        Surface t = s;
+        if (Mix.x < 1) Wall(v.At, p, WallA, WallA2, Mix.y, s, glow);
+        if (Mix.x > 0) { float3 g = 0; Wall(v.At, p, WallB, WallB2, Mix.z, t, g); if (Mix.x >= 1) { s = t; glow = g; } else { s.Colour = lerp(s.Colour, t.Colour, Mix.x); s.Normal = normalize(lerp(s.Normal, t.Normal, Mix.x)); s.Rough = lerp(s.Rough, t.Rough, Mix.x); glow = lerp(glow, g, Mix.x); } }
     }
     else if (kind == 12)
     {
-        float row = floor(v.At.z / 0.14), start = Hash(float3(row, 3, 7)) * 1.8;
-        float board = floor((v.At.x + start) / 1.8);
-        s.Colour = Timber(v.At + float3(board * 3.7, 0, row * 0.31), s.Colour * 0.6, s.Colour * 1.2, 1) * (0.8 + 0.4 * Hash(float3(row, board, 1)));
-        float2 g = float2(abs(frac(v.At.z / 0.14) - 0.5) * 0.14, abs(frac((v.At.x + start) / 1.8) - 0.5) * 1.8);
-        float gap = max(smoothstep(0.0672, 0.0692, g.x), smoothstep(0.8975, 0.8992, g.y));
-        s.Colour *= 1 - 0.75 * gap * Seen(v.At, 0.02);
+        Surface t = s;
+        if (Mix.x < 1) Ground(v.At, o.Extra.x, FloorA, FloorA2, s);
+        if (Mix.x > 0) { Ground(v.At, o.Extra.x, FloorB, FloorB2, t); if (Mix.x >= 1) s = t; else { s.Colour = lerp(s.Colour, t.Colour, Mix.x); s.Normal = normalize(lerp(s.Normal, t.Normal, Mix.x)); s.Rough = lerp(s.Rough, t.Rough, Mix.x); } }
+    }
+    else if (kind == 4)
+    {
+        Surface t = s;
+        if (Mix.x < 1) Cloth(v.Uv, float2(2.3, 1.5), v.At, RugA, RugA2, s);
+        if (Mix.x > 0) { Cloth(v.Uv, float2(2.3, 1.5), v.At, RugB, RugB2, t); s.Colour = lerp(s.Colour, t.Colour, Mix.x); if (Mix.x >= 1) s = t; }
+    }
+    else if (kind == 3) { Bumps(s, v.At, 0.004, 0.30); s.Colour *= 0.94 + 0.12 * Clouds(v.At * 1.7); }
+    else if (kind == 15)
+    {
+        // Woven cloth, for curtains, bags and loudspeakers.
+        float2 q = v.Own.xy * 900 + v.Own.z * 700;
+        float seen = Seen(v.Own, 0.004);
+        s.Colour *= lerp(0.86, 0.62 + 0.5 * Noise(float3(q, 1)), seen) * (0.88 + 0.24 * Clouds(v.Own * 9));
+        s.Rough = 0.92; Bumps(s, v.Own, 0.0016, 0.6); Bumps(s, v.Own, 0.05, 0.25);
+    }
+    else if (kind == 13)
+    {
+        // It shines by itself. The lamp with the wax: lumps that rise and sink.
+        float3 c = s.Colour * f1.z;
+        if (f1.x > 0.5)
+        {
+            float3 q = v.Own * float3(26, 13, 26); q.y -= Eye.w * 0.16;
+            float n = Noise(q) * 0.75 + Noise(q * 1.9 + 9) * 0.25;
+            float wax = smoothstep(0.50, 0.56, n + 0.20 * smoothstep(0.35, 0.0, v.Uv.y) + 0.10 * smoothstep(0.8, 1.0, v.Uv.y));
+            float nv = saturate(dot(geo, normalize(Eye.xyz - v.At)));
+            c = lerp(float3(0.42, 0.05, 0.55), float3(2.6, 0.42, 0.20), wax) * (0.45 + 0.75 * nv) * (1.35 - 0.7 * v.Uv.y) * f1.z;
+        }
+        float3 look = normalize(Eye.xyz - v.At);
+        return float4(c + Around(v.At, reflect(-look, geo), 0.15) * 0.05, 0);
     }
     else if (kind == 5)
     {
@@ -393,12 +660,12 @@ float4 Solid(V v) : SV_Target
         s.Colour = CoverOf(o, v.Uv, o.Tint.rgb);
         s.Coat = 0.3;
     }
-    else if (kind == 9) { float4 w = Writing.Sample(Fine, v.Uv); if (w.a < 0.004) discard; s.Colour = w.rgb / max(w.a, 0.01); return float4(Shade(v.At, s, geo, ao, o.Front), w.a); }
+    else if (kind == 9) { float4 w = Writing.Sample(Fine, v.Uv); if (w.a < 0.004) discard; s.Colour = w.rgb / max(w.a, 0.01); return float4(Shade(v.At, s, geo, ao, o.Front, o.Extra.z), w.a * o.Extra.y); }
     else if (kind == 8)
     {
         float light = v.Matter == LED ? o.More.x : o.More.z;
         float3 look = normalize(Eye.xyz - v.At);
-        if (v.Matter == LED) return float4(s.Colour * (0.04 + light * 5) + Around(reflect(-look, geo), 0.3) * 0.05, 0);
+        if (v.Matter == LED) return float4(s.Colour * (0.04 + light * 5) + Around(v.At, reflect(-look, geo), 0.3) * 0.05, 0);
         float up = saturate(v.Uv.y);
         return float4(s.Colour * light * (0.55 + 0.75 * exp(-8 * (up - 0.5) * (up - 0.5))) * (0.75 + 0.25 * abs(dot(look, geo))), 0);
     }
@@ -407,11 +674,11 @@ float4 Solid(V v) : SV_Target
         // Dark glass. What it mirrors lies over the picture, which comes later.
         float3 look = normalize(Eye.xyz - v.At);
         float nv = saturate(dot(geo, look));
-        float3 base = s.Colour * (0.4 + 0.6 * ao) * (Around(geo, 1) * 1.2 + SunColour.rgb * saturate(dot(geo, Sun.xyz)) * 0.35 * Lit(v.At, geo));
-        float3 mirror = Around(reflect(-look, geo), 0.05) * (0.04 + 0.96 * pow(1 - nv, 5)) * lerp(0.55, 1, ao);
+        float3 base = s.Colour * (0.4 + 0.6 * ao) * (Bounced(v.At, geo) * 0.6 + Window(v.At) * SunColour.rgb * saturate(dot(geo, Sun.xyz)) * 0.35 * Lit(v.At, geo));
+        float3 mirror = Around(v.At, reflect(-look, geo), 0.02) * (0.04 + 0.96 * pow(1 - nv, 5)) * lerp(0.55, 1, ao);
         return float4((base + mirror) * (1 - Glass.z), o.More.y > 0.5 ? 1 : 0);
     }
-    return float4(Shade(v.At, s, geo, ao, o.Front), 0);
+    return float4(Shade(v.At, s, geo, ao, o.Front, o.Extra.z) + glow, 0);
 }
 
 // ---- What is seen through ----

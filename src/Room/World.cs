@@ -5,25 +5,28 @@ namespace VibeCast.Retro.Room;
 /// <summary>Every shape there is, built once, and the numbers they have on the graphics card.</summary>
 internal sealed class Models
 {
-    private readonly List<Mesh> sliding = [];
+    private readonly List<Mesh> _all = [];
     private readonly byte[] _writing;
     internal sealed record Set(Kit Kit, int Closed, int Body, int Door, int Media, (Part Part, int Shape)[] Console);
     public readonly Dictionary<string, Set> Kits = [];
-    public readonly int Shell, Table, Tv, TvGlass, TvLed, Lamp, Plant, Sign, Star;
-    public readonly int[] Prints;
+    public readonly int Shell, Table, Tv, TvGlass, TvLed, Lamp, Side, Sign, Star;
+    public readonly int[] Fillers;
+    /// <summary>What belongs to each room.</summary>
+    public readonly Dictionary<Era, (Prop Prop, int Shape)[]> Rooms = [];
     private readonly Dictionary<int, (int, int)> _bays = [];
 
     /// <summary>Takes a moment, so not on the interface thread. Needs a thread that WPF can draw on.</summary>
     public Models()
     {
         var ink = new Ink();
-        int Take(Mesh m) { sliding.Add(m); return sliding.Count - 1; }
-        (Shell, Table, Lamp, Plant, Sign) = (Take(Furniture.Shell()), Take(Furniture.Table()), Take(Furniture.Lamp()), Take(Furniture.Plant()), Take(Furniture.Sign()));
+        int Take(Mesh m) { _all.Add(m); return _all.Count - 1; }
+        (Shell, Table, Lamp, Side, Sign) = (Take(Furniture.Shell()), Take(Furniture.Table()), Take(Furniture.Lamp()), Take(Furniture.Side()), Take(Furniture.Sign()));
         Tv = Take(Furniture.Television(ink));
         TvGlass = Take(Furniture.Pane(Plan.TvHalfW, Plan.TvHalfH, 1.05f, 24));
         TvLed = Take(Furniture.Light(0.0024f));
         Star = Take(Furniture.Star());
-        Prints = [Take(Furniture.Print(ink, 0)), Take(Furniture.Print(ink, 1))];
+        Fillers = [.. Dressing.Fillers(ink).Select(Take)];
+        foreach (var e in Era.All) Rooms[e] = [.. Dressing.Of(e, ink).Select(p => (p, Take(p.Shape)))];
         foreach (var k in Kit.All.Values)
         {
             var (body, door) = k.Open();
@@ -36,7 +39,7 @@ internal sealed class Models
     public (int Bay, int End) BayOf(Bay b) => _bays[b.Rows];
 
     /// <summary>Onto the graphics card, in the same order, so that the numbers are right.</summary>
-    public void Give(Renderer r) { foreach (var m in sliding) r.Add(m); r.Writing(_writing); }
+    public void Give(Renderer r) { foreach (var m in _all) r.Add(m); r.Writing(_writing); }
 }
 
 /// <summary>What is known about the pictures of a game right now, for drawing it.</summary>
@@ -158,7 +161,7 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
     {
         Clock += seconds;
         if (Focus is null) return;
-        if (!_placed || _shape != Slots(Aspect)) { _slid.Jump(SlideFor(Focus)); _x.Jump(WantX); if (!_placed) _y.Jump(WantY); (_placed, _shape) = (true, Slots(Aspect)); }
+        if (!_placed || _shape != Slots(Aspect)) { _slid.Jump(SlideFor(Focus)); _x.Jump(WantX); if (!_placed) _was = _is = Era.Of(Focus.Kit); if (!_placed) _y.Jump(WantY); (_placed, _shape) = (true, Slots(Aspect)); }
         var slide = SlideFor(Focus);
         var before = _x.Now + _slid.Now;
         // First to the middle, then along the row, and only when that is nearly done to an end.
@@ -184,6 +187,7 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
             s.Step(to, p == Focus ? 0.085f : 0.065f, seconds);
             if (p != Focus && s.Now < 0.002f) _out.Remove(p); else _out[p] = s;
         }
+        Dress(seconds);
         // The console is exchanged while the table is out of sight. When it is in sight, it is lifted away and the next one is put down.
         if (Station != Focus.Kit)
         {
@@ -195,10 +199,29 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
     }
 
     private float _lift, _wait;
+
+    // ---- Which room ----
+
+    private Era _was = Era.All[1], _is = Era.All[1];
+    private float _change = 1, _asked;
+    /// <summary>Where the bookcase ends.</summary>
+    private float Ends => Plan.ShelfX + Parts * Plan.BayStep + Plan.BayPost;
+    public Look Room => new(_was, _is, _change, Ends);
+
+    /// <summary>The room is always one of the years of the console in focus. It changes when somebody has stopped there, or is on the way to the television.</summary>
+    private void Dress(float seconds)
+    {
+        var want = Era.Of(Focus!.Kit);
+        if (_change < 1) { _change = Math.Min(1, _change + seconds / 0.7f); return; }
+        if (want == _is) { _asked = 0; _was = _is; return; }
+        _asked += seconds;
+        if (T <= 0 && _asked < 0.30f || !Renderer.Known(new(_is, want, 0, Ends))) return;
+        (_was, _is, _change, _asked) = (_is, want, 0, 0);
+    }
     private int _shape;
 
     /// <summary>Nothing moves by itself just now.</summary>
-    public bool Still => Focus is null || _lift == 0 && Station == Focus.Kit && _x.Rests(WantX) && _slid.Now == SlideFor(Focus) && _y.Rests(WantY) && _out.All(o => o.Value.Rests(o.Key == Focus ? 1 : 0));
+    public bool Still => Focus is null || _lift == 0 && Station == Focus.Kit && _change >= 1 && Era.Of(Focus.Kit) == _is && _x.Rests(WantX) && _slid.Now == SlideFor(Focus) && _y.Rests(WantY) && _out.All(o => o.Value.Rests(o.Key == Focus ? 1 : 0));
 
     // ---- The box ----
 
@@ -302,7 +325,7 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
         var to = new Vector3(x + 0.02f, y - 0.005f, Plan.ShelfFront);
         // From the whole room at the beginning.
         var w = Ease.Soft(Wide);
-        return new() { At = Vector3.Lerp(at, new(0.62f, 1.12f, 2.15f), w), To = Vector3.Lerp(to, new(0.52f, 0.76f, -0.4f), w), Lens = Lens };
+        return new() { At = Vector3.Lerp(at, new(0.56f, 1.34f, 2.62f), w), To = Vector3.Lerp(to, new(0.44f, 0.80f, -0.4f), w), Lens = Lens };
     }
 
     /// <summary>The middle of the picture, half its size and where it looks.</summary>
@@ -378,19 +401,26 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
 
     // ---- Everything that is there ----
 
-    public void Show(List<Thing> things, List<Mote> motes)
+    /// <param name="all">Also what the camera doesn't see.</param>
+    public void Show(List<Thing> things, List<Mote> motes, bool all = false)
     {
         things.Clear();
         motes.Clear();
         var eye = Camera();
         var one = Matrix4x4.Identity;
         static Matrix4x4 At(float x, float y, float z, float turn = 0) => Matrix4x4.CreateRotationY(turn) * Matrix4x4.CreateTranslation(x, y, z);
-        things.Add(new(models.Shell, one) { NoShadow = true });
+        things.Add(new(models.Shell, one) { NoShadow = true, Slide = Slid });
         // What is seen in the width of the picture. Things outside of it are left out, with some room for their shadows.
         var reach = (Vector3.Distance(eye.At, new(eye.At.X, eye.At.Y, Plan.WallZ)) + 0.1f) * Lens * Aspect;
         var way = eye.To - eye.At;
         var middle = eye.At.X + (way.Z < -0.05f ? way.X / -way.Z * (eye.At.Z - Plan.WallZ) : 0);
         var (left, right) = (Math.Min(middle, eye.At.X) - reach - 0.45f, Math.Max(middle, eye.At.X) + reach + 0.45f);
+        if (all) (left, right) = (Era.Left, Ends + Era.Beyond);
+        if (right > Ends) things.Add(new(models.Side, At(Ends + Era.Beyond, 0, 0)) { NoShadow = true });
+        // The things of these years, and while the room changes also those of the others.
+        for (var k = _change < 1 ? 0 : 1; k < 2; k++)
+            foreach (var (p, shape) in models.Rooms[k == 0 ? _was : _is])
+                if (p.AtEnd ? right > Ends - 0.2f : left < 1.0f) things.Add(new(shape, p.AtEnd ? p.At * Matrix4x4.CreateTranslation(Ends, 0, 0) : p.At) { NoShadow = p.NoShadow, Seen = k == 0 ? 1 - Ease.Soft(_change) : Ease.Soft(_change) });
         if (left < 1.0f)
         {
             things.Add(new(models.Table, one));
@@ -400,9 +430,6 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
             things.Add(new(models.TvGlass, At(Plan.TvScreen.X, Plan.TvScreen.Y, Plan.TvScreen.Z)) { Screen = !own });
             things.Add(new(models.TvLed, Matrix4x4.CreateTranslation(Furniture.TvLed) * tv) { Led = own ? 0 : Ease.Soft(T, Switch + 0.05f, On) });
             things.Add(new(models.Lamp, At(-0.80f, Plan.TableY, -0.47f)) { Bulb = 1.5f, NoShadow = true });
-            things.Add(new(models.Plant, At(-1.42f, 0, -0.38f)));
-            things.Add(new(models.Prints[0], At(-0.66f, 1.42f, Plan.WallZ)));
-            things.Add(new(models.Prints[1], At(0.52f, 1.46f, Plan.WallZ)));
             if (Station is { } k)
             {
                 var lifted = Matrix4x4.CreateTranslation(0, 1.3f * _lift * _lift, 0);
@@ -424,6 +451,17 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
             var sign = new Thing(models.Sign, At(Here(bay.X) + Plan.BayStep / 2, Plan.ShelfHigh + 0.032f, Plan.ShelfFront + 0.0215f)) { Tint = Renderer.Linear(0xB08A48) };
             covers.Dress(ref sign, bay);
             things.Add(sign);
+            // Boards without games have some other things on them, always the same ones at the same place.
+            for (var row = 0; row < bay.Rows; row++)
+            {
+                if (row < bay.Lines.Length && bay.Lines[row].Count > 0) continue;
+                for (var k = 0; k < 2; k++)
+                {
+                    var pick = (i * 7 + row * 5 + k * 4 + i * row) % (models.Fillers.Length + 3);
+                    if (pick >= models.Fillers.Length) continue;
+                    things.Add(new(models.Fillers[pick], At(Here(bay.X) + Plan.BayPost + Plan.BayWide * (0.24f + k * 0.48f + 0.03f * ((i + row) % 3)), bay.Floor(row), Plan.ShelfFront - 0.060f)) { Pitch = bay.Pitch, Lit = 1 });
+                }
+            }
             foreach (var line in bay.Lines)
                 foreach (var p in line)
                 {
@@ -445,7 +483,7 @@ internal sealed class World(Models models, Shelf shelf, ICovers covers)
             var pose = active ? BoxWay(p)[T] : Leaned(p, Math.Min(1, s.Now));
             var open = active ? Lid(T) : 0;
             if (!active) pose = pose with { At = pose.At + new Vector3(Aside(p, Math.Min(1, s.Now)), 0, 0) };
-            var body = new Thing(open > 0 ? set.Body : set.Closed, pose.Matrix) { Pitch = Shelf.Bays[p.Bay].Pitch, Lit = active ? 1 - Ease.Soft(T, 0, 0.6f) : 1 };
+            var body = new Thing(open > 0 ? set.Body : set.Closed, pose.Matrix) { Pitch = Shelf.Bays[p.Bay].Pitch, Lit = active ? 1 - Ease.Soft(T, 0, 0.6f) : 1, Picked = active ? 1 - Ease.Soft(T, BlowTo - 0.4f, OverSlot) : Math.Clamp(s.Now, 0, 1) };
             covers.Dress(ref body, p, true);
             things.Add(body);
             if (open > 0) things.Add(body with { Shape = set.Door, At = p.Kit.Door(open) * pose.Matrix });

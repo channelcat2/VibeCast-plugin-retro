@@ -80,11 +80,24 @@ internal static class Furniture
     public static Mesh Shell()
     {
         var m = new Mesh();
-        m.Quad(new(0, 1.4f, Plan.WallZ), X * 120, Y * 2.9f, Matter.Wall);
-        m.Quad(new(0, 0, 4), X * 120, -Z * 10, Matter.Floor);
-        m.Block(new(0, 0.05f, Plan.WallZ + 0.008f), new(120, 0.10f, 0.016f), 0.004f, Matter.Skirting, 2);
-        m.Quad(new(-0.05f, 0.012f, 0.95f), X * 2.6f, -Z * 1.6f, Matter.Rug);
+        const float far = 14, high = Era.High, mid = (Plan.WallZ + Era.Front) / 2, deep = Era.Front - Plan.WallZ, x = Era.Left + far / 2;
+        m.Quad(new(x, high / 2, Plan.WallZ), X * far, Y * high, Matter.Wall);
+        m.Quad(new(x, high / 2, Era.Front), -X * far, Y * high, Matter.Wall);
+        m.Quad(new(Era.Left, high / 2, mid), -Z * deep, Y * high, Matter.Wall);
+        m.Quad(new(x, 0, mid), X * far, -Z * deep, Matter.Floor);
+        m.Quad(new(x, high, mid), X * far, Z * deep, Matter.Ceiling);
+        m.Block(new(x, 0.05f, Plan.WallZ + 0.008f), new(far, 0.10f, 0.016f), 0.004f, Matter.Skirting, 2);
+        m.Block(new(Era.Left + 0.008f, 0.05f, mid), new(0.016f, 0.10f, deep), 0.004f, Matter.Skirting, 2);
+        m.Block(new(-0.05f, 0.006f, 0.98f), new(2.3f, 0.012f, 1.5f), 0.005f, Matter.Rug, 1);
+        m.Quad(new(-0.05f, 0.0125f, 0.98f), X * 2.28f, -Z * 1.48f, Matter.Rug);
         return m;
+    }
+
+    /// <summary>The wall at the right end of the room.</summary>
+    public static Mesh Side()
+    {
+        const float mid = (Plan.WallZ + Era.Front) / 2, deep = Era.Front - Plan.WallZ;
+        return new Mesh().Quad(new(0, Era.High / 2, mid), Z * deep, Y * Era.High, Matter.Wall).Block(new(-0.008f, 0.05f, mid), new(0.016f, 0.10f, deep), 0.004f, Matter.Skirting, 2);
     }
 
     /// <summary>The low cabinet the television stands on.</summary>
@@ -207,35 +220,4 @@ internal static class Furniture
     /// <summary>For the favourites, on the edge of the board below them.</summary>
     public static Mesh Star() =>
         new Mesh().Plate([.. Enumerable.Range(0, 10).Select(i => { var (s, c) = MathF.SinCos(MathF.PI / 2 + i * MathF.PI / 5); var r = i % 2 == 0 ? 0.0105f : 0.0047f; return new Vector2(c * r, s * r); })], 0.004f, 0.0006f, Matter.Star, 2);
-
-    /// <summary>A framed print for the wall.</summary>
-    public static Mesh Print(Ink ink, int which)
-    {
-        var m = new Mesh();
-        m.Block(new(0, 0, 0.006f), new(0.44f, 0.58f, 0.012f), 0.002f, Matter.TvTrim, 1);
-        ink.Draw(m, 300, 400, d =>
-        {
-            var (sky, low, sun) = which == 0 ? (0x1B2A49u, 0xE0705Au, 0xF6C667u) : (0x23395Bu, 0x8FB8A8u, 0xF2E3BCu);
-            var g = new LinearGradientBrush(Ink.Solid(sky).Color, Ink.Solid(low).Color, 90);
-            d.DrawRectangle(Ink.Solid(0xEFE9DC), null, new Rect(0, 0, 300, 400));
-            d.PushClip(new RectangleGeometry(new Rect(26, 26, 248, 348)));
-            d.DrawRectangle(g, null, new Rect(26, 26, 248, 348));
-            d.DrawEllipse(Ink.Solid(sun), null, new Point(150, 210), 62, 62);
-            if (which == 0)
-                for (var i = 0; i < 6; i++) d.DrawRectangle(new SolidColorBrush(Ink.Solid(low).Color), null, new Rect(60, 214 + i * 11, 180, 2 + i));
-            for (var i = 0; i < 4; i++)
-            {
-                var hill = new StreamGeometry();
-                using (var c = hill.Open())
-                {
-                    c.BeginFigure(new(0, 400), true, true);
-                    for (var x = 0; x <= 300; x += 6) c.LineTo(new(x, 262 + i * 30 + Math.Sin(x * (0.016 + i * 0.006) + i * 2 + which) * (26 - i * 4)), true, true);
-                    c.LineTo(new(300, 400), true, true);
-                }
-                d.DrawGeometry(Ink.Solid(sky, 0.35 + i * 0.2), null, hill);
-            }
-            d.Pop();
-        }, new(0, 0, 0.0121f), X, Y, 0.54f);
-        return m;
-    }
 }

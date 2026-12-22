@@ -15,7 +15,9 @@ internal sealed class Ink
     private const int Size = Renderer.WritingSize;
     private readonly DrawingVisual _sheet = new();
     private readonly DrawingContext _on;
-    private double _x = 4, _y = 4, _row;
+    // Rows of about the same height, so that a poster and a small word don't waste each other's room.
+    private readonly List<(double Y, double High, double X)> _rows = [];
+    private double _next = 4;
 
     public Ink() => _on = _sheet.RenderOpen();
 
@@ -25,13 +27,23 @@ internal sealed class Ink
     /// <summary>A place on the sheet for something of this size, which draws itself there.</summary>
     private Vector4 Place(double w, double h, Action<DrawingContext> draw)
     {
-        if (_x + w + 8 > Size) (_x, _y, _row) = (4, _y + _row + 8, 0);
-        if (_y + h + 8 > Size) throw new InvalidOperationException("The sheet for writing is full.");
-        _on.PushTransform(new TranslateTransform(_x, _y));
+        var k = _rows.FindIndex(row => row.High >= h && row.High <= h * 1.25 + 6 && row.X + w + 8 <= Size);
+        if (k < 0 && _next + h + 8 > Size) k = _rows.FindIndex(row => row.High >= h && row.X + w + 8 <= Size);
+        if (k < 0)
+        {
+            if (_next + h + 8 > Size || w + 12 > Size) throw new InvalidOperationException("The sheet for writing is full.");
+            _rows.Add((_next, h, 4));
+            _next += h + 8;
+            k = _rows.Count - 1;
+        }
+        var (y, _, x) = _rows[k];
+        _rows[k] = _rows[k] with { X = x + w + 8 };
+        _on.PushTransform(new TranslateTransform(x, y));
+        _on.PushClip(new RectangleGeometry(new(-3, -3, w + 6, h + 6)));
         draw(_on);
         _on.Pop();
-        var r = new Vector4((float)(_x / Size), (float)(_y / Size), (float)((_x + w) / Size), (float)((_y + h) / Size));
-        (_x, _row) = (_x + w + 8, Math.Max(_row, h));
+        _on.Pop();
+        var r = new Vector4((float)(x / Size), (float)(y / Size), (float)((x + w) / Size), (float)((y + h) / Size));
         return r;
     }
 

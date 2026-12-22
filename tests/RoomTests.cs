@@ -111,6 +111,7 @@ public sealed class RoomTests
                 Assert.True(eye.At.X - reach > Plan.ShelfX && eye.At.X + reach < end, $"it moved from {slid} to {world.Slid} while looking at {eye.At.X}");
             }
         }
+        foreach (var e in Era.All) Baker.For(e, world.Room.End).Wait(); // A room is only changed for one whose light is known.
         for (var i = 0; i < 400; i++) world.Step(1 / 60f);
         var box = world.Box(at).At;
         Assert.InRange(box.X, Plan.ShelfX, end);
