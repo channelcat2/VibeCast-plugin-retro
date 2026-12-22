@@ -1,3 +1,4 @@
+using System.IO;
 using System.Numerics;
 using VibeCast.Retro.Room;
 using Xunit;
@@ -196,6 +197,63 @@ public sealed class RoomTests
         Assert.InRange(box.X, Plan.ShelfX, end);
         Assert.True(Math.Abs(box.X - world.Camera().At.X) < 0.55f);
         Assert.True(world.Still);
+    }
+
+    [Fact]
+    public void TheLightIsKeptAndADamagedFileIsNotUsed()
+    {
+        var file = Path.Combine(Directory.CreateTempSubdirectory("light").FullName, "a.light");
+        var light = Enumerable.Range(0, 3).Select(c => Enumerable.Range(0, 24).Select(i => new Vector4(i, c, -i, 0.5f)).ToArray()).ToArray();
+        Baker.Write(file, new(light, 2, 3, 4, new(1, 2, 3), new(4, 5, 6)));
+        var back = Baker.Read(file)!;
+        Assert.Equal((2, 3, 4, new Vector3(1, 2, 3), new Vector3(4, 5, 6)), (back.X, back.Y, back.Z, back.Min, back.Size));
+        for (var c = 0; c < 3; c++) Assert.Equal(light[c], back.Light[c]);
+        // What a crash of the computer leaves behind.
+        File.WriteAllBytes(file, new byte[new FileInfo(file).Length]);
+        Assert.Null(Baker.Read(file));
+        File.WriteAllBytes(file, new byte[10]);
+        Assert.Null(Baker.Read(file));
+        Assert.Null(Baker.Read(file + "no"));
+    }
+
+    /// <summary>A graphics card on which a picture takes some time whatever its size, and the rest by its points.</summary>
+    private static int Run(Sharpness s, int pictures, Func<int, float, double> took)
+    {
+        var changes = 0;
+        for (var i = 0; i < pictures; i++) if (s.Seen(took(i, s.Scale), s.Scale)) changes++;
+        return changes;
+    }
+
+    [Fact]
+    public void ASlowGraphicsCardGetsFewerPointsAtOnceAndMoreAgainLater()
+    {
+        var s = new Sharpness();
+        s.Begin(null, 8.3e6f);
+        Assert.InRange(Run(s, 40, (_, k) => 0.1 + 3 * k * k), 1, 2);
+        Assert.InRange(s.Scale, Sharpness.Least, 0.55f);
+        Assert.True(s.Fits);
+        // The other program is done. A slow picture now and then does not keep it small.
+        Run(s, 4000, (i, k) => i % 90 == 0 ? 3 : 0.1 + 0.4 * k * k);
+        Assert.Equal(1, s.Scale);
+    }
+
+    [Fact]
+    public void TheSizeDoesNotGoUpAndDownAllTheTime()
+    {
+        var s = new Sharpness();
+        s.Begin(null, 8.3e6f);
+        // Larger is always too much, although it never looks like that before.
+        Assert.InRange(Run(s, 30000, (_, k) => k > 0.6 ? 1.0 : 0.3), 2, 24);
+    }
+
+    [Fact]
+    public void AFullGraphicsCardGetsASmallerRoom()
+    {
+        float Of(long? spare) { var s = new Sharpness(); s.Begin(spare, 8.3e6f); return s.Scale; }
+        Assert.Equal(1, Of(null));
+        Assert.Equal(1, Of(4_000_000_000));
+        Assert.InRange(Of(400_000_000), 0.5f, 0.8f);
+        Assert.Equal(Sharpness.Least, Of(-5));
     }
 
     [Fact]
