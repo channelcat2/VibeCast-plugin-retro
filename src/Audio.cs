@@ -11,6 +11,8 @@ namespace VibeCast.Retro;
 internal sealed unsafe class Audio : IDisposable
 {
     private const double Wanted = 0.045, Most = 0.004;
+    private const int Piece = 26880; // Whole samples with any number of speakers.
+    private static readonly byte[] Quiet = new byte[Piece]; // Not on the stack: some emulators call from one of their own, which is far too small for it.
     private readonly SDL_AudioStream* _stream;
     private int _second; // Bytes in one, as they go into the stream.
     private double _level = Wanted, _ratio = 1;
@@ -51,11 +53,9 @@ internal sealed unsafe class Audio : IDisposable
         if (waiting < 0.002)
         {
             // It ran dry. A little silence first, so that it doesn't at once again.
-            const int Piece = 26880; // Whole samples with any number of speakers.
-            var quiet = stackalloc byte[Piece];
-            new Span<byte>(quiet, Piece).Clear();
             var one = _second / _rate;
-            for (var left = (int)(Wanted * _rate) * one; left > 0; left -= Piece) SDL_PutAudioStreamData(_stream, (nint)quiet, Math.Min(left, Piece));
+            fixed (byte* quiet = Quiet)
+                for (var left = (int)(Wanted * _rate) * one; left > 0; left -= Piece) SDL_PutAudioStreamData(_stream, (nint)quiet, Math.Min(left, Piece));
             _level = Wanted;
         }
         var sound = new ReadOnlySpan<short>(data, frames * 2);
