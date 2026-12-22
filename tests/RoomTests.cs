@@ -257,6 +257,44 @@ public sealed class RoomTests
     }
 
     [Fact]
+    public void TheBarLeadsToEveryConsoleAndLetterAndBack()
+    {
+        var games = Games(80);
+        var shelf = new Shelf(games, games.Take(3), games.Skip(5).Take(4));
+        var from = shelf.Places.Where(p => !p.Prized).ElementAt(130);
+        var bar = new Browse(shelf, from);
+        // Where they came from is chosen, and going down at once leads there.
+        Assert.True(bar.Low);
+        Assert.Same(from, bar.Goal);
+        Assert.False(bar.Go(Nav.Down, out _));
+        // Every letter, and back.
+        for (var i = 0; i < 40; i++) bar.Go(Nav.Left, out _);
+        for (var i = 0; i < bar.Letters!.All.Count; i++)
+        {
+            Assert.Equal(bar.Letters.Now.Name, bar.Goal.Game.Letter.ToString());
+            Assert.Same(from.Kit, bar.Goal.Kit);
+            Assert.InRange(bar.Letters.Start + bar.Letters.Now.X, Browse.Edge - 1, Browse.Page - Browse.Edge - bar.Letters.Now.Wide + 1);
+            Assert.Equal((true, i), bar.At(bar.Letters.Start + bar.Letters.Now.X + 5, Browse.LettersTop + 5));
+            bar.Go(Nav.Right, out _);
+        }
+        while (bar.Letters.Now.Name != from.Game.Letter.ToString()) bar.Go(Nav.Left, out _);
+        Assert.Same(from, bar.Goal);
+        // Every console, and what has no letters.
+        Assert.True(bar.Go(Nav.Up, out var moved));
+        Assert.False(moved);
+        for (var i = 0; i < 40; i++) bar.Go(Nav.Left, out _);
+        var kits = new HashSet<Kit>();
+        for (var i = 0; i < bar.Tabs.All.Count; i++)
+        {
+            Assert.InRange(bar.Tabs.Start + bar.Tabs.Now.X, Browse.Edge - 1, Browse.Page - Browse.Edge - bar.Tabs.Now.Wide + 1);
+            if (bar.Goal.Prized) { Assert.Null(bar.Letters); Assert.False(bar.Go(Nav.Down, out _)); }
+            else { kits.Add(bar.Goal.Kit); if (bar.Goal != from) Assert.Equal(0, bar.Letters?.At ?? 0); }
+            bar.Go(Nav.Right, out _);
+        }
+        Assert.Equal(Kit.All.Count, kits.Count);
+    }
+
+    [Fact]
     public void ALongNoteHasRoomForAllItsWords()
     {
         var text = string.Join(' ', Enumerable.Repeat("missing", 90));

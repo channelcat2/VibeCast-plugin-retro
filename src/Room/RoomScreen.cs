@@ -37,7 +37,7 @@ internal sealed class RoomScreen : Screen
         InHand.Changed += Tell;
         Background = Brushes.Black;
         _window.Visibility = Visibility.Hidden;
-        _window.Clicked += (x, y) => { if (_play is null) _scene?.Pick(x, y, p => _retro.Host.Later(() => Click(p))); };
+        _window.Clicked += (x, y) => { if (_play is null && !Above(x, y)) _scene?.Pick(x, y, p => _retro.Host.Later(() => Click(p))); };
         _window.RightClicked += () => { if (_play is null) _retro.Host.Later(() => { if (_play is null && !_closed) OnNav(Nav.Menu); }); };
         _window.Wheel += by => { if (_play is null) OnNav(by > 0 ? Nav.Left : Nav.Right); };
         Children.Add(_window);
@@ -160,6 +160,7 @@ internal sealed class RoomScreen : Screen
             // From the list to the same game. Otherwise what was played last is right there.
             _focus = _focus is { } was ? _shelf.Again(was) ?? _shelf.Places[0] : (_short ? _shelf.Find(_retro.At) : null) ?? _shelf.Places[0];
             Baker.For(Era.Of(_focus.Kit), World.EndOf(_shelf, WideOf(_retro)));
+            if (_bar is not null) { _bar = null; scene.Bar(null); }
             scene.Fill(_shelf, _focus);
         }
         if (!playing) Tell();
@@ -182,13 +183,16 @@ internal sealed class RoomScreen : Screen
         var (starred, resumes) = (record?.Favourite == true, HasPlace(g));
         var facts = string.Join("   ·   ", new[] { g.Console.Name, g.Fact?.Year?.ToString(), g.Fact?.Genre, g.Fact?.Developer ?? g.Fact?.Publisher, Pieces.PlayersText(g), record?.Played is { } when ? "Played " + Pieces.Ago(when.ToLocalTime()) : null }.Where(s => !string.IsNullOrEmpty(s)));
         var (title, about) = (starred ? "★  " + g.Title : g.Title, g.About.Text);
+        var hint = _bar is null && (InHand.With == Hand.Mouse || _shelf?.Next(p, Nav.Up) == p);
+        scene.Say("hint", hint ? "hint" : null, new Size(Browse.HintWide, Browse.HintHigh), Browse.Hint);
         scene.Say("info", $"{title}|{facts}", new Size(1080, 330), unit => Info(unit, title, facts, about));
         var play = resumes ? "Carry on" : "Play";
         // Without a button for the list, the menu has it.
-        (Nav Does, string? Key, string Says)[] keys = InHand.With == Hand.Mouse ? [(Nav.Select, "Click", play), (Nav.Menu, "Right-click", "More")]
+        (Nav Does, string? Key, string Says)[] keys = _bar is not null ? InHand.With == Hand.Mouse ? [] : [(Nav.Select, InHand.Name(Nav.Select), "To the shelf"), (Nav.Back, InHand.Name(Nav.Back), "Return")]
+            : InHand.With == Hand.Mouse ? [(Nav.Select, "Click", play), (Nav.Menu, "Right-click", "More")]
             : [(Nav.Select, InHand.Name(Nav.Select), play), (Nav.PlayPause, _around.SwapKey, "List"), (Nav.Menu, InHand.Name(Nav.Menu), "More")];
         PadStyle? pad = InHand.With == Hand.Controller ? InHand.Pad : null;
-        scene.Say("keys", $"{resumes} {pad} {string.Join(' ', keys.Select(k => k.Key))}", new Size(660, 60), unit => Keys(unit, pad, [.. keys.Where(k => k.Key is not null)]));
+        scene.Say("keys", $"{resumes} {_bar is null} {pad} {string.Join(' ', keys.Select(k => k.Key))}", new Size(660, 60), unit => Keys(unit, pad, [.. keys.Where(k => k.Key is not null)]));
     }
 
     private static readonly Brush Dim = Pieces.Solid(Color.FromRgb(0xC4, 0xC8, 0xD0)), Bright = Pieces.Solid(Color.FromRgb(0xF4, 0xF5, 0xF7)), Shade = Pieces.Solid(Colors.Black, 0.55);
@@ -231,7 +235,7 @@ internal sealed class RoomScreen : Screen
             {
                 // The button as it looks on the controller.
                 x -= 50;
-                d.DrawImage(Pieces.Button(style, does switch { Nav.Select => PadButton.South, Nav.PlayPause => PadButton.West, _ => PadButton.North }, 40, unit), new Rect(x, 10, 40, 40));
+                d.DrawImage(Pieces.Button(style, does switch { Nav.Select => PadButton.South, Nav.PlayPause => PadButton.West, Nav.Back => PadButton.East, _ => PadButton.North }, 40, unit), new Rect(x, 10, 40, 40));
                 x -= 34;
                 continue;
             }
@@ -301,10 +305,13 @@ internal sealed class RoomScreen : Screen
         }
         if (_scene is null || !_revealed || _shelf is null || _focus is not { } at) return key != Nav.Back;
         _scene.Touch();
+        if (_bar is { } bar && Along(bar, key)) return true;
+        at = _focus;
         switch (key)
         {
             case var _ when Moves(key):
                 if (_shelf.Next(at, key) is var next && next != at) { Sounds.Play(Cue.Move); To(next); }
+                else if (key == Nav.Up) Open();
                 return true;
             case Nav.Select or Nav.Play or Nav.PlayPause: Play(HasPlace(at.Game) ? "auto" : null); return true;
             case Nav.Menu:
@@ -314,6 +321,80 @@ internal sealed class RoomScreen : Screen
                 return true;
             default: return false;
         }
+    }
+
+    // ---- Above the shelves ----
+
+    /// <summary>The bar with the consoles and letters, while somebody is there.</summary>
+    private Browse? _bar;
+    private int _look;
+
+    private void Open()
+    {
+        if (_shelf is not { } shelf || _focus is not { } at || _bar is not null) return;
+        Sounds.Play(Cue.Move);
+        _scene?.Bar(_bar = new Browse(shelf, at));
+        Tell();
+    }
+
+    /// <summary>Back to the shelf, at what was chosen or at the place they came from.</summary>
+    private void Shut(Place to)
+    {
+        _bar = null;
+        _look++;
+        _scene?.Bar(null);
+        To(to);
+    }
+
+    /// <summary>A press while the bar is open. False when it is for the game in focus.</summary>
+    private bool Along(Browse bar, Nav key)
+    {
+        switch (key)
+        {
+            case Nav.Back: Sounds.Play(Cue.Move); Shut(bar.From); return true;
+            case Nav.Select: Sounds.Play(Cue.Move); Shut(bar.Goal); return true;
+            case Nav.Up or Nav.Down or Nav.Left or Nav.Right:
+                var low = bar.Low;
+                if (!bar.Go(key, out var moved)) { Sounds.Play(Cue.Move); Shut(bar.Goal); return true; }
+                if (moved || low != bar.Low) Sounds.Play(Cue.Move);
+                _scene?.Bar(bar);
+                if (moved) Glance(bar);
+                return true;
+            // Whatever else is pressed is meant for the game that was chosen.
+            default: Shut(bar.Goal); return false;
+        }
+    }
+
+    /// <summary>The shelf goes along, when somebody stays at a choice for a moment. Not to every one on the way, for each console has its own room.</summary>
+    private async void Glance(Browse bar)
+    {
+        var look = ++_look;
+        await Task.Delay(220);
+        if (look == _look && !_closed && _bar == bar && _play is null) To(bar.Goal);
+    }
+
+    /// <summary>A click on the bar, or on what says that it is there.</summary>
+    private bool Above(float x, float y)
+    {
+        if (!_revealed || _focus is null || _window.ActualHeight <= 0) return false;
+        var wide = 1080 * _window.ActualWidth / _window.ActualHeight;
+        var (across, down) = ((x + 1) / 2 * wide - (wide - Math.Min(wide, Browse.Page)) / 2, (1 - y) / 2 * 1080);
+        if (_bar is not { } bar)
+        {
+            if (Math.Abs(across - Browse.Page / 2) > Browse.HintWide / 2 || down is < Browse.HintTop or > Browse.HintTop + Browse.HintHigh) return false;
+            _retro.Host.Later(Open);
+            return true;
+        }
+        if (bar.At(across, down) is not { } hit) return false;
+        _retro.Host.Later(() =>
+        {
+            if (_bar != bar) return;
+            Sounds.Play(Cue.Move);
+            var moved = bar.Choose(hit.Low, hit.Index);
+            _scene?.Bar(bar);
+            if (moved) Glance(bar);
+        });
+        return true;
     }
 
     private static bool Moves(Nav key) => key is Nav.Left or Nav.Right or Nav.Up or Nav.Down or Nav.PageUp or Nav.PageDown;
@@ -332,13 +413,16 @@ internal sealed class RoomScreen : Screen
     private void Click(Place p)
     {
         if (_play is not null || _shelf?.Places.Contains(p) != true) return;
-        if (p == _focus) OnNav(Nav.Select);
+        if (_bar is not null) Shut(p);
+        else if (p == _focus) OnNav(Nav.Select);
         else { Sounds.Play(Cue.Move); To(p); }
     }
 
     public override void OnLetter(char c)
     {
-        if (_play is not null || _focus is not { } at || _shelf is null) return;
+        if (_play is not null || _focus is null || _shelf is null) return;
+        if (_bar is { } bar) Shut(bar.Goal);
+        var at = _focus;
         c = char.ToUpperInvariant(c);
         // On the shelf of this console, or else the next one that has it.
         if (_shelf.Places.FirstOrDefault(p => !p.Prized && p.Kit == at.Kit && p.Game.Letter == c) is { } here) To(here);
@@ -426,7 +510,12 @@ internal sealed class RoomScreen : Screen
     public override bool OnKey(Key key, bool down, bool repeat) => _arrived && !_coming && _play?.OnKey(key, down, repeat) == true;
     public override bool OnEscape()
     {
-        if (_play is null) return false;
+        if (_play is null)
+        {
+            if (_bar is not { } bar) return false;
+            Shut(bar.From);
+            return true;
+        }
         if (_arrived && !_coming) return _play.OnEscape();
         Leave();
         return true;
