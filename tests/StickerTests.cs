@@ -45,12 +45,20 @@ public class StickerTests
     [InlineData("n64", 950, 636, 0.254, 0.086, 0.746, 0.912)]
     [InlineData("nes", 700, 785, 0.402, 0, 0.866, 0.674)]
     [InlineData("nes", 700, 785, 0.412, 0, 0.876, 0.664)] // A photograph that is not quite straight.
+    [InlineData("genesis", 749, 696, 0.214, 0, 0.922, 0.816)] // The tall one of Electronic Arts.
+    [InlineData("gb", 682, 748, 0.133, 0.258, 0.868, 0.852)] // Photographs of a Game Boy's: higher up, and more to the side.
+    [InlineData("gb", 646, 746, 0.137, 0.263, 0.905, 0.852)]
+    [InlineData("gbc", 800, 916, 0.130, 0.290, 0.866, 0.862)]
     public void OnlyTheStickerIsCutOut(string system, int w, int h, double left, double top, double right, double bottom)
     {
         Assert.InRange(Red(Stickers.Cut(Scan(w, h, left, top, right, bottom), Kit.All[system], false)!), 0.97, 1);
         // What is empty around it does not matter.
         Assert.InRange(Red(Stickers.Cut(Scan(w + 60, h + 60, left, top, right, bottom, 30), Kit.All[system], false)!), 0.97, 1);
     }
+
+    [Fact]
+    public void TheOtherAddressHasTheSamePicture() =>
+        Assert.Equal("https://gamesdb-images.launchbox.gg/a.png", Stickers.Other("https://images.launchbox-app.com/a.png"));
 
     [Fact]
     public void AnotherShapeIsNotCutUp()

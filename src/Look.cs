@@ -67,6 +67,7 @@ internal sealed class Art(IPluginHost host, RetroSettings settings)
     private readonly SemaphoreSlim _three = new(3);
     private long _rest;
     private int _refused, _came;
+    private volatile bool _second;
 
     /// <summary>A scan of its cartridge or its disc, as large as it is. Null when there is none. An <see cref="IOException"/> says that it may be there later.</summary>
     public async Task<BitmapSource?> Scan(Game g)
@@ -78,7 +79,17 @@ internal sealed class Art(IPluginHost host, RetroSettings settings)
             // While the site is away it is left alone, and asked again after longer and longer pauses.
             if (Environment.TickCount64 < Volatile.Read(ref _rest)) throw new IOException("the site with the scans is left alone for a while");
             byte[] bytes;
-            try { bytes = await Scans.GetByteArrayAsync(url).ConfigureAwait(false); }
+            try
+            {
+                // The one that answered last comes first.
+                var (first, second) = _second ? (Room.Stickers.Other(url), url) : (url, Room.Stickers.Other(url));
+                try { bytes = await Scans.GetByteArrayAsync(first).ConfigureAwait(false); }
+                catch (Exception e) when (e is System.Net.Http.HttpRequestException or OperationCanceledException)
+                {
+                    bytes = await Scans.GetByteArrayAsync(second).ConfigureAwait(false);
+                    if (e is not System.Net.Http.HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound }) { var other = second != url; if (other != _second) host.Log($"scans now come from {new Uri(second).Host}: {e.Message}"); _second = other; }
+                }
+            }
             catch (System.Net.Http.HttpRequestException e) when (e.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Gone)
             {
                 host.Log($"the scan of {g.Title} is not there any more: {url}");
