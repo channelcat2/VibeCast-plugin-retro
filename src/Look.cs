@@ -87,7 +87,7 @@ internal sealed class Art(IPluginHost host, RetroSettings settings)
                 catch (Exception e) when (e is System.Net.Http.HttpRequestException or OperationCanceledException)
                 {
                     bytes = await Scans.GetByteArrayAsync(second).ConfigureAwait(false);
-                    if (e is not System.Net.Http.HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound }) { _second = !_second; host.Log($"scans now come from {new Uri(second).Host}: {e.Message}"); }
+                    if (e is not System.Net.Http.HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound }) { var other = second != url; if (other != _second) host.Log($"scans now come from {new Uri(second).Host}: {e.Message}"); _second = other; }
                 }
             }
             catch (System.Net.Http.HttpRequestException e) when (e.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Gone)
