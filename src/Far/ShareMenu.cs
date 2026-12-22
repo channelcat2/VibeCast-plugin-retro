@@ -73,7 +73,7 @@ internal static class ShareMenu
     {
         var most = Math.Min(5, console.Players);
         string Value() => (p.Player < 0 ? "Looks on" : $"Player {p.Player + 1}") + (sharing.HowOf(p.Who) is { Net: true } ? "  ·  netplay" : sharing.DelayOf(p.Who) is > 0 and var ms ? $"  ·  {ms} ms" : "");
-        var why = sharing.HowOf(p.Who) is { Net: false, Why: { } reason } ? $" It is streamed to them, because {reason}. That is seen from their side." : "";
+        var why = sharing.HowOf(p.Who) is { Net: false, Why: { } reason } ? $" It is streamed to them. Their VibeCast says: {reason}." : "";
         // From looking on through every player, and around.
         void Move(int way) => sharing.Seat(p, (p.Player + 1 + way + most + 1) % (most + 1) - 1);
         return new(Name(server, p.Person), () => Move(1), Then.Stay) { Icon = MenuIcons.Pad, Value = Value, Adjust = Move, Help = $"{p.Title}. Left and Right choose which player they are. The time is how long their buttons take to be seen.{why}" };

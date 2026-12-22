@@ -57,6 +57,7 @@ public unsafe class NetplayTests(ITestOutputHelper say)
                 host.Use();
                 if (tick == 700) { place = host.Save(); host.Touch(); }
                 if (tick == 900) Assert.True(host.Restore(place));
+                if (tick == 1300) host.Reset();
                 if (tick == 1100) lead.Ask(9); // Somebody else joins.
                 while (up.TryPeek(out var u) && u.At <= tick)
                 {

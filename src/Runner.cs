@@ -325,7 +325,7 @@ internal sealed unsafe class Runner : IDisposable
                 lead = _shares?.Lead;
                 Listen(core, lead);
                 if (lead is not null) core.Run();
-                else if (_ahead > 0 && !core.FastForward) RunAhead(core, _ahead);
+                else if (_ahead > 0 && !core.FastForward && core.Ran > Far.Netplay.Warm) RunAhead(core, _ahead);
                 else core.Run();
             }
             if (core.Ended) { _log("the emulator gave this game up"); Failed?.Invoke("The emulator can't go on with this game."); return; }

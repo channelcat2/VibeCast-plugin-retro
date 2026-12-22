@@ -27,8 +27,8 @@ internal static class Netplay
 {
     /// <summary>Not when its emulator runs in a program of its own.</summary>
     public static bool Knows(GameSystem console) => !console.Apart;
-    /// <summary>The game is there twice. Later consoles take too long for that, and a stick moves all the time, so each guess would be wrong: there the buttons are seen once the host has them.</summary>
-    public static bool Guesses(GameSystem console) => !console.Solid;
+    /// <summary>The game is there twice. Later consoles take too long for that, and a stick moves all the time, so each guess would be wrong: there the buttons are seen once the host has them. The same for the Genesis: its emulator can break when places are kept all the time.</summary>
+    public static bool Guesses(GameSystem console) => !console.Solid && console.Id != "genesis";
     /// <summary>A mouse and a light gun are not sent.</summary>
     public static bool Plugs(Device one, Device two) => one != Device.Mouse && two is not (Device.Mouse or Device.SuperScope);
 
@@ -55,6 +55,9 @@ internal static class Netplay
         var all = Directory.GetFiles(programs).Where(f => new FileInfo(f).Length == 512 << 10).Select(f => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(f)))[..8]).Order(StringComparer.Ordinal);
         return string.Join('-', all.Prepend(mark));
     }
+
+    /// <summary>So many pictures an emulator has to run before a place is kept or gone to. One of them breaks when that comes too early.</summary>
+    public const int Warm = 180;
 
     /// <summary>Everybody keeps a place just before this picture.</summary>
     public static bool Keeps(Core core, GameSystem console, int frame) => Guesses(console) || frame % Between == 0 && core.Memory(2).Length == 0;
@@ -118,6 +121,7 @@ internal sealed class Leading(GameSystem console, NetGame game, Action<byte[]> s
 {
     private byte[] _kept = [];
     private int _touched = -1;
+    private bool _all;
     private readonly HashSet<byte> _asked = [];
     private readonly Lock _gate = new();
     private static int _first = (int)(Environment.TickCount64 / 16 & 0xFFFFFFF);
@@ -139,12 +143,15 @@ internal sealed class Leading(GameSystem console, NetGame game, Action<byte[]> s
     /// <param name="now">What the emulator is set to, and what is plugged in.</param>
     public void Step(Core core, ReadOnlySpan<Held> held, IReadOnlyCollection<(byte Guest, int Lead)> leads, (Dictionary<string, string> Options, Device One, Device Two) now)
     {
-        byte[] asked;
-        lock (_gate) { asked = [.. _asked]; _asked.Clear(); }
+        byte[] asked = [];
+        var warm = core.Ran >= Netplay.Warm;
+        if (warm) lock (_gate) { asked = [.. _asked]; _asked.Clear(); }
         // Somebody went back to a save, pressed Reset or changed a setting here, which the others can't know.
-        var all = _touched != core.Touched && _touched >= 0;
+        _all |= _touched != core.Touched && _touched >= 0;
+        var all = _all && warm;
+        if (all) _all = false;
         var begins = all || asked.Length > 0;
-        var size = begins || Netplay.Keeps(core, console, Frame) ? core.Save(ref _kept) : 0;
+        var size = warm && (begins || Netplay.Keeps(core, console, Frame)) ? core.Save(ref _kept) : 0;
         if (begins)
         {
             var (state, cartridge, clock) = (_kept.AsSpan(0, size).ToArray(), core.Memory(Core.Cartridge).ToArray(), core.Memory(Core.Clock).ToArray());
@@ -160,8 +167,8 @@ internal sealed class Leading(GameSystem console, NetGame game, Action<byte[]> s
         }
         if (Wanted) (State, Wanted) = (size > 0 ? _kept.AsSpan(0, size).ToArray() : null, false);
         _touched = core.Touched;
-        send(Msg.Turn(Frame, begins, leads, held));
-        if (Frame % Netplay.Between == 0) send(Msg.Truth(Frame, Netplay.Truth(core, console, _kept.AsSpan(0, size))));
+        send(Msg.Turn(Frame, begins, all, leads, held));
+        if (warm && !_all && Frame % Netplay.Between == 0) send(Msg.Truth(Frame, Netplay.Truth(core, console, _kept.AsSpan(0, size))));
         Frame++;
     }
 }
@@ -174,11 +181,11 @@ internal sealed class Leading(GameSystem console, NetGame game, Action<byte[]> s
 internal sealed class Following(GameSystem console, Func<Held[]> mine, Func<int[]> seats, Func<byte?> number, Func<bool> paused, Func<bool> sticks, Action<byte[]> send, Action<string> log)
 {
     private const int Ring = 4096, Ahead = 24;
-    private readonly record struct Turn(int Frame, bool Begins, Held[] Held);
+    private readonly record struct Turn(int Frame, bool Begins, bool All, Held[] Held);
     private sealed record Place(int Frame, byte[] Packed);
 
     private readonly Lock _gate = new();
-    private readonly Turn[] _turns = [.. Enumerable.Repeat(new Turn(-1, false, []), Ring)];
+    private readonly Turn[] _turns = [.. Enumerable.Repeat(new Turn(-1, false, false, []), Ring)];
     private readonly ConcurrentQueue<(int Frame, int Lead)> _leads = new();
     private readonly Dictionary<int, ulong> _truths = [], _seen = [];
     private int _from = -1, _known = -1; // All buttons are known from the one to the other.
@@ -191,7 +198,7 @@ internal sealed class Following(GameSystem console, Func<Held[]> mine, Func<int[
     private readonly (int Frame, byte[] State, int Size)[] _kept = [(-1, [], 0), (-1, [], 0)];
     private int _sure = -1, _next = -1; // The next picture of the one that follows, and of the one that is seen.
     private int _begins; // The picture at which it began here.
-    private bool _wrong, _plugged, _steady;
+    private bool _old, _wrong, _plugged, _steady;
     private Device _one, _two;
     private int _skip, _hold, _jumped, _again, _misses, _slow, _steps;
     private long _asked, _missed;
@@ -219,11 +226,11 @@ internal sealed class Following(GameSystem console, Func<Held[]> mine, Func<int[
 
     public void Take(byte[] m)
     {
-        if (Msg.TryTurn(m, out var frame, out var begins, out var leads, out var held))
+        if (Msg.TryTurn(m, out var frame, out var begins, out var all, out var leads, out var held))
         {
             lock (_gate)
             {
-                _turns[frame % Ring] = new(frame, begins, held);
+                _turns[frame % Ring] = new(frame, begins, all, held);
                 if (_known < 0 || frame != _known + 1) _from = frame; // The line broke in between.
                 _known = frame;
             }
@@ -353,7 +360,9 @@ internal sealed class Following(GameSystem console, Func<Held[]> mine, Func<int[
             core.Restore(kept.State, kept.Size);
             if (Netplay.Keeps(core, console, frame)) kept.Size = core.Save(ref kept.State);
         }
-        if (frame % Netplay.Between == 0)
+        // Until the new place has come, this is another game than over there.
+        if (turn.All && frame != _begins) _old = true;
+        if (frame % Netplay.Between == 0 && !_old)
         {
             if (_seen.Count > 20) _seen.Clear();
             _seen[frame] = Netplay.Truth(core, console, kept.State.AsSpan(0, Netplay.Keeps(core, console, frame) ? kept.Size : 0));
@@ -436,15 +445,15 @@ internal sealed class Following(GameSystem console, Func<Held[]> mine, Func<int[
                 if (console.Discs) for (var i = 2; i < Msg.MostPads; i++) core.Plug(i, p.About.Two);
             }
             core.Disc = p.About.Disc;
-            // Settings are read before a picture. And some must run a little before they can go anywhere.
-            core.Run();
+            // Settings are read before a picture.
+            do core.Run(); while (core.Ran < Netplay.Warm);
             var went = core.Restore(p.State);
             for (var i = 0; i < 60 && !went; i++) { core.Run(); went = core.Restore(p.State); }
             there &= went;
             foreach (var (which, was) in new[] { (Core.Cartridge, p.Cartridge), (Core.Clock, p.Clock) }) if (core.Memory(which) is var memory && memory.Length == was.Length) was.CopyTo(memory);
         }
         loud(true);
-        (_one, _two, _plugged) = (p.About.One, p.About.Two, true);
+        (_old, _one, _two, _plugged) = (false, p.About.One, p.About.Two, true);
         if (!there) { Lost?.Invoke("the game could not be brought to the same place"); return false; }
         (_sure, _begins, _next, _wrong, _skip, _hold, _jumped) = (place.Frame, place.Frame, twin is null ? -1 : Math.Max(_next, place.Frame), true, 0, 0, 0);
         if (_next > place.Frame + Ring / 2) _next = place.Frame;

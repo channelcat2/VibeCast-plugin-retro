@@ -164,8 +164,10 @@ internal unsafe class Core
 
     public virtual void Plug(int port, Device device) { Touched++; ((delegate* unmanaged[Cdecl]<uint, uint, void>)Export("retro_set_controller_port_device"))((uint)port, (uint)device); }
     /// <summary>Emulates one picture.</summary>
-    public virtual void Run() => ((delegate* unmanaged[Cdecl]<void>)Export("retro_run"))();
-    public virtual void Reset() { Touched++; Plain("retro_reset"); }
+    public virtual void Run() { Ran++; ((delegate* unmanaged[Cdecl]<void>)Export("retro_run"))(); }
+    /// <summary>How many it has worked out since it was turned on or reset.</summary>
+    public int Ran { get; private set; }
+    public virtual void Reset() { Touched++; Ran = 0; Plain("retro_reset"); }
     /// <summary>How many lines the console sends just now, from the emulators that say so. Else 0.</summary>
     public virtual int Lines => NativeLibrary.TryGetExport(_library, "retro_console_lines", out var f) ? ((delegate* unmanaged[Cdecl]<int>)f)() : 0;
 

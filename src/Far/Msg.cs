@@ -130,15 +130,16 @@ internal static class Msg
 
     /// <summary>What everybody holds in a picture.</summary>
     /// <param name="begins">Whoever runs the game went to a place just before it, for somebody who begins there.</param>
+    /// <param name="all">That was for everybody, since the game is somewhere else now.</param>
     /// <param name="leads">How many pictures ahead the buttons of each came.</param>
-    public static byte[] Turn(int frame, bool begins, IReadOnlyCollection<(byte Guest, int Lead)> leads, ReadOnlySpan<Held> held) =>
-        [Turns, (byte)(begins ? 1 : 0), (byte)leads.Count, .. leads.SelectMany(l => new[] { l.Guest, (byte)(sbyte)Math.Clamp(l.Lead, -127, 127) }), .. Pads((uint)frame, 0, held)];
+    public static byte[] Turn(int frame, bool begins, bool all, IReadOnlyCollection<(byte Guest, int Lead)> leads, ReadOnlySpan<Held> held) =>
+        [Turns, (byte)((begins ? 1 : 0) | (all ? 2 : 0)), (byte)leads.Count, .. leads.SelectMany(l => new[] { l.Guest, (byte)(sbyte)Math.Clamp(l.Lead, -127, 127) }), .. Pads((uint)frame, 0, held)];
 
-    public static bool TryTurn(byte[] m, out int frame, out bool begins, out (byte Guest, int Lead)[] leads, out Held[] held)
+    public static bool TryTurn(byte[] m, out int frame, out bool begins, out bool all, out (byte Guest, int Lead)[] leads, out Held[] held)
     {
-        (frame, begins, leads, held) = (0, false, [], []);
+        (frame, begins, all, leads, held) = (0, false, false, [], []);
         if (m.Length < 3 || m[0] != Turns || m.Length < 3 + m[2] * 2 || !TryPads(m.AsSpan(3 + m[2] * 2), out var stamp, out _, out held) || held.Length != MostPads || stamp > int.MaxValue) return false;
-        (frame, begins) = ((int)stamp, (m[1] & 1) != 0);
+        (frame, begins, all) = ((int)stamp, (m[1] & 1) != 0, (m[1] & 2) != 0);
         leads = [.. Enumerable.Range(0, m[2]).Select(i => (m[3 + i * 2], (int)(sbyte)m[4 + i * 2]))];
         return true;
     }

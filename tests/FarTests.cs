@@ -109,6 +109,40 @@ public sealed class FarTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void Netplay_messages_come_through_and_wrong_ones_do_not()
+    {
+        Held[] held = [new(0x81, 1, -1, 0, 0.5f), default, default, new(0x8000, 0, 0, -0.3f, 0), default];
+        held = [.. held.Select(Msg.Round)];
+        Assert.Equal(held, held.Select(Msg.Round)); // The same however often it went over the line.
+        var m = Msg.Turn(300_000_000, true, false, [(7, 3), (9, -200)], held);
+        Assert.True(Msg.TryTurn(m, out var frame, out var begins, out var everybody, out var leads, out var got));
+        Assert.Equal((300_000_000, true, false), (frame, begins, everybody));
+        Assert.Equal([((byte)7, 3), ((byte)9, -127)], leads);
+        Assert.Equal(held, got);
+        for (var n = 0; n < m.Length; n++) Assert.False(Msg.TryTurn(m[..n], out _, out _, out _, out _, out _));
+
+        var state = new byte[200_000];
+        new Random(2).NextBytes(state);
+        var packed = Netplay.Pack(new(new() { ["a"] = "b" }, Device.Controller, Device.Multitap, 1, 0, 0, 0), state, [1, 2], []);
+        var parts = Msg.Place(7, 5, packed).ToList();
+        Assert.True(parts.Count > 3);
+        var all = new List<byte>();
+        for (var n = 0; n < parts.Count; n++)
+        {
+            Assert.True(Msg.TryPlace(parts[n], out var to, out frame, out var i, out var count, out var data));
+            Assert.Equal((7, 5, n, parts.Count), (to, frame, i, count));
+            all.AddRange(data);
+        }
+        var place = Netplay.Unpack([.. all])!.Value;
+        Assert.Equal(("b", Device.Multitap, 1), (place.About.Options["a"], place.About.Two, place.About.Disc));
+        Assert.Equal((state.Length, 2, 0), (place.State.Length, place.Cartridge.Length, place.Clock.Length));
+        Assert.Equal(state, place.State);
+        Assert.Null(Netplay.Unpack([.. all.Take(500)]));
+        Assert.True(Msg.TryTruth(Msg.Truth(4, ulong.MaxValue), out frame, out var truth));
+        Assert.Equal((4, ulong.MaxValue), (frame, truth));
+    }
+
+    [Fact]
     public void The_video_gives_way_to_a_full_line_and_comes_back()
     {
         var pace = new Pace(8_000_000);
@@ -209,6 +243,29 @@ public sealed class FarTests(ITestOutputHelper output)
             seen = decoder.Decode(picture.AsSpan(at), got);
         }
         Assert.True(seen);
+
+        // With netplay their buttons are for a picture, and a short press that came too late still counts.
+        sharing.Net = new("a", "mark");
+        while (Msg.Read<Info>(await Hear(Msg.About))!.Net?.Mark != "mark") { }
+        Assert.Null(sharing.Lead);
+        await Say([7, .. Msg.Say(Msg.Joins, new Hello("ben1", ["A pad", "Another"], true))]);
+        while (sharing.Lead is null) await Task.Delay(5, stop.Token);
+        await Say([7, .. Msg.Mine(100, [new(0x1, 0, 0, 0, 0)])]);
+        await Say([7, .. Msg.Mine(101, [default])]);
+        await Say([7, .. Msg.Mine(103, [new(0x4, 0, 0, 0, 0)])]);
+        int[] At(int frame) { Array.Clear(held); sharing.Read(held, sticks, frame); return held; }
+        while (At(99) is var _ && sharing.Leads.Single().Lead != 4) await Task.Delay(5, stop.Token);
+        Assert.Equal(0, At(99)[1]);
+        Assert.Equal(1, At(102)[1]);
+        Assert.Equal(4, At(103)[1]);
+        Assert.Equal(4, At(104)[1]);
+        Assert.Equal(-1, sharing.Leads.Single().Lead);
+        // One that can't goes back to the stream.
+        await Say([7, .. Msg.Say(Msg.Joins, new Hello("ben1", ["A pad", "Another"], false, "it is slow"))]);
+        while (sharing.Lead is not null) await Task.Delay(5, stop.Token);
+        Assert.Equal((false, "it is slow"), sharing.HowOf("ben1"));
+        sharing.Net = null;
+        Assert.Null(sharing.HowOf("ben1"));
 
         // Whoever runs the game decides who plays, and somebody who leaves presses nothing.
         sharing.Seat(sharing.Pads[0], -1);
