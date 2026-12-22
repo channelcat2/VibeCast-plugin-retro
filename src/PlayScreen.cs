@@ -166,7 +166,7 @@ internal sealed class PlayScreen : Room.Running
             runner.Minute += (s, picture) => Task.Run(() => Keep("auto", s, picture));
             runner.Sticks = Fit.Sticks(_game, settings);
             runner.MenuWith = _retro.Settings.MenuWith;
-            _tell = () => _retro.Host.Later(() => { if (!_closed && _runner == runner && _retro.Settings.Hints()) runner.Say(Drawn(IsDos && _retro.Pads.Used is null ? "Hold Esc for the menu" : MenuButton.Say(_retro.Settings.MenuWith, _game.Console, _retro.Pads.Used))); });
+            _tell = () => _retro.Host.Later(() => { if (!_closed && _runner == runner && _retro.Settings.Hints()) runner.Say(Drawn(MenuButton.Say(_retro.Settings.MenuWith, _game.Console, _retro.Pads.Used))); });
             runner.Started += () => _retro.Host.Later(() => { if (_runner == runner) Begin(); });
             if (_lent is null) runner.Started += _tell;
             else if (_powered) runner.Paused = false;

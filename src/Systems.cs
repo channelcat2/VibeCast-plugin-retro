@@ -13,6 +13,8 @@ internal sealed record GameSystem(string Id, string Name, string Emulator, strin
     public bool Handheld { get; init; }
     /// <summary>It was made for flat screens with many lines, so its picture is shown plainly at first.</summary>
     public bool Flat { get; init; }
+    /// <summary>A computer with a keyboard, a mouse and a monitor.</summary>
+    public bool Computer { get; init; }
     /// <summary>The emulator leaves it to us to write down what a cartridge remembers.</summary>
     public bool Hands { get; init; } = true;
     /// <summary>Its controllers have sticks, so that those don't stand for the cross.</summary>
@@ -66,7 +68,7 @@ internal sealed record GameSystem(string Id, string Name, string Emulator, strin
         // Its games are folders or .zip files, see Dos. The buttons are what the emulator makes of them in a game that it doesn't know.
         new("dos", "DOS PC", "dosbox_pure", "DOS", ".dosz")
         {
-            Sticks = true, Hands = false, Largest = 4L << 30, Colour = Look.Rgb(0xB8AE94),
+            Sticks = true, Hands = false, Computer = true, Largest = 4L << 30, Colour = Look.Rgb(0xB8AE94),
             Buttons = Cross((Button.B, "Ctrl"), (Button.A, "Alt"), (Button.Y, "Shift"), (Button.X, "Space"), (Button.L, "1"), (Button.R, "2"), (Button.L2, "3"), (Button.R2, "4"), (Button.L3, "Keys"), (Button.R3, "F2"), (Button.Start, "Enter"), (Button.Select, "Esc")),
         },
         new("nes", "Nintendo (NES)", "mesen", "Nintendo - Nintendo Entertainment System", ".nes", ".unf", ".unif") { Players = 4, Buttons = Two, Colour = Look.Rgb(0xC9423C) },

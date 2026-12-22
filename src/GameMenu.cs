@@ -131,8 +131,8 @@ internal static class GameMenu
         Sub = () => (live is null ? [] : new[] { new MenuItem("Try them while you play", live) { Icon = MenuIcons.Play, Help = "The game goes on. Up and Down change the filter, Left and Right its preset." } })
             .Concat(FilterMenu.Build(r.Filters, () => FilterOf(r, g), c => SetFilter(r, g, c, changed), "Plain"))
             .Append(MenuItem.Heading("Which games"))
-            .Append(new(g.Console.Handheld ? "Use this for every handheld" : g.Console.Flat ? $"Use this for every {g.Console.Name} game" : "Use this for every console", () => { r.Settings.FilterFor(g.Console, FilterOf(r, g).Copy()); r.Settings.Of(g).Settings.Filter = null; r.Settings.Save(); changed?.Invoke(); }, Then.Stay)
-                { Icon = MenuIcons.Check, Help = (g.Console.Handheld ? "Every game of a handheld gets this filter" : g.Console.Flat ? "Every game of this console gets this filter" : "Every game of a console on a television gets this filter") + ", except those that have one of their own.", Value = () => r.Settings.Games.GetValueOrDefault(g.Id)?.Settings.Filter is null ? "It is" : "" })
+            .Append(new(g.Console.Computer ? "Use this for every computer" : g.Console.Handheld ? "Use this for every handheld" : g.Console.Flat ? $"Use this for every {g.Console.Name} game" : "Use this for every console", () => { r.Settings.FilterFor(g.Console, FilterOf(r, g).Copy()); r.Settings.Of(g).Settings.Filter = null; r.Settings.Save(); changed?.Invoke(); }, Then.Stay)
+                { Icon = MenuIcons.Check, Help = (g.Console.Computer ? "Every game of an old computer gets this filter" : g.Console.Handheld ? "Every game of a handheld gets this filter" : g.Console.Flat ? "Every game of this console gets this filter" : "Every game of a console on a television gets this filter") + ", except those that have one of their own.", Value = () => r.Settings.Games.GetValueOrDefault(g.Id)?.Settings.Filter is null ? "It is" : "" })
             .Append(new("Back to the usual one", () => { r.Settings.Of(g).Settings.Filter = null; r.Settings.Save(); changed?.Invoke(); }, Then.Stay) { Icon = MenuIcons.Restart }),
     };
 
@@ -149,6 +149,8 @@ internal static class GameMenu
         var tap = Fit.Port2(g) == "multitap" ? "Automatic: up to five" : Fit.Port2(g) == "scope" ? "Automatic: Super Scope" : "Automatic: controller";
         var (of, super) = (g.Console, g.Console == GameSystem.Snes);
         if (of.Handheld) yield return Choice("Size", MenuIcons.Screen, "In whole steps, every point of its small screen becomes a square of the same size.", [((string?)null, "As large as fits"), ("whole", "Whole steps")], () => s.Shape, v => s.Shape = v);
+        else if (of.Computer) yield return Choice("Shape", MenuIcons.Screen, "A monitor stretched most pictures to its own shape. In whole steps, every line is equally high.",
+            [((string?)null, "Monitor"), ("whole", "Monitor, whole steps"), ("square", "Square points")], () => s.Shape, v => s.Shape = v);
         else yield return Choice("Shape", MenuIcons.Screen, "A television made the picture a little wider. In whole steps, every line is equally high.",
             [((string?)null, "Television"), ("whole", "Television, whole steps"), ("square", "Square points")], () => s.Shape, v => s.Shape = v);
         if (super || of.Id == "nes") yield return Choice("Top and bottom edge", MenuIcons.Full, "A television hid the outermost lines, which often hold nothing or rubbish.", [(false, "Hidden"), (true, "Shown")], () => s.AllLines == true, v => s.AllLines = v ? true : null);
