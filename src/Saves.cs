@@ -87,13 +87,16 @@ internal sealed class Saves
         {
             var run = Path.Combine(data, "unpacked");
             if (Directory.Exists(run)) foreach (var old in Directory.GetFiles(run)) try { System.IO.File.Delete(old); } catch (IOException) { }
-            rom = Path.Combine(Directory.CreateDirectory(run).FullName, game.Id + ".sfc");
+            rom = Path.Combine(Directory.CreateDirectory(run).FullName, game.Id + Path.GetExtension(game.Inside).ToLowerInvariant());
             System.IO.File.WriteAllBytes(rom, Game.Read(game.Path, game.Inside));
         }
-        var (mine, other) = (Path.Combine(Folder, Path.GetFileNameWithoutExtension(rom) + ".srm"), Path.ChangeExtension(game.Path, ".srm"));
-        if (!Directory.EnumerateFiles(Folder, "*.srm").Any() && System.IO.File.Exists(other)) System.IO.File.Copy(other, mine);
-        // The file may have been renamed or packed since.
-        else if (!System.IO.File.Exists(mine) && Directory.EnumerateFiles(Folder, "*.srm").OrderByDescending(System.IO.File.GetLastWriteTimeUtc).FirstOrDefault() is { } before) System.IO.File.Move(before, mine);
+        foreach (var ending in new[] { ".srm", ".rtc" })
+        {
+            var (mine, other) = (Path.Combine(Folder, Path.GetFileNameWithoutExtension(rom) + ending), Path.ChangeExtension(game.Path, ending));
+            if (!Directory.EnumerateFiles(Folder, "*" + ending).Any()) { if (System.IO.File.Exists(other)) System.IO.File.Copy(other, mine); }
+            // The file may have been renamed or packed since.
+            else if (!System.IO.File.Exists(mine)) System.IO.File.Move(Directory.EnumerateFiles(Folder, "*" + ending).OrderByDescending(System.IO.File.GetLastWriteTimeUtc).First(), mine);
+        }
         return (rom, Folder);
     }
 }

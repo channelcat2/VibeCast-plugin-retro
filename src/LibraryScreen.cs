@@ -41,7 +41,9 @@ internal sealed class LibraryScreen : Screen
     private readonly Border _pads = new() { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
     private readonly Border _message = new() { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
     private ChipRow? _messageChips;
-    private Chip? _padChip;
+    private Chip? _padChip, _consoles;
+    private List<Game> _games = []; // Those that are shown: of all consoles or of one.
+    private bool _several;
     private List<Line> _all = [];
     private int _line, _turn;
     private bool _onChips, _arrived;
@@ -62,6 +64,7 @@ internal sealed class LibraryScreen : Screen
         Children.Add(_back);
         var name = Ui.Label("Retro games", 34, bold: true);
         name.VerticalAlignment = VerticalAlignment.Center;
+        _consoles = _chips.Add("All consoles", Consoles, 21);
         _chips.Add("Go to a letter", Letters, 21);
         _padChip = _chips.Add("Controllers", () => _retro.Host.Open(new PadsScreen(_retro)), 21);
         _chips.Add("Settings", () => _retro.Host.ShowSettings(_retro.Host.Manifest.Name), 21);
@@ -117,7 +120,10 @@ internal sealed class LibraryScreen : Screen
     private void Fill()
     {
         var lib = _retro.Library;
-        var games = lib.Games;
+        _several = lib.Games.Select(g => g.Console).Distinct().Skip(1).Any();
+        var of = _several && lib.Games.Any(g => g.Console.Id == _retro.Settings.Shown) ? GameSystem.Of(_retro.Settings.Shown!) : null;
+        var games = _games = of is null ? lib.Games : [.. lib.Games.Where(g => g.Console == of)];
+        _consoles!.Label = of?.Name ?? "All consoles";
         if (games.Count == 0)
         {
             (_hero.Visibility, _view.Visibility) = (Visibility.Hidden, Visibility.Hidden);
@@ -126,8 +132,8 @@ internal sealed class LibraryScreen : Screen
             _back.Show(Task.FromResult<BitmapSource?>(null));
             _all = [];
             if (lib.Looking || !lib.Looked) Say("Looking for games…", null);
-            else if (_retro.Settings.Folder is null) Say("Where are your games?", "Choose the folder with your Super Nintendo games. Files that end in .sfc or .smc are found, also in folders inside it and in .zip files.", "Choose the folder");
-            else Say(lib.Problem is null ? "No games in this folder" : "The folder can't be opened", lib.Problem ?? $"There is no Super Nintendo game in {_retro.Settings.Folder}, nor in the folders inside it.", "Choose another folder", "Look again");
+            else if (_retro.Settings.Folder is null) Say("Where are your games?", $"Choose one folder for all consoles. Games are found in it, in folders inside it and in .zip files: {GameSystem.Files}.", "Choose the folder");
+            else Say(lib.Problem is null ? "No games in this folder" : "The folder can't be opened", lib.Problem ?? $"There is no game that can be played in {_retro.Settings.Folder}, nor in the folders inside it. These are found: {GameSystem.Files}.", "Choose another folder", "Look again");
             return;
         }
         _message.Child = null;
@@ -144,12 +150,14 @@ internal sealed class LibraryScreen : Screen
         void Shelf(string name, IEnumerable<Game> of) { if (of.ToList() is { Count: > 0 } l) lines.Add(new(name, l)); }
         Shelf("Carry on", games.Where(g => Of(g)?.Played is not null).OrderByDescending(g => Of(g)!.Played).Take(20));
         Shelf("Favourites", games.Where(g => Of(g)?.Favourite == true));
-        if (games.Count > columns * 2)
+        if (_several && of is null)
+            foreach (var s in GameSystem.All) Shelf(s.Name, games.Where(g => g.Console == s).OrderByDescending(g => g.Fact?.Text is not null).ThenByDescending(g => g.Fact?.Box is not null).Take(40));
+        else if (games.Count > columns * 2)
         {
             Shelf("For three or more", games.Where(g => g.Players > 2));
             foreach (var genre in games.Where(g => g.Fact?.Genre is not null).GroupBy(g => g.Fact!.Genre!).Where(g => g.Count() >= 4).OrderByDescending(g => g.Count()).Take(8)) Shelf(genre.Key, genre);
         }
-        for (var i = 0; i < games.Count; i += columns) lines.Add(new(i == 0 ? $"All games, {games.Count} in all" : null, games.GetRange(i, Math.Min(columns, games.Count - i))));
+        for (var i = 0; i < games.Count; i += columns) lines.Add(new(i == 0 ? $"All {(of is null ? "" : of.Name + " ")}games, {games.Count} in all" : null, games.GetRange(i, Math.Min(columns, games.Count - i))));
         // Mostly nothing has changed, and then everything stays as it is.
         var filled = $"{ActualWidth}x{ActualHeight} {_retro.Settings.Covers} " + string.Join('|', lines.Select(l => $"{l.Heading}:{string.Join(',', l.Games.Select(g => g.Id + (Of(g)?.Favourite == true ? "*" : "")))}"));
         if (filled == _filled) return;
@@ -256,9 +264,9 @@ internal sealed class LibraryScreen : Screen
     /// <summary>To the next part of the page, and among all games to the next letter.</summary>
     private void Leap(int way)
     {
-        var first = _all.FindIndex(l => l.Heading?.StartsWith("All games") == true);
+        var first = _all.FindIndex(l => l.Heading?.EndsWith(" in all") == true);
         if (_line < first || (way < 0 && _line == first && _all[_line].At == 0)) { Go(Math.Clamp(_line + way, 0, _all.Count - 1)); return; }
-        var games = _retro.Library.Games;
+        var games = _games;
         if (Current is not { } now) return;
         var at = games.FindIndex(g => g.Id == now.Id);
         var letter = games[at].Letter;
@@ -273,14 +281,14 @@ internal sealed class LibraryScreen : Screen
 
     private void ToGame(int at)
     {
-        var first = _all.FindIndex(l => l.Heading?.StartsWith("All games") == true);
+        var first = _all.FindIndex(l => l.Heading?.EndsWith(" in all") == true);
         var columns = _all[first].Games.Count;
         (_line, _all[Math.Min(_all.Count - 1, first + at / columns)].At) = (Math.Min(_all.Count - 1, first + at / columns), at % columns);
     }
 
     private void ToLetter(char letter)
     {
-        var at = _retro.Library.Games.FindIndex(g => g.Letter == letter);
+        var at = _games.FindIndex(g => g.Letter == letter);
         if (at < 0) return;
         ToChips(false);
         ToGame(at);
@@ -289,7 +297,16 @@ internal sealed class LibraryScreen : Screen
 
     public override void OnLetter(char c) => ToLetter(char.ToUpperInvariant(c));
 
-    private void Letters() => _retro.Host.ShowMenu(() => _retro.Library.Games.GroupBy(g => g.Letter).Select(l => new MenuItem(l.Key.ToString(), () => ToLetter(l.Key), Current: Current?.Letter == l.Key) { Value = () => l.Count().ToString() }), "Go to a letter");
+    private void Letters() => _retro.Host.ShowMenu(() => _games.GroupBy(g => g.Letter).Select(l => new MenuItem(l.Key.ToString(), () => ToLetter(l.Key), Current: Current?.Letter == l.Key) { Value = () => l.Count().ToString() }), "Go to a letter");
+
+    private void Consoles() => _retro.Host.ShowMenu(() =>
+    {
+        var games = _retro.Library.Games;
+        void Turn(string? to) { _retro.Settings.Shown = to; _retro.Settings.Save(); Fill(); ToChips(false); }
+        return GameSystem.All.Select(s => (System: s, Count: games.Count(g => g.Console == s))).Where(s => s.Count > 0)
+            .Select(s => new MenuItem(s.System.Name, () => Turn(s.System.Id), Current: _several && _retro.Settings.Shown == s.System.Id) { Icon = MenuIcons.Pad, Value = () => s.Count.ToString() })
+            .Prepend(new("All consoles", () => Turn(null), Current: !_several || _retro.Settings.Shown is null) { Icon = MenuIcons.Rows, Value = () => games.Count.ToString() });
+    }, "Which console");
 
     private void ToChips(bool on)
     {
@@ -513,7 +530,7 @@ internal sealed class LibraryScreen : Screen
         var title = Ui.Label(g.Title, g.Title.Length > 42 ? 42 : 54, bold: true);
         title.MaxHeight = 132;
         words.Children.Add(title);
-        words.Children.Add(Pieces.FactsOf(g).Margin(0, 14, 0, 6));
+        words.Children.Add(Pieces.FactsOf(g, _several).Margin(0, 14, 0, 6));
         var about = Ui.Label(g.About.Text, 23, Pieces.Solid(Color.FromRgb(0xD2, 0xD6, 0xDD)));
         (about.LineHeight, about.MaxHeight) = (33, 33 * 5);
         words.Children.Add(about);

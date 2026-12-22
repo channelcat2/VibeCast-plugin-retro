@@ -15,7 +15,7 @@
     <PackageReference Include="System.IO.Hashing" Version="10.0.0" />
     <PackageReference Include="ppy.SDL3-CS" Version="2026.1217.0" />
     <Content Include="..\plugin.json" Link="plugin.json" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="..\core\bsnes_libretro.dll" Link="bsnes_libretro.dll" CopyToOutputDirectory="PreserveNewest" />
-    <EmbeddedResource Include="data\snes.json.gz" LogicalName="snes.json.gz" />
+    <Content Include="..\core\*.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="data\*.json.gz" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

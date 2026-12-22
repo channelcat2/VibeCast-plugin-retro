@@ -33,18 +33,20 @@ internal sealed class Facts
     [JsonPropertyName("pictures")] public string[] Pictures { get; init; } = [];
     [JsonPropertyName("games")] public Dictionary<string, Fact> Games { get; init; } = [];
 
-    private static readonly Lazy<Facts> Read = new(() =>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<Facts>> Read = [];
+    /// <summary>Read when it is first asked for, which takes a moment, and then kept.</summary>
+    public static Facts Of(GameSystem system) => Read.GetOrAdd(system.Id, id => new(() =>
     {
-        using var packed = Assembly.GetExecutingAssembly().GetManifestResourceStream("snes.json.gz")!;
+        using var packed = Assembly.GetExecutingAssembly().GetManifestResourceStream(id + ".json.gz")!;
         using var open = new GZipStream(packed, CompressionMode.Decompress);
         return JsonSerializer.Deserialize<Facts>(open)!;
-    });
-    public static Facts All => Read.Value;
+    })).Value;
 }
 
 /// <summary>A game in the person's folder.</summary>
 internal sealed record Game(string Id, string Path, string? Inside, uint Crc, long Size)
 {
+    public GameSystem Console { get; init; } = GameSystem.Snes;
     /// <summary>The name of its file, without the ending.</summary>
     public string File => System.IO.Path.GetFileNameWithoutExtension(Inside ?? Path);
     public Fact? Fact { get; init; }
@@ -61,11 +63,16 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
 
     public static Game Of(string path, string? inside, uint crc, long size)
     {
-        var fact = Facts.All.Games.GetValueOrDefault(crc.ToString("X8"));
+        var system = GameSystem.OfFile(inside ?? path) ?? GameSystem.Snes;
+        var facts = Facts.Of(system);
+        var fact = facts.Games.GetValueOrDefault(crc.ToString("X8"));
+        // Games for both handhelds go by either ending.
+        if (fact is null && system.Id is "gb" or "gbc" && GameSystem.Of(system.Id == "gb" ? "gbc" : "gb")! is var other && Facts.Of(other).Games.TryGetValue(crc.ToString("X8"), out var there))
+            (system, facts, fact) = (other, Facts.Of(other), there);
         var name = fact?.Name ?? System.IO.Path.GetFileNameWithoutExtension(inside ?? path);
         var (title, tags) = Split(name);
-        var g = new Game(crc.ToString("x8"), path, inside, crc, size) { Fact = fact, Title = title, Tags = tags, Sort = Regex.Replace(title, @"^(The|A|An) ", "", RegexOptions.IgnoreCase) };
-        return g with { About = fact?.Text is { } t && t < Facts.All.Texts.Length ? (Facts.All.Texts[t][1], Facts.All.Texts[t][0]) : (Sentence(g), null) };
+        var g = new Game(crc.ToString("x8"), path, inside, crc, size) { Console = system, Fact = fact, Title = title, Tags = tags, Sort = Regex.Replace(title, @"^(The|A|An) ", "", RegexOptions.IgnoreCase) };
+        return g with { About = fact?.Text is { } t && t < facts.Texts.Length ? (facts.Texts[t][1], facts.Texts[t][0]) : (Sentence(g), null) };
     }
 
     /// <summary>"Legend of Zelda, The - A Link to the Past (USA) (Rev 1)" is The Legend of Zelda: A Link to the Past, with "USA, Rev 1".</summary>
@@ -86,7 +93,7 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
         return kind + (by is null ? "" : $" by {by}") + (f.Year is null ? "" : $", from {f.Year}") + ".";
     }
 
-    /// <summary>The file with everything read, without the 512 bytes some copiers put before it.</summary>
+    /// <summary>The file with everything read. For the Super Nintendo without the 512 bytes some copiers put before it.</summary>
     public static byte[] Read(string path, string? inside)
     {
         byte[] all;
@@ -95,21 +102,19 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
         {
             using var zip = ZipFile.OpenRead(path);
             var entry = zip.GetEntry(inside) ?? throw new FileNotFoundException(inside);
-            if (entry.Length > Library.Largest) throw new InvalidDataException("The file is too large for a game.");
+            if (entry.Length > (GameSystem.OfFile(inside)?.Largest ?? 0)) throw new InvalidDataException("The file is too large for a game.");
             all = new byte[entry.Length];
             using var s = entry.Open();
             s.ReadExactly(all);
         }
-        return (all.Length & 0x7FFF) == 512 ? all[512..] : all;
+        return GameSystem.OfFile(inside ?? path) == GameSystem.Snes && (all.Length & 0x7FFF) == 512 ? all[512..] : all;
     }
 }
 
 /// <summary>Finds the games in the folder that was chosen, also in folders inside it and in .zip files.</summary>
 internal sealed class Library(string data, Action<string> log)
 {
-    public const long Largest = 16 << 20;
-    private static readonly string[] Endings = [".sfc", ".smc", ".fig", ".swc"];
-    private readonly string _known = Path.Combine(data, "library.json");
+    private readonly string _known = Path.Combine(data, "library2.json"); // The one without a number knew only one console.
     private Dictionary<string, Known> _files = [];
 
     internal sealed record Known(long Size, long Time, uint Crc, string? Inside, long Length);
@@ -122,7 +127,7 @@ internal sealed class Library(string data, Action<string> log)
     /// <summary>On whatever thread the search was started from.</summary>
     public event Action? Changed;
 
-    public static bool IsGame(string file) => Endings.Contains(Path.GetExtension(file).ToLowerInvariant());
+    public static bool IsGame(string file) => GameSystem.OfFile(file) is not null;
 
     /// <summary>Looks through the folder. Only files that are new or have changed are read.</summary>
     public async Task Look(string? folder)
@@ -149,7 +154,7 @@ internal sealed class Library(string data, Action<string> log)
             foreach (var file in new DirectoryInfo(folder).EnumerateFiles("*", how).OrderBy(f => f.FullName, StringComparer.OrdinalIgnoreCase))
             {
                 var zip = file.Extension.Equals(".zip", StringComparison.OrdinalIgnoreCase);
-                if (!zip && !IsGame(file.Name) || file.Length > Largest * 2) continue;
+                if (file.Length > (zip ? 128 << 20 : GameSystem.OfFile(file.Name)?.Largest ?? -1)) continue;
                 try
                 {
                     var time = file.LastWriteTimeUtc.Ticks;
@@ -174,11 +179,18 @@ internal sealed class Library(string data, Action<string> log)
         if (zip)
         {
             using var z = ZipFile.OpenRead(file.FullName);
-            inside = z.Entries.FirstOrDefault(e => IsGame(e.Name) && e.Length <= Largest)?.FullName;
+            inside = z.Entries.FirstOrDefault(e => GameSystem.OfFile(e.Name) is { } s && e.Length <= s.Largest)?.FullName;
             if (inside is null) return new(0, 0, 0, null, 0);
         }
         var rom = Game.Read(file.FullName, inside);
-        return new(0, 0, Crc32.HashToUInt32(rom), inside, rom.Length);
+        var name = inside ?? file.Name;
+        // Many other things end in .bin.
+        if (Path.GetExtension(name).Equals(".bin", StringComparison.OrdinalIgnoreCase) && (rom.Length < 0x200 || !rom.AsSpan(0x100, 16).StartsWith("SEGA"u8) && !rom.AsSpan(0x100, 16).StartsWith(" SEGA"u8))) return new(0, 0, 0, null, 0);
+        var crc = Crc32.HashToUInt32(rom);
+        // What stands before a NES game says how its cartridge was built, and is written in several ways. The game itself tells which one it is.
+        if (GameSystem.OfFile(name)?.Id == "nes" && rom.Length > 0x4000 && rom.AsSpan().StartsWith("NES\x1A"u8) && !Facts.Of(GameSystem.Of("nes")!).Games.ContainsKey(crc.ToString("X8"))
+            && Crc32.HashToUInt32(rom.AsSpan(16)) is var bare && Facts.Of(GameSystem.Of("nes")!).Games.ContainsKey(bare.ToString("X8"))) crc = bare;
+        return new(0, 0, crc, inside, rom.Length);
     }
 }
 
@@ -192,8 +204,8 @@ internal static class Fit
         Mixing = ["Kirby's Dream Land 3", "Hoshi no Kirby 3", "Jurassic Park"];
     private static bool Is(Game g, string[] names) => names.Any(n => g.Title.StartsWith(n, StringComparison.OrdinalIgnoreCase));
 
-    public static string Port1(Game g) => Is(g, Mouse) ? "mouse" : "pad";
-    public static string Port2(Game g) => Is(g, Scope) ? "scope" : g.Players > 2 ? "multitap" : "pad";
+    public static string Port1(Game g) => g.Console == GameSystem.Snes && Is(g, Mouse) ? "mouse" : "pad";
+    public static string Port2(Game g) => g.Console != GameSystem.Snes ? "pad" : Is(g, Scope) ? "scope" : g.Players > 2 ? "multitap" : "pad";
     public static bool Blend(Game g) => Is(g, Mixing);
 
     public static Device First(Game g, GameSettings s) => (s.Port1 ?? Port1(g)) == "mouse" ? Device.Mouse : Device.Controller;
@@ -201,7 +213,35 @@ internal static class Fit
     public static Device Second(Game g, GameSettings s, int players) => (s.Port2 ?? (Port2(g) == "multitap" && players < 3 ? "pad" : Port2(g))) switch
         { "mouse" => Device.Mouse, "multitap" => Device.Multitap, "scope" => Device.SuperScope, _ => Device.Controller };
 
-    public static Dictionary<string, string> Options(Game g, GameSettings s)
+    /// <summary>The colours a Game Boy game can have, by the name the emulator has for them.</summary>
+    public static readonly (string? Id, string Name)[] Shades =
+    [
+        (null, "Shades of grey"), ("DMG Green", "Green, the first Game Boy"), ("GB Pocket", "Game Boy Pocket"), ("GB Light", "Game Boy Light"), ("GBC Brown ↑", "Brown"), ("GBC Red ↑A", "Red"), ("GBC Blue ←", "Blue"),
+        ("GBC Dark Green →A", "Red and green"), ("GBC Pale Yellow ↓", "Pastel"), ("GBC Reverse →B", "Negative"), ("SGB 1-A", "Super Game Boy"),
+    ];
+
+    /// <summary>Pictures worked out ahead by us, for emulators that don't do it themselves.</summary>
+    public static int Ahead(Game g, GameSettings s) => g.Console == GameSystem.Snes ? 0 : Math.Clamp(s.Ahead ?? 0, 0, 3);
+
+    public static Dictionary<string, string> Options(Game g, GameSettings s) => g.Console.Emulator switch
+    {
+        "mesen" => new()
+        {
+            ["mesen_aspect_ratio"] = "Auto", ["mesen_overscan_up"] = s.AllLines == true ? "None" : "8px", ["mesen_overscan_down"] = s.AllLines == true ? "None" : "8px", ["mesen_ntsc_filter"] = "Disabled",
+            ["mesen_nospritelimit"] = s.NoFlicker == true ? "enabled" : "disabled", ["mesen_overclock"] = s.Faster switch { null or <= 100 => "None", <= 150 => "Low", <= 200 => "Medium", <= 300 => "High", _ => "Very High" },
+            ["mesen_controllerturbospeed"] = "Disabled", ["mesen_audio_sample_rate"] = "48000",
+        },
+        "mgba" => new()
+        {
+            ["mgba_sgb_borders"] = "OFF", ["mgba_use_bios"] = "OFF", ["mgba_gb_colors"] = s.Shades ?? "Grayscale", ["mgba_color_correction"] = s.Vivid == true ? "OFF" : "Auto",
+            ["mgba_interframe_blending"] = s.Blend == true ? "mix" : "OFF",
+        },
+        "gearsystem" => new() { ["gearsystem_aspect_ratio"] = "4:3 DAR", ["gearsystem_no_sprite_limit"] = s.NoFlicker == true ? "Enabled" : "Disabled", ["gearsystem_hide_left_bar"] = "Auto" },
+        "blastem" => new() { ["blastem_m68k_divider"] = s.Faster switch { null or <= 100 => "7", <= 150 => "5", <= 200 => "4", <= 300 => "3", _ => "2" } },
+        _ => Super(g, s),
+    };
+
+    private static Dictionary<string, string> Super(Game g, GameSettings s)
     {
         var faster = Math.Clamp(s.Faster ?? 100, 100, 400).ToString();
         return new()

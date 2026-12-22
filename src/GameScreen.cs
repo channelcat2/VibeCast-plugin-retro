@@ -28,7 +28,7 @@ internal sealed class GameScreen : Screen
         var name = new Border { HorizontalAlignment = HorizontalAlignment.Left, Child = Ui.Label(game.Title, game.Title.Length > 34 ? 50 : 66, bold: true) };
         var about = Ui.Label(game.About.Text, 25, Pieces.Solid(Color.FromRgb(0xD6, 0xDA, 0xE1)));
         about.LineHeight = 37;
-        var words = Ui.Stack(name, Pieces.FactsOf(game, 21).Margin(0, 20, 0, 14), about);
+        var words = Ui.Stack(name, Pieces.FactsOf(game, true, 21).Margin(0, 20, 0, 14), about);
         if (game.About.Article is { } article) words.Children.Add(Ui.Label($"From the article “{article}” on Wikipedia, CC BY-SA 4.0", 16, Ui.Dim).Margin(0, 10, 0, 0));
         words.Children.Add(_chips);
         words.Children.Add(_note.Margin(0, 26, 0, 0));

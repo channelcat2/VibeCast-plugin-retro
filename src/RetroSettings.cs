@@ -21,9 +21,13 @@ internal sealed class GameSettings
     public int? Faster { get; set; }
     public bool? NoFlicker { get; set; }
     public bool? Blend { get; set; }
+    /// <summary>For the Game Boy, one of <see cref="Fit.Shades"/>.</summary>
+    public string? Shades { get; set; }
+    /// <summary>Colours at full strength, not as pale as a handheld showed them.</summary>
+    public bool? Vivid { get; set; }
     public int? Volume { get; set; }
 
-    [JsonIgnore] public bool Empty => Filter is null && Sound is null && Shape is null && AllLines is null && Port1 is null && Port2 is null && Ahead is null && Sharper is null && Faster is null && NoFlicker is null && Blend is null && Volume is null;
+    [JsonIgnore] public bool Empty => Filter is null && Sound is null && Shape is null && AllLines is null && Port1 is null && Port2 is null && Ahead is null && Sharper is null && Faster is null && NoFlicker is null && Blend is null && Shades is null && Vivid is null && Volume is null;
 }
 
 /// <summary>What is remembered about one game.</summary>
@@ -49,10 +53,15 @@ internal sealed class RetroSettings
     public bool Hdr { get; set; }
     /// <summary>How bright white is then, in nits.</summary>
     public int White { get; set; } = 250;
-    /// <summary>For every game without one of its own.</summary>
+    /// <summary>For every game of a console without one of its own.</summary>
     public FilterChoice Filter { get; set; } = new() { Filter = "crt", Preset = "trinitron" };
+    /// <summary>The same for handhelds, which had no picture tube.</summary>
+    public FilterChoice Handheld { get; set; } = new() { Filter = "handheld" };
+    public FilterChoice FilterFor(GameSystem s) => s.Handheld ? Handheld : Filter;
+    /// <summary>The console whose games are shown, or null for all.</summary>
+    public string? Shown { get; set; }
     public string Sound { get; set; } = SoundFilter.Off;
-    /// <summary>By the kind of controller.</summary>
+    /// <summary>By the kind of controller. For one console only, its id follows after a slash.</summary>
     public Dictionary<string, Dictionary<Button, int[]>> Bindings { get; set; } = [];
     /// <summary>By <see cref="Game.Id"/>.</summary>
     public Dictionary<string, GameRecord> Games { get; set; } = [];

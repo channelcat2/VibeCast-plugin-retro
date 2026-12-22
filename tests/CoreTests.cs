@@ -8,25 +8,30 @@ using Xunit.Abstractions;
 namespace VibeCast.Retro.Tests;
 
 /// <summary>
-/// Runs the real emulator with a game that may be shared freely, such as the 240p Test Suite: RETRO_ROM names its file.
+/// Runs the real emulators with games that may be shared freely, such as the 240p Test Suites: RETRO_ROMS names a folder with them.
 /// Without one, these only check what needs no game.
 /// </summary>
 public unsafe class CoreTests(ITestOutputHelper say) : IDisposable
 {
-    private static readonly string? Rom = Environment.GetEnvironmentVariable("RETRO_ROM");
-    private static readonly string Library = Path.Combine(AppContext.BaseDirectory, "bsnes_libretro.dll");
     private readonly string _folder = Directory.CreateTempSubdirectory("retro ü ").FullName;
     public void Dispose() => Directory.Delete(_folder, true);
+
+    public static TheoryData<string> Roms()
+    {
+        var all = new TheoryData<string>();
+        if (Environment.GetEnvironmentVariable("RETRO_ROMS") is { } f) foreach (var r in Directory.GetFiles(f).Where(f => VibeCast.Retro.Library.IsGame(f) && !f.Contains("Brightness"))) all.Add(r);
+        if (all.Count == 0) all.Add("");
+        return all;
+    }
 
     private byte[] _picture = [];
     private (int W, int H) _size;
     private long _sound, _loud;
 
-    private Core? Load(string rom, Device two = Device.Controller, string? ahead = null)
+    private Core? Load(string rom, GameSettings? settings = null, Device two = Device.Controller)
     {
         var game = Game.Of(rom, null, 0, 0);
-        var options = Fit.Options(game, new GameSettings { Ahead = ahead is null ? null : int.Parse(ahead) });
-        var core = Core.Load(Library, rom, _folder, _folder, options, Device.Controller, two);
+        var core = Core.Load(Path.Combine(AppContext.BaseDirectory, game.Console.Library), rom, _folder, _folder, Fit.Options(game, settings ?? new()), Device.Controller, two);
         if (core is null) return null;
         core.OnPicture = (data, w, h, pitch) =>
         {
@@ -55,40 +60,106 @@ public unsafe class CoreTests(ITestOutputHelper say) : IDisposable
         Assert.Null(Load(Path.Combine(_folder, "missing.sfc")));
     }
 
-    [Fact]
-    public void A_game_runs_saves_and_goes_back_and_another_one_can_follow()
+    [Theory, MemberData(nameof(Roms))]
+    public void A_game_runs_saves_and_goes_back_and_another_one_can_follow(string from)
     {
-        if (Rom is null) return;
-        var rom = Path.Combine(_folder, "Spiel – ゲーム.sfc"); // Names are not only English.
-        File.Copy(Rom, rom);
+        if (from == "") return;
+        var rom = Path.Combine(_folder, "Spiel – ゲーム" + Path.GetExtension(from)); // Names are not only English.
+        File.Copy(from, rom);
+        var console = Game.Of(rom, null, 0, 0).Console;
         for (var round = 0; round < 2; round++)
         {
-            _sound = 0;
-            var core = Load(rom, round == 0 ? Device.Controller : Device.Multitap, round == 0 ? null : "1")!;
+            (_sound, _loud) = (0, 0);
+            var core = Load(rom, round == 0 ? null : new() { Ahead = 1, AllLines = true, Faster = 200, NoFlicker = true, Shades = "DMG Green", Vivid = true }, round == 1 && console == GameSystem.Snes ? Device.Multitap : Device.Controller)!;
             Assert.NotNull(core);
-            Assert.InRange(core.Fps, 60.09, 60.11);
-            Assert.Equal(48000, core.SampleRate);
+            try
+            {
+            Assert.InRange(core.Fps, 59, 61);
             var clock = System.Diagnostics.Stopwatch.StartNew();
-            for (var i = 0; i < 300; i++) core.Run();
-            say.WriteLine($"300 pictures in {clock.ElapsedMilliseconds} ms, {_size.W}x{_size.H}, aspect {core.Aspect:0.000}, {_sound} samples");
-            Assert.Equal((256, 224), _size);
-            Assert.InRange(core.Aspect, 1.30, 1.31);
-            Assert.True(_picture.Distinct().Count() > 4, "The picture is empty.");
-            Shot($"core{round}.png");
-            Assert.InRange(_sound, 300 * 780, 300 * 820);
+            for (var i = 0; i < 400; i++) core.Run();
+            say.WriteLine($"{console.Name}: 400 pictures in {clock.ElapsedMilliseconds} ms, {_size.W}x{_size.H}, aspect {core.Aspect:0.000}, {core.Fps:0.000} a second, {_sound} samples of {core.SampleRate}, loudest {_loud}, remembers {core.Memory(Core.Cartridge).Length} and {core.Memory(Core.Clock).Length}");
+            Shot($"{console.Id}{round}.png");
+            Assert.True(_picture.Distinct().Count() > 1, "The picture is empty.");
+            Assert.InRange(_sound / 400.0, core.SampleRate / core.Fps * 0.97, core.SampleRate / core.Fps * 1.03);
 
             var state = core.Save();
             var before = _picture.ToArray();
-            say.WriteLine($"a state has {state.Length >> 10} KB");
-            // Down and then A opens something in its menu.
-            for (var i = 0; i < 120; i++) { core.Held[0] = i is > 10 and < 14 ? 1 << (int)Button.Down : i is > 40 and < 44 ? 1 << (int)Button.A : 0; core.Run(); }
-            Shot($"core{round}b.png");
-            Assert.NotEqual(before, _picture);
+            Assert.NotEmpty(state);
+            var changed = false;
+            for (var i = 0; i < 240; i++)
+            {
+                var press = i is > 10 and < 14 ? Button.Down : i is > 60 and < 66 ? Button.Start : i is > 120 and < 126 ? Button.A : (Button?)null;
+                core.Held[0] = press is { } b ? console.Wire(1 << (int)b) : 0;
+                core.Run();
+                changed |= !before.AsSpan().SequenceEqual(_picture);
+            }
+            Shot($"{console.Id}{round}b.png");
+            Assert.True(changed, "Buttons do nothing.");
             Assert.True(core.Restore(state));
-            for (var i = 0; i < 2; i++) core.Run();
-            Assert.Equal(before, _picture);
+            for (var i = 0; i < 3; i++) core.Run();
+            var there = _picture.ToArray();
+            // The same again from the same place.
+            Assert.True(core.Restore(state));
+            for (var i = 0; i < 3; i++) core.Run();
+            Assert.Equal(there, _picture);
+            clock.Restart();
+            var fast = Array.Empty<byte>();
+            for (var i = 0; i < 100; i++) { var size = core.Save(ref fast); core.Restore(fast, size); }
+            say.WriteLine($"   a state has {state.Length >> 10} KB, keeping and going back take {clock.ElapsedMilliseconds / 100.0:0.00} ms");
             Assert.False(core.Restore(state[..^5]));
-            core.Close();
+            }
+            finally { core.Close(); }
         }
+        say.WriteLine("   files: " + string.Join(", ", Directory.GetFiles(_folder).Select(Path.GetFileName)));
+    }
+
+    // ---- Cartridges with a battery ----
+
+    /// <summary>The smallest games there can be: each adds one to the first byte its cartridge remembers, and stops.</summary>
+    private static byte[] Counter(string console)
+    {
+        var rom = new byte[console == "nes" ? 16 + 0x4000 + 0x2000 : 0x10000];
+        void Put(int at, string hex) => Convert.FromHexString(hex.Replace(" ", "")).CopyTo(rom, at);
+        void Say(int at, string text) => System.Text.Encoding.ASCII.GetBytes(text).CopyTo(rom, at);
+        switch (console)
+        {
+            case "gb" or "gbc": Put(0x100, "00 C3 50 01 CE ED 66 66"); Put(0x147, "03 01 02"); if (console == "gbc") rom[0x143] = 0xC0; Put(0x150, "3E 0A EA 00 00 21 00 A0 34 18 FE"); break;
+            case "nes": Put(0, "4E 45 53 1A 01 01 02 00"); Put(16, "EE 00 60 4C 03 C0"); Put(16 + 0x3FFC, "00 C0"); break;
+            case "sms" or "gg": Put(0, "F3 31 F0 DF 3E 08 32 FC FF 21 00 80 34 18 FE"); Say(0x7FF0, "TMR SEGA"); rom[0x7FFF] = (byte)(console == "gg" ? 0x6C : 0x4C); break;
+            case "genesis": Put(0, "00 FF 00 00 00 00 02 00"); Say(0x100, "SEGA MEGA DRIVE "); Say(0x1B0, "RA"); Put(0x1B2, "F8 20 00 20 00 01 00 20 3F FF"); Say(0x1F0, "JUE"); Put(0x200, "52 39 00 20 00 01 60 FE"); break;
+            case "gba": Put(0, "2E 00 00 EA"); rom[0xB2] = 0x96; Put(0xC0, "0E 04 A0 E3 00 10 D0 E5 01 10 81 E2 00 10 C0 E5 FE FF FF EA"); Say(0x100, "SRAM_V113"); break;
+        }
+        return rom;
+    }
+
+    [Theory, InlineData("gb"), InlineData("gbc"), InlineData("nes"), InlineData("sms"), InlineData("gg"), InlineData("genesis"), InlineData("gba")]
+    public void Cartridges_remember(string id)
+    {
+        var console = GameSystem.Of(id)!;
+        var rom = Path.Combine(_folder, "Counter" + console.Endings[0]);
+        File.WriteAllBytes(rom, Counter(id));
+        var kept = Path.Combine(_folder, "kept");
+        var seen = new List<byte>();
+        for (var round = 0; round < 3; round++)
+        {
+            var core = Load(rom)!;
+            Assert.NotNull(core);
+            try
+            {
+                var battery = new Battery(kept, say.WriteLine);
+                battery.Give(core);
+                for (var i = 0; i < 30; i++) core.Run();
+                battery.Keep(core);
+            }
+            finally { core.Close(); }
+            Assert.True(File.Exists(kept + ".srm"), "Nothing was written down.");
+            var now = File.ReadAllBytes(kept + ".srm");
+            seen.Add(now[id == "genesis" ? 1 : 0]); // The Genesis has its memory on every other byte.
+            say.WriteLine($"{console.Name}: {now.Length} bytes, starting {Convert.ToHexString(now[..8])}");
+            // Emulators that keep files of their own must not be the ones that remembered.
+            foreach (var f in Directory.GetFiles(_folder)) if (f != rom && !f.StartsWith(kept)) { say.WriteLine("   also wrote " + Path.GetFileName(f)); File.Delete(f); }
+        }
+        Assert.Equal((byte)(seen[0] + 1), seen[1]);
+        Assert.Equal((byte)(seen[1] + 1), seen[2]);
     }
 }

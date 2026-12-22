@@ -21,7 +21,7 @@ internal static class GameMenu
     public static IEnumerable<string> Slots(Saves s) => Enumerable.Range(1, Saves.Slots).Select(n => n.ToString()).Where(n => s.When(n) is not null);
 
     public static FilterChoice FilterOf(Retro r, Game g) =>
-        (r.Settings.Games.GetValueOrDefault(g.Id)?.Settings.Filter ?? r.Settings.Filter) is { Filter: not Retro.Plain } f ? f : new();
+        (r.Settings.Games.GetValueOrDefault(g.Id)?.Settings.Filter ?? r.Settings.FilterFor(g.Console)) is { Filter: not Retro.Plain } f ? f : new();
 
     private static string SoundOf(Retro r, Game g) => r.Settings.Games.GetValueOrDefault(g.Id)?.Settings.Sound ?? r.Settings.Sound;
     /// <summary>The sound filter this game has now. Null for none.</summary>
@@ -70,9 +70,9 @@ internal static class GameMenu
         Sub = () => (live is null ? [] : new[] { new MenuItem("Try them while you play", live) { Icon = MenuIcons.Play, Help = "The game goes on. Up and Down change the filter, Left and Right its preset." } })
             .Concat(FilterMenu.Build(r.Filters, () => FilterOf(r, g), c => SetFilter(r, g, c, changed), "Plain"))
             .Append(MenuItem.Heading("Which games"))
-            .Append(new("Use this for every game", () => { r.Settings.Filter = FilterOf(r, g).Copy(); r.Settings.Of(g).Settings.Filter = null; r.Settings.Save(); changed?.Invoke(); }, Then.Stay)
-                { Icon = MenuIcons.Check, Help = "Every game gets this filter, except those that have one of their own.", Value = () => r.Settings.Games.GetValueOrDefault(g.Id)?.Settings.Filter is null ? "It is" : "" })
-            .Append(new("Back to that of every game", () => { r.Settings.Of(g).Settings.Filter = null; r.Settings.Save(); changed?.Invoke(); }, Then.Stay) { Icon = MenuIcons.Restart }),
+            .Append(new(g.Console.Handheld ? "Use this for every handheld" : "Use this for every console", () => { if (g.Console.Handheld) r.Settings.Handheld = FilterOf(r, g).Copy(); else r.Settings.Filter = FilterOf(r, g).Copy(); r.Settings.Of(g).Settings.Filter = null; r.Settings.Save(); changed?.Invoke(); }, Then.Stay)
+                { Icon = MenuIcons.Check, Help = (g.Console.Handheld ? "Every game of a handheld gets this filter" : "Every game of a console on a television gets this filter") + ", except those that have one of their own.", Value = () => r.Settings.Games.GetValueOrDefault(g.Id)?.Settings.Filter is null ? "It is" : "" })
+            .Append(new("Back to the usual one", () => { r.Settings.Of(g).Settings.Filter = null; r.Settings.Save(); changed?.Invoke(); }, Then.Stay) { Icon = MenuIcons.Restart }),
     };
 
     /// <param name="changed">Takes the new settings into a running game. Null when none runs.</param>
@@ -86,31 +86,36 @@ internal static class GameMenu
             Adjust = way => { var at = Array.FindIndex(all, a => Equals(a.Value, get())); set(all[(Math.Max(0, at) + way + all.Length) % all.Length].Value); Now(); },
         };
         var tap = Fit.Port2(g) == "multitap" ? "Automatic: up to five" : Fit.Port2(g) == "scope" ? "Automatic: Super Scope" : "Automatic: controller";
-        yield return Choice("Shape", MenuIcons.Screen, "A television made the picture a little wider. In whole steps, every line is equally high.",
+        var (of, super) = (g.Console, g.Console == GameSystem.Snes);
+        if (of.Handheld) yield return Choice("Size", MenuIcons.Screen, "In whole steps, every point of its small screen becomes a square of the same size.", [((string?)null, "As large as fits"), ("whole", "Whole steps")], () => s.Shape, v => s.Shape = v);
+        else yield return Choice("Shape", MenuIcons.Screen, "A television made the picture a little wider. In whole steps, every line is equally high.",
             [((string?)null, "Television"), ("whole", "Television, whole steps"), ("square", "Square points")], () => s.Shape, v => s.Shape = v);
-        yield return Choice("Top and bottom edge", MenuIcons.Full, "A television hid the outermost lines, which often hold nothing or rubbish.", [(false, "Hidden"), (true, "Shown")], () => s.AllLines == true, v => s.AllLines = v ? true : null);
+        if (super || of.Id == "nes") yield return Choice("Top and bottom edge", MenuIcons.Full, "A television hid the outermost lines, which often hold nothing or rubbish.", [(false, "Hidden"), (true, "Shown")], () => s.AllLines == true, v => s.AllLines = v ? true : null);
         yield return Choice("Volume", MenuIcons.Sound, "Of this game only.", [.. new[] { 25, 50, 75, 100, 125, 150, 200 }.Select(v => (v, $"{v} %"))], () => s.Volume ?? 100, v => s.Volume = v == 100 ? null : v);
         yield return Choice("Answers sooner", MenuIcons.Clock, "Works out pictures ahead, so that a press shows earlier than on the console. One is good for most games. With too many, movements skip.",
             [(0, "Off"), (1, "1 picture"), (2, "2 pictures"), (3, "3 pictures")], () => s.Ahead ?? 0, v => s.Ahead = v == 0 ? null : v);
-        yield return Choice("Finer tilted ground", MenuIcons.Sun, "Draws ground and maps that tilt and turn with more points, as in racing games. The console could not.", [(1, "As on the console"), (2, "Twice as fine"), (4, "4 times"), (8, "8 times")], () => s.Sharper ?? 1, v => s.Sharper = v == 1 ? null : v);
-        yield return Choice("Faster console", MenuIcons.Chip, "Takes away the slowness when much is on the screen. A few games run wrong with it.", [(100, "As it was"), (150, "1.5 times"), (200, "Twice"), (300, "3 times"), (400, "4 times")], () => s.Faster ?? 100, v => s.Faster = v == 100 ? null : v);
-        yield return Choice("Less flicker", MenuIcons.Film, "The console could only draw so many figures side by side, and left out the rest in turns. This draws all.", [(false, "Off"), (true, "On")], () => s.NoFlicker == true, v => s.NoFlicker = v ? true : null);
-        yield return Choice("Mix fine columns", MenuIcons.Rows, "A few games draw every other column in another colour, and trust the television to mix them, for water or fog.",
+        if (super) yield return Choice("Finer tilted ground", MenuIcons.Sun, "Draws ground and maps that tilt and turn with more points, as in racing games. The console could not.", [(1, "As on the console"), (2, "Twice as fine"), (4, "4 times"), (8, "8 times")], () => s.Sharper ?? 1, v => s.Sharper = v == 1 ? null : v);
+        if (super || of.Id is "nes" or "genesis") yield return Choice("Faster console", MenuIcons.Chip, "Takes away the slowness when much is on the screen. A few games run wrong with it.", [(100, "As it was"), (150, "1.5 times"), (200, "Twice"), (300, "3 times"), (400, "4 times")], () => s.Faster ?? 100, v => s.Faster = v == 100 ? null : v);
+        if (super || of.Id is "nes" or "sms" or "gg") yield return Choice("Less flicker", MenuIcons.Film, "The console could only draw so many figures side by side, and left out the rest in turns. This draws all.", [(false, "Off"), (true, "On")], () => s.NoFlicker == true, v => s.NoFlicker = v ? true : null);
+        if (of.Id == "gb") yield return Choice("Colours", MenuIcons.Sun, "The Game Boy only knew four shades. These are those of its different screens, and colours that later handhelds gave it.", Fit.Shades, () => s.Shades, v => s.Shades = v);
+        if (of.Id is "gbc" or "gba") yield return Choice("Colours", MenuIcons.Sun, "Its screen showed colours paler than they are, and games were painted for that.", [(false, "As on its screen"), (true, "Full strength")], () => s.Vivid == true, v => s.Vivid = v ? true : null);
+        if (of.Emulator == "mgba") yield return Choice("Mix pictures", MenuIcons.Film, "The slow screen mixed each picture with the last. Some games make things half transparent with it, which flicker otherwise.", [(false, "Off"), (true, "On")], () => s.Blend == true, v => s.Blend = v ? true : null);
+        if (super) yield return Choice("Mix fine columns", MenuIcons.Rows, "A few games draw every other column in another colour, and trust the television to mix them, for water or fog.",
             [((bool?)null, Fit.Blend(g) ? "Automatic: on" : "Automatic: off"), (true, "On"), (false, "Off")], () => s.Blend, v => s.Blend = v);
-        yield return MenuItem.Heading("What is plugged in");
-        yield return Choice("First port", MenuIcons.Pad, "The mouse of your PC becomes the one of the console. A controller's stick can move it too.",
+        if (super) yield return MenuItem.Heading("What is plugged in");
+        if (super) yield return Choice("First port", MenuIcons.Pad, "The mouse of your PC becomes the one of the console. A controller's stick can move it too.",
             [((string?)null, Fit.Port1(g) == "mouse" ? "Automatic: mouse" : "Automatic: controller"), ("pad", "Controller"), ("mouse", "Mouse")], () => s.Port1, v => s.Port1 = v);
-        yield return Choice("Second port", MenuIcons.Pad, "Automatic plugs in the adapter for five players as soon as three controllers are there. The Super Scope aims with the mouse or a stick.",
+        if (super) yield return Choice("Second port", MenuIcons.Pad, "Automatic plugs in the adapter for five players as soon as three controllers are there. The Super Scope aims with the mouse or a stick.",
             [((string?)null, tap), ("pad", "Controller"), ("multitap", "Five players"), ("mouse", "Mouse"), ("scope", "Super Scope")], () => s.Port2, v => s.Port2 = v);
         yield return new("Everything as it was made", () => { r.Settings.Of(g).Settings = new() { Filter = s.Filter, Sound = s.Sound }; Now(); }, Then.Close) { Icon = MenuIcons.Restart, Help = "Forgets what was changed for this game. The filters stay." };
     }
 
     /// <summary>Who plays with which controller.</summary>
-    public static IEnumerable<MenuItem> Controllers(Retro r)
+    public static IEnumerable<MenuItem> Controllers(Retro r, GameSystem of)
     {
         yield return MenuItem.Heading(Pieces.Count(r.Pads));
         foreach (var p in r.Pads.All)
             yield return new(p.Name, () => { }, Then.Stay) { Icon = MenuIcons.Pad, Value = () => $"Player {p.Player + 1}", Adjust = way => r.Pads.Seat(p, (p.Player + way + 5) % 5), Help = "Left and Right give it to another player." };
-        yield return new("Try and bind the buttons", () => r.Host.Open(new PadsScreen(r)), Then.Leave) { Icon = MenuIcons.Settings };
+        yield return new("Try and bind the buttons", () => r.Host.Open(new PadsScreen(r, of)), Then.Leave) { Icon = MenuIcons.Settings };
     }
 }

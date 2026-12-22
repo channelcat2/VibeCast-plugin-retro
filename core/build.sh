@@ -1,24 +1,84 @@
 #!/bin/bash
-# Builds the emulator core bsnes_libretro.dll from the source of libretro's bsnes, at a fixed version.
-# Runs on Linux, or in WSL, with the packages g++-mingw-w64-x86-64-posix and make, and git.
+# Builds the emulators from their sources, each at a fixed version.
+# Runs on Linux, or in WSL, with git, make, cmake, ninja and the packages gcc-mingw-w64-x86-64-posix and g++-mingw-w64-x86-64-posix.
 #
-#   core/build.sh            leaves core/bsnes_libretro.dll
+#   core/build.sh                 leaves all of them in core/
+#   core/build.sh mesen mgba      only these
 #
-# A checkout that is already there can be given as BSNES_SOURCE.
+# CORES_WORK names a folder that keeps the sources for another time.
 set -e
-commit=f9344df74b3a6de49996cd4841038443ef595502
 here=$(cd "$(dirname "$0")" && pwd)
-work=${BSNES_WORK:-$(mktemp -d)}
-mkdir -p "$work"
-cd "$work"
-if [ -n "$BSNES_SOURCE" ]; then git clone -q "$BSNES_SOURCE" bsnes-libretro
-else git clone -q --filter=blob:none https://github.com/libretro/bsnes-libretro.git; fi
-cd bsnes-libretro
-git checkout -q $commit
-sed -i "s/ -Wl,-Bdynamic//" bsnes/target-libretro/GNUmakefile
-# Everything of the compiler's own goes into the file. No OpenMP: its waiting threads would keep the processor busy for nothing.
-make -C bsnes -j"$(nproc)" target=libretro binary=library platform=windows local=false openmp=false \
-  compiler=x86_64-w64-mingw32-g++-posix flags.cpp="-x c++ -std=gnu++17"
-x86_64-w64-mingw32-strip bsnes/out/bsnes_libretro.dll
-cp bsnes/out/bsnes_libretro.dll "$here/bsnes_libretro.dll"
-x86_64-w64-mingw32-objdump -p "$here/bsnes_libretro.dll" | grep "DLL Name" # Only what every Windows has: KERNEL32 and msvcrt.
+work=${CORES_WORK:-$(mktemp -d)}
+mkdir -p "$work/bin"
+cross=x86_64-w64-mingw32
+# The posix kind, under the plain names that the makefiles call.
+for t in gcc g++; do ln -sf "$(command -v $cross-$t-posix)" "$work/bin/$cross-$t"; done
+export PATH="$work/bin:$PATH"
+tools="CC=$cross-gcc CXX=$cross-g++ AR=$cross-ar"
+jobs=-j$(nproc)
+
+# Into $work/<name>, clean, at this version.
+get() {
+  cd "$work"
+  [ -d "$1" ] || git clone -q --filter=blob:none "$2" "$1"
+  cd "$1"
+  git cat-file -e "$3^{commit}" 2>/dev/null || git fetch -q origin "$3"
+  git checkout -q -f "$3"
+  git clean -q -fdx
+}
+
+# Everything of the compiler's own goes into the file, so that only libraries every Windows has are needed.
+keep() {
+  $cross-strip "$1"
+  cp "$1" "$here/"
+  echo "$(basename "$1"): $(stat -c %s "$1") bytes, needs $($cross-objdump -p "$1" | sed -n 's/.*DLL Name: //p' | tr '\n' ' ')"
+}
+
+bsnes() { # Super Nintendo. GPL 3 or later.
+  get bsnes-libretro https://github.com/libretro/bsnes-libretro.git f9344df74b3a6de49996cd4841038443ef595502
+  sed -i "s/ -Wl,-Bdynamic//" bsnes/target-libretro/GNUmakefile
+  # No OpenMP: its waiting threads would keep the processor busy for nothing.
+  make -C bsnes $jobs target=libretro binary=library platform=windows local=false openmp=false compiler=$cross-g++ flags.cpp="-x c++ -std=gnu++17"
+  keep bsnes/out/bsnes_libretro.dll
+}
+
+mesen() { # Nintendo Entertainment System. GPL 3.
+  get Mesen https://github.com/libretro/Mesen.git db07fcfce64cb09e95b4c61bff39d94c457eeddb
+  sed -i "s/-static-libgcc -static-libstdc++/-static/; s/-std=c++11/-std=gnu++17/" Libretro/Makefile
+  # On Windows, plain names of files only reach those in letters of the system's own language.
+  python3 - << 'FILES'
+path = 'Utilities/UTF8Util.h'
+text = open(path).read()
+for kind, way in (('ifstream', 'in'), ('ofstream', 'out')):
+    text = text.replace(f'\tusing std::{kind};', f"""\tstruct {kind} : std::{kind} {{
+\t\t{kind}() {{}}
+\t\t{kind}(const std::string &name, std::ios::openmode mode = std::ios::{way}) : std::{kind}(utf8::decode(name).c_str(), mode) {{}}
+\t}};""")
+open(path, 'w').write(text)
+FILES
+  make -C Libretro $jobs platform=win $tools
+  keep Libretro/mesen_libretro.dll
+}
+
+mgba() { # Game Boy, Game Boy Color and Game Boy Advance. MPL 2.
+  get mgba https://github.com/libretro/mgba.git 0756cfb071bf1031b60777cfa02efa360a015c32
+  cmake -S . -B b -G Ninja -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=x86_64 -DCMAKE_C_COMPILER=$cross-gcc -DCMAKE_CXX_COMPILER=$cross-g++ -DCMAKE_RC_COMPILER=$cross-windres \
+    -DCMAKE_BUILD_TYPE=Release -DBUILD_LIBRETRO=ON -DSKIP_LIBRARY=ON -DBUILD_QT=OFF -DBUILD_SDL=OFF -DUSE_ZLIB=OFF -DUSE_MINIZIP=OFF -DUSE_LIBZIP=OFF -DUSE_LZMA=OFF -DUSE_PNG=OFF -DCMAKE_SHARED_LINKER_FLAGS=-static
+  ninja -C b
+  keep b/mgba_libretro.dll
+}
+
+blastem() { # Genesis. GPL 3 or later.
+  get blastem https://github.com/libretro/blastem.git b910633a2564a167939891c1c66b8b8de0c6f22f
+  MSYSTEM=MINGW64 make -f Makefile.libretro $jobs CC=$cross-gcc AR=$cross-ar
+  keep blastem_libretro.dll
+}
+
+gearsystem() { # Master System and Game Gear. GPL 3.
+  get Gearsystem https://github.com/drhelius/Gearsystem.git 090621cce273b2b98cbfeca21e7c84e2cd849404
+  sed -i "s/-static-libgcc -static-libstdc++/-static/" platforms/libretro/Makefile
+  make -C platforms/libretro $jobs platform=win $tools
+  keep platforms/libretro/gearsystem_libretro.dll
+}
+
+for one in ${@:-bsnes mesen mgba blastem gearsystem}; do $one; done

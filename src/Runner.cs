@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -7,7 +8,8 @@ using System.Windows.Media.Imaging;
 namespace VibeCast.Retro;
 
 /// <summary>What a game needs to run.</summary>
-internal sealed record Session(string Library, string Rom, string Saves, string System, IReadOnlyDictionary<string, string> Options, Device Port1, Device Port2, bool Hdr, int Volume, SoundFilter? Sound);
+/// <param name="Memory">The file for what the cartridge remembers, without its ending. Null when the emulator writes it down itself.</param>
+internal sealed record Session(GameSystem Console, string? Memory, int Ahead, string Library, string Rom, string Saves, string System, IReadOnlyDictionary<string, string> Options, Device Port1, Device Port2, bool Hdr, int Volume, SoundFilter? Sound);
 
 /// <summary>
 /// Runs a game on a thread of its own: it reads the controllers, lets the emulator work out a picture, draws that through the filter and shows it.
@@ -29,6 +31,9 @@ internal sealed unsafe class Runner : IDisposable
     private Audio? _audio;
     private int _ignored; // 1 when the game goes on. The buttons held then only count once they were let go.
     private readonly int[] _held = new int[5];
+    private volatile int _ahead;
+    private byte[] _state = [];
+    private Battery? _battery;
     private Device _port1, _port2;
     private long _pictures, _late, _worked;
     private string _way = "";
@@ -53,6 +58,7 @@ internal sealed unsafe class Runner : IDisposable
     public Runner(Session session, nint window, Pads pads, Showing showing, Action<string> log)
     {
         (_session, _window, _pads, _showing, _log, _port1, _port2) = (session, window, pads, showing, log, session.Port1, session.Port2);
+        _ahead = session.Ahead;
         _thread = new Thread(Run) { IsBackground = true, Name = "Game", Priority = ThreadPriority.AboveNormal };
         _thread.SetApartmentState(ApartmentState.MTA);
         _thread.Start();
@@ -97,16 +103,19 @@ internal sealed unsafe class Runner : IDisposable
     });
 
     /// <summary>Other settings and other things plugged in, while it runs.</summary>
-    public Task<bool> Change(IReadOnlyDictionary<string, string> options, Device one, Device two, int volume) => Do(c =>
+    public Task<bool> Change(IReadOnlyDictionary<string, string> options, Device one, Device two, int volume, int ahead) => Do(c =>
     {
+        _ahead = ahead;
         c.Options(options);
         if (one != _port1) c.Plug(0, _port1 = one);
         if (two != _port2) c.Plug(1, _port2 = two);
-        _audio?.Volume(volume);
+        _audio?.Volume(_volume = volume);
         return true;
     });
 
-    public Task<bool> Sound(SoundFilter? filter) => Do(_ => { _audio?.Filter(filter); return true; });
+    public Task<bool> Sound(SoundFilter? filter) => Do(_ => { _audio?.Filter(_sound = filter); return true; });
+    private int _rate, _volume;
+    private SoundFilter? _sound;
 
     /// <summary>The last picture, as the game made it.</summary>
     private BitmapSource? Snapshot()
@@ -133,9 +142,11 @@ internal sealed unsafe class Runner : IDisposable
         {
             core = Core.Load(_session.Library, _session.Rom, _session.Saves, _session.System, _session.Options, _session.Port1, _session.Port2);
             if (core is null) { Failed?.Invoke("This file is not a game that can be played, or it is damaged."); return; }
-            _audio = new Audio(core.SampleRate, _log);
-            _audio.Volume(_session.Volume);
-            _audio.Filter(_session.Sound);
+            _battery = _session.Memory is { } m ? new Battery(m, _log) : null;
+            _battery?.Give(core);
+            _audio = new Audio(_rate = core.SampleRate, _log);
+            _audio.Volume(_volume = _session.Volume);
+            _audio.Filter(_sound = _session.Sound);
             core.OnSound = Hear;
             core.OnPicture = (data, w, h, pitch) =>
             {
@@ -157,6 +168,7 @@ internal sealed unsafe class Runner : IDisposable
             while (_orders.TryDequeue(out var o)) o(core!);
             try { stage?.Dispose(); } catch (Exception e) { _log($"{e.Message}"); }
             _audio?.Dispose();
+            if (core is not null) _battery?.Keep(core);
             core?.Close();
             CloseHandle(timer);
             if (mm != 0) AvRevertMmThreadCharacteristics(mm);
@@ -176,7 +188,7 @@ internal sealed unsafe class Runner : IDisposable
             while (_orders.TryDequeue(out var o)) o(core);
             if (_paused)
             {
-                if (sounding) { _audio!.Play(sounding = false); }
+                if (sounding) { _audio!.Play(sounding = false); _battery?.Keep(core); }
                 var how = _showing;
                 if (_redraw || how.Filter.Moves || stage.Size != Seen())
                 {
@@ -205,16 +217,44 @@ internal sealed unsafe class Runner : IDisposable
             due += period;
             var began = Stopwatch.GetTimestamp();
             Listen(core);
-            core.Run();
+            if (_ahead > 0 && !core.FastForward) RunAhead(core, _ahead);
+            else core.Run();
             if (core.FastForward) { core.Run(); core.Run(); }
+            if (core.SampleRate != _rate)
+            {
+                _audio!.Dispose();
+                _audio = new Audio(_rate = core.SampleRate, _log);
+                _audio.Volume(_volume);
+                _audio.Filter(_sound);
+                sounding = false;
+            }
             Draw(core, ref stage, _showing, now, locked ? (int)times : core.FastForward ? 1 : 0);
             _worked += (long)Stopwatch.GetElapsedTime(began).TotalMicroseconds;
             if (!sounding) { _audio!.Play(sounding = true); }
             _audio!.Steer(locked ? hz / times / core.Fps : 1);
             _pictures++;
             if (!started && _pictures >= 2) { started = true; Started?.Invoke(); }
-            if (now - saved > 60) { saved = now; Minute?.Invoke(core.Save(), Snapshot()); }
+            if (now - saved > 60) { saved = now; _battery?.Keep(core); Minute?.Invoke(core.Save(), Snapshot()); }
         }
+    }
+
+    /// <summary>Shows what will be there some pictures later if the buttons stay as they are, and then goes back.</summary>
+    private void RunAhead(Core core, int pictures)
+    {
+        var show = core.OnPicture;
+        core.OnPicture = null;
+        core.Run();
+        var size = core.Save(ref _state);
+        if (size == 0) { core.OnPicture = show; return; }
+        core.OnSound = null;
+        for (var i = 1; i <= pictures; i++)
+        {
+            if (i == pictures) core.OnPicture = show;
+            core.Run();
+        }
+        core.OnPicture = show;
+        core.OnSound = Hear;
+        core.Restore(_state, size);
     }
 
     private (int, int) Seen() { GetClientRect(_window, out var r); return (Math.Max(8, r.R), Math.Max(8, r.B)); }
@@ -261,7 +301,7 @@ internal sealed unsafe class Runner : IDisposable
                     var b = p.Buttons;
                     to[p.Player] |= b;
                     if (p.Known && p.Holds(Pad.Guide) || (b & Both) == Both) menu = true;
-                    if (p.Known && p.Holds(Pad.RightTrigger) && p.Bound.Values.All(v => !v.Contains(Pad.RightTrigger))) fast = true;
+                    if (p.Known && p.Holds(Pad.RightTrigger) && !p.Uses(Pad.RightTrigger) && !_session.Console.Has(Button.R2)) fast = true;
                     if (p.Player != 0) continue;
                     stick = (Dead(p.Axis(0)) + Way(b, Button.Right) - Way(b, Button.Left), Dead(p.Axis(1)) + Way(b, Button.Down) - Way(b, Button.Up));
                 }
@@ -280,7 +320,7 @@ internal sealed unsafe class Runner : IDisposable
         for (var i = 0; i < 5; i++)
         {
             _held[i] &= now[i];
-            core.Held[i] = now[i] & ~_held[i];
+            core.Held[i] = _session.Console.Wire(now[i] & ~_held[i]);
         }
         core.FastForward = fast;
 

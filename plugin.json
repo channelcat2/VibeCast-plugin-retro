@@ -1,8 +1,8 @@
 {
   "id": "retro",
   "name": "Retro games",
-  "description": "Plays your Super Nintendo games: browse them by cover with descriptions and players, use any controller, keep saves for each game, and see them on a picture tube.",
-  "version": "1.2.0",
+  "description": "Plays your NES, Super Nintendo, Game Boy, Genesis, Master System and Game Gear games: browse them by cover with descriptions and players, use any controller, keep saves for each game, and see them on a picture tube.",
+  "version": "1.3.0",
   "api": 2,
   "assembly": "VibeCast.Retro.dll",
   "requires": { "filters": "1.0.1" },

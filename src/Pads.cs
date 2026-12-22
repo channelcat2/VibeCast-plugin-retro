@@ -17,6 +17,7 @@ internal abstract class Pad
     public static IReadOnlyDictionary<Button, int[]> Usual { get; } = new Dictionary<Button, int[]>
     {
         [Button.B] = [South], [Button.A] = [East], [Button.Y] = [West], [Button.X] = [North], [Button.Select] = [Back], [Button.Start] = [Start], [Button.L] = [LeftShoulder], [Button.R] = [RightShoulder],
+        [Button.L2] = [LeftTrigger], [Button.R2] = [RightTrigger], [Button.L3] = [StickIn], [Button.R3] = [OtherIn],
         [Button.Up] = [Up, StickUp], [Button.Down] = [Down, StickDown], [Button.Left] = [Left, StickLeft], [Button.Right] = [Right, StickRight],
     };
 
@@ -30,6 +31,12 @@ internal abstract class Pad
     /// <summary>0 for player 1.</summary>
     public int Player { get; set; }
     public Dictionary<Button, int[]> Bound { get; set; } = [];
+    /// <summary>What was bound for one console only, by its id.</summary>
+    public Dictionary<string, Dictionary<Button, int[]>> Own { get; } = [];
+    /// <summary>The console it is used for now, or null for any.</summary>
+    public string? For { get; set; }
+    private Dictionary<Button, int[]> Now => For is { } f && Own.TryGetValue(f, out var own) ? own : Bound;
+    public bool Uses(int input) => Now.Values.Any(v => v.Contains(input));
 
     public abstract bool Holds(int input);
     /// <summary>From -1 to 1.</summary>
@@ -38,15 +45,15 @@ internal abstract class Pad
     public abstract IEnumerable<int> Inputs { get; }
     public virtual void Close() { }
 
-    public int[] For(Button b) => Bound.TryGetValue(b, out var own) ? own : Known ? Usual[b] : [];
-    public bool Holds(Button b) { foreach (var i in For(b)) if (Holds(i)) return true; return false; }
-    /// <summary>A bit for each button of the SNES that is held.</summary>
+    public int[] InputsOf(Button b) => Now.TryGetValue(b, out var own) ? own : Known ? Usual[b] : [];
+    public bool Holds(Button b) { foreach (var i in InputsOf(b)) if (Holds(i)) return true; return false; }
+    /// <summary>A bit for each <see cref="Button"/> that is held.</summary>
     public int Buttons
     {
         get
         {
             var all = 0;
-            for (var b = 0; b < 12; b++) if (Holds((Button)b)) all |= 1 << b;
+            for (var b = 0; b < 16; b++) if (Holds((Button)b)) all |= 1 << b;
             // A cross can't be pressed both ways at once, and some games break when a stick and the cross do it together.
             if ((all & 0x30) == 0x30) all &= ~0x30;
             if ((all & 0xC0) == 0xC0) all &= ~0xC0;
@@ -54,7 +61,7 @@ internal abstract class Pad
         }
     }
 
-    public string Say(Button b) => For(b) is { Length: > 0 } f ? string.Join(" or ", f.Select(Say)) : "not bound";
+    public string Say(Button b) => InputsOf(b) is { Length: > 0 } f ? string.Join(" or ", f.Select(Say)) : "not bound";
     public virtual string Say(int input) => input switch
     {
         South => "Lower button", East => "Right button", West => "Left button", North => "Upper button", Back => "Back", Guide => "Home", Start => "Start", StickIn => "Left stick in", OtherIn => "Right stick in",
@@ -111,6 +118,8 @@ internal sealed unsafe class Pads : IDisposable
             var key = pad.Kind;
             pad.Player = _was.TryGetValue(key, out var was) && _pads.All(p => p.Player != was) ? was : Enumerable.Range(0, 99).First(n => _pads.All(p => p.Player != n));
             if (_settings.Bindings.TryGetValue(pad.Kind, out var bound)) pad.Bound = new(bound);
+            foreach (var s in GameSystem.All) if (_settings.Bindings.TryGetValue($"{pad.Kind}/{s.Id}", out var own)) pad.Own[s.Id] = new(own);
+            pad.For = _for;
             _pads.Add(pad);
         }
         _later(() => Changed?.Invoke());
@@ -127,14 +136,22 @@ internal sealed unsafe class Pads : IDisposable
         Changed?.Invoke();
     }
 
-    /// <summary>Binds a button on every controller of this kind. Null goes back to what is usual.</summary>
+    /// <summary>From now on the controllers do what was bound for this console. Null for what goes for all.</summary>
+    public string? For { get => _for; set { lock (_lock) { _for = value; foreach (var p in _pads) p.For = value; } } }
+    private string? _for;
+
+    /// <summary>Binds buttons on every controller of this kind, for the console that is chosen now. Null goes back to what is usual.</summary>
     public void Bind(Pad pad, Dictionary<Button, int[]>? bound)
     {
         lock (_lock)
         {
-            if (bound is null) _settings.Bindings.Remove(pad.Kind);
-            else _settings.Bindings[pad.Kind] = bound;
-            foreach (var p in _pads) if (p.Kind == pad.Kind) p.Bound = bound is null ? [] : new(bound);
+            var key = _for is null ? pad.Kind : $"{pad.Kind}/{_for}";
+            if (bound is null) _settings.Bindings.Remove(key);
+            else _settings.Bindings[key] = bound;
+            foreach (var p in _pads.Where(p => p.Kind == pad.Kind))
+                if (_for is null) p.Bound = bound is null ? [] : new(bound);
+                else if (bound is null) p.Own.Remove(_for);
+                else p.Own[_for] = new(bound);
         }
         _settings.Save();
         Changed?.Invoke();
@@ -309,7 +326,7 @@ internal sealed class PadMenu
         for (var i = 0; i < Moves.Length; i++)
         {
             var (inputs, nav, repeats) = Moves[i];
-            var held = pads.Any(p => p.Known ? inputs.Any(p.Holds) : p.Bound.Count > 0 && Stands(p, nav));
+            var held = pads.Any(p => p.Known ? inputs.Any(p.Holds) : (p.Bound.Count > 0 || p.Own.Count > 0) && Stands(p, nav));
             if (!held) { _next[i] = 0; continue; }
             if (!wanted) { _next[i] = long.MaxValue; continue; }
             if (_next[i] != 0 && now < _next[i]) continue;

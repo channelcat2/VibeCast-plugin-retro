@@ -1,14 +1,29 @@
-"""Makes src/data/snes.json.gz: what the plugin knows about each SNES game, so that nothing has to be looked up while it runs.
+"""Makes src/data/<system>.json.gz: what the plugin knows about each game of a system, so that nothing has to be looked up while it runs.
 
-  python tools/facts.py <checkout of github.com/libretro/libretro-database>
+  python tools/facts.py <checkout of github.com/libretro/libretro-database> <folder that keeps answers for another run> <system> [--list]
+
+The systems are those in SYSTEMS below.
 
 Names, makers, years, genres and players are from libretro-database, descriptions from the English Wikipedia. Both are CC BY-SA 4.0, and so is the result.
 """
 import collections, gzip, html, json, os, re, sys, time, unicodedata, urllib.parse, urllib.request
 
 db = sys.argv[1]
-cache = sys.argv[2] if len(sys.argv) > 2 else None  # Keeps the answers of Wikipedia here, for another run.
-SYSTEM = 'Nintendo - Super Nintendo Entertainment System.dat'
+cache = sys.argv[2]
+ID = sys.argv[3]
+# The name in libretro's collections, and the lists of its games on Wikipedia.
+SYSTEMS = {
+    'snes': ('Nintendo - Super Nintendo Entertainment System', ['List of Super Nintendo Entertainment System games']),
+    'nes': ('Nintendo - Nintendo Entertainment System', ['List of Nintendo Entertainment System games']),
+    'gb': ('Nintendo - Game Boy', ['List of Game Boy games']),
+    'gbc': ('Nintendo - Game Boy Color', ['List of Game Boy Color games']),
+    'gba': ('Nintendo - Game Boy Advance', ['List of Game Boy Advance games']),
+    'genesis': ('Sega - Mega Drive - Genesis', ['List of Sega Genesis games']),
+    'sms': ('Sega - Master System - Mark III', ['List of Master System games']),
+    'gg': ('Sega - Game Gear', ['List of Game Gear games']),
+}
+NAME, LISTS = SYSTEMS[ID]
+SYSTEM = NAME + '.dat'
 
 
 def api(**q):
@@ -22,9 +37,10 @@ def api(**q):
             break
         except urllib.error.HTTPError as e:
             if e.code != 429 or wait is None: raise
-            time.sleep(wait)
+            after = e.headers.get('Retry-After') or ''
+            time.sleep(max(wait, int(after) if after.isdigit() else 0))
     if cache: json.dump(answer, open(f'{cache}/{key}', 'w', encoding='utf8'))
-    time.sleep(0.3)
+    time.sleep(2)  # Wikipedia asks for patience.
     return answer
 
 
@@ -39,10 +55,10 @@ def plain(name):
 
 
 # ---- Descriptions ----
-text = api(action='parse', page='List of Super Nintendo Entertainment System games', prop='wikitext')['parse']['wikitext']
+text = '\n'.join(api(action='parse', page=page, prop='wikitext', redirects='1')['parse']['wikitext'] for page in LISTS)
 articles = {}
 for row in text.split('\n|-'):
-    cell = re.search(r"\n\|(?:[^\n|\[]*\|)?\s*(''.*)", row)
+    cell = re.search(r"\n[|!](?:[^\n|\[]*\|)?\s*(''.*)", row)
     if not cell: continue
     cell = re.sub(r'<ref.*?(</ref>|/>)', '', cell[1])
     links = re.findall(r'\[\[([^\]|]+)(?:\|([^\]]*))?\]\]', cell)
@@ -55,7 +71,8 @@ for row in text.split('\n|-'):
         n = re.sub(r"<[^>]*>|'''?|\b(JP|NA|PAL|EU|vgrelease|vgrtbl|efn.*)\b", '', n)
         if len(plain(n)) > 1: articles.setdefault(plain(n), target)
 
-for name, target in (('Final Fantasy III', 'Final Fantasy VI'), ('Final Fantasy II', 'Final Fantasy IV'), ('Street Fighter II Turbo', 'Street Fighter II: Hyper Fighting')):
+if ID == 'snes':
+  for name, target in (('Final Fantasy III', 'Final Fantasy VI'), ('Final Fantasy II', 'Final Fantasy IV'), ('Street Fighter II Turbo', 'Street Fighter II: Hyper Fighting')):
     articles[plain(name)] = target
 targets = sorted(set(articles.values()))
 extracts = {}
@@ -82,6 +99,7 @@ def shorten(t, most=620):
 # ---- Facts ----
 def read(folder):
     path = f'{db}/metadat/{folder}/{SYSTEM}'
+    if not os.path.exists(path): return
     for block in re.findall(r'\ngame \((.*?)\n\)', open(path, encoding='utf8').read(), re.S):
         fields = dict((k, v.strip('"')) for k, v in re.findall(r'^\s*(\w+) ("[^\n]*"|\d+)\s*$', block, re.M))
         for crc in re.findall(r'\bcrc ([0-9A-Fa-f]{8})', block): yield crc.upper(), fields
@@ -138,9 +156,9 @@ for g in games.values():
 
 # ---- Pictures ----
 # Which ones the collection of libretro has. A version without its own gets those of another version, best of the same country.
-THUMBS = 'https://api.github.com/repos/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/git/trees/'
+THUMBS = 'https://api.github.com/repos/libretro-thumbnails/' + NAME.replace(' ', '_') + '/git/trees/'
 def tree(sha):
-    file = f'{cache}/tree_{sha}' if cache else None
+    file = f'{cache}/tree_{ID}_{sha}' if cache else None
     if file and os.path.exists(file): return json.load(open(file, encoding='utf8'))
     with urllib.request.urlopen(urllib.request.Request(THUMBS + sha, headers={'User-Agent': 'retro-games-facts'}), timeout=60) as r: answer = json.load(r)['tree']
     if file: json.dump(answer, open(file, 'w', encoding='utf8'))
@@ -167,6 +185,6 @@ out = dict(pictures=pictures, source='libretro-database and Wikipedia, CC BY-SA 
 raw = json.dumps(out, ensure_ascii=False, separators=(',', ':')).encode()
 here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.makedirs(f'{here}/src/data', exist_ok=True)
-with open(f'{here}/src/data/snes.json.gz', 'wb') as f: f.write(gzip.compress(raw, 9, mtime=0))
-print(len(games), 'files,', len(names), 'games,', len(found), 'with a description,', len(texts), 'articles,', len(raw) >> 10, 'KB,', os.path.getsize(f'{here}/src/data/snes.json.gz') >> 10, 'KB packed')
+with open(f'{here}/src/data/{ID}.json.gz', 'wb') as f: f.write(gzip.compress(raw, 9, mtime=0))
+print(len(games), 'files,', len(names), 'games,', len(found), 'with a description,', len(texts), 'articles,', len(raw) >> 10, 'KB,', os.path.getsize(f'{here}/src/data/{ID}.json.gz') >> 10, 'KB packed')
 if '--list' in sys.argv: print('\n'.join(sorted(names - found)))

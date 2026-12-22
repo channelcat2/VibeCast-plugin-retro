@@ -23,8 +23,8 @@ public sealed class PartsTests : IDisposable
     [Fact]
     public void KnownGamesHaveFacts()
     {
-        Assert.True(Facts.All.Games.Count > 6000);
-        var crc = Facts.All.Games.First(g => g.Value.Name.StartsWith("Super Bomberman 2 (USA)")).Key;
+        Assert.True(Facts.Of(GameSystem.Snes).Games.Count > 6000);
+        var crc = Facts.Of(GameSystem.Snes).Games.First(g => g.Value.Name.StartsWith("Super Bomberman 2 (USA)")).Key;
         var g = Game.Of("x.sfc", null, Convert.ToUInt32(crc, 16), 1);
         Assert.Equal("Super Bomberman 2", g.Title);
         Assert.True(g.Players >= 4);
@@ -35,10 +35,10 @@ public sealed class PartsTests : IDisposable
         Assert.Equal(Device.Multitap, Fit.Second(g, new(), 3));
         Assert.Equal(Device.Mouse, Fit.Second(g, new() { Port2 = "mouse" }, 3));
         // Every number in the list leads somewhere.
-        Assert.All(Facts.All.Games.Values, f =>
+        Assert.All(Facts.Of(GameSystem.Snes).Games.Values, f =>
         {
-            Assert.True(f.Text is null || f.Text < Facts.All.Texts.Length);
-            foreach (var n in new[] { f.Box, f.Scene, f.Opening, f.Logo }) Assert.True(n is null || n < Facts.All.Pictures.Length);
+            Assert.True(f.Text is null || f.Text < Facts.Of(GameSystem.Snes).Texts.Length);
+            foreach (var n in new[] { f.Box, f.Scene, f.Opening, f.Logo }) Assert.True(n is null || n < Facts.Of(GameSystem.Snes).Pictures.Length);
         });
     }
 

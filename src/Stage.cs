@@ -83,9 +83,9 @@ internal sealed unsafe class Stage : IDisposable
     }
 
     /// <summary>Where a picture of this shape goes, in pixels.</summary>
-    internal static (float X, float Y, float W, float H) Place(int width, int height, int lines, float aspect, string shape)
+    internal static (float X, float Y, float W, float H) Place(int width, int height, int lines, float aspect, string shape, int columns = 256)
     {
-        if (shape == "square") aspect = 256f / lines;
+        if (shape == "square") aspect = (float)columns / lines;
         var h = Math.Min(height, width / aspect);
         // In whole steps every line is exactly as high as the next.
         if (shape == "whole" && h >= lines) h = MathF.Floor(h / lines) * lines;
@@ -121,12 +121,13 @@ internal sealed unsafe class Stage : IDisposable
             _filter = (how.Filter, how.Filter.Create(_device.NativePointer));
         }
         var lines = LinesOf(_pictureSize.H);
-        var (x, y, w, h) = Place(_size.W, _size.H, lines > 256 ? lines / 2 : lines, aspect, how.Shape);
+        var columns = _pictureSize.W < 512 ? _pictureSize.W : _pictureSize.H <= 480 ? 512 : 256;
+        var (x, y, w, h) = Place(_size.W, _size.H, lines > 256 ? lines / 2 : lines, aspect > 0 ? aspect : (float)columns / lines, how.Shape, columns >= 512 ? columns / 2 : columns);
         var frame = new FilterFrame
         {
             Context = _context.NativePointer, Source = _view.NativePointer, SourceWidth = _pictureSize.W, SourceHeight = _pictureSize.H, SourceW = _pictureSize.W, SourceH = _pictureSize.H,
             Target = _target.NativePointer, TargetWidth = _size.W, TargetHeight = _size.H, X = x, Y = y, W = w, H = h, From = FrameColour.Sdr, To = _hdr ? FrameColour.Pq : FrameColour.Sdr,
-            WhiteNits = how.White, PeakNits = _peak, Lines = lines, Columns = _pictureSize.W >= 512 && _pictureSize.H <= 480 ? 512 : 256, Time = time, Number = _number++,
+            WhiteNits = how.White, PeakNits = _peak, Lines = lines, Columns = columns, Time = time, Number = _number++,
         };
         _filter!.Value.Pass.Draw(frame, how.Values);
         return !_chain.Present((uint)refreshes, PresentFlags.None).Failure;

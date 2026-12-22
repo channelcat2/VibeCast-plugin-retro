@@ -28,23 +28,23 @@ internal sealed record Retro(IPluginHost Host, RetroSettings Settings, Library L
 /// <summary>The boxes of games and pictures out of them. From a picture that lies beside the game, or from the collection of libretro.</summary>
 internal sealed class Art(IPluginHost host, RetroSettings settings)
 {
-    private const string Web = "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master/";
 
     public static readonly string[] Endings = [".png", ".jpg", ".jpeg"];
-    public static string? Address(string folder, int? number) => number is { } n && n < Facts.All.Pictures.Length ? $"{Web}{folder}/{Uri.EscapeDataString(Facts.All.Pictures[n])}.png" : null;
+    public static string? Address(GameSystem of, string folder, int? number) => number is { } n && Facts.Of(of).Pictures is var all && n < all.Length
+        ? $"https://raw.githubusercontent.com/libretro-thumbnails/{of.Collection.Replace(' ', '_')}/master/{folder}/{Uri.EscapeDataString(all[n])}.png" : null;
 
     public async Task<BitmapSource?> Cover(Game g, int width)
     {
         if (await Task.Run(() => Endings.Select(e => System.IO.Path.ChangeExtension(g.Path, e)).FirstOrDefault(File.Exists)) is { } own) return await Task.Run(() => Open(own, width));
-        return await Find("Named_Boxarts", g.Fact?.Box, width);
+        return await Find(g, "Named_Boxarts", g.Fact?.Box, width);
     }
-    public Task<BitmapSource?> Scene(Game g) => Find("Named_Snaps", g.Fact?.Scene, 512);
-    public Task<BitmapSource?> Opening(Game g) => Find("Named_Titles", g.Fact?.Opening, 512);
-    public Task<BitmapSource?> Logo(Game g) => Find("Named_Logos", g.Fact?.Logo, 900);
+    public Task<BitmapSource?> Scene(Game g) => Find(g, "Named_Snaps", g.Fact?.Scene, 512);
+    public Task<BitmapSource?> Opening(Game g) => Find(g, "Named_Titles", g.Fact?.Opening, 512);
+    public Task<BitmapSource?> Logo(Game g) => Find(g, "Named_Logos", g.Fact?.Logo, 900);
 
-    private async Task<BitmapSource?> Find(string folder, int? number, int width)
+    private async Task<BitmapSource?> Find(Game g, string folder, int? number, int width)
     {
-        if (!settings.Covers || Address(folder, number) is not { } url) return null;
+        if (!settings.Covers || Address(g.Console, folder, number) is not { } url) return null;
         try { return await host.Picture(url, width); }
         catch (Exception e) when (e is IOException or System.Net.Http.HttpRequestException or OperationCanceledException) { return null; }
     }
@@ -108,8 +108,9 @@ internal static class Pieces
 
     public static string PlayersText(Game g) => !g.PlayersKnown ? "" : g.Players == 1 ? "1 player" : g.Players == 2 ? "1–2 players" : $"1–{g.Players} players";
 
+    /// <param name="several">There are games of other consoles too, so it says which one this is for.</param>
     /// <summary>The year, the maker, the kind and the players, as a line of small signs.</summary>
-    public static WrapPanel FactsOf(Game g, double size = 19)
+    public static WrapPanel FactsOf(Game g, bool several, double size = 19)
     {
         var line = new WrapPanel();
         if (g.PlayersKnown)
@@ -124,7 +125,7 @@ internal static class Pieces
             who.Children.Add(OneLine(PlayersText(g), size, bold: true));
             line.Children.Add(new Border { BorderBrush = Ui.Dim, BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(6), Padding = new Thickness(11, 3, 11, 5), Margin = new Thickness(0, 0, 10, 8), Child = who });
         }
-        foreach (var t in new[] { g.Fact?.Year?.ToString(), g.Fact?.Genre, g.Fact?.Developer ?? g.Fact?.Publisher, g.Tags.Split(", ")[0] })
+        foreach (var t in new[] { several ? g.Console.Name : null, g.Fact?.Year?.ToString(), g.Fact?.Genre, g.Fact?.Developer ?? g.Fact?.Publisher, g.Tags.Split(", ")[0] })
             if (!string.IsNullOrEmpty(t))
             {
                 var b = Ui.Badge(t, size);

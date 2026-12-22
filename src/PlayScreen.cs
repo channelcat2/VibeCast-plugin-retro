@@ -60,6 +60,7 @@ internal sealed class PlayScreen : Screen
         {
             Sounds.Stop();
             _retro.Pads.Taken = true;
+            _retro.Pads.For = _game.Console.Id;
             var settings = _retro.Settings.Of(_game).Settings;
             if (_retro.Settings.Hdr && _retro.Host.Hdr is { Supported: true, On: false }) { _hdr = true; await _retro.Host.UseHdr(true); }
             var (rom, saves) = await Task.Run(() => _saves.Prepare(_game, _retro.Host.Data));
@@ -68,8 +69,8 @@ internal sealed class PlayScreen : Screen
             _view.Visibility = Visibility.Visible;
             UpdateLayout();
             Settle();
-            var library = Path.Combine(_retro.Host.Folder, "bsnes_libretro.dll");
-            var session = new Session(library, rom, saves, _retro.Host.Data, Fit.Options(_game, settings), Fit.First(_game, settings), Fit.Second(_game, settings, _retro.Pads.All.Count), _retro.Host.Hdr.On, settings.Volume ?? 100, GameMenu.SoundNow(_retro, _game));
+            var library = Path.Combine(_retro.Host.Folder, _game.Console.Library);
+            var session = new Session(_game.Console, _game.Console.Hands ? Path.Combine(saves, Path.GetFileNameWithoutExtension(rom)) : null, Fit.Ahead(_game, settings), library, rom, saves, _retro.Host.Data, Fit.Options(_game, settings), Fit.First(_game, settings), Fit.Second(_game, settings, _retro.Pads.All.Count), _retro.Host.Hdr.On, settings.Volume ?? 100, GameMenu.SoundNow(_retro, _game));
             var runner = _runner = new Runner(session, _view.Handle, _retro.Pads, Showing(), _retro.Host.Log);
             runner.Failed += why => _retro.Host.Later(() => Fail(why));
             runner.MenuAsked += () => _retro.Host.Later(OpenMenu);
@@ -153,7 +154,7 @@ internal sealed class PlayScreen : Screen
         yield return GameMenu.Filter(_retro, _game, Refresh, TryFilters);
         yield return GameMenu.Sound(_retro, _game, Refresh);
         yield return new("Settings of this game", () => { }) { Icon = MenuIcons.Settings, Sub = () => GameMenu.Settings(_retro, _game, Apply) };
-        yield return new("Controllers", () => { }) { Icon = MenuIcons.Pad, Value = () => _retro.Pads.All.Count.ToString(), Sub = () => GameMenu.Controllers(_retro) };
+        yield return new("Controllers", () => { }) { Icon = MenuIcons.Pad, Value = () => _retro.Pads.All.Count.ToString(), Sub = () => GameMenu.Controllers(_retro, _game.Console) };
         yield return new("Start again", () => { }) { Icon = MenuIcons.Restart, Sub = () => [new("Yes, press Reset", () => _ = _runner?.Do(c => { c.Reset(); return true; })) { Icon = MenuIcons.Restart, Help = "Like the Reset button of the console. What the game itself has saved stays." }] };
         yield return new("Leave the game", () => _retro.Host.CloseScreen(), Then.Leave) { Icon = MenuIcons.Leave, Help = "You can carry on from here next time." };
     }
@@ -197,7 +198,7 @@ internal sealed class PlayScreen : Screen
         var s = _retro.Settings.Of(_game).Settings;
         var (options, one, two) = (Fit.Options(_game, s), Fit.First(_game, s), Fit.Second(_game, s, _retro.Pads.All.Count));
         _view.TakeMouse(UsesMouse(one, two));
-        _ = r.Change(options, one, two, s.Volume ?? 100);
+        _ = r.Change(options, one, two, s.Volume ?? 100, Fit.Ahead(_game, s));
         Refresh();
     }
 
@@ -275,6 +276,7 @@ internal sealed class PlayScreen : Screen
             _retro.Host.Log($"{_game.Title}: {r.Describe()}");
         }
         _retro.Pads.Taken = false;
+        _retro.Pads.For = null;
         _view.TakeMouse(false);
         _view.Dispose();
         if (_hdr) _ = _retro.Host.UseHdr(false);
