@@ -30,8 +30,10 @@ internal sealed class GameSettings
     /// <summary>For the Nintendo 64, "memory" or "rumble": what is plugged into the controller.</summary>
     public string? Pak { get; set; }
     public int? Volume { get; set; }
+    /// <summary>For the PlayStation, whether it starts with the console's own intro. Null for what counts for all games.</summary>
+    public bool? Intro { get; set; }
 
-    [JsonIgnore] public bool Empty => Filter is null && Sound is null && Mode is null && Shape is null && AllLines is null && Port1 is null && Port2 is null && Ahead is null && Sharper is null && Faster is null && NoFlicker is null && Blend is null && Shades is null && Vivid is null && Pak is null && Volume is null;
+    [JsonIgnore] public bool Empty => Filter is null && Sound is null && Mode is null && Shape is null && AllLines is null && Port1 is null && Port2 is null && Ahead is null && Sharper is null && Faster is null && NoFlicker is null && Blend is null && Shades is null && Vivid is null && Pak is null && Volume is null && Intro is null;
 }
 
 /// <summary>What is remembered about one game.</summary>
@@ -70,6 +72,8 @@ internal sealed class RetroSettings
     public string? SavesOf { get; set; }
     public string? SavesServer { get; set; }
     public bool PadsMove { get; set; } = true;
+    /// <summary>Games of the PlayStation start with the console's own intro, when its starting program is there.</summary>
+    public bool Intro { get; set; } = true;
     /// <summary>Controllers shake when a game wants it.</summary>
     public bool Shakes { get; set; } = true;
     /// <summary>One of <see cref="MenuButton.Ways"/>: what opens the menu in a game, besides the button in the middle and Start with Select.</summary>

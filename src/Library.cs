@@ -359,7 +359,8 @@ internal static class Fit
     public static int LinesOf(int height, int finer) => finer < 1 ? 0 : (height / finer) switch { < 160 => 0, <= 576 and var lines => lines, _ => 480 };
 
     /// <param name="players">How many controllers there are.</param>
-    public static Dictionary<string, string> Options(Game g, GameSettings s, int players = 1) => g.Console.Emulator switch
+    /// <param name="intro">The PlayStation shows its own intro when it is turned on or reset.</param>
+    public static Dictionary<string, string> Options(Game g, GameSettings s, int players = 1, bool intro = false) => g.Console.Emulator switch
     {
         "mesen" => new()
         {
@@ -380,7 +381,7 @@ internal static class Fit
         },
         "pcsx_rearmed" => new()
         {
-            ["pcsx_rearmed_bios"] = "auto", ["pcsx_rearmed_show_bios_bootlogo"] = "disabled", ["pcsx_rearmed_region"] = "auto", ["pcsx_rearmed_vibration"] = "enabled",
+            ["pcsx_rearmed_bios"] = "auto", ["pcsx_rearmed_show_bios_bootlogo"] = intro ? "enabled_no_pcsx" : "disabled", ["pcsx_rearmed_region"] = "auto", ["pcsx_rearmed_vibration"] = "enabled",
             ["pcsx_rearmed_multitap"] = players > 2 && g.Players > 2 ? "port 1" : "disabled", ["pcsx_rearmed_neon_enhancement_enable"] = s.Sharper is > 1 ? "enabled" : "disabled", ["pcsx_rearmed_rgb32_output"] = "enabled",
         },
         "pcsx2" => new()

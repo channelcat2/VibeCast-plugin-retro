@@ -164,6 +164,70 @@ public unsafe class CoreTests(ITestOutputHelper say) : IDisposable
         say.WriteLine("   files: " + string.Join(", ", Directory.GetFiles(_folder).Select(Path.GetFileName)));
     }
 
+    // ---- The intro of the PlayStation ----
+
+    /// <summary>A starting program made for this: its intro is a red picture, and what it does after that a blue one. Not a line of Sony's is in it.</summary>
+    internal static byte[] Starter(char region)
+    {
+        var all = new byte[512 << 10];
+        void At(int at, params uint[] code) { foreach (var c in code) { BitConverter.TryWriteBytes(all.AsSpan(at), c); at += 4; } }
+        static uint[] Show(uint colour)
+        {
+            var code = new List<uint> { 0x3C091F80 }; // lui t1, 0x1F80
+            foreach (var (to, what) in new (uint, uint)[] { (0x1814, 0), (0x1814, 0x08000001), (0x1814, 0x06C60260), (0x1814, 0x07040010), (0x1814, 0x03000000), (0x1810, 0x02000000 | colour), (0x1810, 0), (0x1810, 0x00F00140) })
+                code.AddRange([0x3C0A0000 | what >> 16, 0x354A0000 | what & 0xFFFF, 0xAD2A0000 | to]); // lui t2, ori t2, sw t2 to the graphics chip
+            return [.. code, 0x1000FFFF, 0]; // and wait forever
+        }
+        At(0, 0x3C080013, 0x3508243F, // How every one begins.
+            0x3C08BFC0, 0x35080400, 0x3C09A003, 0x240A0040, // from 0x400 to where the intro belongs, 64 words
+            0x8D0B0000, 0, 0xAD2B0000, 0x25080004, 0x254AFFFF, 0x1540FFFA, 0x25290004,
+            0x3C1FBFC0, 0x37FF0300, 0x3C088003, 0x01000008, 0); // comes back to 0x300, and goes to the intro
+        At(0x300, Show(0xFF0000));
+        At(0x400, Show(0x0000FF));
+        (all[0x7FF51], all[0x7FF52]) = ((byte)' ', (byte)region);
+        return all;
+    }
+
+    [Fact]
+    public void The_intro_of_the_PlayStation_shows_only_when_asked_for()
+    {
+        File.WriteAllBytes(Path.Combine(_folder, "scph.bin"), Starter('A'));
+        var disc = Path.Combine(_folder, "game.iso");
+        File.WriteAllBytes(disc, DiscTests.Disc("SYSTEM.CNF", "BOOT = cdrom:\\SLUS_000.01;1", false));
+        var game = Game.Of(disc, null, 0, 0, of: GameSystem.Of("psx"));
+        string Seen(Core core)
+        {
+            for (var i = 0; i < 30; i++) core.Run();
+            var at = (_size.H / 2 * _size.W + _size.W / 2) * 4;
+            return _picture[at + 2] > 200 && _picture[at] < 50 ? "intro" : _picture[at] > 200 && _picture[at + 2] < 50 ? "game" : $"{_picture[at + 2]}, {_picture[at + 1]}, {_picture[at]}";
+        }
+        Core Begin(bool intro)
+        {
+            var core = Core.Load(Path.Combine(AppContext.BaseDirectory, game.Console.Library), disc, _folder, _folder, Fit.Options(game, new(), 1, intro), Device.Controller, Device.Controller)!;
+            core.OnPicture = (data, w, h, pitch) => { _size = (w, h); _picture = new byte[w * h * 4]; for (var y = 0; y < h; y++) Marshal.Copy(data + y * pitch, _picture, y * w * 4, w * 4); };
+            return core;
+        }
+        var core = Begin(true);
+        try { Assert.Equal("intro", Seen(core)); } finally { core.Close(); }
+        core = Begin(false);
+        try
+        {
+            Assert.Equal("game", Seen(core));
+            var state = core.Save();
+            // Pressing Reset, after it was turned on in the settings.
+            core.Options(Fit.Options(game, new(), 1, true));
+            core.Reset();
+            Assert.Equal("intro", Seen(core));
+            // Going on from a save never shows it.
+            Assert.True(core.Restore(state));
+            Assert.Equal("game", Seen(core));
+            core.Options(Fit.Options(game, new(), 1, false));
+            core.Reset();
+            Assert.Equal("game", Seen(core));
+        }
+        finally { core.Close(); }
+    }
+
     // ---- Lines of the Nintendo 64 ----
 
     /// <summary>A program that only tells the console how to send its picture, and waits. It stands where the console looks first, in the head of the cartridge.</summary>

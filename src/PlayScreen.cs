@@ -149,7 +149,9 @@ internal sealed class PlayScreen : Screen
             }
             _doing = (state is null ? $"Starting the {_game.Console.Name}" : "Going back to where you were", null);
             var library = Path.Combine(_retro.Host.Folder, _game.Console.Library);
-            var session = new Session(_game.Console, _game.Console.Hands ? Path.Combine(saves, Path.GetFileNameWithoutExtension(rom)) : null, Fit.Ahead(_game, settings), library, rom, saves, ConsoleFiles.Folder(_retro, _game.Console), Fit.Options(_game, settings, _retro.Pads.All.Count), Fit.First(_game, settings), Fit.Second(_game, settings, _retro.Pads.All.Count), _retro.Host.Hdr.On, settings.Volume ?? 100, GameMenu.SoundNow(_retro, _game), Fit.Finer(_game, settings));
+            var system = ConsoleFiles.Folder(_retro, _game.Console); // First, since the intro is in what this brings there.
+            var intro = state is null && Intro;
+            var session = new Session(_game.Console, _game.Console.Hands ? Path.Combine(saves, Path.GetFileNameWithoutExtension(rom)) : null, Fit.Ahead(_game, settings), library, rom, saves, system, Fit.Options(_game, settings, _retro.Pads.All.Count, intro), Fit.First(_game, settings), Fit.Second(_game, settings, _retro.Pads.All.Count), _retro.Host.Hdr.On, settings.Volume ?? 100, GameMenu.SoundNow(_retro, _game), Fit.Finer(_game, settings));
             var runner = _runner = new Runner(session, _view.Handle, _retro.Pads, Showing(), _retro.Host.Log, _lent) { Deaf = _lent is not null };
             _ = runner.Mode(GameMenu.ModeOf(_retro, _game));
             runner.Failed += why => _retro.Host.Later(() => Fail(why));
@@ -250,12 +252,16 @@ internal sealed class PlayScreen : Screen
         _restart();
     }
 
+    private bool Intro => ConsoleFiles.Intro(_retro.Host.Data, _retro.Settings, _game);
+
     /// <summary>The button is down. In the room the console stands still until it is up again.</summary>
     public void Reset()
     {
         if (_closed || _leaving || _runner is not { } r) return;
         if (_restart is not null) r.Paused = true;
-        _ = r.Do(c => { c.Reset(); return true; });
+        // A game that went on from a saved place was started without the intro. Now it is as if the console was turned on.
+        var options = _game.Console.Id == "psx" ? Fit.Options(_game, _retro.Settings.Of(_game).Settings, Playing, Intro) : null;
+        _ = r.Do(c => { if (options is not null) c.Options(options); c.Reset(); return true; });
     }
 
     /// <summary>It fills the screen, so from now on the buttons are for it. It is the one that was played last, which gives it another place on the wall: now, while nobody sees that.</summary>
@@ -488,7 +494,7 @@ internal sealed class PlayScreen : Screen
     {
         if (_runner is not { } r) return;
         var s = _retro.Settings.Of(_game).Settings;
-        var (options, one, two) = (Fit.Options(_game, s, Playing), Fit.First(_game, s), Fit.Second(_game, s, Playing));
+        var (options, one, two) = (Fit.Options(_game, s, Playing, Intro), Fit.First(_game, s), Fit.Second(_game, s, Playing));
         _mouse = UsesMouse(one, two);
         if (_lent is null || _arrived && !_leaving) _view.TakeMouse(_mouse);
         _retro.Pads.Sticks = r.Sticks = Fit.Sticks(_game, s);

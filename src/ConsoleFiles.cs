@@ -68,7 +68,7 @@ internal static class ConsoleFiles
         }
         var folder = Directory.CreateDirectory(of.Id == "ps2" ? Path.Combine(root, "pcsx2", "bios") : root).FullName;
         foreach (var from in r.Library.Programs.GetValueOrDefault(of.Id) ?? [])
-            try { if (Path.Combine(folder, Path.GetFileName(from).ToLowerInvariant()) is var to && !File.Exists(to)) File.Copy(from, to); }
+            try { if (Path.Combine(folder, Named(Path.GetFileName(from).ToLowerInvariant())) is var to && !File.Exists(to)) File.Copy(from, to); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { r.Host.Log($"{Path.GetFileName(from)} can't be copied: {e.Message}"); }
         return root;
 
@@ -79,6 +79,30 @@ internal static class ConsoleFiles
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { r.Host.Log($"{Path.GetFileName(from)} can't be copied: {e.Message}"); }
         }
     }
+
+    /// <summary>The emulator of the PlayStation passes over files with long or unusual names, so those get one of ours.</summary>
+    internal static string Named(string file) => file.Length < 60 && file[0] != '.' && file.All(c => c is > ' ' and < '\x7F' or ' ' && c is not '|') ? file : $"psx-{Library.Sum(file):x8}.bin";
+
+    /// <summary>The starting programs of the PlayStation that are ready for it, by the letter of where they were sold: A for America, E for Europe, J for Japan. Another sign when it can't be told.</summary>
+    internal static List<char> Regions(string data)
+    {
+        var all = new List<char>();
+        try
+        {
+            if (new DirectoryInfo(Path.Combine(data, "console")) is not { Exists: true } folder) return all;
+            foreach (var file in folder.EnumerateFiles().Where(f => f.Length == 512 << 10 && Of(f) == "psx"))
+            {
+                using var f = file.OpenRead();
+                f.Position = 0x7FF51;
+                all.Add(f.ReadByte() == ' ' && f.ReadByte() is var letter and ('A' or 'E' or 'J') ? (char)letter : '?');
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return all;
+    }
+
+    /// <summary>Whether a game starts with the console's own intro. That is in its starting program and nowhere else. The Japanese one refuses discs from elsewhere, which only counts when it is in charge.</summary>
+    public static bool Intro(string data, RetroSettings all, Game g) => g.Console.Id == "psx" && ((all.Games.GetValueOrDefault(g.Id)?.Settings.Intro) ?? all.Intro) && Regions(data).Any(r => r is 'A' or 'E' || g.Tags.Contains("Japan"));
 
     /// <summary>What to say when the console can't start without its program and there is none, or null.</summary>
     public static string? Missing(Retro r, GameSystem of)

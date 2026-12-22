@@ -107,6 +107,37 @@ public class DiscTests : IDisposable
         Assert.Equal([At("whatever.bin")], library.Programs["psx"]);
     }
 
+    [Fact]
+    public void The_intro_needs_a_starting_program_that_takes_the_disc()
+    {
+        var console = Directory.CreateDirectory(At("console")).FullName;
+        var settings = new RetroSettings();
+        var (usa, japan) = (Game.Of(At("a (USA).cue"), null, 0, 0, of: GameSystem.Of("psx")), Game.Of(At("b (Japan).cue"), null, 0, 0, of: GameSystem.Of("psx")));
+        bool Shows(Game g) => ConsoleFiles.Intro(At("."), settings, g);
+        Assert.False(Shows(usa));
+        File.WriteAllBytes(Path.Combine(console, "j.bin"), CoreTests.Starter('J'));
+        Assert.False(Shows(usa));
+        Assert.True(Shows(japan));
+        File.WriteAllBytes(Path.Combine(console, "a.bin"), CoreTests.Starter('A'));
+        Assert.True(Shows(usa));
+        // Off for one game, and on for one game only.
+        settings.Of(usa).Settings.Intro = false;
+        Assert.False(Shows(usa));
+        settings.Intro = false;
+        Assert.False(Shows(japan));
+        settings.Of(usa).Settings.Intro = true;
+        Assert.True(Shows(usa));
+        Assert.False(Shows(Game.Of(At("c.sfc"), null, 0, 0)));
+    }
+
+    [Fact]
+    public void Starting_programs_get_names_that_the_emulator_takes()
+    {
+        Assert.Equal("scph1001.bin", ConsoleFiles.Named("scph1001.bin"));
+        Assert.Equal("ps1 bios (usa).bin", ConsoleFiles.Named("ps1 bios (usa).bin"));
+        foreach (var odd in new[] { new string('a', 70) + ".bin", ".hidden.bin", "bíos.bin" }) Assert.Matches("^psx-[0-9a-f]{8}\\.bin$", ConsoleFiles.Named(odd));
+    }
+
     private static byte[] Cube(string id)
     {
         var disc = new byte[0x20000];
