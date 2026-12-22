@@ -442,7 +442,24 @@ float3 OnTube(float2 pixel)
     float2 dx = ddx(q), dy = ddy(q);
     float2 e = max(abs(dx) + abs(dy), 1e-6) * 0.5;
     float2 in_ = saturate((q + e) / (2 * e)) * saturate((1 - q + e) / (2 * e));
-    float3 p = Game.SampleGrad(Fine, saturate(q), dx, dy).rgb * Picture.x + Picture.w * float3(0.75, 0.85, 1);
+    // The stripes and lines of a tube make waves when they are drawn a little smaller. So they melt together until every point has its own pixel.
+    float2 size; Game.GetDimensions(size.x, size.y);
+    float2 fx = dx * size, fy = dy * size;
+    float foot = sqrt(max(dot(fx, fx), dot(fy, fy)));
+    float melt = smoothstep(1.002, 1.22, foot);
+    float2 wide = melt * float2(max(1.5, foot * 0.6), foot * 0.55) / size;
+    float3 sum = 0;
+    float all = 0;
+    [branch] if (melt <= 0) { sum = Game.SampleGrad(Fine, saturate(q), dx, dy).rgb; all = 1; }
+    else [loop] for (int j = -1; j <= 1; j++)
+        [loop] for (int i = -4; i <= 4; i++)
+        {
+            float2 at = float2(i * 0.6, j);
+            float weight = exp(-0.5 * dot(at, at));
+            sum += Game.SampleGrad(Fine, saturate(q + at * wide), dx, dy).rgb * weight;
+            all += weight;
+        }
+    float3 p = sum / all * Picture.x + Picture.w * float3(0.75, 0.85, 1);
     if (Glass.w > 0)
     {
         float2 cell = floor(uv * float2(320, 240));

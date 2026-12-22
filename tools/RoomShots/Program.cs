@@ -38,7 +38,7 @@ internal static class Shots
         var world = new World(models, shelf, pictures) { Aspect = (float)w / h, Wide = 0 };
         using var target = new Sheet(device!, w, h, Format.B8G8R8A8_UNorm);
         using var read = device!.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm, (uint)w, (uint)h, 1, 1, BindFlags.None, ResourceUsage.Staging, CpuAccessFlags.Read));
-        using var game = Pretend(device, context!);
+        using var game = Pretend(device, context!, h * 4 / 3, h, out var meant);
         var (things, motes, panels) = (new List<Thing>(), new List<Mote>(), new List<Panel>());
         foreach (var shot in args.Skip(2))
         {
@@ -68,6 +68,15 @@ internal static class Shots
             var bytes = new byte[w * h * 4];
             for (var y = 0; y < h; y++) new ReadOnlySpan<byte>((byte*)map.DataPointer + y * map.RowPitch, w * 4).CopyTo(bytes.AsSpan(y * w * 4));
             context.Unmap(read, 0);
+            if (world.Z >= 1 && !panels.Any())
+            {
+                // Now it has to be the picture itself, point for point.
+                var (gw, left, most, sum) = (h * 4 / 3, (w - h * 4 / 3) / 2, 0, 0L);
+                for (var y = 0; y < h; y++)
+                    for (var x = 0; x < gw; x++)
+                        for (var c = 0; c < 3; c++) { var d = Math.Abs(bytes[(y * w + left + x) * 4 + c] - meant[(y * gw + x) * 4 + c]); most = Math.Max(most, d); sum += d; }
+                Console.WriteLine($"  against the picture itself: at most {most} of 255 away, {(double)sum / (gw * h * 3):0.000} on average");
+            }
             var file = Path.Combine(folder, shot.Replace(':', '_').Replace(',', ' ') + ".png");
             using (var f = File.Create(file)) { var png = new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, bytes, w * 4))); png.Save(f); }
             Console.WriteLine($"{Path.GetFileName(file)}: {place.Game.Title}, {things.Count} things, {r.Took:0.00} ms on the graphics card");
@@ -97,9 +106,9 @@ internal static class Shots
     }
 
     /// <summary>Something bright and colourful in place of a game.</summary>
-    private static unsafe ID3D11ShaderResourceView Pretend(ID3D11Device device, ID3D11DeviceContext context)
+    private static unsafe ID3D11ShaderResourceView Pretend(ID3D11Device device, ID3D11DeviceContext context, int w, int h, out byte[] meant)
     {
-        const int w = 1024, h = 768;
+        meant = new byte[w * h * 4];
         var p = new Half[w * h * 4];
         for (var y = 0; y < h; y++)
             for (var x = 0; x < w; x++)
@@ -109,12 +118,15 @@ internal static class Shots
                 if ((cx * 7 + cy * 13) % 11 == 0 && cy < 14) sky = new(0.9f);
                 if (cy > 17) sky = (cx + cy) % 2 == 0 ? new(0.55f, 0.22f, 0.05f) : new(0.10f, 0.55f, 0.08f);
                 if (cx is > 12 and < 16 && cy is > 13 and < 18) sky = new(0.9f, 0.06f, 0.04f);
-                sky *= y % 4 < 3 ? 1.1f : 0.25f;
+                sky *= y % 5 < 4 ? 1.1f : 0.25f;
+                // The stripes of a tube, each in one colour.
+                sky *= (x % 3) switch { 0 => new Vector3(1.6f, 0.4f, 0.4f), 1 => new(0.4f, 1.6f, 0.4f), _ => new(0.4f, 0.4f, 1.6f) };
+                for (var c = 0; c < 3; c++) meant[(y * w + x) * 4 + 2 - c] = (byte)(MathF.Pow(Math.Clamp(sky[c], 0, 1), 1 / 2.2f) * 255 + 0.5f);
                 for (var c = 0; c < 3; c++) p[(y * w + x) * 4 + c] = (Half)sky[c];
                 p[(y * w + x) * 4 + 3] = (Half)1;
             }
-        var t = device.CreateTexture2D(new Texture2DDescription(Format.R16G16B16A16_Float, w, h, 1, 0, BindFlags.RenderTarget | BindFlags.ShaderResource, miscFlags: ResourceOptionFlags.GenerateMips));
-        fixed (Half* q = p) context.UpdateSubresource(t, 0, null, (nint)q, w * 8, 0);
+        var t = device.CreateTexture2D(new Texture2DDescription(Format.R16G16B16A16_Float, (uint)w, (uint)h, 1, 0, BindFlags.RenderTarget | BindFlags.ShaderResource, miscFlags: ResourceOptionFlags.GenerateMips));
+        fixed (Half* q = p) context.UpdateSubresource(t, 0, null, (nint)q, (uint)w * 8, 0);
         var v = device.CreateShaderResourceView(t);
         context.GenerateMips(v);
         return v;

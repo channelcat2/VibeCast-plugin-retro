@@ -208,7 +208,8 @@ internal sealed class Mesh
         var rings = new List<(Vector2[], float)>();
         for (var i = 0; i <= steps; i++) { var a = MathF.PI / 2 * i / steps; rings.Add((Inset(line, round * (1 - MathF.Sin(a))), -thick / 2 + round * (1 - MathF.Cos(a)))); }
         for (var i = steps; i >= 0; i--) { var a = MathF.PI / 2 * i / steps; rings.Add((Inset(line, round * (1 - MathF.Sin(a))), thick / 2 - round * (1 - MathF.Cos(a)))); }
-        Skin(rings, m, back: true);
+        Skin(rings, m);
+        Fill(rings[0].Item1, -thick / 2, false, m, line);
         return Fill(rings[^1].Item1, thick / 2, true, face ?? m, line);
     }
 

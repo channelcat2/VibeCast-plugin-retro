@@ -22,6 +22,14 @@ The boxes are fetched once, all of them bit by bit after the list was first open
 
 The boxes and pictures come from [libretro-thumbnails](https://github.com/libretro-thumbnails) on GitHub, which can be turned off. A picture beside a game, with the same name, comes first.
 
+### The game room
+
+**View**, at the top, chooses how the games are shown: as a list, or in the game room. There a shelf holds the box of every game, with its real cover, and each console has its own part of it. Play, and the box goes to the table, the cartridge comes out, somebody blows on it, and it goes into its console the way it really does: under the flap of an NES, into the top of a Genesis, into the back of a Game Boy. The television warms up and the camera moves in until the game fills the screen. A handheld shows its game on its own small screen. When you leave the game, everything goes back to its place.
+
+- OK while it is on its way makes it go faster, Back turns around.
+- Everything in the room is made by the code in `src/Room`: the furniture, the consoles, the light and the sounds. Nothing was recorded or taken from elsewhere, except for the covers.
+- It draws fewer points on a slow graphics card, and rests when nobody has pressed anything for a while.
+
 ## Playing
 
 | | Controller | Keyboard |
@@ -51,6 +59,8 @@ dotnet build src -c Release
 
 - `core/build.sh` builds the emulators in `core` from their source, each at a fixed version. `core/build.sh mesen` builds one.
 - `tools/facts.py` makes the files in `src/data`, what is known about each game: `python tools/facts.py <libretro-database> <a folder to keep pages in> gba`.
+- `tools/RoomShots` takes pictures of the room without a window: `RoomShots.exe <folder> 1920x1080 snes:3.2 gb:6.35:1` is the SNES 3.2 seconds after OK, and the Game Boy at the end of the zoom, which it also compares with the picture of the game.
+- `src/Room/Kits.*.cs` has the consoles. A new one is a `Kit`: its box, its cartridge or disc, the console, and how the one goes into the other.
 - For checks, `VIBECAST_RETRO_PADS=2` pretends two controllers and leaves real ones alone, and `VIBECAST_RETRO_QUIET=1` plays no sound.
 
 `lib` holds the two libraries of VibeCast that it is built against. [How plugins work](https://github.com/channelcat2/VibeCast/blob/main/docs/plugins.md) says how to try a build in VibeCast, and how a version is published.
