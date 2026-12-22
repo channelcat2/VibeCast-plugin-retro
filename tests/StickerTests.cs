@@ -35,8 +35,8 @@ public class StickerTests
         foreach (var (system, name) in new[] { ("snes", "Super Metroid (Japan, USA) (En,Ja)"), ("n64", "Super Mario 64 (USA)"), ("genesis", "Sonic The Hedgehog (USA, Europe)"), ("nes", "Metroid (USA)") })
             Assert.StartsWith("https://images.launchbox-app.com/", Stickers.Address(Known(system, name)));
         Assert.Null(Stickers.Address(new Game("x", "x.sfc", null, 1, 1)));
-        // Every console has its list.
-        foreach (var s in GameSystem.All) Assert.Contains(Facts.Of(s).Games.Keys.Take(400), k => Stickers.Address(Game.Example(s, k)) is not null);
+        // Every console has its list. That for DOS has none: nobody scanned floppy disks.
+        foreach (var s in GameSystem.All.Where(s => !s.Computer)) Assert.Contains(Facts.Of(s).Games.Keys.Take(400), k => Stickers.Address(Game.Example(s, k)) is not null);
     }
 
     [Theory]
