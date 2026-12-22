@@ -52,7 +52,7 @@ internal static partial class Dos
         foreach (var (file, score) in best.Take(40))
         {
             var kind = Path.GetExtension(file.Path).ToLowerInvariant();
-            if (kind == ".bat") { runs.Add((file, score, null)); continue; }
+            if (kind == ".bat") { runs.Add((file, score - (Mounts().IsMatch(Text(file)) ? 40 : 0), null)); continue; }
             if (kind == ".exe" && !Runs(file) || kind == ".com" && file.Size > 0x20000) continue;
             var crc = file.Crc ?? (file.Size <= 16 << 20 ? Sum(file) : 0);
             var fact = crc != 0 && known.ContainsKey(crc.ToString("X8")) ? crc.ToString("X8") : null;
@@ -64,6 +64,18 @@ internal static partial class Dos
         var large = files.Where(f => !IsProgram(f.Path)).Select(f => f.Size).DefaultIfEmpty(0).Max();
         var parts = programs.Select(f => $"{Path.GetFileName(f.Path).ToUpperInvariant()}:{f.Size}").Order(StringComparer.Ordinal).Append(large.ToString());
         return new(Crc32.HashToUInt32(Encoding.UTF8.GetBytes(string.Join('|', parts))), files.Sum(f => f.Size), [.. all.Take(24).Select(r => r.File.Path)], all.FirstOrDefault(r => r.Fact is not null).Fact);
+    }
+
+    /// <summary>A text that sets up drives is for another emulator, on the PC of whoever wrote it.</summary>
+    [GeneratedRegex(@"^\s*@?\s*((img)?mount\s+[a-z0-9]:?\s|.*\bdosbox(\.exe|\s+-|""))", RegexOptions.IgnoreCase | RegexOptions.Multiline)]
+    private static partial Regex Mounts();
+
+    /// <summary>What is in a small file.</summary>
+    private static string Text(Piece file)
+    {
+        if (file.Size > 1 << 16) return "";
+        try { using var r = new StreamReader(file.Open(), Encoding.Latin1); return r.ReadToEnd(); }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { return ""; }
     }
 
     private static int Deep(Piece f) => f.Path.Count(c => c == '\\');
@@ -109,9 +121,12 @@ internal static partial class Dos
     }
 
     public static Found? Zip(string path, ZipArchive zip) => zip.Entries.Any(e => IsProgram(e.Name)) && !zip.Entries.Any(e => e.IsEncrypted)
-        ? Look(Path.GetFileNameWithoutExtension(path), [.. zip.Entries.Where(e => e.Name.Length > 0).Select(e => new Piece(e.FullName.Replace('/', '\\'), e.Length, e.Open) { Crc = e.Crc32 })]) : null;
+        ? Look(Path.GetFileNameWithoutExtension(path), [.. Pieces(zip)]) : null;
 
-    public static Found? Folder(string folder, IEnumerable<FileInfo> files) => Look(Path.GetFileName(folder), [.. files.Select(f => new Piece(Path.GetRelativePath(folder, f.FullName), f.Length, () => f.Open(FileMode.Open, FileAccess.Read, FileShare.ReadWrite)))]);
+    private static IEnumerable<Piece> Pieces(ZipArchive zip) => zip.Entries.Where(e => e.Name.Length > 0).Select(e => new Piece(e.FullName.Replace('/', '\\'), e.Length, e.Open) { Crc = e.Crc32 });
+    private static IEnumerable<Piece> Pieces(string folder, IEnumerable<FileInfo> files) => files.Select(f => new Piece(Path.GetRelativePath(folder, f.FullName), f.Length, () => f.Open(FileMode.Open, FileAccess.Read, FileShare.ReadWrite)));
+
+    public static Found? Folder(string folder, IEnumerable<FileInfo> files) => Look(Path.GetFileName(folder), [.. Pieces(folder, files)]);
 
     /// <summary>
     /// The folders that may be a game, with all their files: those nearest to the top that have a program in them themselves. The folder with all the
@@ -159,6 +174,41 @@ internal static partial class Dos
     internal static bool Short(string path) => path.Split('\\').All(p => Regex.IsMatch(p, @"^[A-Za-z0-9_\-!#$%&'()@^`{}~]{1,8}(\.[A-Za-z0-9_\-!$%&'()@^`{}~]{1,3})?$")) && !path.Contains('#');
 
     /// <summary>
+    /// The only folder in there, when that is what the drive had in it: its programs lie in folders of their own, or a file beside them says where they
+    /// were. Collections pack games like that. Otherwise the folder itself was on the drive, and null comes back.
+    /// </summary>
+    internal static string? Within(IReadOnlyList<Piece> files)
+    {
+        var tops = files.Where(f => f.Path.Contains('\\')).Select(f => f.Path[..f.Path.IndexOf('\\')]).Distinct(StringComparer.OrdinalIgnoreCase).Take(2).ToList();
+        if (tops.Count != 1 || files.Any(f => Deep(f) == 0 && IsProgram(f.Path))) return null;
+        var top = tops[0];
+        if (!files.Any(f => Deep(f) == 1 && IsProgram(f.Path))) return top;
+        var inside = files.Where(f => Deep(f) > 1).Select(f => f.Path.Split('\\')[1]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var said = files.Where(f => f.Size < 1 << 14 && Path.GetExtension(f.Path).ToLowerInvariant() is ".ini" or ".cfg" or ".bat" or ".cnf").Take(60)
+            .SelectMany(f => OnDrive().Matches(Text(f)).Select(m => m.Groups[1].Value)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return !said.Contains(top) && said.Overlaps(inside) ? top : null;
+    }
+    [GeneratedRegex(@"\bc:\\([^\\\s""<>|:*?/]+)", RegexOptions.IgnoreCase)] private static partial Regex OnDrive();
+
+    /// <summary>
+    /// The key for a Sound Blaster, when the text that starts the game asks for the sound first and nothing else. A remote has no such keys. Whoever wants
+    /// another sound chooses that text by itself under "Starts with", and is asked then.
+    /// </summary>
+    internal static string Answer(Piece file)
+    {
+        if (!file.Path.EndsWith(".bat", StringComparison.OrdinalIgnoreCase)) return "";
+        var text = Text(file);
+        if (Choices().Matches(text) is not { Count: 1 } all) return "";
+        var keys = all[0].Groups[1].Value.ToUpperInvariant();
+        foreach (var line in text[..all[0].Index].Split('\n').Where(l => Blaster().IsMatch(l) && !Midi().IsMatch(l)))
+            if (Regex.Matches(line, "(?<![A-Za-z0-9])[A-Za-z0-9](?![A-Za-z0-9])").Select(m => m.Value.ToUpperInvariant()).FirstOrDefault(k => keys.Contains(k)) is { } key) return key.ToLowerInvariant();
+        return "";
+    }
+    [GeneratedRegex(@"^\s*@?choice\b.*?/c:?([a-z0-9]+)", RegexOptions.IgnoreCase | RegexOptions.Multiline)] private static partial Regex Choices();
+    [GeneratedRegex(@"sound\s*blaster|\bsb\s?(16|pro)?\b", RegexOptions.IgnoreCase)] private static partial Regex Blaster();
+    [GeneratedRegex(@"roland|mt-?32|midi|canvas|gravis|ultrasound|awe", RegexOptions.IgnoreCase)] private static partial Regex Midi();
+
+    /// <summary>
     /// What the emulator is given: a list that names the folder or the .zip. That way all of it lies under what the game writes, also when it is a
     /// folder, and has the same name everywhere.
     /// </summary>
@@ -168,7 +218,20 @@ internal static partial class Dos
         var own = Directory.CreateDirectory(Path.Combine(data, "dos", g.Id)).FullName;
         if (Year(g) is { } year) own = Directory.CreateDirectory(Path.Combine(own, year.ToString())).FullName;
         var list = Path.Combine(own, Name + ".m3u");
-        File.WriteAllText(list, $"#EXT-DOSBOX-PURE-OVERLAY\n{Place(g.Path, own)}\n");
+        var (program, within, keys) = (Starts(g, s), (string?)null, "");
+        try
+        {
+            using var zip = Directory.Exists(g.Path) ? null : new ZipArchive(DiscFile.Open(g.Path), ZipArchiveMode.Read);
+            List<Piece> files = [.. zip is null ? Pieces(g.Path, new DirectoryInfo(g.Path).EnumerateFiles("*", SearchOption.AllDirectories)) : Pieces(zip)];
+            within = Within(files);
+            if (s.Program is null && program is not null && files.Find(f => f.Path == program) is { } first) keys = Answer(first);
+        }
+        // The emulator says what is wrong with it.
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { }
+        if (within is not null) program = program?.StartsWith(within + "\\") == true ? program[(within.Length + 1)..] : null;
+        var plain = Directory.Exists(g.Path);
+        File.WriteAllText(list, (keys.Length > 0 ? $"#EXT-VIBECAST-KEYS {keys}\n" : "") + (within is not null && !plain ? "#EXT-VIBECAST-INSIDE\n" : "")
+            + $"#EXT-DOSBOX-PURE-OVERLAY\n{Place(within is not null && plain ? Path.Combine(g.Path, within) : g.Path, own)}\n");
         var written = Path.Combine(folder, Written);
         // From the server it comes under a shorter name.
         if (Path.Combine(folder, Name + ".zip") is var came && File.Exists(came)) File.Move(came, written, true);
@@ -181,7 +244,7 @@ internal static partial class Dos
                 if (last) using (var zip = ZipFile.Open(written, ZipArchiveMode.Update)) zip.GetEntry("AUTOBOOT.DBP")!.Delete();
             }
             catch (InvalidDataException) { }
-        return Starts(g, s) is { } program && Short(program) ? $"{list}#{program}" : list;
+        return program is not null && Short(program) ? $"{list}#{program}" : list;
     }
 
     /// <summary>
