@@ -103,13 +103,13 @@ internal static class Packed
     private static (string System, string? Serial)? Peek(IArchive all, List<IArchiveEntry> files, IArchiveEntry disc, string name)
     {
         // In a solid archive a file only comes after all that stands before it.
-        bool Near(IArchiveEntry e) => !all.IsSolid || files.TakeWhile(f => f != e).Sum(f => f.Size) + Math.Min(e.Size, 1 << 20) <= Ahead.Most;
+        bool Near(IArchiveEntry e, long most) => !all.IsSolid || files.TakeWhile(f => f != e).Sum(f => f.Size) <= most;
         if (disc.IsEncrypted) return null;
         var from = disc;
         if (Ending(disc.Key!) == ".cue")
         {
             string? first = null;
-            if (disc.Size < 1 << 16 && Near(disc)) using (var s = disc.OpenEntryStream()) using (var r = new StreamReader(s)) first = DiscFile.Named(r.ReadToEnd()).FirstOrDefault() is { } f ? Path.GetFileName(f) : null;
+            if (disc.Size < 1 << 16 && Near(disc, 1 << 20)) using (var s = disc.OpenEntryStream()) using (var r = new StreamReader(s)) first = DiscFile.Named(r.ReadToEnd()).FirstOrDefault() is { } f ? Path.GetFileName(f) : null;
             var stem = Stem(disc.Key!);
             bool Starts(string key) => Stem(key).StartsWith(stem, StringComparison.OrdinalIgnoreCase);
             bool One(string key) => System.Text.RegularExpressions.Regex.IsMatch(Stem(key), @"Track 0*1\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
@@ -121,7 +121,7 @@ internal static class Packed
             from = track;
         }
         (string, string?) ByName() => (DiscFile.ByName(name, "psx", "ps2"), null);
-        if (!Near(from)) return ByName();
+        if (!Near(from, Ahead.Most)) return ByName();
         using var stream = from.OpenEntryStream();
         try { return DiscFile.Look(new Ahead(stream, from.Size), Ending(from.Key!), name); }
         catch (TooFar) { return ByName(); }
@@ -132,7 +132,7 @@ internal static class Packed
     /// <summary>The beginning of a file that can only be read forwards, as one in which any place can be read. What was read is kept.</summary>
     private sealed class Ahead(Stream from, long length) : Stream
     {
-        public const int Most = 64 << 20;
+        public const int Most = 32 << 20;
         private readonly MemoryStream _read = new();
         public override bool CanRead => true;
         public override bool CanSeek => true;
