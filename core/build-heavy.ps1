@@ -1,7 +1,7 @@
-# Builds the emulators that run in a program of their own, and that program: .\core\build-heavy.ps1 [dolphin] [pcsx2] [player]
-# They need Visual Studio with C++ (the newest for dolphin, 2022 for the other two), CMake and Ninja, which come with it.
+# Builds the emulators that run in a program of their own, and that program: .\core\build-heavy.ps1 [dolphin] [pcsx2] [player] [dosbox]
+# They need Visual Studio with C++ (the newest for dolphin, 2022 for the others), CMake and Ninja, which come with it.
 # The sources go into core\build, each at a fixed version. All that is changed in them is in core\patches.
-param([string[]]$Which = @('dolphin', 'pcsx2', 'player'))
+param([string[]]$Which = @('dolphin', 'pcsx2', 'player', 'dosbox'))
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $build = Join-Path $here 'build'
@@ -13,8 +13,11 @@ function Get-Source($name, $from, $commit) {
         git clone --filter=blob:none --no-checkout $from $folder
         git -C $folder checkout $commit
         git -C $folder submodule update --init --recursive --depth 1
-        git -C $folder apply --ignore-whitespace (Join-Path $here "patches\$name.patch")
-        if ($LASTEXITCODE) { throw "The change to $name does not fit" }
+        $patch = Join-Path $here "patches\$name.patch"
+        if (Test-Path $patch) {
+            git -C $folder apply --ignore-whitespace $patch
+            if ($LASTEXITCODE) { throw "The change to $name does not fit" }
+        }
     }
     $folder
 }
@@ -51,4 +54,10 @@ if ($Which -contains 'player') { # The program they run in. It takes libretro.h 
     $from = Get-Source 'pcsx2' 'https://github.com/libretro/ps2.git' 'c2bee450175649a117eeae0435bb87a852a94ca4'
     Invoke-Compiler '[17.0,18.0)' @(
         "cl /nologo /std:c++20 /O2 /MT /EHsc /W3 /utf-8 /I `"$from\libretro\libretro-common\include`" /Fo:`"$build\player.obj`" /Fe:`"$here\retro_player.exe`" `"$here\player\player.cpp`" user32.lib avrt.lib d3d11.lib d3dcompiler.lib ole32.lib opengl32.lib gdi32.lib /link /STACK:16777216 /SUBSYSTEM:WINDOWS")
+}
+
+if ($Which -contains 'dosbox') { # DOS. GPL 2 or later. Runs inside of VibeCast, as those of build.sh do.
+    $from = Get-Source 'dosbox-pure' 'https://codeberg.org/schelling/dosbox-pure.git' '9f829672c0260b2cf0171a2fd2a297ae85a7dc51'
+    Invoke-Compiler '[17.0,18.0)' @("msbuild `"$from\dosbox_pure_libretro.vcxproj`" /m /nologo /v:minimal /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143")
+    Copy-Item (Get-ChildItem $from -Recurse -Filter dosbox_pure_libretro.dll | Select-Object -First 1).FullName $here
 }
