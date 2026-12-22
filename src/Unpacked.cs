@@ -117,7 +117,8 @@ internal sealed class Unpacked(string data, Func<long?> room, Action<string> log
                         ct.ThrowIfCancellationRequested();
                         if (run.Entry.IsDirectory || run.Entry.Key is not { } key || !wanted.Remove(key, out var e)) continue;
                         using var from = Reading(run.OpenEntryStream);
-                        Write(e, from);
+                        try { Write(e, from); }
+                        catch { run.Cancel(); throw; } // Else it goes through the rest of the file before it closes.
                     }
                     if (wanted.Count > 0) throw Damaged(archive);
                 }
@@ -154,6 +155,8 @@ internal sealed class Unpacked(string data, Func<long?> room, Action<string> log
         {
             Delete(part);
             if (e is CantUnpack or OperationCanceledException) throw;
+            ct.ThrowIfCancellationRequested();
+            if (e is not (IOException or UnauthorizedAccessException)) throw Damaged(archive, e); // It can still go wrong when it closes.
             throw new CantUnpack($"{Path.GetFileName(archive)} can't be unpacked: {e.Message}", e);
         }
 
