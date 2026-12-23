@@ -8,12 +8,13 @@ using VibeCast.Retro;
 // How evenly games run, without VibeCast and without a window: Pace <folder for results> <game> [more games] [name=value ...]
 //
 //   seconds=60      of the console
-//   real=1          at the pace of the console, as in VibeCast. Without it, as fast as it goes.
+//   real=1          at the pace of the console, as in VibeCast. Without it, as fast as it goes. With 2, only from 3 seconds before first= on.
 //   play="..."      what is pressed: the second, a button of Button or a stick (X-1, Y0.5), and how long, such as "5 Start 0.2; 9 B 20; 9 X-0.5 3".
 //                   Without it, Start and the lower button in turn, and then the lower button held with the stick moving.
 //   set:<option>=<value>     another setting of the emulator
 //   saves=folder    what the games keep, such as the shaders they made. Without it, each run is the first one.
 //   state=file      goes to a saved place first
+//   again=5         saves after 5 seconds, or first= seconds, and goes back there every 5 seconds from then on. With write=file that place is kept.
 //   cores=8         only so many threads of the processor
 //   collect=1       memory is cleaned up a thousand times a second, which finds emulators that can not take it
 //   shots=6         pictures of the run
@@ -77,6 +78,9 @@ unsafe
             sound.Clear();
         }
         var runs = (int)(seconds * 60);
+        var again = int.Parse(given.GetValueOrDefault("again", "0"));
+        var first = int.Parse(given.GetValueOrDefault("first", again.ToString()));
+        byte[]? mine = null;
         var took = new double[runs];
         var heard = new int[runs];
         var play = given.TryGetValue("play", out var p) ? p.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Select(s => s.Split(' ')).Select(s => (From: double.Parse(s[0]), What: s[1], For: double.Parse(s[2]))).ToList() : null;
@@ -87,11 +91,25 @@ unsafe
         for (; i < runs && !core.Ended; i++)
         {
             Press(core, i / 60.0, play);
-            if (real)
+            if (real || given.GetValueOrDefault("real") == "2" && i >= (first - 3) * 60)
             {
                 var wait = due - clock.Elapsed.TotalSeconds;
                 if (wait > 0) Runner.Sleep(timer, wait); else if (wait < -0.05) due -= wait;
                 due += 1 / core.Fps;
+            }
+            if (again > 0 && i > 0 && i >= first * 60 && (i - first * 60) % (again * 60) == 0)
+            {
+                if (mine is null)
+                {
+                    mine = core.Save();
+                    if (given.TryGetValue("write", out var to)) { using var z = new System.IO.Compression.ZLibStream(File.Create(to), System.IO.Compression.CompressionLevel.Fastest); z.Write(mine); }
+                }
+                else
+                {
+                    var tries = 1;
+                    for (; tries < 60 && !core.Restore(mine); tries++) core.Run();
+                    Console.WriteLine($"    back at {i / 60} s, sample {sound.Count / 2}: {tries < 60} after {tries} tries");
+                }
             }
             got = 0;
             var from = Stopwatch.GetTimestamp();
