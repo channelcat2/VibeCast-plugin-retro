@@ -180,6 +180,19 @@ internal sealed unsafe class Runner : IDisposable
         _unseen = true;
         return true;
     });
+    /// <summary>Goes on from there for some pictures that nobody sees, while it still waits. The first ones take an emulator longest, so that is over when it counts.</summary>
+    public Task<bool> Practise(byte[] all) => Do(c =>
+    {
+        if (!_standing) return false;
+        (c.OnPicture, c.OnSound) = (_keep, null);
+        try
+        {
+            if (!Far.Moment.Enter(c, _session.Console, all, out _)) return false;
+            for (var i = 0; i < 4 && !c.Ended; i++) c.Run();
+            return !c.Ended;
+        }
+        finally { (c.OnPicture, c.OnSound) = (_keep, Hear); }
+    });
     private bool _unseen; // It has not made a picture since it came here.
     /// <summary>Brings the game that waits here to that place, so that it can be saved.</summary>
     public Task<bool> Place(byte[] all) => Do(c => _afar is not null && Settle(c, all));

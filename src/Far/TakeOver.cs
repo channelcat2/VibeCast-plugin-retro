@@ -487,10 +487,13 @@ internal sealed class GuestSide : IShares, IDisposable
         else if (what == Over.Now) Keep();
     }
 
+    private int _practised = -1;
     private void Came(int number, byte[] all)
     {
-        lock (_gate) { _came = (number, all); if (number != _go) return; }
-        _ = Begin(all);
+        bool now, first;
+        lock (_gate) (_came, now, first) = ((number, all), number == _go, _asked && !_stepped && _practised != _turn);
+        if (now) _ = Begin(all);
+        else if (first && Runner is { } r) { _practised = _turn; _ = r.Practise(all); }
     }
 
     private async Task Begin(byte[] all)
