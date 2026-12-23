@@ -447,6 +447,8 @@ float3 Shade(float3 at, Surface s, float3 geo, float ao, float4 shelf, float pic
     // Whoever holds a box turns it to the light: as much is added as it takes to see its cover as it was printed, in the darkest room too.
     float has = dot(sum, lum) / max(dot(s.Colour, lum), 0.02);
     sum += picked * albedo * max(0, 1.18 / Output.z - has) * (0.55 + 0.45 * nv) * lerp(ao, 1, 0.5) * float3(1.03, 1.0, 0.95);
+    // More than 1 is a button that is about to be pressed. A black one has to be seen as well.
+    sum += saturate(picked - 1) * (albedo * 0.9 + 0.07) / Output.z * (0.6 + 0.4 * nv) * float3(1.0, 0.86, 0.60);
     return min(sum, 24);
 }
 

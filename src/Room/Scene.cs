@@ -116,14 +116,19 @@ internal sealed class Scene : IDisposable
     }
     public Showing Showing { set => _showing = value; }
     public void Hurry() => Do(() => _hurry = true);
-    /// <summary>Out of the game to its console for a moment, to press its reset button or turn it off and on.</summary>
-    public void Restart() => Do(() =>
+    /// <summary>Out of the game to its console, with a finger on its reset button, or on its switch where it has none. There it waits for <see cref="Press"/> or <see cref="Spare"/>.</summary>
+    public void Reach() => Do(() =>
     {
         if (_way != Way.Playing) return;
         _lent?.Ask();
-        (_way, _hurry) = (Way.Again, false);
+        (_way, _hurry, _sure, _spared, _touched) = (Way.Again, false, false, false, Environment.TickCount64);
         _world!.Restart(0);
     });
+    /// <summary>The button is pressed, or the switch turned off and on.</summary>
+    public void Press() => Do(() => (_sure, _touched) = (true, Environment.TickCount64));
+    /// <summary>It is not pressed after all. <see cref="Put"/> says when the game has the screen again.</summary>
+    public void Spare() => Do(() => (_spared, _touched) = (!_sure, Environment.TickCount64));
+    private bool _sure, _spared;
     /// <summary>
     /// The box in focus is held in the hand like this, or its manual is, which a game that runs waits for. Null puts all of it back, and <see cref="Put"/>
     /// says when it is there.
@@ -146,7 +151,7 @@ internal sealed class Scene : IDisposable
     });
     /// <summary>The pages of its manual, when they are there.</summary>
     public void Read(Booklet? book) => Do(() => _sheets.Read(book));
-    /// <summary>Nothing is held any more.</summary>
+    /// <summary>Nothing is held any more, and no finger is on a button.</summary>
     public event Action? Put;
     private bool _holds;
 
@@ -165,6 +170,7 @@ internal sealed class Scene : IDisposable
     {
         if (_way is Way.Shelf or Way.Coming) return;
         if (_way == Way.Playing) _lent?.Ask();
+        _spared = false;
         _world!.Hold(null);
         (_way, _hurry, _world!.Back) = (Way.Coming, false, true);
         if (_world.T >= _world.OverSlot) _world.Blow = false;
@@ -440,7 +446,7 @@ internal sealed class Scene : IDisposable
             if (Renderer.Known(_world.Room)) foreach (var e in Era.All) if (!Baker.For(e, _world.Room.End, true).IsCompleted) break;
             if (Now() - looked > 3) { looked = Now(); hz = Stage.RefreshOf(_window); }
             // Nobody is there: everything stands still, and the graphics card rests.
-            var idle = Environment.TickCount64 - _touched > 9000 && _way is (Way.Shelf or Way.Reading);
+            var idle = Environment.TickCount64 - _touched > 9000 && (_way is Way.Shelf or Way.Reading || _way == Way.Again && !_sure && !_spared && _world.R >= World.Near);
             if (idle && still > 30) { _wake.WaitOne(250); last = Now(); if (Environment.TickCount64 - _touched > 9000 && _orders.IsEmpty && _painted.IsEmpty && _pictures!.Settled && _sheets.Rests) continue; still = 0; }
             if (_under && opened && _revealed && _way == Way.Shelf && _world.Still && _orders.IsEmpty && Said && _sheets.Rests) { _wake.WaitOne(30); last = Now(); still = 0; continue; }
             // Without its light there is nothing to draw, and the computer has enough to do.
@@ -566,8 +572,15 @@ internal sealed class Scene : IDisposable
                 if (w.T >= w.End - 0.05f && w.Warm > 0.6f) w.Z = Math.Min(1, w.Z + seconds / (World.Zoom / (_hurry ? 1.5f : 1)));
                 break;
             case Way.Again:
-                var (was, now) = (w.R, Math.Min(World.Done, w.R + seconds * (_hurry ? 1.6f : 1)));
+                var (was, now) = (w.R, _spared ? Math.Max(0, w.R - seconds * 1.15f) : Math.Min(_sure ? World.Done : World.Near, w.R + seconds * (_hurry ? 1.6f : 1)));
                 w.Restart(now);
+                if (_spared && now <= 0)
+                {
+                    (w.R, w.Reach, _spared, _way) = (0, 0, false, Way.Playing);
+                    _lent!.ToGame();
+                    Put?.Invoke();
+                    break;
+                }
                 bool At(float time) => was < time && now >= time;
                 if (At(World.Cut - 0.04f)) _ears!.Press(true);
                 if (At(World.Cut)) Pressed?.Invoke();

@@ -80,6 +80,9 @@ internal abstract class Kit
     public virtual bool HasReset => true;
     /// <summary>Where the camera is and looks for that.</summary>
     public virtual (Vector3 At, Vector3 To) Again => (At.At + Button + new Vector3(0.035f, 0.165f, 0.215f), At.At + Button + new Vector3(-0.25f * Button.X, 0.012f, 0));
+    /// <summary>The same from nearer, with the button at the same place of the picture: somebody has bent down to it.</summary>
+    public (Vector3 At, Vector3 To) Bent { get { var (b, a) = (At.At + Button, Again); return (Vector3.Lerp(a.At, b, Bend), Vector3.Lerp(a.To, b, Bend)); } }
+    protected virtual float Bend => 0.36f;
     /// <summary>Where the camera is when the game runs, before it goes to the screen.</summary>
     public virtual (Vector3 At, Vector3 To) Ready => (new(0.030f, 0.930f, 0.98f), new(0.0f, 0.690f, -0.15f));
     /// <summary>Where the camera is and looks when the game goes in.</summary>

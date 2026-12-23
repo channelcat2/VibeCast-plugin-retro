@@ -20,8 +20,9 @@ internal sealed class PlayScreen : Room.Running
     private readonly Room.Lent? _lent;
     /// <summary>Shows its manual in the room.</summary>
     private readonly Action? _read;
-    private bool _reading;
-    private readonly Action? _leave, _restart;
+    /// <summary>The room shows something else for a moment, with the game waiting: the manual, or its console before the button is pressed.</summary>
+    private bool _away;
+    private readonly Action? _leave, _reach;
     private Task<(byte[] State, BitmapSource? Picture)>? _last;
     private readonly TextBlock _note = Ui.Label("", 26, Ui.Dim);
     private readonly DispatcherTimer _watch = new() { Interval = TimeSpan.FromMilliseconds(400) };
@@ -33,10 +34,10 @@ internal sealed class PlayScreen : Room.Running
     private DateTime _since = DateTime.UtcNow;
 
     /// <param name="slot">The saved place to go to, or null for the beginning.</param>
-    /// <param name="room">The game room, when the game starts there: its window, the screen that it lends, the way back, and what shows its console being started again. Null for a page of its own.</param>
-    public PlayScreen(Retro retro, Game game, string? slot, (GameView View, Room.Lent Lent, Action Leave, Action Restart, Action Read)? room = null)
+    /// <param name="room">The game room, when the game starts there: its window, the screen that it lends, the way back, what goes to its console to start it again, and what shows its manual. Null for a page of its own.</param>
+    public PlayScreen(Retro retro, Game game, string? slot, (GameView View, Room.Lent Lent, Action Leave, Action Reach, Action Read)? room = null)
     {
-        (_view, _lent, _leave, _restart, _read) = (room?.View ?? new(), room?.Lent, room?.Leave, room?.Restart, room?.Read);
+        (_view, _lent, _leave, _reach, _read) = (room?.View ?? new(), room?.Lent, room?.Leave, room?.Reach, room?.Read);
         (_retro, _game, _slot, _saves) = (retro, game, slot, retro.Saves.Of(game));
         if (room is null) Background = Brushes.Transparent; // Until the game is there: see GamesScreen.
         if (room is null)
@@ -258,20 +259,30 @@ internal sealed class PlayScreen : Room.Running
     /// <summary>It did not start, or it stopped: the room says so. With the reason.</summary>
     public event Action<string>? Failed;
     /// <summary>Its console was turned on.</summary>
-    public override void Power() { _powered = true; if (_runner is { } r) r.Paused = false; }
-
-    private void StartAgain()
+    public override void Power()
     {
-        if (_runner is not { } r) return;
-        if (_restart is null) { Reset(); return; }
+        _powered = true;
+        if (_runner is { } r) r.Paused = false;
+        if (_sharing is { } s) s.Paused = false;
+    }
+
+    /// <summary>In the room somebody goes to the console first, and presses its button there or not. The game waits meanwhile.</summary>
+    private void Reach()
+    {
         if (!OnTop) return;
-        // From here on it is as before it arrived: it is seen and heard, and the buttons are not for it.
-        _arrived = false;
+        _away = true;
+        _view.TakeMouse(false); // It is for the button now.
+        _reach!();
+    }
+
+    public override void Again()
+    {
+        if (_closed || _leaving || _runner is not { } r) return;
+        // From here on it is as before it arrived, and the buttons are not for it.
+        _away = _arrived = false;
         _watch.Stop();
-        _view.TakeMouse(false);
-        (r.Keys, _keys, r.Deaf, r.Paused) = (0, 0, true, false);
+        (r.Keys, _keys, r.Deaf) = (0, 0, true);
         _retro.Pads.Taken = false;
-        _restart();
     }
 
     private bool Intro => ConsoleFiles.Intro(_retro.Host.Data, _retro.Settings, _game);
@@ -280,7 +291,7 @@ internal sealed class PlayScreen : Room.Running
     public override void Reset()
     {
         if (_closed || _leaving || _runner is not { } r) return;
-        if (_restart is not null) r.Paused = true;
+        if (_reach is not null) r.Paused = true;
         // A game that went on from a saved place was started without the intro. Now it is as if the console was turned on.
         var options = _game.Console.Id == "psx" ? Fit.Options(_game, _retro.Settings.Of(_game).Settings, Playing, Intro) : null;
         _ = r.Do(c => { if (options is not null) c.Options(options); c.Reset(); return true; });
@@ -395,7 +406,7 @@ internal sealed class PlayScreen : Room.Running
 
     // ---- The menu ----
 
-    private bool OnTop => !_closed && !_leaving && !_reading && (_lent is null || _arrived) && IsVisible;
+    private bool OnTop => !_closed && !_leaving && !_away && (_lent is null || _arrived) && IsVisible;
 
     private void Pause(bool on)
     {
@@ -434,7 +445,7 @@ internal sealed class PlayScreen : Room.Running
         if (_retro.Papers.HasManual(_game)) yield return new("Read the manual", () =>
         {
             if (_read is null) _retro.Host.Open(new BoxScreen(_retro, _game, true));
-            else { _reading = true; _read(); }
+            else { _away = true; _read(); }
         }, Then.Leave) { Icon = GameMenu.Book, Help = "The game waits until you close it." };
         if (IsDos)
         {
@@ -454,7 +465,9 @@ internal sealed class PlayScreen : Room.Running
             Sub = () => Enumerable.Range(0, _runner?.Discs ?? 0).Select(i => new MenuItem($"Disc {i + 1}", () => { _ = _runner?.Insert(i); }, Then.Close, _runner?.Disc == i) { Radio = true }) };
         yield return new("Controllers", () => { }) { Icon = MenuIcons.Pad, Value = () => _retro.Pads.All.Count.ToString(), Sub = () => GameMenu.Controllers(_retro, _game.Console) };
         if (Far.ShareMenu.For(_retro, _game.Console, () => _sharing, () => { _alone = null; Share("You play together now. Invite others from the menu"); }, () => Unshare(true)) is { } together) yield return together;
-        yield return new("Start again", () => { }) { Icon = MenuIcons.Restart, Sub = () => [new("Yes, press Reset", StartAgain) { Icon = MenuIcons.Restart, Help = "Like the Reset button of the console. What the game itself has saved stays." }] };
+        const string kept = "What the game itself has saved stays. The rest is lost.";
+        if (_reach is not null) yield return new("Reset", Reach, Then.Leave) { Icon = MenuIcons.Restart, Help = "Takes you to the console, where you press the button or leave it. " + kept };
+        else yield return new("Reset", () => { }) { Icon = MenuIcons.Restart, Sub = () => [new("Yes, reset", Reset) { Icon = MenuIcons.Restart, Help = "Like the button of the console. " + kept }] };
     }
 
     // ---- For others ----
@@ -650,8 +663,9 @@ internal sealed class PlayScreen : Room.Running
     /// <summary>A page over the game was closed.</summary>
     public override void OnShown()
     {
-        _reading = false;
+        _away = false;
         if (_runner is null) return;
+        if (_lent is not null && _arrived && !_leaving) _view.TakeMouse(_mouse);
         _retro.Host.Later(Settle);
         _retro.Pads.Sticks = _runner.Sticks;
         _runner.MenuWith = _retro.Settings.MenuWith; // The page of the controllers may have changed it.
