@@ -150,12 +150,15 @@ internal static partial class Mac
         return list;
     }
 
-    public static Dictionary<string, string> Options(GameSettings s) => new()
+    /// <summary>How often the speed of the first Macs is doubled for a game, by its year. Games with music or in 3D need the faster Macs of their time, and older ones may run too fast on those.</summary>
+    internal static string Speed(Game g) => (g.Fact?.Year ?? Year(g.Title + " " + g.Tags)) switch { null => g.Size <= 801 << 10 ? "0" : "1", < 1990 => "0", < 1993 => "1", < 1995 => "2", _ => "3" };
+
+    public static Dictionary<string, string> Options(Game g, GameSettings s) => new()
     {
-        ["mac_speed"] = s.Speed is "1" or "2" or "3" or "4" ? s.Speed : "0", ["mac_cross"] = s.Port1 == "pointer" ? "pointer" : "keys",
+        ["mac_speed"] = s.Speed is "0" or "1" or "2" or "3" or "4" ? s.Speed : Speed(g), ["mac_cross"] = s.Port1 == "pointer" ? "pointer" : "keys",
     };
     /// <summary>The same and where its ROM is.</summary>
-    public static Dictionary<string, string> Options(GameSettings s, string data, bool second) => new(Options(s)) { ["mac_rom"] = RomFile(data, second) };
+    public static Dictionary<string, string> Options(Game g, GameSettings s, string data, bool second) => new(Options(g, s)) { ["mac_rom"] = RomFile(data, second) };
 
     // ---- A remote control ----
 

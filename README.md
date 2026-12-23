@@ -72,6 +72,7 @@ Two things belong to Apple, so they do not come with VibeCast. Put both into the
 
 When one of them is missing, the game says so. The Mac shows its desktop, as it did back then: open the disk of the game and then the game itself. Save there with **Save** in the menu, and next time you continue from that moment. What is written on a disk is kept apart, so your files stay as they are.
 
+- **CPU speed**, in the settings of a game, is chosen by the year of the game, which can stand in the name of its file, such as “Game (1995).dsk”. Music and 3D games of the nineties need the faster Macs of their time.
 - **Keyboard and mouse** go to the Mac. Alt is its Option key. Hold Esc for the menu of VibeCast.
 - **Controller**: the sticks move the mouse, the left one quickly and the right one slowly, and B, the lower button, or the right trigger clicks. Y holds the mouse button until you press it again, for the menus of the Mac. A is the space bar, X is Tab, Start is Return, Back is Esc, and the cross is the arrow keys.
 - **Remote**: the arrows move the mouse and OK clicks. Play/Pause holds the mouse button until you press it again. **Remote arrows**, in the settings of a game, makes them the arrow keys instead.
