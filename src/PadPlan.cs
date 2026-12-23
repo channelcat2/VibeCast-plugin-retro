@@ -43,7 +43,7 @@ internal sealed class PadPlan
             Frame = c.Id switch
             {
                 "gb" => new(-6, -4, 312, 500), "gbc" => new(-6, -4, 312, 520), "nes" => new(0, 0, 760, 344), "sms" => new(0, 6, 760, 344), "snes" => new(0, -22, 760, 366), "genesis" => new(0, -4, 760, 428),
-                "gba" => new(0, 4, 760, 446), "gg" => new(0, 0, 760, 418), "n64" => new(20, 0, 720, 610), "xbox" => new(20, -36, 720, 574), "x360" => new(20, -46, 720, 574), "gc" => new(10, -56, 740, 604), "dc" => new(60, -8, 640, 636), "arcade" => new(8, -38, 744, 484), _ => new(8, -42, 744, 518),
+                "gba" => new(0, 4, 760, 446), "gg" => new(0, 0, 760, 418), "n64" => new(20, 0, 720, 610), "xbox" => new(20, -36, 720, 574), "x360" => new(20, -58, 720, 586), "gc" => new(10, -56, 740, 604), "dc" => new(60, -8, 640, 636), "arcade" => new(8, -38, 744, 484), _ => new(8, -42, 744, 518),
             },
         };
         switch (c.Id)
@@ -516,8 +516,8 @@ internal sealed class PadPlan
         var ink = Look.Rgb(0x4A4C55);
         foreach (var (l, x, a) in new[] { (true, 200.0, -10.0), (false, 560.0, 10.0) })
         {
-            Put(l ? Button.L2 : Button.R2, Turned(Cut(22, (x - 34, -32), (x + 34, -32), (x + 46, 50), (x - 46, 50)), a, x, 10), part, size: 22, at: new(x - a * 0.4, -12), behind: true);
-            Put(l ? Button.L : Button.R, Turned(Cut(18, (x - 76, 16), (x + 76, 16), (x + 84, 80), (x - 84, 80)), a, x, 40), Mix(shell, Black, 0.12), ink, 22, new(x + a * 0.4, 33), behind: true);
+            Put(l ? Button.L2 : Button.R2, Turned(Cut(22, (x - 34, -44), (x + 34, -44), (x + 46, 50), (x - 46, 50)), a, x, 10), part, size: 22, at: new(x - a * 0.4, -21), behind: true);
+            Put(l ? Button.L : Button.R, Turned(Cut(18, (x - 76, 4), (x + 76, 4), (x + 84, 80), (x - 84, 80)), a, x, 40), Mix(shell, Black, 0.12), ink, 20, new(x + a * 0.4, 19), behind: true);
         }
         Shell(Sides(Geometry.Parse("M382 50C340 50 318 44 286 40C236 34 176 38 142 62C104 92 84 160 68 240C50 330 38 410 44 462C50 510 92 528 130 502C168 476 194 420 232 388C262 364 320 362 382 362Z")), shell);
         Trace("M66 262C96 312 150 356 218 398", Dark(0.18), 3, both: true);
