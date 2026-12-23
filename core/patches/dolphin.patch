@@ -1,3 +1,16 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index ec6cac9c22..c34330291e 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -146,7 +146,7 @@ option(FASTLOG "Enable all logs" OFF)
+ 
+ if (MSVC)
+    set(CMAKE_CXX_FLAGS_DEBUG   "/MTd")
+-   set(CMAKE_CXX_FLAGS_RELEASE "/MT")
++   set(CMAKE_CXX_FLAGS_RELEASE "/MT /O2 /DNDEBUG") # with /MT alone nothing of it was optimised
+ endif()
+ 
+ if(NINTENDO_SWITCH2)
 diff --git a/Source/Core/Core/HW/CPU.cpp b/Source/Core/Core/HW/CPU.cpp
 index c84e082e30..2bb81a663d 100644
 --- a/Source/Core/Core/HW/CPU.cpp

@@ -718,4 +718,15 @@ public class PadNameTests
         pad.Down1.Add(Pad.LeftTrigger);
         Assert.Equal(1u | 1u << 15, pad.Lit);
     }
+
+    [Fact]
+    public void SomeGamesOfTheNintendo64AreKeptAtTheirPace()
+    {
+        static Game Of(string name) => Game.Of(name, null, 1, 1);
+        Assert.Equal(2, Fit.Even(Of("Beetle Adventure Racing! (U) [!].z64")));
+        Assert.Equal(1, Fit.Even(Of("F-Zero X (U) [!].z64")));
+        Assert.Equal("2", Fit.Options(Of("Beetle Adventure Racing! (U) [!].z64"), new())["vibecast_even"]);
+        Assert.Equal("True", Fit.Options(Of("N64 1080 Snowboarding (JU).z64"), new())["mupen64plus-EnableTexCoordBounds"]);
+        Assert.Equal("False", Fit.Options(Of("Super Mario 64 (USA).z64"), new())["mupen64plus-EnableTexCoordBounds"]);
+    }
 }
