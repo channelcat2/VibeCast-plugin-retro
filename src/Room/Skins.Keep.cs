@@ -32,6 +32,7 @@ internal static partial class Skins
             [Matter.Wood] = new(0x6A4528, 0.55f, Kind: 2), [Matter.DarkWood] = new(0x482D1A, 0.60f, Kind: 2), [Matter.LampFoot] = new(0x4A4642, 0.45f, 0.85f, 0), [Matter.Sign] = new(0xC99A48, 0.35f, 1), [Matter.Strip] = new(0xFFB760, 0.9f, Kind: 8),
             [Matter.TvShell] = new(0x7A5A20, 0.42f, 0.4f, 0), [Matter.TvFront] = new(0xCC983A, 0.30f, 0.4f, 0), [Matter.TvTrim] = new(0x3A2A12, 0.4f, 0.9f, 0), [Matter.ClothB] = new(0x700E1A, 0.88f, 0, 0), [Matter.Cream] = new(0xB9A78C, 0.9f, 0, 0),
         },
+        Showcase = KeepPlaces(),
         Build = ink =>
         {
             const float wall = -1.62f, every = 2.766f, first = 0.40f;

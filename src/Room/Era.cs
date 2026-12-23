@@ -46,6 +46,8 @@ internal sealed class Era
     public Func<Ink, Fittings>? Build;
     /// <summary>How its games stand.</summary>
     public Rack Rack = Rack.Plain;
+    /// <summary>What each game has around it where there are no boards. Null for a bookcase.</summary>
+    public Showcase? Showcase;
     /// <summary>Its lights at a time, in seconds.</summary>
     public Func<float, Live>? Lives;
     /// <summary>Small things that shine and float in it at a time, around whoever looks.</summary>

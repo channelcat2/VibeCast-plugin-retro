@@ -33,6 +33,7 @@ internal static partial class Skins
             [Matter.TvShell] = Shiny(0xD5D8DF, 0.30f, 0.4f), [Matter.TvFront] = Shiny(0xE2E4EA, 0.24f, 0.5f), [Matter.TvTrim] = Shiny(0x23262D, 0.25f),
         },
         Rack = new() { Curl = -1 / Station },
+        Showcase = OrbitPlaces(),
         Build = ink =>
         {
             var f = new Fittings { Shell = Dome(), Table = OrbitTable(), Tv = OrbitTv(ink), Bay = (r, p) => Rack.Along(OrbitBay(r, p), -1 / Station), BayEnd = OrbitEnd };

@@ -15,8 +15,6 @@ internal sealed record Rack
     public bool Sided { get; init; }
     /// <summary>It turns on its place, and neither the room nor the camera goes along.</summary>
     public bool Turns => Curl != 0;
-    /// <summary>How each part of it leans, about the middle of its foot.</summary>
-    public Func<int, Pose>? Leans { get; init; }
 
     public static readonly Rack Plain = new();
 
