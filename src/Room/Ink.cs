@@ -15,9 +15,8 @@ internal sealed class Ink
     private const int Size = Renderer.WritingSize;
     private readonly DrawingVisual _sheet = new();
     private readonly DrawingContext _on;
-    // Rows of about the same height, so that a poster and a small word don't waste each other's room.
-    private readonly List<(double Y, double High, double X)> _rows = [];
-    private double _next = 4;
+    // All the largest places that are still free. They lie over each other.
+    private List<Rect> _free = [new(4, 4, Size - 4, Size - 4)];
 
     public Ink() => _on = _sheet.RenderOpen();
 
@@ -27,17 +26,22 @@ internal sealed class Ink
     /// <summary>A place on the sheet for something of this size, which draws itself there.</summary>
     private Vector4 Place(double w, double h, Action<DrawingContext> draw)
     {
-        var k = _rows.FindIndex(row => row.High >= h && row.High <= h * 1.25 + 6 && row.X + w + 8 <= Size);
-        if (k < 0 && _next + h + 8 > Size) k = _rows.FindIndex(row => row.High >= h && row.X + w + 8 <= Size);
-        if (k < 0)
+        // Where it fits best: the least is left at one of its sides. There is a gap to what is next to it, for the smaller sizes of the sheet.
+        var need = new System.Windows.Size(Math.Ceiling(w) + 8, Math.Ceiling(h) + 8);
+        var fits = _free.Where(f => f.Width >= need.Width && f.Height >= need.Height).OrderBy(f => Math.Min(f.Width - need.Width, f.Height - need.Height)).ToList();
+        if (fits.Count == 0) throw new InvalidOperationException("The sheet for writing is full.");
+        var (x, y) = (fits[0].X, fits[0].Y);
+        var mine = new Rect(x, y, need.Width, need.Height);
+        var left = new List<Rect>();
+        foreach (var f in _free)
         {
-            if (_next + h + 8 > Size || w + 12 > Size) throw new InvalidOperationException("The sheet for writing is full.");
-            _rows.Add((_next, h, 4));
-            _next += h + 8;
-            k = _rows.Count - 1;
+            if (mine.Left >= f.Right || mine.Right <= f.Left || mine.Top >= f.Bottom || mine.Bottom <= f.Top) { left.Add(f); continue; }
+            if (mine.Left > f.Left) left.Add(new(f.Left, f.Top, mine.Left - f.Left, f.Height));
+            if (mine.Right < f.Right) left.Add(new(mine.Right, f.Top, f.Right - mine.Right, f.Height));
+            if (mine.Top > f.Top) left.Add(new(f.Left, f.Top, f.Width, mine.Top - f.Top));
+            if (mine.Bottom < f.Bottom) left.Add(new(f.Left, mine.Bottom, f.Width, f.Bottom - mine.Bottom));
         }
-        var (y, _, x) = _rows[k];
-        _rows[k] = _rows[k] with { X = x + w + 8 };
+        _free = [.. left.Where((f, i) => f.Width > 24 && f.Height > 24 && !left.Where((g, j) => j != i && g.Contains(f) && (g != f || j < i)).Any())];
         _on.PushTransform(new TranslateTransform(x, y));
         _on.PushClip(new RectangleGeometry(new(-3, -3, w + 6, h + 6)));
         draw(_on);

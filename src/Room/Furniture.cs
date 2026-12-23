@@ -182,15 +182,18 @@ internal static class Furniture
     }
 
     /// <summary>One part of the shelf with this many boards, from the left edge of its left post.</summary>
-    public static Mesh Bay(int rows, float pitch)
+    public static Mesh Bay(int rows, float pitch) => Bay(rows, pitch, false);
+    /// <summary>The same without a back, so that what is behind it can be seen.</summary>
+    public static Mesh OpenBay(int rows, float pitch) => Bay(rows, pitch, true);
+    private static Mesh Bay(int rows, float pitch, bool open)
     {
         var m = new Mesh();
         const float back = Plan.WallZ + 0.004f, front = Plan.ShelfFront + 0.012f, deep = front - back, mid = (front + back) / 2;
         var top = Plan.ShelfLow + rows * pitch;
         m.Block(new(Plan.BayPost / 2, (top + 0.02f) / 2, mid), new(Plan.BayPost, top + 0.02f, deep), 0.002f, Matter.Wood, 1);
-        m.Quad(new(Plan.BayPost + Plan.BayWide / 2, top / 2 + 0.03f, back + 0.004f), X * Plan.BayWide, Y * top, Matter.DarkWood);
+        if (!open) m.Quad(new(Plan.BayPost + Plan.BayWide / 2, top / 2 + 0.03f, back + 0.004f), X * Plan.BayWide, Y * top, Matter.DarkWood);
         // Right behind the boxes, so that the light of the shelves is seen on it.
-        m.Quad(new(Plan.BayPost + Plan.BayWide / 2, (top + Plan.ShelfLow) / 2, Plan.ShelfFront - 0.112f), X * Plan.BayWide, Y * (top - Plan.ShelfLow), Matter.Panel);
+        if (!open) m.Quad(new(Plan.BayPost + Plan.BayWide / 2, (top + Plan.ShelfLow) / 2, Plan.ShelfFront - 0.112f), X * Plan.BayWide, Y * (top - Plan.ShelfLow), Matter.Panel);
         for (var i = 0; i <= rows; i++) m.Block(new(Plan.BayPost + Plan.BayWide / 2, Plan.ShelfLow + i * pitch - Plan.Board / 2, mid), new(Plan.BayWide, Plan.Board, deep - 0.003f), 0.002f, Matter.Wood, 1);
         for (var i = 0; i < rows; i++)
         {

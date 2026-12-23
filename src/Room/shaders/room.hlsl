@@ -41,6 +41,10 @@ cbuffer Rooms : register(b4)
     float4 RugA, RugA2, RugB, RugB2;
     float4 Track;                      // the lamps along the ceiling
     float4 Mix;                        // from the one room to the other; y, z: how much the stars shine; w: ceiling
+    float4 Wave, WaveColour;           // one look of the room comes in the place of another, inside of a ball of light: its middle and how large it is, or -1
+    float4 Moving, MovingColour;       // one light that goes around. w: 1 when there is one
+    float4 Strip;                      // the light under the boards
+    float4 Air, Fog;                   // what falls over the sun: which, how much; z: how thick the air is
 };
 Texture3D<float4> GridR : register(t11);
 Texture3D<float4> GridG : register(t12);
@@ -96,6 +100,16 @@ V Place(In i)
         at = float3((sin(e) - sin(a)) / k, i.At.y, (cos(a) - cos(e)) / k);
         i.Normal = float3(-sin(e), 0, cos(e)) * i.Normal.z;
     }
+    else if (KindOf(v.Matter) >= 17 && o.Leaf.w > 0.5)
+    {
+        // It moves by itself: how far, how fast, when.
+        float t = Eye.w * o.Leaf.y + o.Leaf.z, much = o.Leaf.x;
+        if (o.Leaf.w < 1.5) { float h = i.At.y; at.x += much * h * h * (sin(t + h * 2.1) + 0.4 * sin(t * 2.3 + h * 5)); at.z += much * h * h * 0.6 * sin(t * 0.8 + h * 1.7 + 1); }
+        else if (o.Leaf.w < 2.5) { float x = 0.5 - i.At.x; at.z += much * x * x * sin(t - i.At.x * 5); }
+        else if (o.Leaf.w < 3.5) { float beat = sin(t), low = saturate(-i.At.y * 4); at.xz *= 1 + much * beat * (0.4 + low) + 0.10 * much * low * sin(t * 0.7 + i.At.y * 30); at.y += i.At.y * much * 0.4 * -beat; at.x += low * much * 0.10 * sin(t * 0.8 + i.At.y * 14); }
+        else if (o.Leaf.w > 4.5) { float a = abs(i.At.x), beat = sin(t - a * 1.3); at.y += much * pow(a, 1.25) * (beat + 0.25); at.x *= 1 - 0.18 * much * a * abs(beat); }
+        else { float h = -i.At.y; at.z += much * h * (sin(t + h * 3 + i.At.x * 2) + 0.35 * sin(t * 1.9 + h * 7)); at.x += much * 0.3 * h * sin(t * 0.7 + 2); }
+    }
     float4 p = float4(at, 1);
     v.At = float3(dot(o.X, p), dot(o.Y, p), dot(o.Z, p));
     v.Normal = float3(dot(o.X.xyz, i.Normal), dot(o.Y.xyz, i.Normal), dot(o.Z.xyz, i.Normal));
@@ -118,6 +132,7 @@ W Whole(uint id : SV_VertexID)
 
 V CastPlace(In i) { V v = Place(i); v.Pos = mul(float4(v.At, 1), LightProj); return v; }
 static const float2 Exp = float2(22, 6);
+float Ign(float2 p) { return frac(52.9829189 * frac(dot(p, float2(0.06711056, 0.00583715)))); }
 float4 Moments(float z) { z = z * 2 - 1; float2 e = float2(exp(Exp.x * z), -exp(-Exp.y * z)); return float4(e.x, e.x * e.x, e.y, e.y * e.y); }
 float4 Cast(V v) : SV_Target { return Moments(1 - saturate(v.Pos.z)); } // Depth is 1 next to the light.
 float4 CastBlur(W v) : SV_Target
@@ -155,9 +170,23 @@ float Lit(float3 at, float3 n)
 
 // ---- Depth and corners ----
 
-float4 Near(V v) : SV_Target { return float4(normalize(mul(float4(normalize(v.Normal), 0), View).xyz), -mul(float4(v.At, 1), View).z); }
+/// How far the wave has gone over a place. Everything that is far away is not much farther than the walls.
+float Reached(float3 at) { float d = length(at - Wave.xyz); d += 0.10 * sin(at.y * 9 + d * 4) + 0.06 * sin(at.x * 13 - at.y * 7); return Wave.w - d / (1 + max(d, 0) / 9); }
+/// While one room is changed for another: what is not there yet, or not any more, is left out. The answer is the light at the edge of the wave.
+float3 Come(Object o, float3 at, float2 pixel)
+{
+    float3 c = 0;
+    [branch] if (o.Extra.y >= 1.5 || Wave.w >= 0)
+    {
+        float past = Reached(at);
+        if (o.Extra.y >= 1.5 && (o.Extra.y < 3 ? past < 0 : past >= 0)) discard;
+        c = WaveColour.rgb * (2.4 * exp(-abs(past) * 26) + 0.30 * exp(-abs(past) * 5)) * (past > 0 ? 1 : 0.6);
+    }
+    else if (o.Extra.y < 0.999 && Ign(pixel) >= o.Extra.y) discard;
+    return c;
+}
 
-float Ign(float2 p) { return frac(52.9829189 * frac(dot(p, float2(0.06711056, 0.00583715)))); }
+float4 Near(V v) : SV_Target { if (Objects[v.Id].Extra.y >= 1.5) Come(Objects[v.Id], v.At, 0); return float4(normalize(mul(float4(normalize(v.Normal), 0), View).xyz), -mul(float4(v.At, 1), View).z); }
 
 float4 Dark(W v) : SV_Target
 {
@@ -327,6 +356,33 @@ float Window(float3 at)
     return lerp(1, in_.x * in_.y, WinAt.w);
 }
 
+/// What water does to the light that falls through it: bright lines that run into each other.
+float Waves(float2 p, float t)
+{
+    float2 q = p + 0.22 * float2(Noise(float3(p * 2.1, t * 0.35)), Noise(float3(p * 2.1 + 31, t * 0.35)));
+    float a = 1 - abs(Noise(float3(q * 4.3, t * 0.55)) - Noise(float3(q * 4.3 + 17, t * 0.5 + 9))) * 3.4;
+    float b = 1 - abs(Noise(float3(q * 7.7 + 5, t * 0.7)) - Noise(float3(q * 7.7 + 41, t * 0.6 + 3))) * 3.4;
+    return pow(saturate(a), 5) * 1.5 + pow(saturate(b), 5) * 0.7;
+}
+/// The spots of a ball of mirrors that turns under the ceiling.
+static const float3 BallAt = float3(0.62, 2.02, -1.15);
+float Spots(float3 at, float t)
+{
+    float3 d = normalize(at - BallAt);
+    float2 q = float2(atan2(d.x, d.z) + t * 0.16, d.y) * float2(3.4, 5.2);
+    q.x += 0.5 * (floor(q.y) % 2);
+    float2 f = frac(q) - 0.5;
+    f.x *= sqrt(max(1 - d.y * d.y, 0.05));
+    return smoothstep(0.15, 0.09, length(f)) * (0.45 + 0.55 * Hash(float3(floor(q), 3)));
+}
+float Gobo(float3 at)
+{
+    float much = 0;
+    [branch] if (Air.x < 1.5) much = 0.35 + 1.25 * Waves(at.xz - Sun.xz / max(Sun.y, 0.2) * at.y, Eye.w);
+    else much = Spots(at, Eye.w) * 3;
+    return lerp(1, much, Air.y);
+}
+
 /// The lamp's cloth shade lets the light out above and below, and a little through it.
 float Shaded(float3 l)
 {
@@ -403,7 +459,7 @@ void Strips(float3 at, float3 n, float3 v, float3 albedo, float3 f0, float rough
     float3 l = float3(0, y - at.y, StripZ - at.z);
     float r = length(l); l /= max(r, 1e-4);
     float down = saturate(l.y * 0.92 + 0.30); // It shines down, and a little into the shelf.
-    float3 light = float3(1.0, 0.80, 0.56) * lit * 0.62 * down / (r + 0.13);
+    float3 light = Strip.rgb * lit * 0.62 * down / (r + 0.13);
     sum += light * albedo * saturate(dot(n, l) * 0.85 + 0.15) * lerp(ao, 1, 0.25);
     sum += light * Shine(n, v, l, f0, max(rough, 0.42)) * 0.25 * ao;
 }
@@ -417,6 +473,7 @@ float3 Shade(float3 at, Surface s, float3 geo, float ao, float4 shelf, float pic
     float3 dx = ddx(geo), dy = ddy(geo);
     float rough = sqrt(saturate(s.Rough * s.Rough + min(0.35, 0.6 * (dot(dx, dx) + dot(dy, dy)))));
     float lit = Lit(at, geo) * saturate(dot(geo, Sun.xyz) * 6 + 0.1) * Window(at);
+    [branch] if (Air.x > 0.5) lit *= Gobo(at);
     float3 sum = SunColour.rgb * lit * (albedo * saturate(dot(n, Sun.xyz)) + Shine(n, v, Sun.xyz, f0, max(rough, 0.16)) * 0.55);
     float3 r = reflect(-v, n);
     float2 b = Brdf(rough, nv);
@@ -442,6 +499,11 @@ float3 Shade(float3 at, Surface s, float3 geo, float ao, float4 shelf, float pic
     else if (at.y < 0.50 && at.x > -1.10 && at.x < 0.80) over = smoothstep(-0.04, 0.04, at.z + t.z / max(t.y, 0.05) * (0.52 - at.y) - 0.13) * 0.85 + 0.15;
     sum += Track.rgb * over * ao / (0.35 + td) * (albedo * saturate(dot(n, t) * 0.9 + 0.1 + abs(n.x) * 0.32) + Shine(n, v, t, f0, max(rough, 0.30)) * 0.6);
 
+    [branch] if (MovingColour.w > 0.5)
+    {
+        float3 m = Moving.xyz - at; float md = dot(m, m); m /= sqrt(md);
+        sum += MovingColour.rgb / (md + 0.05) * ao * (albedo * saturate(dot(n, m) * 0.8 + 0.2) + Shine(n, v, m, f0, max(rough, 0.25)));
+    }
     Strips(at, n, v, albedo, f0, rough, ao, shelf.z, shelf.w, sum);
     Glow(at, n, v, albedo, f0, rough, ao, sum);
     // Whoever holds a box turns it to the light: as much is added as it takes to see its cover as it was printed, in the darkest room too.
@@ -609,6 +671,9 @@ float3 LabelOf(Object o, float2 uv, float3 plain)
 /// The room steps back behind what is held in front of the eyes. That has -1 where the glass has 1, so that no game is seen on it.
 float4 Behind(Object o, float4 c) { return o.Held.w > 0 ? float4(c.rgb, -1) : float4(c.rgb * (1 - Glass.x), c.a); }
 
+/// What the air does to what is farther away.
+float3 Aired(float3 at, float3 c) { return Air.z > 0 ? lerp(Fog.rgb, c, exp(-length(at - Eye.xyz) * Air.z)) : c; }
+
 float4 Solid(V v) : SV_Target
 {
     Object o = Objects[v.Id];
@@ -621,8 +686,10 @@ float4 Solid(V v) : SV_Target
     float ao = Corners.SampleLevel(Smooth, v.Pos.xy * Size.zw, 0).x;
 
     float3 glow = 0;
-    // While one room is changed for another, their things come and go in fine points.
-    if (o.Extra.y < 0.999 && kind != 9 && Ign(v.Pos.xy) >= o.Extra.y) discard;
+    float there = o.Extra.y;
+    if (kind == 9 && there < 1) o.Extra.y = 1; // Writing comes in by itself.
+    glow = Come(o, v.At, v.Pos.xy);
+    o.Extra.y = there;
 
     if (kind == 1) Bumps(s, v.Own, 0.00045, f1.z * 0.8);
     else if (kind == 2)
@@ -635,7 +702,7 @@ float4 Solid(V v) : SV_Target
         float2 p = float2(abs(geo.x) > 0.5 ? v.At.z : v.At.x + o.Extra.x, v.At.y);
         Surface t = s;
         if (Mix.x < 1) Wall(v.At, p, WallA, WallA2, Mix.y, s, glow);
-        if (Mix.x > 0) { float3 g = 0; Wall(v.At, p, WallB, WallB2, Mix.z, t, g); if (Mix.x >= 1) { s = t; glow = g; } else { s.Colour = lerp(s.Colour, t.Colour, Mix.x); s.Normal = normalize(lerp(s.Normal, t.Normal, Mix.x)); s.Rough = lerp(s.Rough, t.Rough, Mix.x); glow = lerp(glow, g, Mix.x); } }
+        if (Mix.x > 0) { float3 g = 0; Wall(v.At, p, WallB, WallB2, Mix.z, t, g); if (Mix.x >= 1) { s = t; glow += g; } else { s.Colour = lerp(s.Colour, t.Colour, Mix.x); s.Normal = normalize(lerp(s.Normal, t.Normal, Mix.x)); s.Rough = lerp(s.Rough, t.Rough, Mix.x); glow = lerp(glow, g, Mix.x); } }
     }
     else if (kind == 12)
     {
@@ -710,7 +777,7 @@ float4 Solid(V v) : SV_Target
         s.Colour = LabelOf(o, v.Uv, o.Tint.rgb);
         s.Coat = 0.3;
     }
-    else if (kind == 9) { float4 w = Writing.Sample(Fine, v.Uv); if (w.a < 0.004) discard; s.Colour = w.rgb / max(w.a, 0.01); return Behind(o, float4(Shade(v.At, s, geo, ao, o.Front, o.Extra.z), w.a * o.Extra.y)); }
+    else if (kind == 9) { float4 w = Writing.Sample(Fine, v.Uv); if (w.a < 0.004) discard; s.Colour = w.rgb / max(w.a, 0.01); return Behind(o, float4(Shade(v.At, s, geo, ao, o.Front, o.Extra.z), w.a * min(o.Extra.y, 1))); }
     else if (kind == 8)
     {
         float light = (v.Matter == LED || v.Matter == LED2) ? o.More.x : o.More.z;
@@ -738,25 +805,41 @@ float4 Solid(V v) : SV_Target
         seen *= min(1, 1.25 / Output.z / max(has, 0.001));
         if (kind == 16) seen = lerp(seen, s.Colour * (0.94 / Output.z) * (0.45 + 0.55 * abs(dot(s.Normal, normalize(Eye.xyz - v.At)))) * float3(1.02, 1.0, 0.96), 0.80);
     }
-    return Behind(o, float4(seen + glow, 0));
+    return Behind(o, float4((o.Held.w > 0 ? seen : Aired(v.At, seen)) + glow, 0));
 }
 
 // ---- What is seen through ----
 
-struct Mote { float4 At; float4 Colour; }; // where and how large, colour and strength
+struct Mote { float4 At; float4 Colour; float4 Look; }; // where and how large, colour and strength; which shape, how far it is turned, how long it is
 StructuredBuffer<Mote> Motes : register(t9);
-struct M { float4 Pos : SV_Position; float2 C : TEXCOORD0; nointerpolation float4 Colour : TEXCOORD1; };
+struct M { float4 Pos : SV_Position; float2 C : TEXCOORD0; nointerpolation float4 Colour : TEXCOORD1; nointerpolation float Shape : TEXCOORD2; };
 M MotePlace(uint id : SV_VertexID)
 {
     Mote m = Motes[id / 6];
     static const float2 c[6] = { float2(-1, -1), float2(1, -1), float2(1, 1), float2(-1, -1), float2(1, 1), float2(-1, 1) };
     M v;
     v.C = c[id % 6];
-    v.Pos = mul(float4(m.At.xyz + normalize(RayX.xyz) * v.C.x * m.At.w + normalize(RayY.xyz) * v.C.y * m.At.w, 1), ViewProj);
+    float s, k; sincos(m.Look.y, s, k);
+    float2 e = v.C * m.At.w * float2(m.Look.z, 1); e = float2(e.x * k - e.y * s, e.x * s + e.y * k);
+    v.Pos = mul(float4(m.At.xyz + normalize(RayX.xyz) * e.x + normalize(RayY.xyz) * e.y, 1), ViewProj);
+    v.Shape = m.Look.x;
     v.Colour = m.Colour;
     return v;
 }
-float4 MoteLight(M v) : SV_Target { float d = dot(v.C, v.C); float a = saturate(1 - d); return float4(v.Colour.rgb * a * a * v.Colour.a, 0); }
+float4 MoteLight(M v) : SV_Target
+{
+    float d = dot(v.C, v.C), a = saturate(1 - d); a *= a;
+    if (v.Shape > 3.5) { float r = sqrt(d), t = atan2(v.C.y, v.C.x); a = smoothstep(0.24, 0.05, abs(sin(t * 3)) * r) * saturate(1 - r) * 1.4 + 0.5 * a * a; }  // a flake of snow
+    else if (v.Shape > 2.5) a = saturate(1 - abs(v.C.y)) * saturate(1 - v.C.x * v.C.x) * saturate(v.C.x * 0.5 + 0.5); // brightest at its front
+    else if (v.Shape > 1.5) a = max(abs(v.C.x), abs(v.C.y)) < 0.8 ? 1 : 0;
+    else if (v.Shape > 0.5)
+    {
+        // A bubble: its edge, and the sky in it.
+        float r = sqrt(d);
+        a = smoothstep(1, 0.9, r) * (0.06 + 0.8 * pow(r, 7)) + 0.9 * smoothstep(0.22, 0.05, length(v.C - float2(-0.36, 0.42))) + 0.25 * smoothstep(0.2, 0.0, length(v.C - float2(0.40, -0.40)));
+    }
+    return float4(v.Colour.rgb * a * v.Colour.a, 0);
+}
 
 // ---- Over the whole picture ----
 

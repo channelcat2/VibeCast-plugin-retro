@@ -126,7 +126,7 @@ internal static class Program
             var from = (int)(at * Making.Rate) * 2;
             for (var i = 0; i < one.Length && from + i < mix.Length; i++) mix[from + i] += one[i];
         }
-        var quiet = Quiet.Of(Era.Of(k).Id);
+        var quiet = Quiet.Of(Skin.All[0].For(k).Id);
         for (var i = 0; i < mix.Length; i++) mix[i] += quiet[i / 4 * 2 + i % 2] / 32768f;
         Write(Path.Combine(folder, $"visit_{k.Id}.wav"), mix, 2, Making.Rate);
         lock (folder) { File.WriteAllLines(Path.Combine(folder, $"visit_{k.Id}.txt"), log); Console.WriteLine($"{k.Id}: {now:0.0} s, peak {mix.Max(Math.Abs):0.00}, {all.Count} sounds"); }
