@@ -3,22 +3,27 @@ using VibeCast.Core;
 
 namespace VibeCast.Retro.Far;
 
-/// <summary>The lines about playing together, in the menu of whoever runs the game.</summary>
+/// <summary>The lines about playing together. The menu of a game has only Party for all of it, which VibeCast puts there.</summary>
 internal static class ShareMenu
 {
-    /// <summary>Null without a server, or before somebody has said who they are there.</summary>
+    /// <summary>What the host of a party finds about the game that runs here, in the party's popup: who plays with which controller, and how it gets to the others.</summary>
     /// <param name="now">What is shared, once it is.</param>
-    public static MenuItem? For(Retro r, GameSystem console, Func<Sharing?> now, Action share, Action stop)
+    public static IEnumerable<MenuItem> Lines(Retro r, GameSystem console, Func<Sharing?> now, Action share)
     {
-        if (r.Host.Server is not { Online: true, Me: { } me } server) return null;
-        if (now() is null && server.Party is { } p && p.Host != me.Id)
-            return new("Play together", () => { }, Then.Stay) { Icon = MenuIcons.People, Value = () => $"{Name(server, p.Host)} is the host", Help = "Only the host can start games for the party. The host can make you host in Party." };
-        if (now() is null) return new("Play together", share)
+        var server = r.Host.Server;
+        if (now() is not { } sharing)
         {
-            Icon = MenuIcons.People, Value = () => server.Party is { Members.Count: > 1 } party ? $"{party.Members.Count} people" : "",
-            Help = "Others in your party can watch and play this game from home. They need the Retro games plugin, but not the game.",
-        };
-        return new("Play together", () => { }) { Icon = MenuIcons.People, Value = () => now() is { } s ? s.People.Count switch { 0 => "No one yet", 1 => "1 person", var n => $"{n} people" } : "Off", Sub = () => Lines(r, console, now, stop) };
+            yield return new("Play for everyone", share) { Icon = MenuIcons.Screen, Help = "Shares this game with the party again. They need the Retro games plugin, but not the game." };
+            yield return Way(r, console);
+            yield break;
+        }
+        var pads = sharing.Pads;
+        yield return MenuItem.Heading("Players and controllers");
+        foreach (var p in pads) yield return Of(p, server, sharing, console);
+        if (pads.Count == 0) yield return new("No one has joined yet", () => { }, Then.Stay) { Icon = MenuIcons.Person, Help = "Players show here once they have the game on screen." };
+        yield return MenuItem.Heading("This game");
+        yield return Way(r, console);
+        yield return Beside(r, () => { });
     }
 
     /// <summary>Whether the people are beside the picture. Each decides that for the own screen.</summary>
@@ -26,7 +31,7 @@ internal static class ShareMenu
         { Icon = MenuIcons.Person, On = () => r.Settings.Beside, Help = "Shows each player in the lower corners, with a controller that lights up when they press buttons." };
 
     /// <summary>How a game gets to the others: for whoever hosts a party, wherever that is chosen.</summary>
-    public static MenuItem Way(Retro r, GameSystem? console = null) => new("Retro games", () => { })
+    public static MenuItem Way(Retro r, GameSystem? console = null) => new(console is null ? "Retro games" : "Sharing", () => { })
     {
         Icon = MenuIcons.Pad, Value = () => Ways[r.Settings.Netplay ? 1 : 0].Name, Help = "How games are shared with the party." + (console is null || Netplay.Knows(console) ? "" : $" The {console.Name} is always streamed."),
         Sub = () => Ways.Select(w => new MenuItem(w.Name, () => r.Netplay(w.Net)) { Radio = true, On = () => r.Settings.Netplay == w.Net, Help = w.Help }),
@@ -38,35 +43,6 @@ internal static class ShareMenu
     ];
 
     private static string Name(IServer s, string id) => s.People.FirstOrDefault(p => p.Id == id)?.Name ?? "Someone";
-
-    private static IEnumerable<MenuItem> Lines(Retro r, GameSystem console, Func<Sharing?> now, Action stop)
-    {
-        if (now() is not { } sharing) yield break;
-        var server = r.Host.Server;
-        var pads = sharing.Pads;
-        if (pads.Count > 0) yield return MenuItem.Heading("Players and controllers");
-        foreach (var p in pads) yield return Of(p, server, sharing, console);
-        var here = sharing.People;
-        var others = server.People.Where(p => p.Id != server.Me?.Id && !here.Contains(p.Id)).OrderByDescending(p => p.Online).ThenBy(p => p.Name).ToList();
-        if (others.Count > 0) yield return MenuItem.Heading("Invite");
-        foreach (var p in others)
-        {
-            var inside = server.Party?.Members.Contains(p.Id) == true;
-            yield return new(p.Name, () => { if (!inside) Ask(r, new(PartyDo.Invite, p.Id)); }, Then.Stay)
-            {
-                Icon = MenuIcons.Person, Help = inside ? "In the party, but not in this game yet." : $"Sends {p.Name} an invitation.",
-                Value = () => inside ? "In the party" : server.Party?.Invited.Contains(p.Id) == true ? "Invited" : p.Online ? "Online" : "Offline",
-            };
-        }
-        if (others.Count == 0 && pads.Count == 0) yield return new("No one else yet", () => { }, Then.Stay) { Icon = MenuIcons.Person, Help = "First invite people to your server in Settings > VibeCast > Server > Invite people." };
-        yield return MenuItem.Heading("This game");
-        yield return Way(r, console);
-        yield return Beside(r, () => { });
-        yield return new("Stop playing together", stop) { Icon = MenuIcons.Stop, Help = "You keep playing alone. The party stays open." };
-        if (server.Party is { Members.Count: > 1 } party && party.Host == server.Me?.Id)
-            yield return new("End party for everyone", () => { stop(); Ask(r, new(PartyDo.End)); }) { Icon = MenuIcons.Leave, Help = "Ends the party. You keep playing alone." };
-        else if (server.Party is not null) yield return new("Leave party", () => { stop(); Ask(r, new(PartyDo.Leave)); }) { Icon = MenuIcons.Leave, Help = "You keep playing alone." };
-    }
 
     /// <summary>A controller of somebody who joined.</summary>
     public static MenuItem Of(FarPad p, IServer server, Sharing sharing, GameSystem console)
