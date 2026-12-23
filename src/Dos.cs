@@ -16,11 +16,11 @@ internal static partial class Dos
     /// <summary>What it is called for the emulator, which names the file with everything the game wrote after it.</summary>
     private const string Name = "game", Written = Name + ".pure.zip";
     /// <summary>Raised when the program that starts a game is chosen in another way.</summary>
-    public const int Rules = 3;
+    public const int Rules = 4;
     private static readonly string[] Endings = [".exe", ".com", ".bat"];
     private static readonly string[] Images = [".cue", ".iso", ".chd", ".ins"];
     /// <summary>Cartridges and discs. With one of these, the programs beside it are tools for that.</summary>
-    private static readonly HashSet<string> Others = [.. GameSystem.All.Where(s => s.Id != Id).SelectMany(s => s.Endings).Except([".bin", ".md", ".gen", ".iso", ".cue", ".chd", ".m3u", ".elf", ".sms", ".gg", ".fig", .. GameSystem.Of(Mac.Id)!.Endings])];
+    private static readonly HashSet<string> Others = [.. GameSystem.All.Where(s => s.Id != Id).SelectMany(s => s.Endings).Except([".wad", ".bin", ".md", ".gen", ".iso", ".cue", ".chd", ".m3u", ".elf", ".sms", ".gg", ".fig", .. GameSystem.Of(Mac.Id)!.Endings])];
     /// <summary>What many games bring along, and what is not the game.</summary>
     [GeneratedRegex(@"^(set-?up|.*setup|install?|.*inst|instal.*|uninst.*|deinst.*|config|cfg|conf|readme|read|manual|help|hints?|order.*|catalog.*|register|vendor|.*setsnd|setsound|setblast|sound|snd.*|dos4gw|dos4g.*|dos32a|pmodew?|cwsdpmi|cwsdpr0|go32|emm386|himem|mouse|univbe|uvconfig|vesa.*|vbe.*|pkunzip|unzip|lha|arj|chkdsk|test.*|detect.*|update|patch.*|upgrade|convert|edit|editor|.*edit|commit|modem|sersetup|ipxsetup|dwango|autoexec|makeboot|makedisk|bootdisk|info|view|crack.*|trainer|cheat.*|autorun|copy.*)$")]
     private static partial Regex Beside();
@@ -49,6 +49,7 @@ internal static partial class Dos
     /// <param name="name">What the folder or the archive is called.</param>
     public static Found? Look(string name, IReadOnlyList<Piece> files)
     {
+        if (Myst.Look(files) is { } myst) return myst;
         var programs = files.Where(f => IsProgram(f.Path) && f.Size > 0).ToList();
         if (programs.Count == 0 || Foreign(files.Select(f => f.Path))) return null;
         var top = programs.Min(Deep);
@@ -140,7 +141,7 @@ internal static partial class Dos
         return Zip(path, zip);
     }
 
-    public static Found? Zip(string path, ZipArchive zip) => zip.Entries.Any(e => IsProgram(e.Name)) && !zip.Entries.Any(e => e.IsEncrypted)
+    public static Found? Zip(string path, ZipArchive zip) => zip.Entries.Any(e => IsProgram(e.Name) || Myst.IsData(e.Name)) && !zip.Entries.Any(e => e.IsEncrypted)
         ? Look(Path.GetFileNameWithoutExtension(path), [.. Pieces(zip)]) : null;
 
     private static IEnumerable<Piece> Pieces(ZipArchive zip) => zip.Entries.Where(e => e.Name.Length > 0).Select(e => new Piece(e.FullName.Replace('/', '\\'), e.Length, e.Open) { Crc = e.Crc32 });
@@ -149,13 +150,13 @@ internal static partial class Dos
     public static Found? Folder(string folder, IEnumerable<FileInfo> files) => Look(Path.GetFileName(folder), [.. Pieces(folder, files)]);
 
     /// <summary>
-    /// The folders that may be a game, with all their files: those nearest to the top that have a program in them themselves. The folder with all the
+    /// The folders that may be a game, with all their files: those nearest to the top that have a program in them themselves, or Myst. The folder with all the
     /// games is none.
     /// </summary>
     public static List<(string Folder, List<FileInfo> Files)> Folders(string root, IReadOnlyList<FileInfo> files)
     {
         root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
-        var with = files.Where(f => IsProgram(f.Name)).Select(f => f.DirectoryName!).Where(d => !d.Equals(root, StringComparison.OrdinalIgnoreCase)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var with = files.Where(f => IsProgram(f.Name) || Myst.IsData(f.Name)).Select(f => f.DirectoryName!).Where(d => !d.Equals(root, StringComparison.OrdinalIgnoreCase)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (with.Count == 0) return [];
         var all = new Dictionary<string, List<FileInfo>>(StringComparer.OrdinalIgnoreCase);
         foreach (var f in files)
@@ -228,6 +229,12 @@ internal static partial class Dos
             .SelectMany(f => OnDrive().Matches(Text(f)).Select(m => m.Groups[1].Value)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return !said.Contains(top) && said.Overlaps(inside) ? top : null;
     }
+    /// <summary>
+    /// The only folder in there, when DOS can't have its name. The game can't know that name either, so it doesn't look for it, and without it the
+    /// emulator finds the program.
+    /// </summary>
+    private static string? Long(IReadOnlyList<Piece> files) => files.Count > 0 && files[0].Path.IndexOf('\\') is > 0 and var at && files[0].Path[..(at + 1)] is var top
+        && files.All(f => f.Path.StartsWith(top, StringComparison.OrdinalIgnoreCase)) && !Short(top[..at]) ? top[..at] : null;
     [GeneratedRegex(@"^\s*@?config\s+-set\s", RegexOptions.IgnoreCase | RegexOptions.Multiline)] private static partial Regex Collected();
     [GeneratedRegex(@"\bc:\\([^\\\s""<>|:*?/]+)", RegexOptions.IgnoreCase)] private static partial Regex OnDrive();
 
@@ -264,7 +271,7 @@ internal static partial class Dos
         {
             using var zip = Directory.Exists(g.Path) ? null : new ZipArchive(DiscFile.Open(g.Path), ZipArchiveMode.Read);
             List<Piece> files = [.. zip is null ? Pieces(g.Path, new DirectoryInfo(g.Path).EnumerateFiles("*", SearchOption.AllDirectories)) : Pieces(zip)];
-            within = Within(files);
+            within = Within(files) ?? Long(files);
             // A file of the collection can say when the game came out, which is surer than the year of a version that is known.
             if (!InBrackets().IsMatch(Path.GetFileName(g.Path)) && files.Where(f => Deep(f) <= 1 && f.Size < 1 << 14 && !IsProgram(f.Path)).Select(f => InBrackets().Match(Path.GetFileName(f.Path))).FirstOrDefault(m => m.Success) is { } m) year = int.Parse(m.Groups[1].Value);
             if (s.Program is null && program is not null && files.Find(f => f.Path == program) is { } first) keys = DosText.Follow(files, first, within, s.Card == "sbpro" ? "sb" : s.Card).Keys;
@@ -284,7 +291,13 @@ internal static partial class Dos
     /// <summary>What a game wrote when the drive was still taken to be around its folder is brought to where the game looks for it now.</summary>
     private static void Outside(string written, string within)
     {
-        using (var zip = ZipFile.OpenRead(written)) if (!zip.Entries.Any(e => e.FullName.StartsWith(within + "/", StringComparison.OrdinalIgnoreCase))) return;
+        // What the emulator made of a name that is too long begins and ends like it.
+        var made8 = Short(within) ? null : new Regex("^" + Regex.Escape(within[..2]) + "[^/]{0,5}" + Regex.Escape(within[^1..]) + "/", RegexOptions.IgnoreCase);
+        using (var zip = ZipFile.OpenRead(written))
+        {
+            if (made8 is not null && zip.Entries.Select(e => made8.Match(e.FullName)).FirstOrDefault(m => m.Success) is { } m) within = m.Value[..^1];
+            if (!zip.Entries.Any(e => e.FullName.StartsWith(within + "/", StringComparison.OrdinalIgnoreCase))) return;
+        }
         using (var zip = ZipFile.OpenRead(written))
         using (var to = new ZipArchive(File.Create(written + ".part"), ZipArchiveMode.Create))
         {

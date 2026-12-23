@@ -104,6 +104,18 @@ public sealed class DosTests(ITestOutputHelper say) : IDisposable
         Assert.Equal(["Cave", "Hill", "Keep", "Tower (1990)"], (await Look()).Games.Select(g => Path.GetFileName(g.Path)).Order());
     }
 
+    [Fact]
+    public async Task AFolderWithANameThatDosCantHaveIsLeftOut()
+    {
+        Zip("Legend.zip", ("Legend of a Cave/CAVE.COM", Program()), ("Legend of a Cave/DATA/A.DAT", [1]));
+        var g = Assert.Single((await Look()).Games);
+        var core = Start(g, out var saves);
+        try { Run(core, 400); Press(core, 'b'); Run(core, 60); Assert.NotEqual(0u, _middle); }
+        finally { core.Close(); }
+        var kept = Directory.GetFiles(saves, "*", SearchOption.AllDirectories).Where(f => f.EndsWith(".zip")).SelectMany(f => { using var z = ZipFile.OpenRead(f); return z.Entries.Select(e => e.FullName).ToList(); });
+        Assert.Contains("SAVE.DAT", kept);
+    }
+
     [Theory, InlineData("The Secret of Monkey Island", "Secret of Monkey Island, The", true), InlineData("Doom II", "Doom 2", true), InlineData("Doom", "Doom 2", false)]
     public void NamesAreComparedWithoutWhatDiffers(string one, string two, bool same) => Assert.Equal(same, Dos.Plain(Game.Split(one).Title) == Dos.Plain(Game.Split(two).Title));
 
@@ -316,6 +328,10 @@ public sealed class DosTests(ITestOutputHelper say) : IDisposable
         if (program is null) Assert.Contains("CARD.CFG", names);
         Assert.Empty(_log);
     }
+
+    [Fact]
+    public void AGameWithItsLevelsInAWadIsNoneOfTheWii() =>
+        Assert.NotNull(Dos.Look("Doom", [new("DOOM.COM", 9, () => new MemoryStream(new byte[9])), File_("DOOM1.WAD", "IWAD")]));
 
     [Fact]
     public void ATextForAnotherEmulatorIsNotTheGame()

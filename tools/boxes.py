@@ -10,7 +10,7 @@ from matching import near, names, plain, tries, turned, write
 
 PLATFORMS = {
     'snes': 'Super Nintendo Entertainment System', 'nes': 'Nintendo Entertainment System', 'gb': 'Nintendo Game Boy', 'gbc': 'Nintendo Game Boy Color', 'gba': 'Nintendo Game Boy Advance',
-    'genesis': 'Sega Genesis', 'sms': 'Sega Master System', 'gg': 'Sega Game Gear', 'n64': 'Nintendo 64', 'psx': 'Sony Playstation', 'ps2': 'Sony Playstation 2', 'gc': 'Nintendo GameCube',
+    'genesis': 'Sega Genesis', 'sms': 'Sega Master System', 'gg': 'Sega Game Gear', 'n64': 'Nintendo 64', 'psx': 'Sony Playstation', 'ps2': 'Sony Playstation 2', 'gc': 'Nintendo GameCube', 'wii': 'Nintendo Wii',
     'xbox': 'Microsoft Xbox', 'ps3': 'Sony Playstation 3', 'dos': 'MS-DOS', 'dc': 'Sega Dreamcast', 'wiiu': 'Nintendo Wii U', 'mac': 'Apple Mac OS',
 }
 # Pictures that are called a box there and are none, but one of the screen or one that somebody painted.
@@ -65,5 +65,9 @@ if __name__ == '__main__':
                     if best not in index: index[best] = len(every); every.append(best)
                 sides.append(-1 if best is None else index[best])
             if max(sides) >= 0: games[name] = sides
+        if ID == 'dos' and 'Myst' not in games: # It was for Windows, so only its box for the Macintosh is in these lists.
+            mac = [p for g in everything if g['system'] == 'mac' and 'Myst' in g['names'] for p in g['pictures']]
+            sides = [next((p[1] for p in sorted(p for p in mac if p[0][0] == side)), None) for side in 'fbs']
+            games['Myst'] = [-1 if s is None else (every.append(s), len(every) - 1)[1] for s in sides]
         size = write('boxes', ID, dict(source='LaunchBox Games Database', pictures=every, games=games))
         print(f"{ID}: of {len(names(ID))} versions {count['f']} have a front, {count['b']} a back, {count['s']} a spine, {size} KB")

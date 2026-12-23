@@ -11,16 +11,18 @@ from matching import AMERICA, EUROPE, JAPAN, lands, near, names, plain, tries, t
 PACKS = {
     'snes': ['kirklands_manual_labor_-_super_nintendo_-_usa_-_2k_version', 'SNESManuals'], 'nes': ['NESManuals', 'Game-Manuals-NES_032023'], 'gb': ['kirklands-manual-labor-nintendo-game-boy-usa-4k-version', 'NintendoGameBoyManuals'], 'gbc': ['kirklands-manual-labor-nintendo-game-boy-color-usa-4k-version', 'NintendoGameBoyColorManuals'], 'gba': ['kirklands-manual-labor-nintendo-game-boy-advance-usa-4k-version', 'NintendoGameBoyAdvanceManuals', 'Game-Manuals-GBA_032023'],
     'genesis': ['SEGAGenesisMegaDriveManuals'], 'sms': ['SEGAMasterSystemManuals'], 'n64': ['N64-manuals', 'N64Manuals'], 'psx': ['SonyPlaystationManuals'], 'ps2': ['kirklands-manual-labor-sony-playstation-2-usa-4k-version', 'SonyPlaystation2Manuals_201812'], 'gc': ['NintendoGameCubeManuals'], 'xbox': ['MicrosoftXboxManuals'], 'dc': ['SEGADreamcastManuals_201812'],
+    'wii': ['wii-manuals_202508'],
 }
 # Those that have a page of their own. Which file it is on that page is looked up when somebody opens it.
 SINGLES = {
     'gba': 'collection:(tabor62gbamanual OR gameboyadvancemanuals) OR (title:("game boy advance" OR gba) AND title:manual)', 'genesis': 'collection:segagenesismanuals', 'n64': 'collection:nintendo64manuals OR (title:("nintendo 64" OR n64) AND title:manual)',
     'gg': 'title:"game gear" AND title:manual', 'ps3': 'title:("playstation 3" OR ps3) AND title:manual', 'gc': 'title:gamecube AND title:manual', 'snes': 'collection:manuals_snes OR (title:("super nintendo" OR snes) AND title:manual)', 'gbc': 'title:"game boy color" AND title:manual',
-    'psx': 'collection:playstationmanuals', 'ps2': 'collection:sonyplaystation2manuals', 'xbox': 'collection:xboxmanuals', 'sms': 'collection:sega_master_system_manuals', 'dc': 'collection:segadreamcastmanuals', 'wiiu': 'title:"wii u" AND title:manual',
+    'psx': 'collection:playstationmanuals', 'ps2': 'collection:sonyplaystation2manuals', 'xbox': 'collection:xboxmanuals', 'sms': 'collection:sega_master_system_manuals', 'dc': 'collection:segadreamcastmanuals',
+    'wii': 'title:(wii) AND title:manual AND NOT title:"wii u"', 'wiiu': 'title:"wii u" AND title:manual',
 }
 MOST = 300 << 20  # A page with more than this has raw scans of many hundred megabytes.
 # What is in a title beside the name of the game.
-NOISE = re.compile(r"""\b(instruction booklet|instruction manual|instructions?|user manual|user guide|users? manual|manual scans?|manuals?|manuel|booklet|scans?|box and|sega genesis|sega mega drive|mega drive|genesis|sega game gear|game gear|sega master system|sega dreamcast|dreamcast|master system|
+NOISE = re.compile(r"""\b(instruction booklet|instruction manual|instructions?|user manual|user guide|users? manual|manual scans?|manuals?|manuel|booklet|scans?|box and|nintendo wii|wii|sega genesis|sega mega drive|mega drive|genesis|sega game gear|game gear|sega master system|sega dreamcast|dreamcast|master system|
     nintendo game boy advance|game boy advance|gameboy advance|gba|nintendo game boy color|game boy color|gameboy color|gbc|nintendo 64|n64|super nintendo entertainment system|super nintendo|super nes|snes|nintendo gamecube|gamecube|gcn|ngc|
     nintendo wii u|wii u|sony playstation 3|playstation 3|ps3|sony playstation 2|playstation 2|ps2|sony playstation|playstation|psx|ps1|microsoft xbox|xbox|us|usa|ntsc u|digital|color|colour|grayscale|hd|complete|600dpi|300dpi|1200dpi|english)\b""".replace('\n    ', ''), re.I)
 FOREIGN = re.compile(r'\b(jpn?|japan(ese)?|noe|frah?|fra|esp|ger(man)?|french|spanish|spanisch|portugu\w+|pt[- /]?(br|pt)|ptbr|korean?|kor|slovak\w*|spielanleitung|anleitung|mode d.emploi|ital\w+|ita|traducao|manuais|service|repair|hardware|system|console|wireless|controller|retro-?bit)\b|[\u3040-\u30ff\u4e00-\u9fff]', re.I)

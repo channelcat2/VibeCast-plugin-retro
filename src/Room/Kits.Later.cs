@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace VibeCast.Retro.Room.Kits;
 
-/// <summary>The dark console on four feet, with the hump that takes the cartridge.</summary>
+/// <summary>The dark console with a hump in its bent front, two round feet that come out of its front corners, and a sunken tongue that takes the cartridge.</summary>
 internal sealed class Nintendo64 : Kit
 {
     public override string Id => "n64";
@@ -11,74 +11,202 @@ internal sealed class Nintendo64 : Kit
     public override uint Band => 0xA8201F;
     public override Vector3 MediaSize => new(0.116f, 0.0777f, 0.0190f);
     public override float Sticker => 56.8f / 64.0f;
-    public override Pose Slot => new(0, 0.0903f, -0.030f);
-    public override Pose Above => new(0, 0.1750f, -0.030f);
+    public override Pose Slot => new(0, 0.0690f, SlotZ);
+    public override Pose Above => new(0, 0.1650f, SlotZ);
 
     public override string[] Forms => ["", "pair"];
     public override Mesh Media(Ink ink, string form, bool near) => Carts.N64(ink, near, form == "pair");
 
-    private const float W = 0.260f, D = 0.190f;
-    /// <summary>How high the shell is from the left to the right: a hump between two shoulders.</summary>
-    private static float High(float x) => 0.0440f + 0.0270f * Ease.Soft(1 - (Math.Abs(x) - 0.066f) / 0.052f);
-    /// <summary>It slopes down to whoever plays.</summary>
-    public override Vector3 Button => new(0.0600f, Top(0.0600f, 0.0480f), 0.0480f);
+    private const float SlotZ = -0.0330f, Back = -0.0950f, Tongue = 0.0560f, Seam = 0.0330f, FootX = 0.1040f, FootZ = 0.0670f, SwitchX = 0.0680f, SwitchZ = 0.0580f;
+    public override Vector3 Button => new(SwitchX, Top(SwitchX, SwitchZ), SwitchZ);
 
-    private static float Slope(float z) => 1 - 0.20f * Ease.Soft(z, -0.005f, D / 2);
-    private static float Top(float x, float z) => High(x) * Slope(z);
-    /// <summary>The front is bent.</summary>
-    private static float Front(float x) => D / 2 + 0.0200f * (1 - x * x / (W * W / 4));
-    private const float PortY = 0.0255f;
-    private static float Port(int s) => (s < 2 ? -1 : 1) * (s is 0 or 3 ? 0.0680f : 0.0390f);
+    /// <summary>The wings are nearly flat. Between them is a hump, high at the front, which runs out towards the back.</summary>
+    private static float Top(float x, float z)
+    {
+        var hump = 0.5f + 0.5f * MathF.Cos(MathF.PI * Math.Min(1, Math.Abs(x) / 0.0820f));
+        return 0.0575f - 0.0055f * Ease.Soft(z, Back, 0.09f) + 0.0205f * hump * Ease.Soft(z, -0.0350f, 0.0850f);
+    }
+    /// <summary>The front is a little bent.</summary>
+    private static float Front(float x) => 0.0910f - 0.92f * x * x;
+    private static float Port(int s) => (s < 2 ? -1 : 1) * (s is 0 or 3 ? 0.0655f : 0.0375f);
 
     public override IEnumerable<Part> Console(Ink ink)
     {
-        // Seen from above: a wide body whose front is a bow, and a round foot at each corner that comes out of it.
-        var plan = new List<Vector2>();
-        for (var i = 0; i <= 24; i++) { var x = 0.1280f * (1 - i / 12f); plan.Add(new(x, D / 2)); }
-        for (var i = 0; i <= 24; i++) { var x = -0.1280f * (1 - i / 12f); plan.Add(new(x, -Front(x))); }
-        var shell = Clay.Loaf(Soften([.. plan], 0.0060f, 4), _ => 0.0080f, q => Top(q.X, -q.Y), 0.0110f, 0.0060f);
-        Form Foot(float z, float r, float high) => Clay.Loaf(Clay.Ring(r, 0.1070f, -z), _ => 0.0010f, q => high - 0.10f * (Math.Abs(q.X) - 0.1060f), 0.0130f, 0.0040f);
-        var form = Clay.Twice(Clay.Join(0.0200f, shell, Foot(0.0740f, 0.0275f, 0.0400f), Foot(-0.0700f, 0.0260f, 0.0420f)));
-        var m = new Mesh().Put(Clay.Cast(form, new(-0.140f, -0.122f, -0.003f), new(0.140f, 0.103f, 0.080f), 0.0019f, Matter.N64Shell), Mesh.Lying);
+        // Shapes are made lying on their back: x to the right, y away from whoever plays, z up.
+        var plan = new List<Vector2> { new(0.1130f, -Back), new(-0.1130f, -Back) };
+        for (var i = 0; i <= 24; i++) { var x = -0.1185f * (1 - i / 12f); plan.Add(new(x, -Front(x))); }
+        var line = Corners([.. plan], 0.0200f);
+        var body = Clay.Loaf(line, _ => 0.0100f, q => Top(q.X, -q.Y), 0.0042f, 0.0030f);
+        // The tongue: sunken, with a round front under the hump, and wider at the back.
+        var tongue = new List<Vector2> { new(0.0800f, 0.1100f), new(-0.0800f, 0.1100f), new(-0.0680f, 0.0300f) };
+        for (var i = 0; i <= 20; i++) { var t = MathF.PI * i / 20; tongue.Add(new(-0.0670f * MathF.Cos(t), 0.0130f - 0.0215f * MathF.Pow(Math.Max(0, MathF.Sin(t)), 0.8f))); }
+        tongue.Add(new(0.0680f, 0.0300f));
+        body = Clay.Cut(0.0040f, body, Clay.Loaf([.. tongue], _ => Tongue, _ => 0.12f, 0.0020f));
+        // The hole for the cartridge, whose front is bent.
+        Vector2[] mouth = Soften([new(0.0640f, 0.0465f), new(-0.0640f, 0.0465f), new(-0.0620f, 0.0215f), new(-0.0300f, 0.0193f), new(0.0300f, 0.0193f), new(0.0620f, 0.0215f)], 0.0060f, 5);
+        body = Clay.Cut(0.0012f, body, Clay.Loaf(mouth, _ => 0.0400f, _ => 0.12f, 0.0008f));
+        // The hollows of the two switches run out towards the back.
+        body = Clay.Cut(0.0016f, body, Clay.Loaf(Mesh.Round(0.0205f, 0.0370f, 0.0100f, 8, SwitchX, -SwitchZ + 0.0035f), q => Top(q.X, -q.Y) - 0.0030f * Ease.Soft(1 - (q.Y + SwitchZ - 0.0080f) / 0.0150f), _ => 0.12f, 0.0006f));
+        // A foot is round at the front and runs out along the side. Its top is a shelf that rises towards the body.
+        var sole = new List<Vector2> { new(0.1125f, -0.0080f), new(0.0980f, -0.0080f), new(0.0800f, -FootZ + 0.0060f) };
+        for (var i = 0; i <= 24; i++) { var t = MathF.PI * (1.04f + 1.02f * i / 24); sole.Add(new(FootX + 0.0262f * MathF.Cos(t), -FootZ + 0.0262f * MathF.Sin(t))); }
+        var foot = Clay.Loaf([.. sole], _ => 0.0072f, q => 0.0420f + 0.0060f * Ease.Soft(1 - (Vector2.Distance(q, new(FootX - 0.004f, -FootZ + 0.006f)) - 0.0060f) / 0.0190f) * Ease.Soft(1 - (q.X - 0.096f) / 0.024f), 0.0024f, 0.0006f);
+        var half = Clay.Join(0.0016f, body, foot);
+        var shell = Clay.Twice(half);
+        // At the back are the bays of the power supply and of the cable to the television.
+        var form = Clay.Cut(0.0010f, shell, Clay.Block(new(-0.0250f, -Back, 0.0270f), new(0.1240f, 0.0500f, 0.0380f), 0.0020f), Clay.Block(new(0.0790f, -Back, 0.0240f), new(0.0400f, 0.0300f, 0.0200f), 0.0020f));
+        bool Deep(Vector3 p) => p.Y is > 0.0705f and < 0.0935f && p.Z is > 0.0105f and < 0.0455f && p.X is > -0.0868f and < 0.0985f || p.Z < 0.0500f && Math.Abs(p.X) < 0.0645f && p.Y is > 0.0185f and < 0.0475f;
+        var m = new Mesh().Put(Clay.Cast(form, new(-0.134f, -0.097f, 0.004f), new(0.134f, 0.099f, 0.077f), 0.0013f, p => Deep(p) ? Matter.GenBlack : Matter.N64Shell), Mesh.Lying);
         Matrix4x4 On(float x, float z, float lift = 0) => Clay.On(form, x, -z, lift) * Mesh.Lying;
-        // The slot, with its two flaps a little below, and rows of vents before and behind it.
-        var up = Top(0, -0.030f);
-        m.Block(new(0, up - 0.0002f, -0.030f), new(0.1260f, 0.0022f, 0.0280f), 0.0008f, Matter.GenGloss, 1);
-        m.Block(new(0, up + 0.0005f, -0.030f), new(0.1190f, 0.0014f, 0.0222f), 0, Matter.Hole);
-        foreach (var z in new[] { -0.0354f, -0.0246f }) m.Block(new(0, up + 0.0002f, z), new(0.1160f, 0.0024f, 0.0098f), 0.0008f, Matter.N64Shell, 1);
-        for (var i = 0; i < 19; i++) foreach (var (z, deep) in new[] { (-0.0110f, 0.0065f), (-0.0620f, 0.0240f) }) m.Put(new Mesh().Block(Vector3.Zero, new(0.0034f, deep, 0.0006f), 0, Matter.Hole), On(-0.0567f + i * 0.0063f, z));
-        // The cover over the memory with its grip, and the hollows of the two switches.
-        m.Put(new Mesh().Plate(Mesh.Round(0.0620f, 0.0420f, 0.0060f), 0.0006f, 0.0001f, Matter.Hole), On(0, 0.0420f));
-        m.Put(new Mesh().Plate(Mesh.Round(0.0608f, 0.0408f, 0.0054f), 0.0018f, 0.0008f, Matter.N64Shell), On(0, 0.0420f));
-        m.Put(new Mesh().Plate(Mesh.Round(0.0200f, 0.0070f, 0.0030f), 0.0004f, 0, Matter.Hole, 1), On(0, 0.0290f, 0.0008f));
-        foreach (var s in new[] { -1, 1 }) m.Put(new Mesh().Plate(Mesh.Round(0.0220f, 0.0330f, 0.0105f), 0.0010f, 0.0005f, Matter.GenGloss), On(s * 0.0600f, 0.0480f));
-        void Say(string t, float x, float z) => m.Put(new Mesh().Put(Word(ink, t, 0xC9C9CE, 0.0042f)), On(x, z, 0.0002f));
-        Say("POWER", -0.0600f, 0.0700f);
-        Say("RESET", 0.0600f, 0.0700f);
+
+        // Thin lines on the skin: around the body where its halves meet, and around the cover over the memory.
+        void Groove(IReadOnlyList<Vector3> way, float wide, bool closed)
+        {
+            var cut = new Mesh();
+            var skin = way.Select(p => { for (var i = 0; i < 12; i++) p -= Clay.Normal(shell, p) * shell(p) * 0.9f; return p; }).ToArray();
+            for (var i = 0; i < skin.Length; i++)
+            {
+                var (before, after) = (skin[closed ? (i + skin.Length - 1) % skin.Length : Math.Max(0, i - 1)], skin[closed ? (i + 1) % skin.Length : Math.Min(skin.Length - 1, i + 1)]);
+                var n = Clay.Normal(shell, skin[i]);
+                var across = Vector3.Normalize(Vector3.Cross(n, after - before)) * wide / 2;
+                foreach (var s in new[] { -1, 1 }) cut.Vertices.Add(new(skin[i] + n * 0.00025f + across * s, n, default, (int)Matter.Hole));
+                if (i == skin.Length - 1 && !closed) break;
+                var (a, b) = (2 * i, 2 * ((i + 1) % skin.Length));
+                cut.Indices.AddRange([a, b + 1, a + 1, a, b, b + 1]);
+            }
+            m.Put(cut, Mesh.Lying);
+        }
+        List<Vector3> Around(float high)
+        {
+            // From the middle outwards until it is out of the shape, all the way round.
+            var way = new List<Vector3>();
+            for (var i = 0; i < 480; i++)
+            {
+                var (sin, cos) = MathF.SinCos(MathF.Tau * i / 480);
+                var r = 0.180f;
+                for (var k = 0; k < 160 && shell(new(r * cos, r * sin, high)) is var d && d > 0.00005f; k++) r -= d * 0.6f;
+                way.Add(new(r * cos, r * sin, high));
+            }
+            return way;
+        }
+        Groove([.. Around(Seam).Where(p => p.Y < 0.080f || Math.Abs(p.X) > 0.101f).OrderBy(p => (MathF.Atan2(p.Y, p.X) + MathF.Tau * 0.75f) % MathF.Tau)], 0.0008f, false);
+        const float coverZ = 0.0490f;
+        var cover = Soften([new(0.0300f, 0.0200f), new(-0.0300f, 0.0200f), new(-0.0330f, -0.0215f), new(-0.0180f, -0.0235f), new(0.0180f, -0.0235f), new(0.0330f, -0.0215f)], 0.0085f, 6);
+        Groove([.. Fine(cover, 0.002f).Select(p => new Vector3(p.X, p.Y - coverZ, Top(p.X, coverZ - p.Y)))], 0.0008f, true);
+        m.Put(new Mesh().Plate(Mesh.Round(0.0150f, 0.0052f, 0.0018f), 0.0004f, 0, Matter.Hole, 1), On(0, coverZ - 0.0168f, 0.0002f));
+        m.Put(new Mesh().Plate(Mesh.Round(0.0126f, 0.0030f, 0.0010f), 0.0010f, 0.0004f, Matter.N64Shell, 2), On(0, coverZ - 0.0164f, 0.0004f));
+        for (var i = 0; i < 4; i++) m.Put(new Mesh().Plate(Mesh.Circle(0.0007f, 10), 0.0003f, 0, Matter.Hole, 1), On(-0.0105f + i * 0.0070f, coverZ - 0.0100f, 0.0001f));
+        void Say(string t, float x, float z, uint colour, float high) => m.Put(new Mesh().Put(Word(ink, t, colour, high)), On(x, z, 0.0002f));
+        Say("MEMORY EXPANSION", 0, coverZ + 0.0120f, 0x101012, 0.0026f);
+        Say("ON", -SwitchX - 0.0165f, SwitchZ - 0.0050f, 0x0C0C0E, 0.0026f);
+        Say("OFF", -SwitchX - 0.0165f, SwitchZ + 0.0010f, 0x0C0C0E, 0.0026f);
+        // A row of vents under the lip of the hump, which follows it, and the badge at the back of the tongue.
+        for (var i = -9; i <= 9; i++)
+        {
+            var (x, end) = (i * 0.0060f, 0.0062f - 0.0110f * MathF.Pow(Math.Abs(i) / 9f, 2.4f));
+            const float deep = 0.0085f;
+            var start = Math.Max(end - deep, -0.0140f);
+            m.Put(new Mesh().Plate([new(0.0017f + 0.0010f, (end - start) / 2), new(-0.0017f + 0.0010f, (end - start) / 2), new(-0.0017f - 0.0010f, (start - end) / 2), new(0.0017f - 0.0010f, (start - end) / 2)], 0.0004f, 0, Matter.Hole, 1), Lay(x, Tongue + 0.0001f, (start + end) / 2));
+        }
+        m.Put(new Mesh().Plate(Mesh.Round(0.0330f, 0.0085f, 0.0042f), 0.0004f, 0, Matter.Hole, 1), Lay(0, Tongue, -0.0700f));
+        m.Put(new Mesh().Plate(Mesh.Round(0.0318f, 0.0073f, 0.0036f), 0.0006f, 0.0001f, Matter.N64Shell, 1), Lay(0, Tongue, -0.0700f));
+        m.Put(Word(ink, "NINTENDO", 0x0C0C0E, 0.0040f), Lay(0, Tongue + 0.0005f, -0.0700f));
+        // The slits in both sides, below the seam, and the black pads under the feet.
+        foreach (var s in new[] { -1, 1 })
+        {
+            for (var i = 0; i < 14; i++)
+            {
+                var z = -0.0790f + i * 0.0062f;
+                var x = 0.150f;
+                for (var k = 0; k < 160 && shell(new(x, -z, 0.0215f)) is var d && d > 0.00005f; k++) x -= d * 0.6f;
+                m.Block(new(s * x, 0.0215f, z), new(0.0006f, 0.0190f, 0.0030f), 0, Matter.Hole);
+            }
+            m.Put(new Mesh().Turned(Matter.GenBlack, true, true, 48, (0.0236f, 0), (0.0246f, 0.0008f), (0.0246f, 0.0064f), (0.0236f, 0.0074f)), Lay(s * FootX, 0, FootZ));
+            m.Put(new Mesh().Turned(Matter.GenBlack, true, true, 32, (0.0110f, 0), (0.0130f, 0.0110f)), Lay(s * 0.0860f, 0, -0.0660f));
+        }
+
         // Two sockets at each side of a shining plate in the bent front.
-        Matrix4x4 Before(float x, float y, float lift = 0) => Move(0, 0, lift) * Matrix4x4.CreateRotationY(MathF.Atan(2 * 0.0200f * x / (W * W / 4))) * Move(x, y, Front(x));
+        Matrix4x4 Before(float x, float y, float lift = 0) => Move(0, 0, lift) * Matrix4x4.CreateRotationY(MathF.Atan(2 * 0.92f * x)) * Move(x, y, Front(x));
+        // Round above and flat below.
+        static Vector2[] Mouth(float r, float low)
+        {
+            var from = MathF.Asin(low / r);
+            var all = Enumerable.Range(0, 29).Select(i => { var t = from + (MathF.PI - 2 * from) * i / 28; return new Vector2(r * MathF.Cos(t), r * MathF.Sin(t)); });
+            return Soften([.. all], 0.0010f, 1);
+        }
         for (var s = 0; s < 4; s++)
         {
-            var at = Before(Port(s), PortY);
-            m.Put(new Mesh().Turned(Matter.N64Grey, true, false, 48, (0.0138f, -0.0030f), (0.0136f, 0.0010f), (0.0126f, 0.0016f), (0.0116f, 0.0014f)), at);
-            Vector2[] mouth = Soften([new(0.0092f, 0.0062f), new(-0.0092f, 0.0062f), new(-0.0092f, -0.0022f), new(-0.0050f, -0.0070f), new(0.0050f, -0.0070f), new(0.0092f, -0.0022f)], 0.0040f, 5);
-            m.Put(new Mesh().Plate(mouth, 0.0006f, 0.0001f, Matter.Hole), Move(0, 0, 0.0015f) * at);
-            for (var i = -1; i <= 1; i++) m.Put(new Mesh().Turned(Matter.Metal, true, false, 12, (0.0013f, 0.0017f), (0.0013f, 0.0024f)), Move(i * 0.0052f, 0, 0) * at);
+            var at = Before(Port(s), Seam);
+            var socket = new Mesh().Turned(Matter.N64Grey, true, false, 56, (0.0126f, -0.0030f), (0.0126f, 0.0030f), (0.0121f, 0.0038f), (0.0112f, 0.0040f), (0.0105f, 0.0036f));
+            socket.Put(new Mesh().Plate(Mouth(0.0090f, -0.0036f), 0.0003f, 0, Matter.Hole, 1), 0, 0.0008f, 0.0037f);
+            socket.Put(new Mesh().Plate(Mouth(0.0070f, -0.0020f), 0.0003f, 0.0001f, Matter.N64Grey, 1), 0, 0.0004f, 0.0040f);
+            for (var i = -1; i <= 1; i++) socket.Put(new Mesh().Plate(Mesh.Circle(0.0014f, 16), 0.0002f, 0, Matter.Hole, 1), i * 0.0038f, 0.0012f, 0.0043f);
+            for (var i = 0; i <= s; i++) socket.Put(new Mesh().Plate(Mesh.Circle(0.0004f, 8), 0.0002f, 0, Matter.Hole, 1), (i - s / 2f) * 0.0020f, -0.0062f, 0.0037f);
+            m.Put(socket, at);
         }
-        var plate = new Mesh().Plate(Mesh.Round(0.0480f, 0.0250f, 0.0050f), 0.0030f, 0.0010f, Matter.Piano);
-        ink.Write(plate, "NINTENDO 64", 0xC9CBD4, new(0, 0, 0.0016f), X, Y, 0.0056f, true, "Arial", true);
-        for (var i = 0; i < 4; i++) plate.Block(new(-0.0135f + i * 0.0090f, -0.0072f, 0.0015f), new(0.0080f, 0.0016f, 0.0004f), 0, new[] { Matter.PadGreen, Matter.PadBlue, Matter.NesRed, Matter.PadYellow }[i]);
-        m.Put(plate, Before(0, PortY + 0.0040f, 0.0004f));
+        // The plate is wider above, and its upper edge follows the hump. It is bent like the front.
+        var edge = new List<Vector2>();
+        for (var i = 0; i <= 12; i++) { var x = 0.0262f * (1 - i / 6f); edge.Add(new(x, Top(x, Front(x)) - 0.0072f)); }
+        edge.AddRange([new(-0.0225f, 0.0378f), new(-0.0120f, 0.0362f), new(0.0120f, 0.0362f), new(0.0225f, 0.0378f)]);
+        var plate = new Mesh().Plate(Corners([.. edge], 0.0050f), 0.0012f, 0.0004f, Matter.Piano, 2);
+        ink.Write(plate, "NINTENDO", 0xD4D6DC, new(-0.0030f, 0.0590f, 0.0009f), X, Y, 0.0070f, true, "Arial", true);
+        ink.Write(plate, "64", 0xD4D6DC, new(0.0186f, 0.0604f, 0.0009f), X, Y, 0.0042f, true, "Arial", true);
+        // A cube in the four colours.
+        Vector2 C(float x, float y) => new(x * 0.0064f, 0.0462f + y * 0.0064f);
+        plate.Fill([C(0, 0), C(0, -1), C(0.87f, -0.5f), C(0.87f, 0.5f)], 0.0009f, true, Matter.PadBlue).Fill([C(0, 0), C(-0.87f, 0.5f), C(-0.87f, -0.5f), C(0, -1)], 0.0009f, true, Matter.PadGreen);
+        plate.Fill([C(0, 0), C(0.87f, 0.5f), C(0, 1)], 0.0009f, true, Matter.PadYellow).Fill([C(0, 0), C(0, 1), C(-0.87f, 0.5f)], 0.0009f, true, Matter.NesRed);
+        m.Put(plate.Cut(0.004f).Bend(p => p with { Z = p.Z + Front(p.X) + 0.0003f }));
         yield return new(m);
-        var slide = new Mesh().Plate(Mesh.Round(0.0160f, 0.0150f, 0.0060f), 0.0070f, 0.0026f, Matter.N64Shell);
-        for (var i = 0; i < 3; i++) slide.Block(new(0, -0.0032f + i * 0.0032f, 0.0036f), new(0.0100f, 0.0010f, 0.0008f), 0.0003f, Matter.N64Shell, 1);
-        yield return new(slide, a => On(-0.0600f, 0.0540f - 0.0110f * a.On, 0.0010f));
-        yield return new(new Mesh().Plate(Mesh.Round(0.0180f, 0.0280f, 0.0085f), 0.0070f, 0.0022f, Matter.N64Shell), a => On(0.0600f, 0.0480f, 0.0006f - 0.0024f * a.Reset));
-        yield return new(Furniture.Light(0.0017f), _ => Before(0, 0.0125f, 0.0002f)) { Led = true };
-        foreach (var part in Wired(Grips.Trident(ink), -0.24f, new(0.270f, 0.0250f, 0.078f), W / 2 + 0.004f, new(Port(3), PortY, Front(Port(3)) + 0.004f))) yield return part;
-        yield return new(new Mesh().Put(new Mesh().Plate(Mesh.Round(0.0190f, 0.0135f, 0.0058f), 0.0220f, 0.0028f, Matter.N64Grey), Port(3), PortY, Front(Port(3)) + 0.012f));
+
+        // Two flaps close the slot, and are pushed down by the cartridge.
+        foreach (var s in new[] { -1, 1 })
+        {
+            var flap = new Mesh().Block(new(0, 0, -s * 0.0062f), new(0.1230f, 0.0012f, 0.0122f), 0.0003f, Matter.N64Grey, 1);
+            foreach (var x in new[] { -0.0420f, 0.0420f }) flap.Block(new(x, 0.0007f, -s * 0.0062f), new(0.0008f, 0.0004f, 0.0122f), 0, Matter.N64Grey);
+            yield return new(flap, a => Matrix4x4.CreateRotationX(-s * 1.45f * Ease.Soft(a.In, 0.55f, 0.80f)) * Move(0, Tongue - 0.0055f, SlotZ + s * 0.0124f));
+        }
+        // The switch has a ridge, and slides.
+        var slide = new Mesh().Plate(Mesh.Round(0.0170f, 0.0210f, 0.0080f), 0.0050f, 0.0020f, Matter.N64Shell, 4);
+        slide.Put(new Mesh().Plate(Mesh.Round(0.0150f, 0.0046f, 0.0022f), 0.0040f, 0.0018f, Matter.N64Shell, 4), 0, 0.0064f, 0.0030f).Put(Word(ink, "POWER", 0x0C0C0E, 0.0032f), 0, -0.0020f, 0.0026f);
+        yield return new(slide, a => On(-SwitchX, SwitchZ + 0.0040f, 0) * Move(0, 0, -0.0070f * a.On));
+        var reset = new Mesh().Plate(Mesh.Round(0.0170f, 0.0240f, 0.0080f), 0.0060f, 0.0020f, Matter.N64Shell, 4).Put(Word(ink, "RESET", 0x0C0C0E, 0.0032f), 0, 0, 0.0031f);
+        yield return new(reset, a => On(SwitchX, SwitchZ + 0.0025f, 0.0010f - 0.0026f * a.Reset));
+        yield return new(new Mesh().Plate([.. Mesh.Circle(1, 24).Select(p => new Vector2(p.X * 0.0062f, p.Y * 0.0017f))], 0.0008f, 0.0002f, Matter.Led), _ => Before(0, 0.0215f, 0.0002f)) { Led = true };
+        foreach (var part in Wired(Grips.Trident(ink), -0.24f, new(0.270f, 0.0250f, 0.078f), 0.134f, new(Port(3), Seam, Front(Port(3)) + 0.004f))) yield return part;
+        yield return new(new Mesh().Put(new Mesh().Plate(Mesh.Round(0.0180f, 0.0165f, 0.0070f), 0.0220f, 0.0028f, Matter.N64Grey), Port(3), Seam, Front(Port(3)) + 0.012f));
     }
 
+    /// <summary>Points at least this near to each other along an outline.</summary>
+    private static List<Vector2> Fine(Vector2[] line, float step)
+    {
+        var all = new List<Vector2>();
+        for (var i = 0; i < line.Length; i++)
+        {
+            var (a, b) = (line[i], line[(i + 1) % line.Length]);
+            var n = (int)MathF.Ceiling(Vector2.Distance(a, b) / step);
+            for (var k = 0; k < n; k++) all.Add(Vector2.Lerp(a, b, (float)k / n));
+        }
+        return all;
+    }
+
+    /// <summary>Rounds only what is sharp in an outline: a bow made of many short pieces stays as it is.</summary>
+    private static Vector2[] Corners(Vector2[] line, float round)
+    {
+        var all = new List<Vector2>();
+        var fine = Fine(line, 0.001f);
+        bool Sharp(int i) { var (a, b, c) = (fine[(i + fine.Count - 1) % fine.Count], fine[i], fine[(i + 1) % fine.Count]); return Vector2.Dot(Vector2.Normalize(b - a), Vector2.Normalize(c - b)) < 0.94f; }
+        var sharp = Enumerable.Range(0, fine.Count).Where(Sharp).ToArray();
+        var reach = (int)(round / 0.001f);
+        for (var i = 0; i < fine.Count; i++)
+        {
+            var near = sharp.Where(k => Math.Abs((i - k + fine.Count + fine.Count / 2) % fine.Count - fine.Count / 2) < reach).ToArray();
+            if (near.Length == 0) { all.Add(fine[i]); continue; }
+            if (i != near[0]) continue;
+            var (p, q) = (fine[(i + fine.Count - reach) % fine.Count], fine[(i + reach) % fine.Count]);
+            for (var s = 0; s <= 10; s++) { var t = s / 10f; all.Add(Vector2.Lerp(Vector2.Lerp(p, fine[i], t), Vector2.Lerp(fine[i], q, t), t)); }
+        }
+        return [.. all];
+    }
 }
 
 /// <summary>The flat grey console with the round lid.</summary>

@@ -195,7 +195,10 @@ internal sealed class SaveSync : IDisposable
     private static string Rev(byte[] all) => Convert.ToHexStringLower(SHA256.HashData(all), 0, 12);
 
     private static List<string> MemoryOf(string folder) => !Directory.Exists(folder) ? [] : [.. Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
-        .Where(f => Memory.Contains(Path.GetExtension(f).ToLowerInvariant()) && !Path.GetRelativePath(folder, f).StartsWith(Kept, StringComparison.Ordinal)).Order(StringComparer.Ordinal)];
+        .Where(f => (Memory.Contains(Path.GetExtension(f).ToLowerInvariant()) || OfWii(Path.GetRelativePath(folder, f))) && !Path.GetRelativePath(folder, f).StartsWith(Kept, StringComparison.Ordinal)).Order(StringComparer.Ordinal)];
+
+    /// <summary>The Wii has a disk with a folder for each game, whose saves can be called anything.</summary>
+    internal static bool OfWii(string file) => file.Replace('\\', '/') is var f && f.StartsWith("User/Wii/title/0001", StringComparison.OrdinalIgnoreCase) && f.Contains("/data/", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>What is in the folder, by the names on the server, each with what its files are like.</summary>
     private static Dictionary<string, string> Here(Saves saves)

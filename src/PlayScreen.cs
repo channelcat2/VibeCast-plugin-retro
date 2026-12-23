@@ -1,3 +1,4 @@
+using WiiRemote = VibeCast.Retro.Remote;
 using VibeCast.Core;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -148,11 +149,16 @@ internal sealed class PlayScreen : Room.Running
             _retro.Pads.Sticks = Fit.Sticks(_game, settings);
             if (_lent is null && _retro.Settings.Hdr && _retro.Host.Hdr is { Supported: true, On: false }) { _hdr = true; await _retro.Host.UseHdr(true); }
             await _retro.Shared.Programs(_game.Console, _gone.Token);
-            if (await Task.Run(() => ConsoleFiles.Missing(_retro, _game.Console) ?? Arcade.Missing(_game) ?? WiiU.Missing(_retro, _game)) is { } missing) { Fail(missing); return; }
+            if (await Task.Run(() => ConsoleFiles.Missing(_retro, _game.Console) ?? Arcade.Missing(_game) ?? WiiU.Missing(_retro, _game)) is { } missing)
+            {
+                if (_game.Console.Id != "ps3") { Fail(missing); return; }
+                if (!await Software(missing)) return;
+            }
             // The others see at the same time how it is put into its console. Only what takes minutes to start is first waited for.
             if (_game.Console.Patience <= 60) Offer();
             if (_game.Inside is not null) _doing = ("Unpacking game", null);
             var (rom, saves) = await Task.Run(() => _saves.Prepare(_game, _retro.Host.Data, _discs, settings));
+            if (IsMyst && await Task.Run(() => Myst.Missing(rom)) is { } parts) { Fail(parts); return; }
             var mac = IsMac ? await Task.Run(() => Mac.Plan(_retro, _game, settings, _discs)) : null;
             if (IsMac && mac is null) { _retro.Host.Log($"{_game.Title}: no disk with a system for the Mac among {_retro.Library.Games.Count(g => g.Console.Id == Mac.Id)}"); Fail(Mac.NoSystem); return; }
             if (mac?.From is { } from && !await Fetched(from)) return;
@@ -162,8 +168,25 @@ internal sealed class PlayScreen : Room.Running
                 var open = await _retro.Unpacked.Open(packed, null, _gone.Token);
                 mac = mac with { Disks = [open[Math.Max(0, at)], .. mac.Disks.Skip(1)] };
             }
+            if (mac is { From: not null } or { Disks.Count: > 1 }) mac = mac with { Disks = [await Task.Run(() => MacExtras.Start(mac.Disks[0], mac.Disks.Skip(1), Mac.Others(_retro, _game, _gone.Token), _retro.Host.Data, _retro.Host.Log)), .. mac.Disks.Skip(1)] };
             if (mac is not null) rom = Mac.List(saves, mac.Disks);
             var opens = mac is null ? null : await Task.Run(() => mac.Opens(_game, settings));
+            if (mac is { From: not null } && opens is not null && settings.Program is null && MacApps.Installs(opens))
+            {
+                var library2 = Path.Combine(_retro.Host.Folder, mac.Library);
+                var installing = Task.Run(() => MacInstall.Installed(mac.Disks[0], saves, _game.Title) is not null || state is null && MacInstall.Run(library2, mac.Disks, saves, _retro.Host.Data,
+                    Mac.Options(_game, new GameSettings { Speed = "4" }, _retro.Host.Data, mac.Second, opens), _game.Title, _retro.Host.Log, _gone.Token));
+                for (var wait = 500; await Task.WhenAny(installing, Task.Delay(wait)) != installing; wait = 500)
+                {
+                    (_doing, _brief) = (($"Installing {_game.Title} (first time only)", null), "Installing (first time only)");
+                    Waiting?.Invoke();
+                }
+                try { if (await installing) opens = await Task.Run(() => MacInstall.Installed(mac.Disks[0], saves, _game.Title)); }
+                catch (OperationCanceledException) { Finish(); return; }
+                // The person sees the installer then, and answers it.
+                catch (Exception e) { _retro.Host.Log($"{_game.Title} was not installed: {e.Message}"); }
+                (_doing, _brief) = (("Preparing game", null), null);
+            }
             if (mac is not null) _retro.Host.Log($"{_game.Title}: {(opens is null ? "the Mac desktop" : "opens " + opens.Path)}");
             if (_closed) return;
             if (_lent is null)
@@ -174,8 +197,8 @@ internal sealed class PlayScreen : Room.Running
                 Settle();
             }
             _doing = (state is null ? $"Starting the {_game.Console.Name}" : "Resuming game", null);
-            var library = Path.Combine(_retro.Host.Folder, mac?.Library ?? _game.Console.Library);
-            var system = ConsoleFiles.Folder(_retro, _game.Console); // First, since the intro is in what this brings there.
+            var library = Path.Combine(_retro.Host.Folder, mac?.Library ?? (IsMyst ? Myst.Library : _game.Console.Library));
+            var system = IsMyst ? Myst.Folder(_retro) : ConsoleFiles.Folder(_retro, _game.Console); // First, since the intro is in what this brings there.
             var intro = state is null && Intro;
             var session = new Session(_game.Console, _game.Console.Hands ? Path.Combine(saves, Path.GetFileNameWithoutExtension(rom)) : null, Fit.Ahead(_game, settings), library, rom, saves, system, mac is null ? Shaders.Named(_game.Console, Fit.Options(_game, settings, _retro.Pads.All.Count, intro), _retro.Host.Data, _retro.Host.Folder) : Mac.Options(_game, settings, _retro.Host.Data, mac.Second, opens), Fit.First(_game, settings), Fit.Second(_game, settings, _retro.Pads.All.Count), _retro.Host.Hdr.On, settings.Volume ?? 100, GameMenu.SoundNow(_retro, _game), Fit.Finer(_game, settings), _retro.Settings.Of(_game).Edges, Fit.Unswept(_game));
             var runner = _runner = new Runner(session, _view.Handle, _retro.Pads, Showing(), _retro.Host.Log, _lent) { Deaf = _lent is not null, Taken = () => _retro.Host.ButtonsTaken };
@@ -196,7 +219,7 @@ internal sealed class PlayScreen : Room.Running
             if (_lent is null) runner.Started += _tell;
             else if (_powered) runner.Paused = false;
             if (state is not null) _ = runner.Restore(state, _saves.Disc(_slot!)).ContinueWith(t => { if (!t.Result) _retro.Host.Log("a saved place could not be read"); }, TaskContinuationOptions.OnlyOnRanToCompletion);
-            _mouse = UsesMouse(session.Port1, session.Port2);
+            _mouse = UsesMouse(session.Port1, session.Port2) || Pointing(settings);
             if (_lent is null) _view.TakeMouse(_mouse);
             _since = DateTime.UtcNow;
             if (_lent is null) _watch.Start();
@@ -224,6 +247,32 @@ internal sealed class PlayScreen : Room.Running
         try { await task; }
         catch (OperationCanceledException) when (_gone.IsCancellationRequested) { }
         catch (Exception e) when (Shared.IsTrouble(e)) { _retro.Host.Log($"{game.Title} can't be fetched: {e.Message}"); Fail(Shared.Why(e)); return false; }
+        (_doing, _brief) = (("Preparing game", null), null);
+        return !_closed && !_leaving;
+    }
+
+    /// <summary>Offers to fetch the system software of the PlayStation 3 from Sony. False when it is still missing, which was said then, or nobody waits any more.</summary>
+    private async Task<bool> Software(string missing)
+    {
+        var wanted = new TaskCompletionSource<bool>();
+        _retro.Host.ShowMenu(() =>
+        [
+            new("Download from Sony", () => wanted.TrySetResult(true)) { Icon = MenuIcons.Chip, Help = "PlayStation 3 games need the console's system software. It's free, about 200 MB, and only has to be downloaded once." },
+            new("Cancel", () => wanted.TrySetResult(false)) { Icon = MenuIcons.Previous },
+        ], "PlayStation 3 system software", null, () => _retro.Host.Later(() => wanted.TrySetResult(false)));
+        using var gone = _gone.Token.Register(() => wanted.TrySetResult(false));
+        if (!await wanted.Task) { if (!_closed && !_leaving) Fail(missing); return false; }
+        var part = 0.0;
+        var task = Task.Run(() => SystemSoftware.Fetch(SystemSoftware.Place(_retro), p => part = p, _gone.Token));
+        do
+        {
+            if (_closed) break;
+            (_doing, _brief) = (($"Downloading the PlayStation 3 system software from Sony\n{part:P0}", part), "Downloading system software");
+            Waiting?.Invoke();
+        } while (await Task.WhenAny(task, Task.Delay(250)) != task);
+        try { await task; }
+        catch (OperationCanceledException) when (_gone.IsCancellationRequested) { return false; }
+        catch (Exception e) when (SystemSoftware.IsTrouble(e)) { _retro.Host.Log($"the system software of the PlayStation 3 can't be fetched: {e.Message}"); Fail(SystemSoftware.Why(e)); return false; }
         (_doing, _brief) = (("Preparing game", null), null);
         return !_closed && !_leaving;
     }
@@ -391,15 +440,18 @@ internal sealed class PlayScreen : Room.Running
         await r.Rebuild(Fit.Options(_game, s, Playing, Intro));
     }
 
-    private bool IsDos => _game.Console.Id == Dos.Id;
+    private bool IsDos => _game.Console.Id == Dos.Id && !IsMyst;
+    private bool IsMyst => Myst.Is(_game);
     private bool IsMac => _game.Console.Id == Mac.Id;
+    /// <summary>The mouse points at the screen like the remote of a Wii.</summary>
+    private bool Pointing(GameSettings s) => _game.Console.Id == WiiRemote.Id && WiiRemote.Points(WiiRemote.KindOf(_game, s));
     private bool UsesMouse(Device one, Device two) => _game.Console.Computer || _game.Console.Id == WiiU.Id && _retro.Settings.Of(_game).Settings.Screens is not null || one == Device.Mouse || two is Device.Mouse or Device.SuperScope;
 
     /// <summary>The game was quit in the game itself. There is no place to continue from then, so the next time it starts from its beginning.</summary>
     private void Quit()
     {
         if (_closed || _leaving) return;
-        if (Program is null) _saves.Delete("auto");
+        if (Program is null && !IsMyst) _saves.Delete("auto"); // Myst can be left by its own menu, in the middle of the game.
         if (_leave is null) _retro.Host.CloseScreen(); else _leave();
     }
 
@@ -489,8 +541,8 @@ internal sealed class PlayScreen : Room.Running
     private IEnumerable<MenuItem> Items()
     {
         yield return new("Resume", () => { }) { Icon = MenuIcons.Play };
-        yield return new("Exit game", () => { if (_leave is null) _retro.Host.CloseScreen(); else _leave(); }, _leave is null ? Then.Leave : Then.Close) { Icon = MenuIcons.Leave, Help = _game.Console.Moments ? "You can continue from here next time." : "Save in the game first. Save states aren't available for this console." };
-        if (_game.Console.Moments) yield return new("Save", () => _retro.Host.Open(new SavesScreen(_retro, _game, _saves, SaveTo, Resume)), Then.Leave) { Icon = MenuIcons.Save, Help = $"Saves your exact position in one of {Saves.Slots} slots." };
+        yield return new("Exit game", () => { if (_leave is null) _retro.Host.CloseScreen(); else _leave(); }, _leave is null ? Then.Leave : Then.Close) { Icon = MenuIcons.Leave, Help = IsMyst ? "Your progress is saved. Next time, you continue at the linking book of the Age you're in." : _game.Console.Moments ? "You can continue from here next time." : "Save in the game first. Save states aren't available for this console." };
+        if (_game.Console.Moments) yield return new("Save", () => _retro.Host.Open(new SavesScreen(_retro, _game, _saves, SaveTo, Resume)), Then.Leave) { Icon = MenuIcons.Save, Help = IsMyst ? $"Saves your progress in one of {Saves.Slots} slots. Loading it takes you to the linking book of the Age you were in. Not available during videos." : $"Saves your exact position in one of {Saves.Slots} slots." };
         if (_game.Console.Moments) yield return new("Load", () => _retro.Host.Open(new SavesScreen(_retro, _game, _saves, GoTo, running: true)), Then.Leave) { Icon = MenuIcons.Update, Help = "Loads a saved position." };
         if (_retro.Papers.HasManual(_game)) yield return new("View manual", () =>
         {
@@ -502,6 +554,7 @@ internal sealed class PlayScreen : Room.Running
             yield return new("On-screen keyboard", () => Pulse(Button.L3), Then.Close) { Icon = MenuIcons.Rows, Help = "Type without a keyboard and change disks. On a controller, press the left stick." };
             yield return new("Start other program", () => _runner?.Choose(), Then.Close) { Icon = MenuIcons.Update, Help = "Restarts the PC and lists its programs, such as the sound setup." };
         }
+        if (IsMyst) yield return new("Controls", () => { }) { Icon = MenuIcons.Pad, Help = "What the buttons do in Myst.", Sub = Myst.Controls };
         if (IsMac)
         {
             yield return new("Type text", Write, Then.Leave) { Icon = MenuIcons.Rows, Help = "Opens the on-screen keyboard." };
@@ -691,10 +744,10 @@ internal sealed class PlayScreen : Room.Running
             if (Far.Netplay.Plugs(one, two)) options = Far.Netplay.Options(_game.Console, options);
             else OnNetplay(); // A mouse is not sent.
         }
-        _mouse = UsesMouse(one, two);
+        _mouse = UsesMouse(one, two) || Pointing(s);
         if (_lent is null || _arrived && !_leaving) _view.TakeMouse(_mouse);
         _retro.Pads.Sticks = r.Sticks = Fit.Sticks(_game, s);
-        if (_game.Console.Id == "gc") r.Finer = Fit.Finer(_game, s); // The others go on as they began.
+        if (_game.Console.Id is "gc" or "wii") r.Finer = Fit.Finer(_game, s); // The others go on as they began.
         r.Screens = s.Screens;
         if (_sharing is { } far) far.Sticks = r.Sticks;
         _ = r.Change(options, one, two, s.Volume ?? 100, _sharing?.Net is not null ? 0 : Fit.Ahead(_game, s));
@@ -890,6 +943,7 @@ internal sealed class PlayScreen : Room.Running
         if (_runner is null || _wait) return key != Nav.Back;
         if (key is Nav.Back or Nav.Menu or Nav.Pause or Nav.Stop) { OpenMenu(); return true; }
         if (IsDos) { if (DosKeys.Of(key) is { } typed) Tap(typed); }
+        else if (IsMyst) { if (Myst.Of(key) is { } own) Push(own); }
         else if (IsMac) { if (Mac.Of(key, _retro.Settings.Of(_game).Settings) is { } own) Push(own); }
         else if (Remote(key) is { } press) Pulse(press);
         return true;

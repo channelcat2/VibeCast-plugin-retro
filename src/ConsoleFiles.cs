@@ -31,7 +31,7 @@ internal static class ConsoleFiles
     }
 
     /// <summary>The system software of the PlayStation 3, as its maker hands it out.</summary>
-    private static bool Software(FileInfo file)
+    internal static bool Software(FileInfo file)
     {
         if (file.Length < 100 << 20) return false;
         try { using var f = file.OpenRead(); var head = new byte[8]; f.ReadExactly(head); return head.AsSpan().SequenceEqual("SCEUF\0\0\0"u8); }
@@ -52,7 +52,7 @@ internal static class ConsoleFiles
     /// <summary>Where the emulator of a console looks for what it needs. Starting programs that were found are copied there first, since that folder is not on a drive that may be gone.</summary>
     public static string Folder(Retro r, GameSystem of)
     {
-        if (of.Id == "gc") return r.Host.Folder; // It has free ones of its own, which come with the plugin.
+        if (of.Id is "gc" or Remote.Id) return r.Host.Folder; // It has free ones of its own, which come with the plugin.
         if (of.Id == Dos.Id) return Directory.CreateDirectory(Path.Combine(r.Host.Data, "console", "dos")).FullName;
         if (of.Id == Mac.Id) return Mac.Bring(r);
         if (!of.Discs) return r.Host.Data;
@@ -128,8 +128,7 @@ internal static class ConsoleFiles
                 (chip && large ? "They belong to Microsoft, so they aren't included with VibeCast. Copy them" : "It belongs to Microsoft, so it isn't included with VibeCast. Copy it") + " to your games folder, then start the game again." +
                 (large ? " The BIOS file name must contain Complex, 4627 or Xbox and end with .bin." : "");
         }
-        if (of.Id == "ps3") return "The PlayStation 3 system software (PS3UPDAT.PUP) is required. Download it for free from Sony's website: search for “PlayStation 3 system software” and choose the computer download. " +
-            "Copy it to your games folder, then start the game again.";
+        if (of.Id == "ps3") return "The PlayStation 3 system software is required. Start the game again to download it for free from Sony, or copy the file PS3UPDAT.PUP to your games folder.";
         return "A PlayStation 2 BIOS file (4 MB) is required. It belongs to Sony, so it isn't included with VibeCast. " +
             "Copy the BIOS from your console to your games folder under any name, then start the game again.";
     }

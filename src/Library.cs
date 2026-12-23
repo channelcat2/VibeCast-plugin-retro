@@ -113,6 +113,9 @@ internal sealed class Facts
         var bare = Regex.Replace(Regex.Replace(plain, "^disney ?s ", ""), "(?<=[a-z]) 1$", "");
         if (bare != plain) yield return bare.Replace(" ", "");
         yield return "~" + string.Join(' ', bare.Split(' ').Order(StringComparer.Ordinal));
+        // Programs from the net have their version in the name, and no "&", as in "DiamondsMore2.0.4".
+        var loose = string.Concat(Dos.Plain(Regex.Replace(title, @"\s*v?\d+(\.\d+)+\s*$", "")).Split(' ').Where(w => w != "and"));
+        if (loose.Length > 5) yield return "+" + loose;
     }
 
     private static string[] Regions(string tags) => [.. tags.Split(',', StringSplitOptions.TrimEntries).SelectMany<string, string>(t => t switch
@@ -139,7 +142,7 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
     /// <summary>The name of its file, without the ending.</summary>
     /// <summary>All its discs, when there are several. For those in an archive, see <see cref="Packed"/>.</summary>
     public IReadOnlyList<string> Discs { get; init; } = [];
-    public string File => Console.Id == Dos.Id && !Packed.Is(Path) ? System.IO.Path.GetFileName(Path) : System.IO.Path.GetFileNameWithoutExtension(Inside ?? Path);
+    public string File => MacPack.Is(Path) ? MacPack.Called(Path) : Console.Id == Dos.Id && !Packed.Is(Path) ? System.IO.Path.GetFileName(Path) : System.IO.Path.GetFileNameWithoutExtension(Inside ?? Path);
     /// <summary>For DOS, what can be started, the likely one first.</summary>
     public IReadOnlyList<string> Programs { get; init; } = [];
     /// <summary>For DOS, see <see cref="Dos.Found"/>.</summary>
@@ -201,7 +204,7 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
     }
 
     /// <summary>One of the known games, without a file: for tests and for looking at the room.</summary>
-    internal static Game Example(GameSystem system, string key) => system.Discs
+    internal static Game Example(GameSystem system, string key) => system.Discs || key == Myst.Fact
         ? Of("x" + system.Endings[0], null, Crc32.HashToUInt32(System.Text.Encoding.UTF8.GetBytes(key)), 1, key, null, system) : Of("x" + system.Endings[0], null, Convert.ToUInt32(key, 16), 1);
 
     /// <summary>"Legend of Zelda, The - A Link to the Past (USA) (Rev 1)" is The Legend of Zelda: A Link to the Past, with "USA, Rev 1".</summary>
@@ -444,6 +447,7 @@ internal sealed class Library(string data, Action<string> log)
     private static Known Examine(FileInfo file, bool zip)
     {
         string? inside = null;
+        if (MacPack.Is(file.Name)) return Discs(file.FullName);
         if (file.Extension.Equals(".dosz", StringComparison.OrdinalIgnoreCase)) return Made(Dos.Zip(file.FullName));
         if (zip)
         {
@@ -531,7 +535,7 @@ internal static class Fit
 
     /// <summary>Whether it is played with a controller that has sticks. Early games of the PlayStation don't answer to one.</summary>
     public static bool Sticks(Game g, GameSettings s) => g.Console.Sticks && (g.Console.Id != "psx" || s.Port1 switch { "sticks" => true, "pad" => false, _ => g.Fact is not { Sticks: null } });
-    public static Device First(Game g, GameSettings s) => g.Console.Id == Dos.Id ? s.Port1 switch { "keys" => Device.DosKeys, "mouse" => Device.DosMouse, "gravis" => Device.DosPad, "joystick" => Device.DosJoystick, _ => Device.Controller } : g.Console.Id == "psx" ? Sticks(g, s) ? Device.DualShock : Device.Controller : (s.Port1 ?? Port1(g)) == "mouse" ? Device.Mouse : Device.Controller;
+    public static Device First(Game g, GameSettings s) => Myst.Is(g) ? Device.Controller : g.Console.Id == Dos.Id ? s.Port1 switch { "keys" => Device.DosKeys, "mouse" => Device.DosMouse, "gravis" => Device.DosPad, "joystick" => Device.DosJoystick, _ => Device.Controller } : g.Console.Id == "psx" ? Sticks(g, s) ? Device.DualShock : Device.Controller : (s.Port1 ?? Port1(g)) == "mouse" ? Device.Mouse : Device.Controller;
     /// <param name="players">How many can play now. Two need no adapter, and a few games don't like one.</param>
     public static Device Second(Game g, GameSettings s, int players) => g.Console.Id == Dos.Id ? Device.Controller : g.Console.Id == WiiU.Id ? players > 1 ? Device.WiiUPro : Device.None : g.Console != GameSystem.Snes ? First(g, s) : (s.Port2 ?? (Port2(g) == "multitap" && players < 3 ? "pad" : Port2(g))) switch
         { "mouse" => Device.Mouse, "multitap" => Device.Multitap, "scope" => Device.SuperScope, _ => Device.Controller };
@@ -563,7 +567,7 @@ internal static class Fit
 
     /// <param name="players">How many controllers there are.</param>
     /// <param name="intro">The PlayStation shows its own intro when it is turned on or reset.</param>
-    public static Dictionary<string, string> Options(Game g, GameSettings s, int players = 1, bool intro = false) => g.Console.Emulator switch
+    public static Dictionary<string, string> Options(Game g, GameSettings s, int players = 1, bool intro = false) => Myst.Is(g) ? Myst.Options(s) : g.Console.Emulator switch
     {
         "dosbox_pure" => new Dictionary<string, string>(SoundCard.For(s.Card, g.Cards.Contains(s.Card ?? "")).Select(o => KeyValuePair.Create(o.Key, o.Value)))
         {
@@ -612,7 +616,7 @@ internal static class Fit
             ["rpcs3_network_enabled"] = "disabled", ["rpcs3_show_rpcn_popups"] = "disabled",
         },
         "cemu" => WiiU.Options(s, players),
-        "dolphin" => new()
+        "dolphin" => new Dictionary<string, string>(g.Console.Id == Remote.Id ? Remote.Options(g, s) : [])
         {
             ["dolphin_efb_scale"] = Math.Clamp(s.Sharper ?? 3, 1, 8).ToString(), ["dolphin_osd_enabled"] = "disabled", ["dolphin_log_level"] = "3", ["dolphin_cheats_import"] = "disabled", ["dolphin_shader_compilation_mode"] = "2",
             ["dolphin_max_anisotropy"] = s.Sharper == 1 ? "0" : "4", ["dolphin_aspect_ratio"] = "0", ["dolphin_crop_overscan"] = "enabled", ["dolphin_libretro_vfs_enabled"] = "disabled",

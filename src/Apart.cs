@@ -22,6 +22,7 @@ internal sealed unsafe class Apart : Core
         public int Order, Argument;
         public fixed int Held[Players];
         public fixed float Sticks[Players * 4];
+        public fixed float Points[Players * 2];
         public int Fast, Blind, OnCard;
         public fixed int Devices[Players];
         public fixed int Mouse[4];
@@ -49,16 +50,18 @@ internal sealed unsafe class Apart : Core
     /// <summary>What it was started with, to do that again.</summary>
     private readonly string _player, _what;
     private readonly (int One, int Two) _devices;
+    private readonly bool _seats; // It is told who has a controller.
     private readonly Dictionary<string, string> _options;
     private readonly (float, float)[] _shaken = new (float, float)[Players];
 
     /// <summary>The program that runs them, beside the emulators.</summary>
     private const string Player = "retro_player.exe";
-    public static bool Wants(string library) => Path.GetFileName(library) is var name && Mac.IsCore(name) || GameSystem.All.Any(s => s.Apart && s.Library == name);
+    public static bool Wants(string library) => Path.GetFileName(library) is var name && (Mac.IsCore(name) || name == Myst.Library) || GameSystem.All.Any(s => s.Apart && s.Library == name);
 
     private Apart(string player, string what, IReadOnlyDictionary<string, string> options, Device one, Device two)
     {
         (_player, _what, _options, _devices) = (player, what, new(options), ((int)one, (int)two));
+        _seats = Path.GetFileName(what[..what.IndexOf('\0')]).StartsWith("rpcs3", StringComparison.OrdinalIgnoreCase);
         Open();
     }
 
@@ -92,7 +95,8 @@ internal sealed unsafe class Apart : Core
     {
         // Some games mind controllers that nobody holds.
         var pads = _options.TryGetValue(WiiU.Pads, out var p) ? int.Parse(p) : Players;
-        for (var i = 0; i < Players; i++) _head->Devices[i] = i == 0 ? _devices.One : i < pads ? _devices.Two : 0;
+        for (var i = 0; i < Players; i++) _head->Devices[i] = _seats ? Plugged >> i & 1 : i == 0 ? _devices.One : _options.GetValueOrDefault(Remote.Count) == "1" ? 0 : i < pads ? _devices.Two : 0;
+        Hold();
         Write(_what + Listed(_options));
         return Do(Order.Load, Math.Max(60, Patience) * 1000);
     }
@@ -115,14 +119,16 @@ internal sealed unsafe class Apart : Core
         for (var i = 0; i < Players; i++)
         {
             _head->Held[i] = Held[i];
+            if (_seats) _head->Devices[i] = Plugged >> i & 1;
             var s = Sticks[i];
+            (_head->Points[i * 2], _head->Points[i * 2 + 1]) = Points[i];
             (_head->Sticks[i * 4], _head->Sticks[i * 4 + 1], _head->Sticks[i * 4 + 2], _head->Sticks[i * 4 + 3]) = (s.X, s.Y, s.OtherX, s.OtherY);
         }
         if (order == Order.Run)
         {
             (_head->Mouse[0], _head->Mouse[1], _head->Mouse[2], _head->Mouse[3]) = (MouseMove.X, MouseMove.Y, MouseMove.Left ? 1 : 0, MouseMove.Right ? 1 : 0);
             (MouseMove.X, MouseMove.Y) = (0, 0);
-            if (Finger is { } f) (_head->Mouse[0], _head->Mouse[1], _head->Mouse[2], _head->Mouse[3]) = ((int)(f.X * 65534) - 32767, (int)(f.Y * 65534) - 32767, f.Down ? 1 : 0, 0);
+            if (Finger is { } f) (_head->Mouse[0], _head->Mouse[1], _head->Mouse[2], _head->Mouse[3]) = ((int)(f.X * 65534) - 32767, (int)(f.Y * 65534) - 32767, f.Down ? 1 : 0, 2); // 2: a touch screen, see player.cpp.
         }
         var pictures = _head->Pictures;
         _go.Set();
@@ -176,7 +182,23 @@ internal sealed unsafe class Apart : Core
         Ended = false;
         if (!Load()) Ended = true;
     }
-    public override void Options(IReadOnlyDictionary<string, string> options) { foreach (var (k, v) in options) _options[k] = v; Write(Listed(options)); Do(Order.Options); }
+    public override void Options(IReadOnlyDictionary<string, string> options)
+    {
+        var before = (_options.GetValueOrDefault(Remote.Kind), _options.GetValueOrDefault(Remote.Stick));
+        foreach (var (k, v) in options) _options[k] = v;
+        if (before != (_options.GetValueOrDefault(Remote.Kind), _options.GetValueOrDefault(Remote.Stick))) { _other = !_other; Hold(); }
+        Remote.Turn(_options, _other);
+        Write(Listed(_options));
+        Do(Order.Options);
+    }
+
+    /// <summary>What the remote of a Wii is, which its emulator reads from a file beside what the game saves. It only looks there again when the setting for it is another one.</summary>
+    private bool _other;
+    private void Hold()
+    {
+        if (_options.ContainsKey(Remote.Kind)) Remote.Place(_what.Split('\0')[2], _options);
+        Remote.Turn(_options, _other);
+    }
 
     public override int Disc { get => _head->Disc; set { if (value != Disc && value >= 0 && value < Discs) { _head->Argument = value; Do(Order.Disc); } } }
     public override int Discs => _head->Discs;

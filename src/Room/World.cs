@@ -307,10 +307,9 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
         var (from, till) = InSight(at);
         var goal = InSight(WantX + SlideFor(to));
         int by;
-        // Back to what is still in sight, or on to something else.
-        // What is in sight with others beside it than it has at the end, from a leap that was cut short, would have them change in plain sight.
-        bool Right(int still) => Enumerable.Range(from, till - from + 1).All(k => k + to.Bay - still is var slot && (slot < goal.From || slot > goal.To || BayAt(k) == slot));
-        if (_left.Where(l => l.Key >= from && l.Key <= till && l.Value == to.Bay && Right(l.Key)).Select(l => (int?)l.Key).FirstOrDefault() is { } still) by = to.Bay - still;
+        // Back to what is still in sight, or on to something else. After several leaps in a row there may be something else beside it than belongs there.
+        bool Whole(int slot) => Enumerable.Range(from, till - from + 1).All(k => k + to.Bay - slot is var there && (there < goal.From || there > goal.To || BayAt(k) == there));
+        if (_left.Where(l => l.Key >= from && l.Key <= till && l.Value == to.Bay && Whole(l.Key)).Select(l => (int?)l.Key).FirstOrDefault() is { } still) by = to.Bay - still;
         else
         {
             var on = to.Bay >= BayAt((int)MathF.Floor((at - Plan.ShelfX) / Plan.BayStep));

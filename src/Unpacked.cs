@@ -11,7 +11,7 @@ namespace VibeCast.Retro;
 internal sealed class CantUnpack(string why, Exception? from = null) : IOException(why, from);
 
 /// <summary>
-/// Discs that were unpacked to be played, each archive in a folder of its own. They stay for the next time, until others need the room. Saves
+/// Discs that were unpacked to be played, and Myst, each archive in a folder of its own. They stay for the next time, until others need the room. Saves
 /// are not here: they go by the game. An archive goes by its name, size and time, so it is the same one after its folder was moved.
 /// </summary>
 /// <param name="room">How many bytes they may take, or null for any number.</param>
@@ -27,8 +27,8 @@ internal sealed class Unpacked(string data, Func<long?> room, Action<string> log
     private sealed record Piece(string Name, long Size);
 
     /// <summary>All discs of a game as the emulator can read them, in their order.</summary>
-    private static List<string> Discs(Game g) => g.Discs.Count > 1 ? [.. g.Discs] : [g.Inside is { } i && g.Console.Discs ? Packed.At(g.Path, i) : g.Path];
-    public static bool Needs(Game g) => g.Console.Discs && Discs(g).Any(d => Packed.Inside(d) is not null);
+    private static List<string> Discs(Game g) => Myst.IsPacked(g) ? [Myst.Disc(g)] : g.Discs.Count > 1 ? [.. g.Discs] : [g.Inside is { } i && g.Console.Discs ? Packed.At(g.Path, i) : g.Path];
+    public static bool Needs(Game g) => Myst.IsPacked(g) || g.Console.Discs && Discs(g).Any(d => Packed.Inside(d) is not null);
 
     /// <summary>Unpacks what is not here yet, and says where the discs are.</summary>
     /// <param name="progress">How much is done, from 0 to 1. On any thread. It is not called when there is nothing to do.</param>
@@ -45,7 +45,7 @@ internal sealed class Unpacked(string data, Func<long?> room, Action<string> log
                 var missing = archives.Where(a => !Has(a.Value)).ToList();
                 if (missing.Count > 0)
                 {
-                    var sizes = missing.ToDictionary(a => a.Key, a => Reading(a.Key, all => Wanted(all, a.Key).Sum(e => e.Size)));
+                    var sizes = missing.ToDictionary(a => a.Key, a => MacPack.Is(a.Key) ? Disks(a.Key, all => all.Sum(d => d.Size)) : Reading(a.Key, all => Wanted(all, a.Key).Sum(e => e.Size)));
                     long total = sizes.Values.Sum(), done = 0;
                     MakeRoom(total, [.. archives.Values]);
                     foreach (var (archive, to) in missing)
@@ -84,10 +84,20 @@ internal sealed class Unpacked(string data, Func<long?> room, Action<string> log
         catch (Exception e) when (e is not (CantUnpack or OperationCanceledException)) { throw Damaged(archive, e); }
     }
 
+    /// <summary>The same for an archive of a Mac.</summary>
+    private static T Disks<T>(string archive, Func<List<MacPack.Disk>, T> what)
+    {
+        try { using var file = File.OpenRead(archive); return MacPack.Disks(file, archive) is { Count: > 0 } all ? what(all) : throw Damaged(archive); }
+        catch (NotSupportedException e) { throw new CantUnpack($"Couldn't unpack {Path.GetFileName(archive)}. It uses a compression method that VibeCast doesn't support.", e); }
+        catch (Exception e) when (e is InvalidDataException or IndexOutOfRangeException or ArgumentException or OverflowException) { throw Damaged(archive, e); }
+    }
+
     /// <summary>The files that discs are made of. All of them have to be fine before one is written.</summary>
     private List<IArchiveEntry> Wanted(IArchive all, string archive)
     {
-        var files = Packed.Files(all).Where(Packed.IsPiece).ToList();
+        var files = Packed.Files(all);
+        // Myst needs all that is in there.
+        if (!files.Any(f => Myst.IsData(f.Key!))) files = [.. files.Where(Packed.IsPiece)];
         if (files.Any(f => f.IsEncrypted)) throw new CantUnpack($"{Path.GetFileName(archive)} is password-protected. Unpack it yourself and copy the files to your games folder.");
         if (files.Any(f => Shared.Place(_folder, f.Key!) is null)) throw Outside(archive);
         if (files.Count == 0 || files.Any(f => f.Size < 0) || files.DistinctBy(f => Shared.Place(_folder, f.Key!), StringComparer.OrdinalIgnoreCase).Count() < files.Count) throw Damaged(archive);
@@ -102,7 +112,19 @@ internal sealed class Unpacked(string data, Func<long?> room, Action<string> log
         {
             Directory.CreateDirectory(part);
             var pieces = new List<Piece>();
-            using (var file = File.OpenRead(archive))
+            if (MacPack.Is(archive)) Disks(archive, all =>
+            {
+                var done = 0L;
+                foreach (var d in all)
+                {
+                    using var file = new FileStream(Path.Combine(part, d.File), FileMode.CreateNew, FileAccess.Write, FileShare.None, 1);
+                    d.Write(file, n => progress(done += n), ct);
+                    file.Flush(true);
+                    pieces.Add(new(d.File, file.Length));
+                }
+                return true;
+            });
+            else using (var file = File.OpenRead(archive))
             using (var all = Reading(() => Packed.Open(file)))
             {
                 var wanted = Wanted(all, archive).ToDictionary(e => e.Key!);

@@ -202,6 +202,7 @@ internal sealed partial class Shared : IDisposable
         void Add(string path)
         {
             if (!files.TryGetValue(path, out var f) || !all.TryAdd(path, f)) return;
+            foreach (var key in DiscFile.Keys(g, path)) Add(key);
             if (DiscFile.IsSheet(path)) foreach (var t in DiscFile.Tracks(path)) Add(t);
             else if (IsList(path)) foreach (var d in DiscFile.Listed(path)) Add(d);
         }
