@@ -142,6 +142,15 @@ public sealed class MacPackTests : IDisposable
     }
 
     [Theory]
+    [InlineData("This installs the game.", false), InlineData("Software License Agreement", true)]
+    public void AnAgreementIsLeftToThePerson(string text, bool asks)
+    {
+        var path = Path.Combine(_folder, "Game.dsk");
+        System.IO.File.WriteAllBytes(path, Written(new MacDisk("Game"u8.ToArray(), [], [File(-1, "Installer", "APPLSIAP", [], Encoding.ASCII.GetBytes(text))])));
+        Assert.Equal(asks, MacInstall.Asks([path], Assert.Single(MacApps.On(path))));
+    }
+
+    [Theory]
     [InlineData("DiamondsMore2.0.4"), InlineData("Diamonds & More"), InlineData("Diamonds and More 2.0")]
     public void AVersionInTheNameIsNoOtherGame(string name) => Assert.Equal("Diamonds & More", Game.Split(Facts.Of(GameSystem.All.Single(s => s.Id == Mac.Id)).Alike(name)!.Name).Title);
 }
