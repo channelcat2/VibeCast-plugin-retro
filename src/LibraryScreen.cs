@@ -122,6 +122,7 @@ internal sealed class LibraryScreen : Screen
         _retro.Theirs.Changed -= Fill;
         _retro.Pads.Changed -= ShowPads;
         _retro.Boxes.Ready -= OnBox;
+        Tells(null);
         _turn++;
         Rest();
     }
@@ -148,7 +149,7 @@ internal sealed class LibraryScreen : Screen
         var (shown, theirs) = (_retro.Games, _retro.Theirs.Shown);
         _name.Text = theirs ? $"{_retro.Theirs.Host}'s games" : "Retro games";
         _several = shown.Select(g => g.Console).Distinct().Skip(1).Any();
-        var of = _several && shown.Any(g => g.Console.Id == _retro.Settings.Shown) ? GameSystem.Of(_retro.Settings.Shown!) : null;
+        var of = !_follows && _several && shown.Any(g => g.Console.Id == _retro.Settings.Shown) ? GameSystem.Of(_retro.Settings.Shown!) : null;
         var games = _games = of is null ? shown : [.. shown.Where(g => g.Console == of)];
         _consoles!.Label = of?.Name ?? "All consoles";
         if (games.Count == 0)
@@ -256,6 +257,7 @@ internal sealed class LibraryScreen : Screen
 
     public override bool OnNav(Nav key)
     {
+        if (_follows) { _follows = false; Fill(); }
         if (_onChips)
         {
             if (_chips.OnNav(key)) return true;
@@ -322,6 +324,28 @@ internal sealed class LibraryScreen : Screen
         var columns = _all[first].Games.Count;
         (_line, _all[Math.Min(_all.Count - 1, first + at / columns)].At) = (Math.Min(_all.Count - 1, first + at / columns), at % columns);
     }
+
+    /// <summary>This page follows the host of the party, so it shows every console.</summary>
+    private bool _follows;
+
+    /// <summary>Goes to a game as a press would. False when it isn't in the list.</summary>
+    public bool Follow(string id)
+    {
+        if (_retro.Games.All(g => g.Id != id)) return false;
+        if (!_follows) { _follows = true; Fill(); }
+        ToChips(false);
+        if (Current?.Id == id) return true;
+        var at = _games.FindIndex(g => g.Id == id);
+        if (at < 0 || _all.Count == 0) return false;
+        // In the row where the last one was if it is there too, so that the page moves as little as it does for the host.
+        if (_all[_line].Games.FindIndex(g => g.Id == id) is >= 0 and var beside) _all[_line].At = beside;
+        else ToGame(at);
+        Focus(true);
+        return true;
+    }
+
+    /// <summary>Tells those who follow along what is in focus.</summary>
+    private void Tells(Game? g) => _retro.Host.Server.Browses(g is null ? null : new("retro") { Place = g.Console.Id, Item = g.Id, Title = g.Title, Detail = g.Console.Name, Picture = Art.Boxes(g).Find(a => a.StartsWith("https://", StringComparison.Ordinal)) });
 
     private void ToLetter(char letter)
     {
@@ -553,6 +577,7 @@ internal sealed class LibraryScreen : Screen
     {
         _shown = g;
         _retro.At = g.Id;
+        Tells(g);
         var turn = ++_turn;
         var quick = moving && Environment.TickCount64 - _pressed < 170;
         _pressed = Environment.TickCount64;

@@ -72,6 +72,8 @@ internal sealed class GamesScreen : Screen
         _retro.Host.Open(new PlayScreen(_retro, game, _retro.Saves.Of(game).When("auto") is null ? null : "auto"));
         return true;
     }
+    /// <summary>Goes to the game that the host of the party has in focus, in the way they are shown here. False while that isn't possible.</summary>
+    public bool Follow(Browsing sees) => !_closed && _loader is null && sees.Item is { } id && _inner switch { Room.RoomScreen room => room.Follow(id), LibraryScreen list => list.Follow(id), _ => false };
     /// <summary>Other games are shown now, or none.</summary>
     public void Again() => _retro.Host.Later(Pick);
 
