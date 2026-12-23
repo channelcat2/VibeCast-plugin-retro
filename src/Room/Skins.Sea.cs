@@ -36,7 +36,6 @@ internal static partial class Skins
             [Matter.Wood] = new(0x6D6A50, 0.70f, Kind: 2), [Matter.DarkWood] = new(0x3E4638, 0.75f, Kind: 2), [Matter.LampFoot] = new(0xC79A48, 0.35f, 1, 0), [Matter.Sign] = new(0xC79A48, 0.35f, 1), [Matter.Strip] = new(0x9BFFEA, 0.9f, Kind: 8),
             [Matter.TvShell] = new(0xA06C2C, 0.40f, 0.4f, 0), [Matter.TvFront] = new(0xC8963E, 0.32f, 0.4f, 0), [Matter.TvTrim] = new(0x4A3A22, 0.45f, 0.9f, 0), [Matter.Pink] = Shiny(0xF2B8BE, 0.22f, 0.7f), [Matter.Cream] = Shiny(0xEADBC4, 0.42f, 0.3f), [Matter.Cloth] = new(0x2F8A8C, 0.85f, 0, 0), [Matter.ClothB] = new(0xE58A5C, 0.85f, 0, 0),
         },
-        Rack = new() { Hangs = 2.6f, Sways = (i, t) => new(0.006f * MathF.Sin(t * 0.43f + i * 2.1f), 0, 0.010f * MathF.Sin(t * 0.31f + i * 1.3f), 0, 1.3f * MathF.Sin(t * 0.37f + i * 1.9f), 0.55f * MathF.Sin(t * 0.52f + i * 2.7f)) },
         Build = ink =>
         {
             var f = new Fittings { Shell = Dome().Put(Ground()), Table = SeaTable(), Tv = SeaTv(ink), Bay = SeaBay, BayEnd = (_, _) => new() };

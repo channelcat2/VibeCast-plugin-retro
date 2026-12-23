@@ -10,7 +10,7 @@ float3 Rich(float3 c) { float g = dot(c, float3(0.3, 0.6, 0.1)); return Pow(satu
 /// 0 is noon, 1 is evening.
 float Evening(float t) { return smoothstep(0.35, 0.75, 0.5 - 0.5 * cos(t * 6.2832 / 150)); }
 
-float3 Land(float3 d, float slide, float t)
+float3 Land(float3 d, float t)
 {
     float late = Evening(t);
     // Everything lies on a grid of points, and each range of hills moves at a speed of its own.
@@ -27,13 +27,13 @@ float3 Land(float3 d, float slide, float t)
     [unroll] for (int k = 0; k < 3; k++)
     {
         // Clouds: blocks with round shoulders.
-        float w = 74, x = p.x + floor(t * (1.2 + 0.9 * k) + slide * (3 + 3 * k)) + k * 31, i = floor(x / w); float2 q = float2(x - i * w - 14 - 30 * Any(i, k), h - 21 - 8 * k - floor(6 * Any(i, k + 5)));
+        float w = 74, x = p.x + floor(t * (1.2 + 0.9 * k)) + k * 31, i = floor(x / w); float2 q = float2(x - i * w - 14 - 30 * Any(i, k), h - 21 - 8 * k - floor(6 * Any(i, k + 5)));
         float wide = 9 + floor(9 * Any(i, k + 9)); float top = q.y < 0 ? -1 : 4 + floor(5 * Pow(saturate(1 - abs(q.x / wide)), 0.5) + 1.8 * sin(q.x * 0.6 + i));
         if (abs(q.x) < wide && q.y >= 0 && q.y < top) c = lerp(q.y < 2 ? float3(0.72, 0.86, 0.98) : float3(1.15, 1.18, 1.2), q.y < 2 ? float3(0.70, 0.30, 0.42) : float3(1.35, 0.72, 0.55), late);
     }
     [unroll] for (int j = 0; j < 3; j++)
     {
-        float x = p.x + floor(slide * (4 + 5 * j)) + j * 57;
+        float x = p.x + j * 57;
         float top = floor(j == 0 ? 9 + 5 * sin(x * 0.045) + 3 * sin(x * 0.11 + 2) : j == 1 ? 4 + 3 * sin(x * 0.062 + 1) + 2 * sin(x * 0.17) : 0 + 2 * sin(x * 0.09));
         float3 l = j == 0 ? float3(0.10, 0.36, 0.50) : j == 1 ? float3(0.055, 0.36, 0.17) : float3(0.040, 0.27, 0.045);
         // A castle on the far ones, and trees on the others.
@@ -87,7 +87,7 @@ float4 Pixels(V v) : SV_Target
     uint part = v.Matter - OWN;
     float t = Eye.w, x = v.At.x + o.Extra.x, late = Evening(t);
     float3 d = normalize(v.At - Eye.xyz), n = normalize(v.Normal), c = 0;
-    if (part == 0) { c = Land(d, o.Extra.x, t); return Behind(o, float4(c + edge, 0)); }
+    if (part == 0) { c = Land(d, t); return Behind(o, float4(c + edge, 0)); }
     if (part == 1)
     {
         float2 p = float2(x, v.At.z) / 0.40, f = frac(p), g = floor(p); float k = Any(g.x, g.y);
