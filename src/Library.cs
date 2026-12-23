@@ -236,6 +236,9 @@ internal sealed class Library(string data, Action<string> log)
         public List<Packed.Disc>? Packs { get; init; }
         /// <summary>For DOS, see <see cref="Dos.Found"/>.</summary>
         public List<string>? Programs { get; init; }
+        /// <summary>For DOS, by which rules the programs were put in order. Under older ones the game is looked at again.</summary>
+        public int Rules { get; init; }
+        public bool Old => System == Dos.Id && Rules != Dos.Rules;
     }
 
     public List<Game> Games { get; private set; } = [];
@@ -352,13 +355,13 @@ internal sealed class Library(string data, Action<string> log)
     private static Game Made(string path, Known k) => k.System != Dos.Id ? Game.Of(path, k.Inside, k.Crc, k.Length)
         : Game.Of(path, null, k.Crc, k.Length, k.Serial, null, GameSystem.Of(Dos.Id), Packed.Is(path) || path.EndsWith(".dosz", StringComparison.OrdinalIgnoreCase) ? Path.GetFileNameWithoutExtension(path) : Path.GetFileName(path)) with { Programs = k.Programs ?? [] };
 
-    private static Known Made(Dos.Found? f) => f is null ? new(0, 0, 0, null, 0) { Packs = [] } : new(0, 0, f.Sum, null, Math.Max(1, f.Length), f.Fact, Dos.Id) { Packs = [], Programs = f.Programs };
+    private static Known Made(Dos.Found? f) => f is null ? new(0, 0, 0, null, 0) { Packs = [] } : new(0, 0, f.Sum, null, Math.Max(1, f.Length), f.Fact, Dos.Id) { Packs = [], Programs = f.Programs, Rules = Dos.Rules };
 
     /// <summary>A folder with programs, which is looked at again when a file in it is another one.</summary>
     private Known? Folder(string folder, List<FileInfo> files)
     {
         var (size, time) = (files.Sum(f => f.Length), files.Max(f => f.LastWriteTimeUtc.Ticks) + files.Count);
-        if (_files.TryGetValue(folder, out var was) && was.Size == size && was.Time == time) return was;
+        if (_files.TryGetValue(folder, out var was) && was.Size == size && was.Time == time && !was.Old) return was;
         // Discs of consoles can have programs beside them as well.
         var other = Dos.Foreign(files.Select(f => f.Name)) || files.Where(f => f.Extension.ToLowerInvariant() is ".cue" or ".iso" or ".chd").Take(4).Any(f => DiscFile.Look(f.FullName) is ({ }, _));
         return Made(other ? null : Dos.Folder(folder, files)) with { Size = size, Time = time };
@@ -368,7 +371,7 @@ internal sealed class Library(string data, Action<string> log)
     internal static Known Archive(string path) => Discs(path) is var discs && (discs.Length > 0 || Packed.IsSeven(path)) ? discs : Made(Dos.Zip(path));
 
     /// <summary>What is known of a file that has not changed since. An archive in which nothing was found before discs were looked for is new.</summary>
-    private Known? Remembered(FileInfo f) => _files.TryGetValue(f.FullName, out var k) && k.Size == f.Length && k.Time == f.LastWriteTimeUtc.Ticks && !(k.Length == 0 && k.Packs is null && Packed.Is(f.Name)) ? k : null;
+    private Known? Remembered(FileInfo f) => _files.TryGetValue(f.FullName, out var k) && k.Size == f.Length && k.Time == f.LastWriteTimeUtc.Ticks && !k.Old && !(k.Length == 0 && k.Packs is null && Packed.Is(f.Name)) ? k : null;
 
     /// <summary>The disc in a file, or all those in an archive, with their names.</summary>
     private static IEnumerable<(string Path, string Name, Known Known)> Found(string path, Known k) => k.Packs is { Count: > 0 } all

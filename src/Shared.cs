@@ -173,7 +173,7 @@ internal sealed partial class Shared : IDisposable
             // The server only knows cartridges in there. Discs are looked for from here.
             else if (Packed.Is(path) && f.Size <= Packed.Largest)
             {
-                if (known.TryGetValue(path, out var was) && was.Size == f.Size && was.Time == f.Time && was.Packs is not null) k = was;
+                if (known.TryGetValue(path, out var was) && was.Size == f.Size && was.Time == f.Time && was.Packs is not null && !was.Old) k = was;
                 else
                     try { k = Library.Archive(path); }
                     catch (Exception e) when (IsTrouble(e) || e is InvalidDataException or NotSupportedException) { _log($"{f.Path} on the server can't be looked at: {e.Message}"); }

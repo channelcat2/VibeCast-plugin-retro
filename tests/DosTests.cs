@@ -255,12 +255,67 @@ public sealed class DosTests(ITestOutputHelper say) : IDisposable
     }
 
     [Theory]
-    [InlineData("echo 1. SoundBlaster\nchoice /c:12\n", "1")]
-    [InlineData("echo (1) Roland with Sound Blaster\necho (2) Sound Blaster 16\nchoice /n /c12 >nul\n", "2")]
-    [InlineData("echo Sound Blaster\nchoice /c:12\n", "")]
-    [InlineData("echo 1. SoundBlaster\nchoice /c:12\nchoice /c:yn\n", "")]
-    [InlineData("echo 1. Play\nchoice /c:12\n", "")]
-    public void AQuestionForTheSoundIsAnswered(string text, string key) => Assert.Equal(key, Dos.Answer(File_("RUN.BAT", text)));
+    [InlineData("echo 1. SoundBlaster\nchoice /c:12\n", null, "1")]
+    [InlineData("echo (1) Roland with Sound Blaster\necho (2) Sound Blaster 16\nchoice /n /c12 >nul\n", null, "2")]
+    [InlineData("echo Press 1 for MT-32\necho Press 2 for Tandy\necho Press 3 to Quit\nchoice /C:123 /N Which:\n", null, "2")]
+    [InlineData("echo Press 1 for MT-32\necho Press 2 for Tandy\necho Press 3 to Quit\nchoice /C:123 /N Which:\n", "mt32", "1")]
+    [InlineData("echo Press 1 Floppy w/ SB\necho Press 2 CD w/ SB\necho Press 3 CD w/ Gravis Ultrasound\nchoice /C:123\n", null, "2")]
+    [InlineData("echo Press 1 Floppy w/ SB\necho Press 2 CD w/ SB\necho Press 3 CD w/ Gravis Ultrasound\nchoice /C:123\n", "gus", "3")]
+    [InlineData("echo Press 1 for Network\necho Press 2 to play\necho Press 3 for Setup\nchoice /C:123\n", null, "2")]
+    [InlineData("echo Sound Blaster\nchoice /c:12\n", null, "")]
+    [InlineData("choice\n", null, "")]
+    public void AQuestionIsAnswered(string text, string? card, string keys) => Assert.Equal(keys, DosText.Follow([File_("RUN.BAT", text)], File_("RUN.BAT", text), null, card).Keys);
+
+    /// <summary>Two questions, a folder, and a second text with one of its own.</summary>
+    [Fact]
+    public void TheWayToTheGameIsFollowed()
+    {
+        Dos.Piece[] files =
+        [
+            File_(@"Pack\run.bat", ":menu\r\n@echo off\r\ncls\r\necho Press 1 for Hills w/ Sound Canvas\r\necho Press 2 for Hills w/ SoundBlaster\r\necho Press 3 to Quit\r\nchoice /C:123 /N Please Choose:\r\nif errorlevel = 3 goto quit\r\n"
+                + "if errorlevel = 2 goto SB\r\nif errorlevel = 1 goto SC\r\n:SB\r\nCONFIG -set \"mididevice=default\"\r\ncd hills\r\ncopy .\\sb16\\*.*\r\n@call pick\r\ngoto quit\r\n:SC\r\nother\r\n:quit\r\nexit\r\n"),
+            File_(@"Pack\HILLS\PICK.BAT", "cls\r\necho Press 1 to change settings\r\necho Press 2 to play Hills\r\nchoice /c:12\r\nif errorlevel 2 goto go\r\nsetup\r\n:go\r\nhills -x\r\n"),
+            File_(@"Pack\HILLS\HILLS.EXE", "x"), File_(@"Pack\HILLS\SETUP.EXE", "x"), File_(@"Pack\OTHER.EXE", "x"), File_(@"Pack\Hills (1990).ba1", ""),
+        ];
+        Assert.Equal("Pack", Dos.Within(files));
+        var way = DosText.Follow(files, files[0], "Pack");
+        Assert.Equal(("22", @"Pack\HILLS\HILLS.EXE", true, true), (way.Keys, way.Program, way.Asked, way.Sure));
+        Assert.Equal(["gm", "sb"], way.Cards);
+        Assert.Equal(@"Pack\OTHER.EXE", DosText.Follow(files, files[0], "Pack", "gm").Program);
+        // One that goes around in circles comes to an end.
+        Assert.False(DosText.Follow([File_("A.BAT", ":a\ngoto a\n")], File_("A.BAT", ":a\ngoto a\n"), null).Sure);
+        Assert.False(DosText.Follow([File_("A.BAT", "call a\n")], File_("A.BAT", "call a\n"), null).Sure);
+    }
+
+    /// <summary>As The Lost Vikings came: small letters in the name of the folder, and a text that asks beside the program.</summary>
+    [Theory, InlineData(null), InlineData(@"TheBall\BALL.COM")]
+    public async Task AFolderWithSmallLettersStarts(string? program)
+    {
+        const string run = ":menu\r\n@echo off\r\ncls\r\necho Press 1 for Ball w/ MT-32\r\necho Press 2 for Ball w/ SoundBlaster\r\necho Press 3 to Quit\r\nchoice /C:123 /N Please Choose:\r\nif errorlevel = 3 goto quit\r\nif errorlevel = 2 goto SB16\r\nif errorlevel = 1 goto quit\r\n"
+            + ":SB16\r\nCONFIG -set \"mididevice=default\"\r\ncopy .\\sb16\\*.* .\\\r\n@BALL\r\n:quit\r\nexit\r\n";
+        Zip("Ball, The.zip", ("TheBall/BALL.COM", Program()), ("TheBall/SETUP.EXE", Exe("")), ("TheBall/run.bat", Encoding.ASCII.GetBytes(run)), ("TheBall/sb16/CARD.CFG", "blaster"u8.ToArray()), ("TheBall/The Ball (1993).ba1", []));
+        var g = Assert.Single((await Look()).Games);
+        Assert.Equal(@"TheBall\run.bat", g.Programs[0]);
+        // What a version before had written lies one folder higher now.
+        var folder = new Saves(Data, g).Prepare(g, Data, null, null).Item2;
+        using (var z = ZipFile.Open(Path.Combine(folder, "game.pure.zip"), ZipArchiveMode.Create)) using (var o = z.CreateEntry("THEBALL/OLD.SAV").Open()) o.Write("mine"u8);
+        var core = Start(g, out var saves, new() { Program = program });
+        try
+        {
+            Run(core, 600);
+            Press(core, 'c');
+            Assert.NotEqual(0u, _middle);
+            Run(core, 60);
+        }
+        finally { core.Close(); }
+        Assert.EndsWith(Path.Combine("1993", "game.m3u"), Directory.GetFiles(Path.Combine(Data, "dos"), "*.m3u", SearchOption.AllDirectories).Single());
+        using var written = ZipFile.OpenRead(Path.Combine(saves, "game.pure.zip"));
+        var names = written.Entries.Select(e => e.FullName.ToUpperInvariant()).ToList();
+        Assert.Contains("OLD.SAV", names);
+        Assert.Contains("SAVE.DAT", names);
+        if (program is null) Assert.Contains("CARD.CFG", names);
+        Assert.Empty(_log);
+    }
 
     [Fact]
     public void ATextForAnotherEmulatorIsNotTheGame()
