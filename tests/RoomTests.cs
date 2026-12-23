@@ -419,7 +419,7 @@ public sealed class RoomTests
                     var eye = world.Camera();
                     Assert.True(Vector3.Distance(eye.At, before.At) < 0.04f, $"{place.Kit.Id} jumps at {r}");
                     before = eye;
-                    if (world.Press < 0.9f) continue;
+                    if (r is < World.Near or > World.Up) continue;
                     // The button is near the middle while it is down.
                     var z = Vector3.Normalize(eye.To - eye.At);
                     var right = Vector3.Normalize(Vector3.Cross(z, Vector3.UnitY));
@@ -429,11 +429,39 @@ public sealed class RoomTests
                     Assert.InRange(Vector3.Dot(to, Vector3.Cross(right, z)) / depth / World.Lens, -0.8f, 0.8f);
                 }
                 world.Restart(World.Done);
-                Assert.Equal((0, 0), (world.Press, world.Blank));
+                Assert.Equal((0, 0, 0, 0), (world.Press, world.Blank, world.Touch, world.Shine));
                 Assert.True(Vector3.Distance(world.Camera().At, game.At) < 1e-4f);
                 (world.R, world.Reach) = (0, 0);
                 Assert.True(Vector3.Distance(world.Camera().At, game.At) < 1e-4f);
             }
+    }
+
+    [Fact]
+    public void EveryConsoleHasOneButtonToStartAgain()
+    {
+        foreach (var kit in Kit.All.Values)
+        {
+            Act Pressed(float far) => kit.HasReset ? new(1, 0, 1, far) : new(1 - far, 0, 1);
+            Assert.True(kit.Console(new Ink()).Count(p => World.IsButton(p, Pressed)) == 1, kit.Id);
+        }
+    }
+
+    [Fact]
+    public void AFingerLiesOnTheButtonUntilSomebodyIsSure()
+    {
+        var shelf = new Shelf(Games(1));
+        var world = new World(null!, shelf, null!) { Wide = 0, Life = 1 };
+        world.Look(shelf.Places[0]);
+        world.Step(0.02f);
+        world.Restart(World.Near);
+        for (var i = 0; i < 300; i++)
+        {
+            world.Step(0.02f);
+            // The game is still there, and the button is touched but not down.
+            Assert.Equal((0, 0), (world.Press, world.Blank));
+            Assert.InRange(world.Touch, 0.1f, 0.4f);
+            Assert.InRange(world.Shine, 0.4f, 1);
+        }
     }
 
     [Fact]

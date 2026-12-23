@@ -39,8 +39,8 @@ internal sealed class RoomScreen : Screen
         InHand.Changed += Say;
         Background = Brushes.Black;
         _window.Visibility = Visibility.Hidden;
-        _window.Clicked += (x, y) => { if (_held is not null) _retro.Host.Later(() => { if (_held is { } h) Handle(h.Click(x, y)); }); else if (!_letting && _play is null && !Above(x, y)) _scene?.Pick(x, y, p => _retro.Host.Later(() => Click(p))); };
-        _window.RightClicked += () => { if (_held is not null) _retro.Host.Later(() => OnNav(Nav.Back)); else if (!_letting && _play is null) _retro.Host.Later(() => { if (_play is null && !_closed) OnNav(Nav.Menu); }); };
+        _window.Clicked += (x, y) => { if (_asks) _retro.Host.Later(Press); else if (_held is not null) _retro.Host.Later(() => { if (_held is { } h) Handle(h.Click(x, y)); }); else if (!_letting && _play is null && !Above(x, y)) _scene?.Pick(x, y, p => _retro.Host.Later(() => Click(p))); };
+        _window.RightClicked += () => { if (_held is not null || _asks) _retro.Host.Later(() => OnNav(Nav.Back)); else if (!_letting && _play is null) _retro.Host.Later(() => { if (_play is null && !_closed) OnNav(Nav.Menu); }); };
         _window.Wheel += by => { if (_held is { Reading: false } h && _retro.Papers.HasManual(_focus!.Game)) Handle(h.Press(Nav.Menu)); else if (_held is not null || _play is null) OnNav(by > 0 ? Nav.Left : Nav.Right); };
         Children.Add(_window);
         _retro.Library.Changed += OnLibrary;
@@ -303,6 +303,11 @@ internal sealed class RoomScreen : Screen
 
     public override bool OnNav(Nav key)
     {
+        if (_asks)
+        {
+            if (key is Nav.Select or Nav.Play or Nav.PlayPause) Press(); else if (key is Nav.Back or Nav.Stop or Nav.Menu) Spare();
+            return true;
+        }
         if (_held is { } held) { Handle(held.Press(key)); return true; }
         if (_letting) { if (_play is null && Moves(key)) _then = key; return true; }
         if (_play is { } play)
@@ -488,6 +493,12 @@ internal sealed class RoomScreen : Screen
     /// <summary>What it is, and which button does what.</summary>
     private void Say()
     {
+        if (_asks && _focus is { } at)
+        {
+            var ask = Caption.Of(at.Kit.HasReset);
+            _scene?.Say("held", ask.Key, ask.Size, ask.Draw);
+            return;
+        }
         if (_held is not { } h || _focus is not { } p) return;
         var c = Caption.Of(h, p.Game.Title, _retro.Papers.HasManual(p.Game));
         _scene?.Say("held", c.Key, c.Size, c.Draw);
@@ -576,7 +587,7 @@ internal sealed class RoomScreen : Screen
         var dusty = at.Kit.Blown && Dusty(_retro.Settings.Games.GetValueOrDefault(at.Game.Id)?.Played, DateTime.UtcNow);
         Run(scene, PlayScreen.ShowingOf(_retro, at.Game), dusty, lent =>
         {
-            var play = new PlayScreen(_retro, at.Game, slot, (_window, lent, Leave, Restart, () => Take(true)));
+            var play = new PlayScreen(_retro, at.Game, slot, (_window, lent, Leave, Reach, () => Take(true)));
             play.Failed += why => { if (_play != play) return; SayNote(why); Leave(); };
             play.Waiting += what => { if (_play == play) _scene?.Say("note", what, NoteSize(what ?? ""), unit => Note(unit, what!)); };
             return play;
@@ -644,13 +655,48 @@ internal sealed class RoomScreen : Screen
         _play = null;
     }
 
-    /// <summary>The console is seen again for a moment, while its button is pressed. Until the game is back the buttons are for the room.</summary>
-    private void Restart() { _arrived = false; _scene?.Restart(); }
+    // ---- Reset ----
+
+    /// <summary>A finger is on the button of the console, and it is not sure yet whether it presses.</summary>
+    private bool _asks;
+    private long _asked;
+
+    /// <summary>The console is seen again, with its button about to be pressed.</summary>
+    private void Reach()
+    {
+        (_asks, _asked) = (true, Environment.TickCount64);
+        _scene?.Reach();
+        Say();
+    }
+
+    private void Press()
+    {
+        // The press that chose this in the menu may be a long one.
+        if (!_asks || Environment.TickCount64 - _asked < 300) return;
+        (_asks, _arrived) = (false, false);
+        _scene?.Say("held", null);
+        _play?.Again();
+        _scene?.Press();
+    }
+
+    private void Spare()
+    {
+        if (!_asks) return;
+        (_asks, _letting) = (false, true);
+        _scene?.Say("held", null);
+        _scene?.Spare();
+    }
 
     private void Leave()
     {
         if (_play is null || _coming) return;
-        LetGo();
+        if (_held is not null) LetGo();
+        else
+        {
+            // From the console, whose button was not pressed or not yet left alone.
+            if (_asks) _scene?.Say("held", null);
+            (_asks, _letting) = (false, false);
+        }
         (_coming, _then) = (true, null);
         // It may have become a favourite. The wall changes before anybody sees it again.
         if (_arrived) Fill(true);
@@ -683,7 +729,7 @@ internal sealed class RoomScreen : Screen
     public override void OnShown()
     {
         _retro.Host.Later(Settle);
-        if (_held is not null || _letting) { _scene?.Touch(); return; }
+        if (_held is not null || _letting || _asks) { _scene?.Touch(); return; }
         if (_play is { } play && _arrived) { play.OnShown(); return; }
         if (_scene is { } s) { s.Hdr = _retro.Host.Hdr.On; s.Touch(); }
         if (_next is { There: true } next) { _next = default; Play(next.Slot); return; }
@@ -692,10 +738,10 @@ internal sealed class RoomScreen : Screen
         if (_scene is not null) _ = _retro.Library.Look(_retro.Settings.Folder);
     }
 
-    public override bool OnKey(Key key, bool down, bool repeat) => _held is null && !_letting && _arrived && !_coming && _play?.OnKey(key, down, repeat) == true;
+    public override bool OnKey(Key key, bool down, bool repeat) => _held is null && !_letting && !_asks && _arrived && !_coming && _play?.OnKey(key, down, repeat) == true;
     public override bool OnEscape()
     {
-        if (_held is not null || _letting) return OnNav(Nav.Back);
+        if (_held is not null || _letting || _asks) return OnNav(Nav.Back);
         if (_play is null)
         {
             if (_bar is not { } bar) return false;

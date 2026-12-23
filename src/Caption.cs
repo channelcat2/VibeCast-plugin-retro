@@ -34,6 +34,20 @@ internal sealed record Caption(string Key, Size Size, Func<double, DrawingVisual
         Add(Nav.Back, back, h.Near ? "Farther" : h.Reading ? h.Alone ? "Close it" : "To the box" : "Put it back");
         // Twice the same would only take room.
         if (h.Near) all.RemoveAll(k => k.Does == Nav.Back);
+        return Made(title, all);
+    }
+
+    /// <summary>Before the button of a console is pressed.</summary>
+    /// <param name="reset">It has one for that. Otherwise its switch does it.</param>
+    public static Caption Of(bool reset)
+    {
+        var mouse = InHand.With == Hand.Mouse;
+        List<(Nav Does, string? Key, string Says)> all = [(Nav.Select, mouse ? "Click" : InHand.Name(Nav.Select), reset ? "Press Reset" : "Turn it off and on"), (Nav.Back, mouse ? "Right-click" : InHand.Name(Nav.Back), "Leave it")];
+        return Made("", [.. all.Where(k => k.Key is not null)]);
+    }
+
+    private static Caption Made(string title, List<(Nav Does, string? Key, string Says)> all)
+    {
         PadStyle? pad = InHand.With == Hand.Controller ? InHand.Pad : null;
         var wide = 34.0 + (title == "" ? 0 : Title(title).Width + 40) + all.Sum(k => KeyWide(k, pad) + Says(k.Says).Width + 12 + 34);
         return new($"{title}|{pad}|{string.Join('|', all)}", new(Math.Ceiling(wide), High), unit => Paint(unit, title, pad, all, wide));

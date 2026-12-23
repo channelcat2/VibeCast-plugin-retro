@@ -81,8 +81,11 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
     /// <summary>How fast the play runs on the way back, and how it slows down while the box goes home to its shelf, so that it settles there instead of stopping. Not for somebody in a hurry.</summary>
     public static float Homeward(float t, bool hurry) => hurry ? 1.55f * 1.5f : 1.55f * Ease.Mix(0.55f, 1, Ease.Part(t, 0, Arrive));
     public const float Lens = 0.315f;
-    /// <summary>When a game is started again: the camera comes to the console, the button goes down and up again, and the camera goes back to the game.</summary>
-    public const float Near = 0.55f, Down = 0.47f, Cut = 0.57f, Up = 0.74f, Again = 0.84f, Away = 0.82f, Done = 1.42f;
+    /// <summary>
+    /// When a game is started again: the camera comes to the console, where a finger lies on the button until somebody is sure. Then it goes down and
+    /// up again, and the camera goes back to the game.
+    /// </summary>
+    public const float Near = 0.55f, Down = Near, Cut = 0.65f, Up = 0.82f, Again = 0.92f, Away = 0.90f, Done = 1.50f;
 
     public Shelf Shelf { get; private set; } = shelf;
     public Models Models => models;
@@ -92,6 +95,9 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
     public float R, Reach;
     /// <summary>How far the button is down, and how black the picture is because of that.</summary>
     public float Press => Ease.Soft(R, Down, Cut) * (1 - Ease.Soft(R, Up, Again));
+    /// <summary>The finger that lies on it: the button gives a little, as if it was about to be pressed, and there is more light on it.</summary>
+    public float Touch => Ease.Soft(R, Near - 0.20f, Near) * (1 - Ease.Soft(R, Up, Again)) * (0.24f + 0.10f * Life * MathF.Sin(Clock * 3.4f));
+    public float Shine => Ease.Soft(R, Near - 0.25f, Near) * (1 - Ease.Soft(R, Down, Cut)) * (0.70f + 0.30f * Life * MathF.Sin(Clock * 3.4f));
     public float Blank => Ease.Soft(R, Cut - 0.03f, Cut + 0.02f) * (1 - Ease.Soft(R, Again - 0.04f, Again + 0.16f));
     public void Restart(float to) => (R, Reach, Z) = (to, 1, to < Near ? 1 - to / Near : Ease.Part(to, Away, Done));
     /// <summary>From the whole room to the shelf when it opens: 1 is the whole room.</summary>
@@ -441,7 +447,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
             if (Blow) to.Key(BlowFrom, P(blow.To), true).Key(BlowTo - 0.05f, P(blow.To), true);
             to.Key(OverSlot - 0.08f, P(close.To)).Key(Switch, P(Vector3.Lerp(close.To, back.To, 0.35f))).Key(End, P(back.To));
             (eye.At, eye.To) = (at[T].At, to[T].At);
-            if (Reach > 0) { var (near, u) = (p.Kit.Again, Ease.Soft(Reach)); (eye.At, eye.To) = (Vector3.Lerp(eye.At, near.At, u), Vector3.Lerp(eye.To, near.To, u)); }
+            if (Reach > 0) { var (near, u) = (p.Kit.Bent, Ease.Soft(Reach)); (eye.At, eye.To) = (Vector3.Lerp(eye.At, near.At, u), Vector3.Lerp(eye.To, near.To, u)); }
         }
         if (Z > 0)
         {
@@ -512,9 +518,12 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
             {
                 var lifted = Matrix4x4.CreateTranslation(0, 1.3f * _lift * _lift, 0);
                 var act = k == Focus?.Kit ? Moves(k, T) : default;
-                act = k.HasReset ? act with { Reset = Press } : act with { On = act.On * (1 - Press) };
+                Act Pressed(float far) => k.HasReset ? act with { Reset = far } : act with { On = act.On * (1 - far) };
+                // Touching a switch does not turn it off yet, so its light stays as it is.
+                var (light, moved) = (Pressed(Press).On, Pressed(Math.Max(Press, Touch)));
+                var shine = Shine;
                 foreach (var (part, shape) in models.Kits[k.Id].Console)
-                    things.Add(new(shape, (part.Moves?.Invoke(act) ?? one) * k.At.Matrix * lifted) { Led = part.Led ? act.On : 0, Screen = part.Screen });
+                    things.Add(new(shape, (part.Moves?.Invoke(moved) ?? one) * k.At.Matrix * lifted) { Led = part.Led ? light : 0, Screen = part.Screen, Picked = shine > 0 && IsButton(part, Pressed) ? 1 + shine : 0 });
             }
         }
         // When nothing slides, only those are there that are in the bookcase.
@@ -580,6 +589,9 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
         }
         if (Focus is { } mine) ShowBook(things, mine, eye);
     }
+
+    /// <summary>It is what goes down when a game is started again.</summary>
+    internal static bool IsButton(Part part, Func<float, Act> pressed) => part is { Led: false, Moves: { } moves } && moves(pressed(0)) != moves(pressed(1));
 
     /// <summary>Dust that comes out of the contacts and drifts off in the light. Each speck knows where it is at any time, so that this too can run backwards.</summary>
     private void Dust(List<Mote> motes, Pose media, Kit k)

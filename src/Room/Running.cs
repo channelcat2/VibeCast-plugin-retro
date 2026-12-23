@@ -11,6 +11,8 @@ internal abstract class Running : Screen
     public abstract Showing Showing();
     /// <summary>Its console was turned on.</summary>
     public abstract void Power();
+    /// <summary>Somebody is sure and presses the button of the console. Until <see cref="Arrive"/> the buttons are for the room.</summary>
+    public virtual void Again() { }
     /// <summary>The button of the console is down.</summary>
     public virtual void Reset() { }
     /// <summary>It fills the screen, so from now on the buttons are for it.</summary>

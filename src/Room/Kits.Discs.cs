@@ -366,20 +366,22 @@ internal sealed class PlayStation3 : Kit
         }
         m.Block(new(-0.1000f, 0.0600f, f + 0.0003f), new(0.0780f, 0.0210f, 0.0012f), 0.0006f, Matter.GenBlack, 1);
         ink.Write(m, "PS3", 0xB9BCC4, new(0, 0.0948f, 0), X, -Z, 0.0300f, true, "Arial", true);
-        // Signs for power and for the disc, which are only touched.
-        ink.Draw(m, 100, 100, d =>
+        // Signs for power and for the disc, which are only touched. That for power is a part of its own, so that it can be lit.
+        var power = new Mesh();
+        ink.Draw(power, 100, 100, d =>
         {
             var pen = new System.Windows.Media.Pen(Ink.Solid(0xC8CAD0), 8);
             d.DrawEllipse(null, pen, new(50, 54), 30, 30);
             d.DrawLine(new System.Windows.Media.Pen(Ink.Solid(0x0D0D0F), 26), new(50, 30), new(50, 14));
             d.DrawLine(pen, new(50, 12), new(50, 48));
-        }, new(0.1230f, 0.0640f, f + 0.0002f), X, Y, 0.0095f);
+        }, new(0, 0, 0.0002f), X, Y, 0.0095f);
         ink.Draw(m, 100, 100, d =>
         {
             var pen = new System.Windows.Media.Pen(Ink.Solid(0xC8CAD0), 8);
             d.DrawLine(pen, new(18, 60), new(50, 20)); d.DrawLine(pen, new(50, 20), new(82, 60)); d.DrawLine(pen, new(82, 60), new(18, 60)); d.DrawLine(pen, new(16, 80), new(84, 80));
         }, new(0.1230f, 0.0480f, f + 0.0002f), X, Y, 0.0080f);
         yield return new(m);
+        yield return new(power, a => Move(0.1230f, 0.0640f, f + 0.0001f * a.On));
         yield return new(Furniture.Light(0.0013f, Matter.LedGreen), _ => Move(0.1340f, 0.0640f, f + 0.0002f)) { Led = true };
         // Its controller has no cable.
         yield return new(PlayStation.Pad(ink, Matter.GenBlack, Matter.GenGloss, 0x9A9AA2, true), _ => Matrix4x4.CreateRotationY(-0.22f) * Move(0.280f, 0.0150f, 0.085f));
