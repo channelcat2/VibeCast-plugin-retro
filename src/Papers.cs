@@ -10,14 +10,25 @@ using VibeCast.Core;
 
 namespace VibeCast.Retro;
 
-internal enum BoxSide { Front, Back, Spine }
+/// <summary>The sides of a box: its spine is on the left of the front, and the other narrow side on the right.</summary>
+internal enum BoxSide { Front, Back, Spine, Other, Top, Bottom }
+
+/// <summary>Where a side is in a scan, in parts of its size, and how many quarter turns to the right make it upright.</summary>
+internal sealed record Cut(string Address, double X = 0, double Y = 0, double W = 1, double H = 1, int Turn = 0)
+{
+    public bool Whole => (X, Y, W, H, Turn) == (0, 0, 1, 1, 0);
+    /// <summary>It is a part of a large scan of the Internet Archive, which is not asked for more than somebody looks at.</summary>
+    public bool Slow => Address.StartsWith(Archive.Host, StringComparison.Ordinal);
+    /// <summary>What it is known by, with its place when there are more in the same scan.</summary>
+    public string Key => Whole ? Address : FormattableString.Invariant($"{Address}#{X:0.####},{Y:0.####},{W:0.####},{H:0.####},{Turn}");
+}
 
 /// <summary>
 /// The scans of boxes and manuals: which belong to which game, and those that were fetched. The lists are in src/data/boxes, made by tools/boxes.py out
-/// of the LaunchBox Games Database, and in src/data/manuals, made by tools/manuals.py out of the Internet Archive. They hold only names. A scan is
+/// of the LaunchBox Games Database, in src/data/sides, made by tools/sides.py, for the narrow sides of cardboard boxes, and in src/data/manuals, made by tools/manuals.py out of the Internet Archive. They hold only names. A scan is
 /// fetched when it is needed, a manual when somebody opens it, and is kept then. The VibeCast server is asked for it before the internet, see <see cref="ArtShelf"/>.
 /// </summary>
-internal sealed class Papers(string data, RetroSettings settings, ArtShelf shelf, Action<string> log)
+internal sealed class Papers(string data, RetroSettings settings, ArtShelf shelf, Action<string> log, Archive? archive = null)
 {
     private sealed class Boxes
     {
@@ -32,6 +43,14 @@ internal sealed class Papers(string data, RetroSettings settings, ArtShelf shelf
         [JsonPropertyName("games")] public Dictionary<string, int> Games { get; init; } = [];
     }
 
+    private sealed class Narrow
+    {
+        [JsonPropertyName("pictures")] public string[] Pictures { get; init; } = [];
+        [JsonPropertyName("scans")] public string[] Scans { get; init; } = [];
+        /// <summary>For the spine, the other side, the top and the bottom: which picture, or which scan as -1 and below, and where it is there in ten thousandths, and its turns. Null when nobody scanned it. The fifth, if any, is the spine in the scan that has the other sides too.</summary>
+        [JsonPropertyName("games")] public Dictionary<string, int[]?[]> Games { get; init; } = [];
+    }
+
     private static readonly ConcurrentDictionary<string, Lazy<object>> Lists = [];
     private static T List<T>(string name) where T : class, new() => (T)Lists.GetOrAdd(name, n => new(() =>
     {
@@ -44,9 +63,25 @@ internal sealed class Papers(string data, RetroSettings settings, ArtShelf shelf
     /// <summary>What is shown as the box of a game. The first collection has few leaflets of arcade games, so another one stands in for it there.</summary>
     public static string? Cover(Game g) => Art.Boxes(g).FirstOrDefault();
 
+    private const string Pictured = "https://images.launchbox-app.com/";
+
+    /// <summary>Which scan shows a side of its box, and where. Null when there is none.</summary>
+    /// <param name="held">The box is in the hand, where all its narrow sides come from the same scan if there is one. On the shelf, a small picture of the spine is enough.</param>
+    public static Cut? Part(Game g, BoxSide side, bool held = false)
+    {
+        if (side >= BoxSide.Spine && g.Fact is { } f && List<Narrow>("sides." + g.Console.Id) is var all && all.Games.TryGetValue(f.Name, out var four))
+        {
+            if (four[held && side == BoxSide.Spine && four.Length > 4 ? 4 : side - BoxSide.Spine] is not { } at) return null;
+            var address = at[0] >= 0 ? Pictured + Uri.EscapeDataString(all.Pictures[at[0]]) : Archive.Host + "download/" + string.Join('/', all.Scans[-1 - at[0]].Split('/').Select(Uri.EscapeDataString));
+            return at.Length < 6 ? new(address, Turn: at.Length > 1 ? at[1] : 0) : new(address, at[1] / 1e4, at[2] / 1e4, at[3] / 1e4, at[4] / 1e4, at[5]);
+        }
+        return side <= BoxSide.Spine && Listed(g, side) is { } whole ? new(whole) : null;
+    }
     /// <summary>Where the scan of a side of its box is, or null when there is none.</summary>
-    public static string? Side(Game g, BoxSide side) => g.Fact is { } f && List<Boxes>("boxes." + g.Console.Id) is var all && all.Games.TryGetValue(f.Name, out var three) && three[(int)side] is >= 0 and var n
-        ? "https://images.launchbox-app.com/" + Uri.EscapeDataString(all.Pictures[n]) : null;
+    public static string? Side(Game g, BoxSide side) => Part(g, side)?.Address;
+
+    private static string? Listed(Game g, BoxSide side) => g.Fact is { } f && List<Boxes>("boxes." + g.Console.Id) is var all && all.Games.TryGetValue(f.Name, out var three) && three[(int)side] is >= 0 and var n
+        ? Pictured + Uri.EscapeDataString(all.Pictures[n]) : null;
 
     /// <summary>Where the scan of its manual is: the item of the Internet Archive, and which file there. Without a file, the item is about this manual alone.</summary>
     public static (string Item, string? File)? Scanned(Game g) => g.Fact is { } f && List<Manuals>("manuals." + g.Console.Id) is var all && all.Games.TryGetValue(f.Name, out var n)
@@ -103,19 +138,7 @@ internal sealed class Papers(string data, RetroSettings settings, ArtShelf shelf
     }
 
     private const long MostManuals = 1L << 30, MostOne = 90 << 20;
-    private static readonly HttpClient Site = Client();
-    private static HttpClient Client()
-    {
-        // The Internet Archive asks programs to say what they are.
-        var c = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
-        c.DefaultRequestHeaders.UserAgent.ParseAdd("VibeCast-Retro/1.0");
-        return c;
-    }
-    private readonly SemaphoreSlim _one = new(1);
-    /// <summary>One that is fetched for the server alone. It gives way to somebody who wants to read.</summary>
-    private CancellationTokenSource? _aside;
-    private long _rest;
-    private int _refused;
+    private readonly Archive _archive = archive ?? new();
 
     /// <summary>The manual of a game as a file here. It is fetched the first time.</summary>
     /// <param name="part">How much of it is here, from 0 to 1.</param>
@@ -126,8 +149,8 @@ internal sealed class Papers(string data, RetroSettings settings, ArtShelf shelf
         if (!settings.Covers || Scanned(g) is not { } at) throw new IOException($"No manual is available for {g.Title}.");
         var (file, address) = (FileOf(at), Address(g)!);
         if (Used(file)) { shelf.Have(address, file); return file; }
-        try { Volatile.Read(ref _aside)?.Cancel(); } catch (ObjectDisposedException) { }
-        await _one.WaitAsync(stop).ConfigureAwait(false);
+        _archive.Hurry();
+        await _archive.Turn(stop).ConfigureAwait(false);
         try
         {
             if (Used(file)) return file;
@@ -143,7 +166,7 @@ internal sealed class Papers(string data, RetroSettings settings, ArtShelf shelf
             shelf.Have(address, file);
             return file;
         }
-        finally { _one.Release(); }
+        finally { _archive.Done(); }
     }
 
     // Different files of one item have names of their own, and so do items.
@@ -158,29 +181,29 @@ internal sealed class Papers(string data, RetroSettings settings, ArtShelf shelf
     {
         if (Scanned(g) is not { } at) return null;
         if (FileOf(at) is var file && File.Exists(file)) return (await File.ReadAllBytesAsync(file, stop).ConfigureAwait(false), false);
-        if (Environment.TickCount64 < _rest) throw new IOException("The archive is left alone for a while.");
+        if (_archive.Rests) throw new IOException("The archive is left alone for a while.");
         using var aside = CancellationTokenSource.CreateLinkedTokenSource(stop);
-        await _one.WaitAsync(stop).ConfigureAwait(false);
+        await _archive.Turn(stop).ConfigureAwait(false);
         try
         {
-            Volatile.Write(ref _aside, aside);
+            _archive.Aside = aside;
             return (await Download(g, at, null, aside.Token).ConfigureAwait(false), true);
         }
-        catch (IOException) when (Environment.TickCount64 >= _rest) { return null; } // It is not there any more, or too large.
+        catch (IOException) when (!_archive.Rests) { return null; } // It is not there any more, or too large.
         catch (OperationCanceledException) when (!stop.IsCancellationRequested) { throw new IOException("Someone wants to read."); }
-        finally { Volatile.Write(ref _aside, null); _one.Release(); }
+        finally { _archive.Aside = null; _archive.Done(); }
     }
 
     private async Task<byte[]> Download(Game g, (string Item, string? File) at, Action<double>? part, CancellationToken stop)
     {
         try
         {
-            if (Environment.TickCount64 < _rest) throw new IOException("The Internet Archive isn't responding. Try again in a few minutes.");
+            if (_archive.Rests) throw new IOException("The Internet Archive isn't responding. Try again in a few minutes.");
             var inside = at.File ?? await Which(at.Item, stop).ConfigureAwait(false) ?? throw new IOException($"The manual of {g.Title} is no longer available.");
             var url = $"https://archive.org/download/{at.Item}/{string.Join('/', inside.Split('/').Select(Uri.EscapeDataString))}";
             log($"fetching the manual of {g.Title}: {url}");
             var clock = System.Diagnostics.Stopwatch.StartNew();
-            using var answer = await Ask(url, stop).ConfigureAwait(false);
+            using var answer = await _archive.Ask(url, stop).ConfigureAwait(false);
             answer.EnsureSuccessStatusCode();
             var size = answer.Content.Headers.ContentLength;
             if (size > MostOne) throw new IOException($"The manual of {g.Title} is too large.");
@@ -201,7 +224,7 @@ internal sealed class Papers(string data, RetroSettings settings, ArtShelf shelf
             if (size is { } whole && all.Length != whole) throw new HttpRequestException("it ended too soon");
             var bytes = all.ToArray();
             if (!IsManual(bytes)) throw new IOException($"Couldn't open the manual of {g.Title}.");
-            _refused = 0;
+            _archive.Answered();
             log($"the manual of {g.Title} is here: {bytes.Length >> 10} KB in {clock.Elapsed.TotalSeconds:0.0} s");
             return bytes;
         }
@@ -213,22 +236,8 @@ internal sealed class Papers(string data, RetroSettings settings, ArtShelf shelf
         catch (Exception e) when (e is HttpRequestException or JsonException || e is OperationCanceledException && !stop.IsCancellationRequested)
         {
             // Left alone for a while, longer each time.
-            var pause = 15 << Math.Min(_refused++, 5);
-            _rest = Environment.TickCount64 + pause * 1000L;
-            log($"the manual of {g.Title} did not come: {e.Message}. Asking again in {pause} s at the earliest");
+            log($"the manual of {g.Title} did not come: {e.Message}. Asking again in {_archive.Refused()} s at the earliest");
             throw new IOException("The Internet Archive isn't responding. Try again in a few minutes.", e);
-        }
-    }
-
-    /// <summary>Now and then one of its many computers has a hiccup, and the next one asked has not.</summary>
-    private static async Task<HttpResponseMessage> Ask(string url, CancellationToken stop)
-    {
-        for (var pause = 1000; ; pause *= 3)
-        {
-            var answer = await Site.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, stop).ConfigureAwait(false);
-            if (answer.StatusCode != HttpStatusCode.InternalServerError || pause > 3000) return answer;
-            answer.Dispose();
-            await Task.Delay(pause, stop).ConfigureAwait(false);
         }
     }
 
@@ -236,7 +245,7 @@ internal sealed class Papers(string data, RetroSettings settings, ArtShelf shelf
     {
         using var patience = CancellationTokenSource.CreateLinkedTokenSource(stop);
         patience.CancelAfter(TimeSpan.FromSeconds(30));
-        using var list = JsonDocument.Parse(await Site.GetStringAsync($"https://archive.org/metadata/{item}/files", patience.Token).ConfigureAwait(false));
+        using var list = JsonDocument.Parse(await _archive.Site.GetStringAsync($"https://archive.org/metadata/{item}/files", patience.Token).ConfigureAwait(false));
         return !list.RootElement.TryGetProperty("result", out var files) ? null : Best(files.EnumerateArray().Select(f => (f.GetProperty("name").GetString() ?? "", f.TryGetProperty("size", out var s) && long.TryParse(s.GetString(), out var n) ? n : 0)));
     }
 

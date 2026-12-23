@@ -17,7 +17,8 @@ public class PapersTests
     public void WellKnownGamesHaveScans()
     {
         var zelda = Known("snes", "Legend of Zelda, The - A Link to the Past (USA)");
-        Assert.All(Enum.GetValues<BoxSide>(), s => Assert.StartsWith("https://images.launchbox-app.com/", Papers.Side(zelda, s)));
+        Assert.All(new[] { BoxSide.Front, BoxSide.Back }, s => Assert.StartsWith("https://images.launchbox-app.com/", Papers.Side(zelda, s)));
+        Assert.All(Enum.GetValues<BoxSide>(), s => Assert.NotNull(Papers.Part(zelda, s)));
         Assert.Equal(("kirklands_manual_labor_-_super_nintendo_-_usa_-_2k_version", "Legend of Zelda, The - A Link to the Past (USA).pdf"), Papers.Scanned(zelda));
         Assert.Null(Papers.Scanned(new Game("x", "x.sfc", null, 1, 1)));
         Assert.Null(Papers.Side(new Game("x", "x.sfc", null, 1, 1), BoxSide.Back));
@@ -27,6 +28,33 @@ public class PapersTests
             Assert.Contains(some, g => Papers.Side(g, BoxSide.Back) is not null);
             if (s.Id != Arcade.Id) Assert.Contains(some, g => Papers.Scanned(g) is not null);
         }
+    }
+
+    [Fact]
+    public void NarrowSidesAreCutOutOfUnfoldedBoxes()
+    {
+        var metroid = Known("snes", "Super Metroid (Japan, USA) (En,Ja)");
+        var (top, bottom, other) = (Papers.Part(metroid, BoxSide.Top)!, Papers.Part(metroid, BoxSide.Bottom)!, Papers.Part(metroid, BoxSide.Other)!);
+        Assert.Equal("https://archive.org/download/near-snes-scans-jpg/Near_snes_scans_jpg.zip/preservation/snes_box_cart_jpg/Super%20Metroid/box/back.jpg", top.Address);
+        Assert.EndsWith("/box/front.jpg", bottom.Address);
+        Assert.Equal((top.Address, true, 2), (other.Address, top.Slow, top.Turn));
+        Assert.NotEqual(top.Key, other.Key);
+        Assert.Equal([top.Address, bottom.Address], ArtShelf.Slow(metroid).OrderBy(a => a));
+        Assert.DoesNotContain(ArtShelf.Of(metroid), a => a.StartsWith(Archive.Host));
+
+        // Of this picture, the right half of its lower row, upside down.
+        var scan = System.Windows.Media.Imaging.BitmapSource.Create(4, 2, 96, 96, PixelFormats.Gray8, null, new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 }, 4);
+        var cut = Art.Taken(scan, new("x", 0.5, 0.5, 0.5, 0.5, 2));
+        var two = new byte[2];
+        cut.CopyPixels(two, 2, 0);
+        Assert.Equal(((2, 1), "8 7"), ((cut.PixelWidth, cut.PixelHeight), string.Join(' ', two)));
+        Assert.Same(scan, Art.Taken(scan, new("x")));
+
+        // Every place lies in its scan, and what is upright is upright.
+        foreach (var s in GameSystem.All)
+            foreach (var g in Facts.Of(s).Games.Keys.Select(k => Game.Example(s, k)).Where(g => g.Fact is not null).DistinctBy(g => g.Fact!.Name))
+                foreach (var p in Enum.GetValues<BoxSide>().Select(b => Papers.Part(g, b)).OfType<Cut>().Where(p => p.Slow))
+                    Assert.True(p is { X: >= 0, Y: >= 0, W: > 0.05, H: > 0.05 } && p.X + p.W <= 1.0002 && p.Y + p.H <= 1.0002, $"{g.Title}: {p}");
     }
 
     [Fact]

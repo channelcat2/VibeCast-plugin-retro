@@ -46,6 +46,8 @@ internal sealed class ArtShelf : IDisposable
     internal int Gap { get; set; } = 1500;
     /// <summary>The same between two manuals, which are much larger.</summary>
     internal int Pause { get; set; } = 20_000;
+    /// <summary>The same between two scans of the Internet Archive.</summary>
+    internal int Space { get; set; } = 10_000;
     /// <summary>Gets the manual of a game for the server: null when there is none, and an <see cref="IOException"/> when it can't be had now.</summary>
     public Func<Game, CancellationToken, Task<(byte[] All, bool Far)?>>? Manual { get; set; }
 
@@ -61,8 +63,12 @@ internal sealed class ArtShelf : IDisposable
     public static string Key(string address) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(address)), 0, 16);
     private string Place(string key) => Path.Combine(_folder, key);
 
-    /// <summary>The box of a game, the label of its cartridge or the print of its disc, and all sides of its box.</summary>
-    public static List<string> Of(Game g) => [.. new[] { Papers.Cover(g), Room.Stickers.Address(g), Papers.Side(g, BoxSide.Front), Papers.Side(g, BoxSide.Back), Papers.Side(g, BoxSide.Spine) }.OfType<string>().Distinct()];
+    /// <summary>The box of a game, the label of its cartridge or the print of its disc, and all sides of its box but those of <see cref="Slow"/>.</summary>
+    public static List<string> Of(Game g) => [.. new[] { Papers.Cover(g), Room.Stickers.Address(g) }.OfType<string>().Concat(Parts(g).Where(p => !p.Slow).Select(p => p.Address)).Distinct()];
+
+    /// <summary>The scans of unfolded boxes with its narrow sides. They are large and come from the Internet Archive, so they wait until everything else is there.</summary>
+    public static List<string> Slow(Game g) => [.. Parts(g).Where(p => p.Slow).Select(p => p.Address).Distinct()];
+    private static IEnumerable<Cut> Parts(Game g) => Enum.GetValues<BoxSide>().Select(s => Papers.Part(g, s)).OfType<Cut>();
 
     /// <summary>It lies here, so nothing has to be done for it.</summary>
     public bool Here(string address) => File.Exists(Place(Key(address)));
@@ -230,7 +236,7 @@ internal sealed class ArtShelf : IDisposable
     {
         if (!_knows || !_server.Online) return null;
         var games = Games().ToList();
-        var all = games.SelectMany(Of).Concat(_manuals ? games.Select(Papers.Address).OfType<string>() : []).Select(Key).ToHashSet();
+        var all = games.SelectMany(g => Of(g).Concat(Slow(g))).Concat(_manuals ? games.Select(Papers.Address).OfType<string>() : []).Select(Key).ToHashSet();
         lock (_lock) return (all.Count(_there.Contains), all.Count);
     }
 
@@ -264,8 +270,38 @@ internal sealed class ArtShelf : IDisposable
     internal async Task Fill()
     {
         if (!_on() || !await Ready(Fresh).ConfigureAwait(false) || !_may) return;
+        _full = false;
         await FillPictures().ConfigureAwait(false);
         if (_manuals) await FillManuals().ConfigureAwait(false);
+        // Not all of them at once, for new pictures and manuals go before them.
+        if (!_full && await FillSlow(30).ConfigureAwait(false)) Wake();
+    }
+
+    /// <summary>One after the other, with pauses, so many of the scans that wait for everything else. True when there are more.</summary>
+    private async Task<bool> FillSlow(int most)
+    {
+        bool Lacks(string address) { var key = Key(address); lock (_lock) return !_there.Contains(key) && !_skip.Contains(key); }
+        var all = Games().SelectMany(Slow).Distinct().Where(Lacks).ToArray();
+        Random.Shared.Shuffle(all);
+        var sent = 0;
+        foreach (var address in all.Take(most))
+        {
+            while (_busy()) await Task.Delay(1000, _end.Token).ConfigureAwait(false);
+            if (!_first.IsEmpty) return true;
+            if (!_on() || !_server.Online) return false;
+            if (!Lacks(address)) continue;
+            byte[]? bytes;
+            var far = !Here(address);
+            // The archive wants to be left alone for now.
+            try { bytes = await Get(address).ConfigureAwait(false); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or HttpRequestException or OperationCanceledException && !_end.IsCancellationRequested) { return false; }
+            if (bytes is null || far && !Here(address) && !IsPicture(bytes)) lock (_lock) _skip.Add(Key(address));
+            else if (!await Send(Key(address), bytes).ConfigureAwait(false)) return false;
+            else sent++;
+            if (far) await Task.Delay(Space, _end.Token).ConfigureAwait(false);
+        }
+        if (sent > 0) _log($"{sent} scans of unfolded boxes were brought to the server");
+        return all.Length > most;
     }
 
     /// <summary>One after the other, with long pauses, those that lie here first. Pictures of a game that was just copied go before them.</summary>
@@ -292,6 +328,7 @@ internal sealed class ArtShelf : IDisposable
         if (sent > 0) _log($"{sent} manuals were brought to the server");
     }
 
+    private bool _full;
     /// <summary>Brings one there. False when there is no use in going on.</summary>
     private async Task<bool> Send(string key, byte[] bytes)
     {
@@ -302,7 +339,7 @@ internal sealed class ArtShelf : IDisposable
             await _server.Write("v1/art/" + key, new MemoryStream(bytes, false), wait.Token).ConfigureAwait(false);
             lock (_lock) _there.Add(key);
         }
-        catch (ServerRefused e) when (e.Status is HttpStatusCode.InsufficientStorage or HttpStatusCode.Forbidden or HttpStatusCode.NotFound) { _log($"the server takes no more: {e.Message}"); return false; }
+        catch (ServerRefused e) when (e.Status is HttpStatusCode.InsufficientStorage or HttpStatusCode.Forbidden or HttpStatusCode.NotFound) { _log($"the server takes no more: {e.Message}"); _full = true; return false; }
         catch (ServerRefused e) { _log($"the server does not take one: {e.Message}"); lock (_lock) _skip.Add(key); }
         catch (Exception e) when (Shared.IsTrouble(e) && !_end.IsCancellationRequested) { Trouble(e); return false; }
         return true;
@@ -343,9 +380,10 @@ internal sealed class ArtShelf : IDisposable
     }
 }
 
-/// <summary>Where pictures come from on the internet: the collection of libretro, and the LaunchBox Games Database with its two addresses.</summary>
-internal sealed class ArtSites(Action<string> log, HttpClient? client = null)
+/// <summary>Where pictures come from on the internet: the collection of libretro, the LaunchBox Games Database with its two addresses, and the Internet Archive.</summary>
+internal sealed class ArtSites(Action<string> log, HttpClient? client = null, Archive? archive = null)
 {
+    private readonly Archive _archive = archive ?? new(client);
     private readonly HttpClient Client = client ?? Usual;
     private static readonly HttpClient Usual = new() { Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = 40 << 20 };
     private readonly SemaphoreSlim _three = new(3), _six = new(6);
@@ -355,6 +393,7 @@ internal sealed class ArtSites(Action<string> log, HttpClient? client = null)
 
     public async Task<byte[]?> Fetch(string url)
     {
+        if (url.StartsWith(Archive.Host, StringComparison.Ordinal)) return await _archive.Picture(url, log).ConfigureAwait(false);
         if (Room.Stickers.Other(url) != url) return await Scan(url).ConfigureAwait(false);
         await _six.WaitAsync().ConfigureAwait(false);
         try
