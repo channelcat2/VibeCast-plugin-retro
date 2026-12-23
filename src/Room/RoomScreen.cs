@@ -35,12 +35,14 @@ internal sealed class RoomScreen : Screen
     public RoomScreen(Retro retro, GamesScreen around, bool swapped, Action broken, Action ready)
     {
         (_retro, _around, _short, _broken, _ready) = (retro, around, swapped, broken, ready);
+        _page = new(retro, () => _closed ? null : _scene, () => _retro.Host.UiScale * VisualTreeHelper.GetDpi(this).DpiScaleX);
         InHand.Changed += Tell;
         InHand.Changed += Say;
         Background = Brushes.Black;
         _window.Visibility = Visibility.Hidden;
         _window.Clicked += (x, y) => { if (_themes is not null) _retro.Host.Later(() => Point(x, y)); else if (_asks) _retro.Host.Later(Press); else if (_held is not null) _retro.Host.Later(() => { if (_held is { } h) Handle(h.Click(x, y)); }); else if (!_letting && _play is null && !Above(x, y) && !Pressed(x, y)) _scene?.Pick(x, y, p => _retro.Host.Later(() => Click(p))); };
         _window.RightClicked += () => { if (_held is not null || _asks || _themes is not null) _retro.Host.Later(() => OnNav(Nav.Back)); else if (!_letting && _play is null) _retro.Host.Later(() => { if (_play is null && !_closed) OnNav(Nav.Menu); }); };
+        _window.MiddleClicked += () => { if (_held is not null) _retro.Host.Later(() => { if (_held is { } h) Handle(h.Press(Nav.Forward)); }); };
         _window.Wheel += by => { if (_held is { Reading: false } h) { if (by < 0) Handle(h.Press(Nav.PlayPause)); else if (_retro.Papers.HasManual(_focus!.Game)) Handle(h.Press(Nav.Menu)); } else if (_held is not null || _play is null) OnNav(by > 0 ? Nav.Left : Nav.Right); };
         Children.Add(_window);
         _retro.Library.Changed += OnLibrary;
@@ -196,18 +198,18 @@ internal sealed class RoomScreen : Screen
         var hint = _bar is null && (InHand.With == Hand.Mouse || _shelf?.Next(p, Nav.Up) == p);
         scene.Say("hint", hint ? "hint" : null, new Size(Browse.HintWide, Browse.HintHigh), Browse.Hint);
         var play = g.Theirs ? "Suggest" : resumes ? "Continue" : "Play";
-        // Without a button for the list, the menu has it.
         (Nav Does, string? Key, string Says)[] keys = _bar is not null ? InHand.With == Hand.Mouse ? [] : [(Nav.Select, InHand.Name(Nav.Select), "Select"), (Nav.Back, InHand.Name(Nav.Back), "Cancel")]
-            : InHand.With == Hand.Mouse ? [(Nav.Select, "Click", play), (Nav.PlayPause, "View box", ""), (Nav.Forward, "Theme", ""), (Nav.Menu, "Right-click", "More")]
-            : [(Nav.Select, InHand.Name(Nav.Select), play), (Nav.PlayPause, GamesScreen.LookKey, "View box"), (Nav.Forward, GamesScreen.ThemeKey, "Theme"), (Nav.Menu, InHand.Name(Nav.Menu), "More")];
+            : InHand.With == Hand.Mouse ? [(Nav.Select, "Click", play), (Nav.PlayPause, "View box", ""), (Nav.Menu, "Right-click", "More")]
+            : [(Nav.Select, InHand.Name(Nav.Select), play), (Nav.PlayPause, GamesScreen.LookKey, "View box"), (Nav.Menu, InHand.Name(Nav.Menu), "More")];
         PadStyle? pad = InHand.With == Hand.Controller ? InHand.Pad : null;
         keys = [.. keys.Where(k => k.Key is not null)];
         var (places, wide) = Along(pad, keys);
         // A mouse that nobody has moved yet can click it too.
-        _clicks = [.. keys.Select((k, n) => (k.Does, (float)((places[n] - 12) / wide), (float)((places[n] + KeyWide(pad, k) + SaysWide(k) + 12) / wide))).Where(k => k.Does is Nav.PlayPause or Nav.Forward)];
+        _clicks = [.. keys.Select((k, n) => (k.Does, (float)((places[n] - 12) / wide), (float)((places[n] + KeyWide(pad, k) + SaysWide(k) + 12) / wide))).Where(k => k.Does == Nav.PlayPause)];
         scene.Say("keys", $"{play} {_bar is null} {pad} {string.Join(' ', keys.Select(k => k.Key))}", new Size(wide, 60), unit => Keys(unit, pad, keys, places, wide));
         // Both are in one line, and the words about the game make room.
-        var room = Math.Min(1080, 1920 - 2 * Scene.Edge - wide - 24 - (scene.Faces ? 56 : 0));
+        var page = _window.ActualHeight > 0 ? Math.Min(1920, _window.ActualWidth / _window.ActualHeight * 1080) : 1920;
+        var room = Math.Min(1080, page - 2 * Scene.Edge - wide - 24 - (scene.Faces ? 56 : 0));
         scene.Say("info", $"{title}|{facts}|{room}", new Size(room, 330), unit => Info(unit, title, facts, about, room));
     }
 
@@ -438,7 +440,7 @@ internal sealed class RoomScreen : Screen
 
     /// <summary>From where to where in the words at the right below a click does something else than on the shelf, from 0 to 1.</summary>
     private (Nav Does, float From, float To)[] _clicks = [];
-    /// <summary>A click on "View box" or "Theme".</summary>
+    /// <summary>A click on "View box".</summary>
     private bool Pressed(float x, float y)
     {
         if (!_revealed || _bar is not null || _scene?.AlongKeys(x, y) is not { } at || _clicks.FirstOrDefault(c => at >= c.From && at <= c.To) is not { To: > 0 } hit) return false;
@@ -481,10 +483,13 @@ internal sealed class RoomScreen : Screen
         else if (_shelf.Places.FirstOrDefault(p => !p.Prized && p.Game.Letter == c) is { } there) To(there);
     }
 
+    /// <summary>A remote without Play/Pause has no button for the box. Then the menu does it.</summary>
+    private static bool Boxless => InHand.With == Hand.Remote && GamesScreen.LookKey is null;
+
     private IEnumerable<MenuItem> Items()
     {
         if (_focus is not { } at || _shelf is not { } shelf) yield break;
-        foreach (var i in GameMenu.For(_retro, at.Game, () => Fill(), Play, null, Take)) yield return i;
+        foreach (var i in GameMenu.For(_retro, at.Game, () => Fill(), Play, null, Boxless ? Take : null)) yield return i;
         yield return MenuItem.Heading("Game room");
         yield return new("Jump to", () => { }) { Icon = MenuIcons.Rows, Value = () => at.Section == Section.Console ? at.Game.Console.Name : shelf.Bays[at.Bay].Name, Help = "Jump to a console, a letter, favourites or recent games.", Sub = () => Places(shelf, at) };
         yield return new("Theme", Looks) { Icon = MenuIcons.Screen, Value = () => _scene?.Skin.Name ?? "", Help = "Change the look of the game room or switch to list view." + (GamesScreen.ThemeKey is { } key ? $" Shortcut: {key}" : "") };
@@ -511,6 +516,8 @@ internal sealed class RoomScreen : Screen
     /// <summary>The strip to choose from, while it is there, and the look that the room had before.</summary>
     private Themes? _themes;
     private Skin? _before;
+    /// <summary>What is seen behind the strip while it is at the list.</summary>
+    private readonly ListPage _page;
     private int _tries;
 
     private void Looks()
@@ -522,6 +529,7 @@ internal sealed class RoomScreen : Screen
         scene.Say("note", null);
         scene.Whole = true;
         scene.Themes(_themes.At);
+        _page.Ahead();
         Sounds.Play(Cue.Move);
         Say();
     }
@@ -543,7 +551,7 @@ internal sealed class RoomScreen : Screen
     {
         if (_themes is not { } t || _window.ActualHeight <= 0) return;
         var wide = 1080 * _window.ActualWidth / _window.ActualHeight;
-        var hit = t.Hit((x + 1) / 2 * wide - (wide - Math.Min(wide, Themes.Page)) / 2, (1 - y) / 2 * 1080);
+        var hit = t.On((x + 1) / 2 * wide, (1 - y) / 2 * 1080, wide);
         if (hit is { } i && i != t.At) { t.To(i); Chosen(t); } else if (hit is not null) Take(t.Now);
     }
 
@@ -551,6 +559,7 @@ internal sealed class RoomScreen : Screen
     {
         Sounds.Play(Cue.Move);
         _scene?.Themes(t.At);
+        if (t.Now.Skin is null) _page.Show(); else _page.Hide();
         Say();
         // The room goes along when somebody stays at one for a moment, so that running along the strip stays light.
         var mine = ++_tries;
@@ -577,6 +586,7 @@ internal sealed class RoomScreen : Screen
     {
         (_themes, _before) = (null, null);
         _tries++;
+        _page.Hide();
         Wear(s);
         if (_scene is not { } scene) return;
         scene.Themes(null);
@@ -600,7 +610,7 @@ internal sealed class RoomScreen : Screen
         if (_closed || _held is not null || _letting || _scene is null || _focus is null || _play is not null && (!_arrived || _coming)) return;
         _notes++;
         _scene.Say("note", null);
-        _held = new Holding(what, _focus.Kit.Loose);
+        _held = new Holding(what, _focus.Kit.Loose) { Opens = what == Wish.Box && _play is null, Manual = _retro.Papers.HasManual(_focus.Game) };
         if (_retro.Settings.RoomSound == Foley.None) Sounds.Play(Cue.Select);
         Show();
         if (what == Wish.Manual) Fetch();
@@ -888,6 +898,7 @@ internal sealed class RoomScreen : Screen
     {
         if (_closed) return;
         _closed = true;
+        _page.Hide();
         _peek.Stop();
         _fetch?.Cancel();
         InHand.Changed -= Tell;

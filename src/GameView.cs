@@ -18,6 +18,7 @@ internal sealed class GameView : HwndHost
     public event Action<float, float>? Clicked;
     public event Action<int>? Wheel;
     public event Action? RightClicked;
+    public event Action? MiddleClicked;
 
     protected override unsafe HandleRef BuildWindowCore(HandleRef parent)
     {
@@ -85,6 +86,7 @@ internal sealed class GameView : HwndHost
             clicked((short)l * 2f / Math.Max(1, r.R) - 1, 1 - (short)(l >> 16) * 2f / Math.Max(1, r.B));
         }
         else if (msg == 0x204 && RightClicked is { } right) { Pointer.Show(); right(); }
+        else if (msg == 0x207 && MiddleClicked is { } middle) { Pointer.Show(); middle(); }
         else if (msg == 0x20A && Wheel is { } wheel) { wheel((short)(w >> 16)); handled = true; }
         return 0;
     }

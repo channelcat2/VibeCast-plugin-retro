@@ -69,6 +69,18 @@ internal sealed unsafe class Hint : IDisposable
         context.Draw(3, 0);
     }
 
+    /// <summary>Puts a piece of another picture there, which is as these words are: with its colours already multiplied. Also between those two.</summary>
+    public void Put(ID3D11DeviceContext context, nint picture, int width, int height, int x, int y, Far.Piece from, bool hdr, float white)
+    {
+        void Take(nint view) => ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)(*(nint**)context.NativePointer)[8])(context.NativePointer, 0, 1, &view);
+        Take(picture);
+        var v = stackalloc float[8] { x - from.X, y - from.Y, width, height, 1, hdr ? 1 : 0, white, 0 };
+        context.UpdateSubresource(_values, 0, null, (nint)v, 0, 0);
+        context.RSSetViewport(x, y, from.W, from.H);
+        context.Draw(3, 0);
+        context.PSSetShaderResource(0, _view);
+    }
+
     public void Begin(ID3D11DeviceContext context, ID3D11RenderTargetView target)
     {
         context.OMSetRenderTargets(target);
