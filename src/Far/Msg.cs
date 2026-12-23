@@ -18,7 +18,9 @@ internal sealed record Seat(string Who, int Index, string Person, string Title, 
 /// <param name="Lends">The files of the game, for those who don't have it. Null from versions before 1.30.</param>
 /// <param name="Takes">What it takes to go on with the game in place of the host, when somebody may.</param>
 /// <param name="Runs">The VibeCast that runs the game now. Null while it is the host's.</param>
-internal sealed record Info(string Title, string Console, bool Sticks, bool Paused, List<Seat> Seats, Dictionary<string, byte> Numbers, List<Side>? People = null, NetGame? Net = null, List<Loan>? Lends = null, NetGame? Takes = null, string? Runs = null);
+/// <param name="Pass">It is on its way to somebody else.</param>
+/// <param name="By">The person who paused it. Null for the host.</param>
+internal sealed record Info(string Title, string Console, bool Sticks, bool Paused, List<Seat> Seats, Dictionary<string, byte> Numbers, List<Side>? People = null, NetGame? Net = null, List<Loan>? Lends = null, NetGame? Takes = null, string? Runs = null, Pass? Pass = null, string? By = null);
 
 /// <summary>What a VibeCast that joins has.</summary>
 /// <param name="Net">It runs the game itself, so it needs no pictures.</param>

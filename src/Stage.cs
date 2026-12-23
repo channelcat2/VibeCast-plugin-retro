@@ -39,6 +39,9 @@ internal sealed unsafe class Stage : IDisposable
     /// <summary>The people beside a shared game, and what each player holds.</summary>
     public (Far.SideView? View, Far.Held[]? Held) Sides { get; set; }
     private Hint? _sides;
+    /// <summary>The game goes over to somebody else's PC.</summary>
+    public Far.Passing? Passing { get; set; }
+    private Far.PassingPainter? _passing;
     private AvatarPainter? _painter;
     /// <summary>The graphics card can't draw the characters, so icons take their place.</summary>
     internal static bool Faceless { get; private set; }
@@ -212,12 +215,31 @@ internal sealed unsafe class Stage : IDisposable
         if (!Fit()) return false;
         var (x, y, w, h) = Where(how, aspect);
         var people = Sides.View is { } who && Draw(who, Sides.Held); // First, for they leave nothing set.
-        Filter(how, time, _target!, _size.W, _size.H, (x, y, w, h), _hdr ? FrameColour.Pq : FrameColour.Sdr);
+        var back = Over(how, aspect, time);
+        if (back == 0) Filter(how, time, _target!, _size.W, _size.H, (x, y, w, h), _hdr ? FrameColour.Pq : FrameColour.Sdr);
         if (Say.Words != _hint?.Of) { _hint?.Dispose(); _hint = Say.Words is null ? null : new Hint(_device, Say.Words); }
-        _hint?.Draw(_context, _target!, _size.W, _size.H, Say.Strength, _hdr, how.White);
+        _hint?.Draw(_context, _target!, _size.W, _size.H, Say.Strength * (1 - back), _hdr, how.White);
         if (Sides.View?.Sheet != _sides?.Of) { _sides?.Dispose(); _sides = Sides.View is { } v ? new Hint(_device, v.Sheet) : null; }
-        if (_sides is not null) Beside(Sides.View!, how.White, people);
+        if (_sides is not null) Beside(Sides.View!, how.White, people, back);
         return Present(refreshes);
+    }
+
+    /// <summary>Draws how the game goes over to somebody else, and how far back its picture is meanwhile. 0 when it is as always.</summary>
+    private float Over(Showing how, float aspect, double time)
+    {
+        var now = Far.Entrance.Now;
+        if (Passing is not { } passing || passing.Over(now) || Faceless) { _passing?.Dispose(); _passing = null; return 0; }
+        try
+        {
+            if (_passing?.Of != passing) { _passing?.Dispose(); _passing = null; _passing = new(_device, _context, passing); }
+            var back = passing.Out(now);
+            if (back <= 0) return 0;
+            _passing.Prepare(_size.H);
+            if (Tube(how, aspect, time, true) is not { } game) return 0;
+            _passing.Draw(_context, _target!, _size.W, _size.H, game, _hdr, how.White);
+            return Math.Max(back, 0.0001f);
+        }
+        catch (Exception e) when (e is COMException or DllNotFoundException or EntryPointNotFoundException or InvalidOperationException) { Passing = null; return 0; }
     }
 
     private readonly List<AvatarShot> _shots = [];
@@ -252,7 +274,7 @@ internal sealed unsafe class Stage : IDisposable
     }
 
     /// <summary>In the lower corners: in the black beside the picture, or over its edges when there is none.</summary>
-    private void Beside(Far.SideView view, float white, bool people)
+    private void Beside(Far.SideView view, float white, bool people, float back)
     {
         var (at, now) = (0, Far.Entrance.Now);
         _sides!.Begin(_context, _target!);
@@ -260,7 +282,7 @@ internal sealed unsafe class Stage : IDisposable
         {
             var (x, y) = (p.Right ? _size.W - p.X - p.From.W : p.X, _size.H - p.Up - p.From.H);
             // What is below the place is cut off, for somebody else may sit there.
-            var low = p.Moves?.Below(now) ?? 0;
+            var low = Math.Max(p.Moves?.Below(now) ?? 0, Math.Min(1, back * 1.6)); // The large ones take their place while a game goes over.
             var below = (int)Math.Round((low <= 0 ? low : Math.Max(0, low - Far.Entrance.Slump) / (1 - Far.Entrance.Slump)) * p.From.H);
             var slump = Math.Max(0, (int)Math.Round(low * p.From.H) - below);
             y += below;
@@ -398,6 +420,7 @@ internal sealed unsafe class Stage : IDisposable
     {
         _hint?.Dispose();
         _sides?.Dispose();
+        _passing?.Dispose();
         _turn?.Dispose();
         _shared?.Dispose();
         _painter?.Dispose();

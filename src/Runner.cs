@@ -218,7 +218,7 @@ internal sealed unsafe class Runner : IDisposable
             if (how.NoEdges) fixed (byte* p = _frame[0]) _edges.See(p, _frameSize.W, _frameSize.H);
         }
         if (away) { if (fresh > 0 || _redraw) { _redraw = false; Give(core); } return; }
-        if (fresh == 0 && !_redraw && stage.Size == Seen() && !(how.Filter.Moves && now - _drawn > 0.012)) return;
+        if (fresh == 0 && !_redraw && stage.Size == Seen() && !((how.Filter.Moves || Passes) && now - _drawn > 0.012)) return;
         (_redraw, _drawn) = (false, now);
         if (_lent is not null) stage = _lent.Stage;
         stage.Ahead = 1;
@@ -457,11 +457,11 @@ internal sealed unsafe class Runner : IDisposable
                 if (sounding) { core.Untype(); _pads.Calm(); _audio!.Play(sounding = false); _battery?.Keep(core); }
                 var how = _showing;
                 if (away) { if (_redraw) { _redraw = false; Give(core); } _wake.WaitOne(100); }
-                else if (_redraw || how.Filter.Moves || stage.Size != Seen())
+                else if (_redraw || how.Filter.Moves || Passes || stage.Size != Seen())
                 {
                     _redraw = false;
                     Draw(core, ref stage, how, Now(), 1);
-                    if (!how.Filter.Moves) _wake.WaitOne(100);
+                    if (!how.Filter.Moves && !Passes) _wake.WaitOne(100);
                     else Sleep(timer, 0.012);
                 }
                 else _wake.WaitOne(100);
@@ -605,6 +605,10 @@ internal sealed unsafe class Runner : IDisposable
     public Far.SideView? Sides { set { if (_sides == value) return; _sides = value; _redraw = true; _wake.Set(); } }
     private volatile Far.SideView? _sides;
     private readonly Far.Held[] _holds = new Far.Held[5];
+    /// <summary>How the game goes over to somebody else, while it does.</summary>
+    public Far.Passing? Passing { set { if (_passing == value) return; _passing = value; _redraw = true; _wake.Set(); } }
+    private volatile Far.Passing? _passing;
+    private bool Passes => _passing?.Over(Far.Entrance.Now) == false;
 
     private (int, int) Seen() { GetClientRect(_window, out var r); return (Math.Max(8, r.R), Math.Max(8, r.B)); }
 
@@ -637,6 +641,7 @@ internal sealed unsafe class Runner : IDisposable
         if (_stays is { } stays) (stage.Say, _stayed) = ((stays, 1), true);
         else if (_stayed) (stage.Say, _stayed) = ((null, 0), false);
         stage.Sides = (_sides, _paused ? null : _holds);
+        stage.Passing = _passing;
         if (stage.Show(how, Aspect(core), time, refreshes)) return;
         _log("the graphics card was lost, starting it again");
         stage.Dispose();

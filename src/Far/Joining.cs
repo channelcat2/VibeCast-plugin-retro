@@ -126,6 +126,10 @@ internal sealed class Joining : IDisposable
     /// <summary>The people beside the picture.</summary>
     public SideView? Sides { set { if (_sides == value) return; _sides = value; _redraw = true; _wake.Set(); } }
 
+    /// <summary>How the game goes over to somebody else, while it does.</summary>
+    public Passing? Passing { set { if (_passing == value) return; _passing = value; _redraw = true; _wake.Set(); } }
+    private volatile Passing? _passing;
+
     private volatile Words? _says;
     /// <summary>Words over the picture, for as long as they are true.</summary>
     public Words? Says { set { _says = value; _redraw = true; _wake.Set(); } }
@@ -172,7 +176,8 @@ internal sealed class Joining : IDisposable
                     if (!away) { (stage = _lent.Stage).Ahead = 1; _redraw = true; }
                 }
                 var how = _showing;
-                if (_distant.Empty) _wake.WaitOne(how.Filter.Moves ? 12 : 100);
+                var moves = how.Filter.Moves || _passing?.Over(Entrance.Now) == false;
+                if (_distant.Empty) _wake.WaitOne(moves ? 12 : 100);
                 var fresh = _distant.Next(Silent, _filter, _mode);
                 seen |= fresh > 0;
                 var (picture, size, aspect) = (_distant.Picture, _distant.Size, _distant.Aspect);
@@ -186,7 +191,7 @@ internal sealed class Joining : IDisposable
                     continue;
                 }
                 Box(out var box);
-                if (fresh == 0 && !how.Filter.Moves && !_redraw && stage.Size == box) continue;
+                if (fresh == 0 && !moves && !_redraw && stage.Size == box) continue;
                 _redraw = false;
                 unsafe
                 {
@@ -197,6 +202,7 @@ internal sealed class Joining : IDisposable
                     }
                 }
                 (stage.Say, stage.Sides) = ((_says, 1), (_sides, _distant.Holds));
+                stage.Passing = _passing;
                 stage.Wait();
                 if (!stage.Show(how, aspect, clock.Elapsed.TotalSeconds, 0))
                 {

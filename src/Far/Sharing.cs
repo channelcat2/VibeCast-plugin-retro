@@ -102,7 +102,23 @@ internal sealed class Sharing : IShares, IDisposable
     public NetGame? Takes { get { lock (_gate) return _takes; } set { lock (_gate) { if (_takes == value) return; _takes = value; } Tell(); Changed?.Invoke(); } }
     private NetGame? _takes;
     /// <summary>This one runs the game now, or nobody but the host.</summary>
-    public void Runs(byte? number) { lock (_gate) { if (_runs == number) return; _runs = number; } if (number is null) _caster.Clear(); Tell(); Changed?.Invoke(); }
+    public void Runs(byte? number) { lock (_gate) { if (_runs == number && _pass is null) return; (_runs, _pass) = (number, null); } if (number is null) _caster.Clear(); Tell(); Changed?.Invoke(); }
+    /// <summary>The game is about to go there, or back here for null.</summary>
+    public void Goes(byte? number, bool now)
+    {
+        lock (_gate)
+        {
+            var me = _server.Me?.Id ?? "";
+            string PersonOf(byte? n) => n is { } at && _guests.TryGetValue(at, out var g) ? g.Person ?? me : me;
+            _pass = new(PersonOf(_runs), PersonOf(number), now);
+        }
+        Tell();
+        Changed?.Invoke();
+    }
+    public Pass? Pass { get { lock (_gate) return _pass; } }
+    private Pass? _pass;
+    /// <summary>Everybody else who is there, with what stands for their VibeCast.</summary>
+    public List<(byte Number, string Person)> Others { get { lock (_gate) return [.. _guests.Values.Where(g => g.Who is not null).Select(g => (g.Number, g.Person))]; } }
     /// <summary>Whoever runs the game has the menu open.</summary>
     public bool PausedThere { get => _pausedThere; set { if (_pausedThere == value) return; _pausedThere = value; Tell(); Changed?.Invoke(); } }
     /// <summary>A controller here shakes, as somebody else's game says.</summary>
@@ -113,7 +129,7 @@ internal sealed class Sharing : IShares, IDisposable
     public List<(byte Number, uint Stamp)> Stamps(byte but) { lock (_gate) return [.. _guests.Values.Where(g => g.Number != but && g.Who is not null).Select(g => (g.Number, g.Stamp))]; }
     public void ToOne(byte number, byte what, byte turn, params ReadOnlySpan<byte> more) => _wire.Send(Far.Over.ToGuest(number, what, turn, more));
     /// <summary>What comes from the one who runs the game, to all others.</summary>
-    public void Pass(byte[] m, byte from) => _wire.Send(m, from);
+    public void Forward(byte[] m, byte from) => _wire.Send(m, from);
 
     public bool Paused { get => _paused; set { if (_paused == value) return; _paused = value; if (value) Show([]); Tell(); } }
     /// <summary>The sticks of the controllers are sticks in this game.</summary>
@@ -456,7 +472,7 @@ internal sealed class Sharing : IShares, IDisposable
         Info info;
         lock (_gate)
             info = new(_game.Title, _game.Console.Id, _sticks, _paused || _pausedThere, [.. _pads.Where(p => p.Here).Select(p => new Seat(p.Who, p.Index, _name(p.Person), p.Title, p.Player))],
-                _guests.Values.Where(g => g.Who is not null).ToDictionary(g => g.Who!, g => g.Number), All(), _lead?.Game, _lead is null && _takes is null ? null : _lends?.Files, _takes, _runs is { } r ? _guests.GetValueOrDefault(r)?.Who : null);
+                _guests.Values.Where(g => g.Who is not null).ToDictionary(g => g.Who!, g => g.Number), All(), _lead?.Game, _lead is null && _takes is null ? null : _lends?.Files, _takes, _runs is { } r ? _guests.GetValueOrDefault(r)?.Who : null, _pass, !_paused && _pausedThere && _runs is { } at ? _guests.GetValueOrDefault(at)?.Person : null);
         _wire.Send(Msg.Say(Msg.About, info));
     }
 

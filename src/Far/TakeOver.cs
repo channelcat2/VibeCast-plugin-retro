@@ -16,8 +16,8 @@ internal static class Over
     public const byte Kind = 26;
     /// <summary>What the host's buttons are answered by in the pictures of somebody else.</summary>
     public const byte Host = 254;
-    /// <summary>From a guest: it is ready and would like to; it runs the game now; a message for everybody; it paused, or not, once a second; the last moment has this number; it can't.</summary>
-    public const byte Wish = 1, Runs = 2, Stream = 3, Rests = 4, Gone = 5, Fails = 6;
+    /// <summary>From a guest: it is ready and would like to; it runs the game now; a message for everybody; it paused, or not, once a second; the last moment has this number; it can't; it would like to give it back.</summary>
+    public const byte Wish = 1, Runs = 2, Stream = 3, Rests = 4, Gone = 5, Fails = 6, Returns = 7;
     /// <summary>From the host: it begins; not now, and why; go on from the moment with this number; give it back; it is over; what the others hold; a picture that stands on its own; please take over; a moment is wanted now.</summary>
     public const byte Comes = 11, No = 12, Go = 13, Back = 14, Stop = 15, Holds = 16, Whole = 17, Please = 18, Now = 19;
     /// <summary>A piece of a moment, either way.</summary>
@@ -120,9 +120,18 @@ internal sealed class HostSide : IDisposable
             if (_stand == Stand.Giving) { Cancel(null); return; }
             if (_stand != Stand.Away) return;
             (_stand, _since, _heard, _final) = (Stand.Returning, Stopwatch.GetTimestamp(), Environment.TickCount64, -1);
-            _sharing.ToOne(_number, Over.Back, _turn);
         }
+        _ = Return(_turn);
+    }
+
+    /// <summary>First everybody sees that it goes, while it still runs there.</summary>
+    private async Task Return(byte turn)
+    {
+        _sharing.Goes(null, true);
         Changed?.Invoke();
+        await Task.Delay(TimeSpan.FromSeconds(Passing.Away)).ConfigureAwait(false);
+        lock (_gate) { if (_stand != Stand.Returning || _turn != turn) return; _since = Stopwatch.GetTimestamp(); }
+        _sharing.ToOne(_number, Over.Back, turn);
     }
 
     /// <summary>Has where the game stands now brought into the emulator here, which goes on waiting. For a save.</summary>
@@ -185,7 +194,7 @@ internal sealed class HostSide : IDisposable
                 var inner = more.ToArray();
                 if (inner[0] is not (Msg.Whole or Msg.Part or Msg.Sound or Msg.Shake or Msg.Holds)) return;
                 if (inner[0] is Msg.Whole or Msg.Part) lock (_gate) _seen++;
-                _sharing.Pass(inner, number);
+                _sharing.Forward(inner, number);
                 if (inner[0] == Msg.Shake) _sharing.Shaken?.Invoke(inner); else _distant.Put(inner);
                 break;
             case Over.Runs:
@@ -205,6 +214,7 @@ internal sealed class HostSide : IDisposable
                 lock (_gate) { _final = BitConverter.ToInt32(more.Span); if (_latest is { } l && l.Number == _final) all = l.All; }
                 if (all is not null) _ = Arrive(all);
                 break;
+            case Over.Returns: Back(); break;
             case Over.Fails: Cancel(System.Text.Encoding.UTF8.GetString(more.Span)); break;
         }
     }
@@ -224,6 +234,7 @@ internal sealed class HostSide : IDisposable
         }
         if (why is not null) { _sharing.ToOne(number, Over.No, 0, System.Text.Encoding.UTF8.GetBytes(why)); return; }
         if (_next is not null) { Back(); return; }
+        _sharing.Goes(number, false);
         Changed?.Invoke();
         _ = Give(number, _turn);
     }
@@ -258,6 +269,9 @@ internal sealed class HostSide : IDisposable
                 if (Stopwatch.GetElapsedTime(sent).TotalMilliseconds < 400) break;
             }
             Runner? from;
+            if (!Still()) return;
+            _sharing.Goes(number, true);
+            await Task.Delay(TimeSpan.FromSeconds(Passing.Away)).ConfigureAwait(false);
             lock (_gate)
             {
                 if (_stand != Stand.Giving || _turn != turn || (from = _runner()) is null) return;
@@ -429,7 +443,7 @@ internal sealed class GuestSide : IShares, IDisposable
     /// <summary>Gives the game back, or stops asking for it.</summary>
     public void Back()
     {
-        if (_runs) _ = Return();
+        if (_runs) _far.Send(Over.ToHost(Over.Returns, _turn));
         else { bool asked; lock (_gate) (asked, _asked) = (_asked, false); if (asked) _far.Send(Over.ToHost(Over.Fails, _turn)); Changed?.Invoke(); }
     }
 

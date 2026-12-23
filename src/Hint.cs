@@ -102,10 +102,10 @@ internal sealed unsafe class Hint : IDisposable
 
     public void Dispose() { _vertex.Dispose(); _pixel.Dispose(); _values.Dispose(); _over.Dispose(); _view.Dispose(); }
 
-    private static readonly Lazy<(byte[] Vertex, byte[] Pixel)> Made = new(() => (Compile("VS", "vs_4_0"), Compile("PS", "ps_4_0")));
-    private static byte[] Compile(string entry, string kind)
+    private static readonly Lazy<(byte[] Vertex, byte[] Pixel)> Made = new(() => (Compile(Code, "VS", "vs_4_0"), Compile(Code, "PS", "ps_4_0")));
+    internal static byte[] Compile(string source, string entry, string kind)
     {
-        var code = System.Text.Encoding.ASCII.GetBytes(Code);
+        var code = System.Text.Encoding.ASCII.GetBytes(source);
         if (D3DCompile(code, code.Length, null, 0, 0, entry, kind, 1 << 15, 0, out var made, out _) < 0) throw new InvalidOperationException("The words over the game can't be drawn.");
         // A blob: its third and fourth functions are where it is and how long, its second lets go of it.
         var f = *(nint**)made;
