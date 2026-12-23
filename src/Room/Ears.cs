@@ -40,7 +40,7 @@ internal sealed class Ears(World world, Action<Heard> play, Random? chance = nul
             default: all.AddRange([new(into - 0.13f, Sized("rub." + v.Media, v), 1, Spot.Media), new(into + 0.02f, Sized("seat." + v.Media, v), 1, Spot.Console)]); break;
         }
         all.Add(new(w.Switch, On(v), 1, Spot.Console));
-        if (v.Runs != "") all.Add(new(w.Switch + 0.16f, v.Runs == "pc" ? Sized("pc", v) : Sized("spin", v), 1, Spot.Console));
+        if (v.Runs != "") all.Add(new(w.Switch + 0.16f, Starts(v), 1, Spot.Console));
         return all;
     }
 
@@ -71,6 +71,8 @@ internal sealed class Ears(World world, Action<Heard> play, Random? chance = nul
         return all;
     }
 
+    private static string Starts(Voice v) => Sized(v.Runs == "pc" ? "pc" : "spin." + v.Runs, v);
+    private static string Stops(Voice v) => v.Runs == "pc" ? "pcoff" : Sized("spun." + v.Runs, v);
     private static string On(Voice v) => Sized("on." + v.Power, v);
     private static string Off(Voice v) => Sized("off." + v.Power, v);
 
@@ -82,8 +84,8 @@ internal sealed class Ears(World world, Action<Heard> play, Random? chance = nul
     {
         var v = Voice.Of(k);
         // First what comes first.
-        return ((string[])[.. Shelves, .. There(k, w).OrderBy(m => m.At).Select(m => m.Name), .. k.Own is null ? new[] { "tube", "dark" } : [],
-            Off(v), Sized("on." + v.Reset, v), Sized("off." + v.Reset, v), .. v.Runs switch { "pc" => new[] { "pcoff" }, "" => [], _ => ["spun"] }, .. Back(k, w).Select(m => m.Name), Sized("stand", v), "blow"]).Distinct().Where(n => n != "blow" || k.Blown);
+        return ((string[])[.. Shelves, .. There(k, w).OrderBy(m => m.At).Select(m => m.Name), "tube", "dark", "caught",
+            Off(v), Sized("on." + v.Reset, v), Sized("off." + v.Reset, v), .. v.Runs == "" ? [] : new[] { Stops(v) }, .. Back(k, w).Select(m => m.Name), Sized("stand", v), "blow"]).Distinct().Where(n => n != "blow" || k.Blown);
     }
 
     // ---- What happens ----
@@ -164,15 +166,21 @@ internal sealed class Ears(World world, Action<Heard> play, Random? chance = nul
     }
 
     /// <summary>The first picture is on the tube, or the last one is gone.</summary>
-    public void Tube(bool on) { if (world.Station is { Own: null }) Say(on ? "tube" : "dark", 1, Spot.Tv); }
+    /// <param name="tape">It is what the television shows before that, also with a handheld.</param>
+    public void Tube(bool on, bool tape = false) { if (tape || world.Station is { Own: null }) Say(on ? "tube" : "dark", 1, Spot.Tv); }
+    /// <summary>The television goes over to the signal of the console.</summary>
+    public void Caught() => Say("caught", 1, Spot.Tv);
 
     public void PowerOff()
     {
         if (world.Station is not { } k) return;
         var v = Voice.Of(k);
         Say(Off(v), 1, Spot.Console);
-        if (v.Runs != "") Say(v.Runs == "pc" ? "pcoff" : "spun", 1, Spot.Console);
+        if (v.Runs != "") Say(Stops(v), 1, Spot.Console);
     }
+
+    /// <summary>What turns in the console on the table, for <see cref="Foley.Runs"/>. Null when nothing does.</summary>
+    public static string? Turns(Kit k) => Voice.Of(k) is { Runs: not "" } v ? Sized(v.Runs, v) : null;
 
     /// <summary>The button for starting again goes down, or up.</summary>
     public void Press(bool down)

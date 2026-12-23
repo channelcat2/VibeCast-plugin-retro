@@ -18,7 +18,7 @@ internal abstract class Pad
     public static IReadOnlyDictionary<Button, int[]> Usual { get; } = new Dictionary<Button, int[]>
     {
         [Button.B] = [South], [Button.A] = [East], [Button.Y] = [West], [Button.X] = [North], [Button.Select] = [Back], [Button.Start] = [Start], [Button.L] = [LeftShoulder], [Button.R] = [RightShoulder],
-        [Button.L2] = [LeftTrigger], [Button.R2] = [RightTrigger], [Button.L3] = [StickIn], [Button.R3] = [OtherIn],
+        [Button.L2] = [LeftTrigger], [Button.R2] = [RightTrigger], [Button.L3] = [StickIn], [Button.R3] = [OtherIn], [Button.Fast] = [OtherIn, RightTrigger],
         [Button.Up] = [Up, StickUp], [Button.Down] = [Down, StickDown], [Button.Left] = [Left, StickLeft], [Button.Right] = [Right, StickRight],
     };
 
@@ -82,8 +82,28 @@ internal abstract class Pad
     public abstract IEnumerable<int> Inputs { get; }
     public virtual void Close() { }
 
+    /// <summary>What opens the menu in a game, one of <see cref="MenuButton.Ways"/>.</summary>
+    public Func<string>? MenuWith { get; set; }
+
+    /// <summary>The one whose buttons are meant. For all of them, the SNES stands in.</summary>
+    internal static GameSystem Console(string? id) => id is null ? GameSystem.Snes : GameSystem.Of(id) ?? GameSystem.Snes;
+
+    /// <summary>
+    /// What makes a game go faster. A button that the console needs itself, or that opens the menu, never does it, so that one press does one thing.
+    /// What was chosen for every console also counts for one that has buttons of its own from before there was a choice.
+    /// </summary>
+    private int[] Fast()
+    {
+        var all = Now.TryGetValue(Button.Fast, out var own) || Bound.TryGetValue(Button.Fast, out own) ? own : Known ? Usual[Button.Fast] : [];
+        if (all.Length == 0) return all;
+        var console = Console(For);
+        var menu = MenuWith?.Invoke() is { } way ? MenuButton.For(way, console, this) switch { MenuButton.Stick => OtherIn, MenuButton.Trigger => LeftTrigger, _ => -1 } : -1;
+        return [.. all.Where(i => i != menu && !(Sticks && IsStick(i)) && !console.Buttons.Keys.Any(b => InputsOf(b).Contains(i)))];
+    }
+
     public int[] InputsOf(Button b)
     {
+        if (b == Button.Fast) return Fast();
         // What was bound for every console says nothing about the yellow buttons at the left and right, for no other console has them.
         var bound = Now.TryGetValue(b, out var own) && !(Is64 && Now == Bound && b is (Button.L3 or Button.R3));
         var all = bound ? own! : !Known ? [] : Is64 && Usual64.TryGetValue(b, out var here) ? here : Usual[b];
@@ -171,7 +191,7 @@ internal sealed unsafe class Pads : IDisposable
             pad.Player = _was.TryGetValue(key, out var was) && _pads.All(p => p.Player != was) ? was : Enumerable.Range(0, 99).First(n => _pads.All(p => p.Player != n));
             if (_settings.Bindings.TryGetValue(pad.Kind, out var bound)) pad.Bound = new(bound);
             foreach (var s in GameSystem.All) if (_settings.Bindings.TryGetValue($"{pad.Kind}/{s.Id}", out var own)) pad.Own[s.Id] = new(own);
-            (pad.For, pad.Sticks) = (_for, _sticks);
+            (pad.For, pad.Sticks, pad.MenuWith) = (_for, _sticks, () => _settings.MenuWith);
             _pads.Add(pad);
         }
         _later(() => Changed?.Invoke());

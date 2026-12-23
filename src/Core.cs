@@ -5,7 +5,9 @@ using System.Text;
 namespace VibeCast.Retro;
 
 /// <summary>The buttons of a controller, in the order libretro numbers them, and named by where they lie on that of the SNES: B is the lowest, A the one at the right.</summary>
-internal enum Button { B, Y, Select, Start, Up, Down, Left, Right, A, X, L, R, L2, R2, L3, R3 }
+internal enum Button { B, Y, Select, Start, Up, Down, Left, Right, A, X, L, R, L2, R2, L3, R3,
+    /// <summary>No button of any console, but what makes a game go faster while it is held. The emulator never hears of it.</summary>
+    Fast }
 
 /// <summary>What can be plugged into a port of the SNES.</summary>
 internal enum Device { Controller = 1, Mouse = 2, Multitap = 1 | (1 << 8), SuperScope = 4 | (1 << 8), DualShock = 5 | (2 << 8),

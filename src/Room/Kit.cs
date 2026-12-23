@@ -71,6 +71,8 @@ internal abstract class Kit
     /// <summary>A stop between the two, for those that go in and are then pushed down.</summary>
     public virtual Pose? Between => null;
     public virtual bool HasLid => false;
+    /// <summary>A disc is seen turning in it while its lid is not quite shut.</summary>
+    public virtual bool Turns => false;
     /// <summary>How far a tray comes out. The game lies on it and goes in with it. Nothing for a lid.</summary>
     public virtual Vector3 Slides => default;
     /// <summary>The glass of a handheld, seen from the console: its middle, and half its size. Null when it needs the television.</summary>
@@ -84,7 +86,9 @@ internal abstract class Kit
     public (Vector3 At, Vector3 To) Bent { get { var (b, a) = (At.At + Button, Again); return (Vector3.Lerp(a.At, b, Bend), Vector3.Lerp(a.To, b, Bend)); } }
     protected virtual float Bend => 0.36f;
     /// <summary>Where the camera is when the game runs, before it goes to the screen.</summary>
-    public virtual (Vector3 At, Vector3 To) Ready => (new(0.030f, 0.930f, 0.98f), new(0.0f, 0.690f, -0.15f));
+    public virtual (Vector3 At, Vector3 To) Ready => Couch;
+    /// <summary>The television and what stands before it.</summary>
+    public static readonly (Vector3 At, Vector3 To) Couch = (new(0.030f, 0.930f, 0.98f), new(0.0f, 0.690f, -0.15f));
     /// <summary>Where the camera is and looks when the game goes in.</summary>
     public virtual (Vector3 At, Vector3 To) Close => (new(0.10f, 0.92f, 0.62f), new(0.0f, 0.60f, -0.05f));
 

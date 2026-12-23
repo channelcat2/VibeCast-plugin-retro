@@ -7,18 +7,24 @@ namespace VibeCast.Retro;
 /// <summary>A button of a drawn controller.</summary>
 /// <param name="Label">What is printed on it, or beside it at <paramref name="At"/>.</param>
 /// <param name="Behind">It lies on the back or the upper edge, so that the body covers a part of it.</param>
-internal sealed record PadPart(Button Button, Geometry Shape, Color Colour, string Label, Color Ink, double Size, Point At, bool Behind);
+internal sealed record PadPart(Button Button, Geometry Shape, Color Colour, string Label, Color Ink, double Size, Point At, bool Behind)
+{
+    /// <summary>One arm of a cross that is drawn in one piece, so that this shows only while it is lit.</summary>
+    public bool Arm { get; init; }
+}
 
 /// <summary>A stick. It lights when it is pressed in, on the consoles that know that.</summary>
-internal sealed record PadStick(bool Other, Point Middle, double Size, Color Colour, string Label, Button? Button);
+/// <param name="Rings">Its cap has ridges all around, and not a hollow for the thumb.</param>
+internal sealed record PadStick(bool Other, Point Middle, double Size, Color Colour, string Label, Button? Button, bool Rings = false);
 
 /// <summary>
-/// How the own controller of a console looks: its outline, its colours and where its buttons lie. Drawn from the shapes of the real ones,
-/// without the names of their makers. A handheld is shown as a whole.
+/// How the own controller of a console looks: its outline, its colours and where its buttons lie. The proportions were measured on photos of the
+/// real ones, and the names of their makers are left out. A handheld is shown as a whole. What is the same on both sides is written once, for
+/// the left one, around a middle at 380.
 /// </summary>
 internal sealed class PadPlan
 {
-    public Rect Frame { get; private init; } = new(0, -34, 760, 414);
+    public Rect Frame { get; private init; }
     public List<Action<DrawingContext>> Body { get; } = [];
     public List<PadPart> Parts { get; } = [];
     public List<PadStick> Sticks { get; } = [];
@@ -32,25 +38,40 @@ internal sealed class PadPlan
     public static PadPlan Of(GameSystem? console)
     {
         var c = console ?? GameSystem.Snes;
-        var p = new PadPlan(c) { Frame = c.Id switch { "gb" or "gbc" => new(0, 0, 300, 480), "gg" or "gba" => new(0, 14, 760, 366), "nes" or "sms" => new(0, 10, 760, 340), "genesis" => new(0, 40, 760, 324), "n64" => new(0, 6, 760, 404), "snes" => new(0, 4, 760, 336), _ => new(0, -34, 760, 414) } };
+        var p = new PadPlan(c)
+        {
+            Frame = c.Id switch
+            {
+                "gb" => new(-6, -4, 312, 500), "gbc" => new(-6, -4, 312, 520), "nes" => new(0, 0, 760, 344), "sms" => new(0, 6, 760, 344), "snes" => new(0, -22, 760, 366), "genesis" => new(0, -4, 760, 428),
+                "gba" => new(0, 4, 760, 446), "gg" => new(0, 0, 760, 418), "n64" => new(20, 0, 720, 610), "xbox" => new(20, -36, 720, 574), "gc" => new(10, -56, 740, 604), _ => new(8, -42, 744, 518),
+            },
+        };
         switch (c.Id)
         {
             case "nes": p.Nes(); break;
             case "sms": p.Master(); break;
             case "genesis": p.Genesis(); break;
-            case "gb": p.GameBoy(Look.Rgb(0xC9C8C2), Look.Rgb(0x6D6F7C), Look.Rgb(0x8E1F50), Look.Rgb(0x8B8D93), Look.Rgb(0x2C3180)); break;
-            case "gbc": p.GameBoy(Look.Rgb(0x14A39C), Black, Look.Rgb(0x26272D), Look.Rgb(0x26272D), White); break;
+            case "gb": p.GameBoy(); break;
+            case "gbc": p.GameBoyColor(); break;
             case "gba": p.Advance(); break;
             case "gg": p.GameGear(); break;
-            case "psx": p.Shock(Look.Rgb(0xC4C5CA), Look.Rgb(0x9FA0A8), Look.Rgb(0x55565F), Look.Rgb(0x55565F)); break;
-            case "ps2": case "ps3": p.Shock(Look.Rgb(0x34363E), Look.Rgb(0x1D1E23), Look.Rgb(0x4A4C57), Look.Rgb(0xB9BBC6)); break;
+            case "psx": p.Shock(Look.Rgb(0xB3B1B5), Look.Rgb(0x3E3F46), Look.Rgb(0x55565D), Look.Rgb(0x4A4B52)); break;
+            case "ps2": p.Shock(Look.Rgb(0x2C2D32), Look.Rgb(0x17181C), Look.Rgb(0x303138), Look.Rgb(0xA9ABB6)); break;
+            case "ps3": p.Shock(Look.Rgb(0x303238), Look.Rgb(0x17181C), Look.Rgb(0x34363D), Look.Rgb(0xD5D7DF), home: true); break;
             case "n64": p.N64(); break;
             case "xbox": p.Xbox(); break;
             case "gc": p.Cube(); break;
-            case "dos" or Mac.Id: p.Computer(); break;
+            case "dos": case Mac.Id: p.Computer(); break;
             default: p.Snes(); break;
         }
         return p;
+    }
+
+    /// <summary>The button at this point, for the pointer.</summary>
+    public Button? At(Point at)
+    {
+        foreach (var s in Sticks) if (s.Button is { } b && (at - s.Middle).Length < s.Size * 1.2) return b;
+        return Parts.Where(p => p.Shape.FillContains(at)).Reverse().OrderBy(p => p.Behind).FirstOrDefault()?.Button;
     }
 
     // ---- What they are made of ----
@@ -58,251 +79,454 @@ internal sealed class PadPlan
     private static Geometry Bar(double x, double y, double w, double h, double round) => new RectangleGeometry(new Rect(x, y, w, h), round, round);
     private static Geometry Disc(double x, double y, double r) => new EllipseGeometry(new Point(x, y), r, r);
     private static Geometry Turned(Geometry g, double angle, double x, double y) { g.Transform = new RotateTransform(angle, x, y); return g; }
-    private static Geometry Both(params Geometry[] all) => all.Aggregate((a, b) => new CombinedGeometry(GeometryCombineMode.Union, a, b));
+    private static Geometry Both(params Geometry[] all) => all.Aggregate((a, b) => new CombinedGeometry(GeometryCombineMode.Union, a, b)).GetOutlinedPathGeometry();
     private static Color Mix(Color a, Color b, double by) => Color.FromRgb((byte)(a.R + (b.R - a.R) * by), (byte)(a.G + (b.G - a.G) * by), (byte)(a.B + (b.B - a.B) * by));
+    private static Color Lit(double by) => Color.FromArgb((byte)(by * 255), 255, 255, 255);
+    private static Color Dark(double by) => Color.FromArgb((byte)(by * 255), 0, 0, 0);
+    private static Pen Line(Brush b, double thick) { var p = new Pen(b, thick) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }; p.Freeze(); return p; }
 
-    private void Fill(Geometry g, Color top, Color? bottom = null, Color? edge = null)
+    private static Geometry Mirrored(Geometry g) { var m = g.Clone(); m.Transform = new MatrixTransform(-1, 0, 0, 1, 760, 0); return m; }
+    /// <summary>The left side, which reaches a little over the middle, and the same at the right.</summary>
+    private static Geometry Sides(params Geometry[] left) { var l = Both(left); return Both(l, Mirrored(l)); }
+
+    /// <summary>A shape with these corners, all of them a little round.</summary>
+    private static Geometry Cut(double round, params (double X, double Y)[] all)
+    {
+        var points = all.Select(p => new Point(p.X, p.Y)).ToArray();
+        Point To(Point from, Point to) => from + (to - from) * Math.Min(0.5, round / (to - from).Length);
+        var g = new StreamGeometry();
+        using (var s = g.Open())
+            for (var i = 0; i < points.Length; i++)
+            {
+                var (before, at, after) = (points[(i + points.Length - 1) % points.Length], points[i], points[(i + 1) % points.Length]);
+                if (i == 0) s.BeginFigure(To(at, before), true, true); else s.LineTo(To(at, before), true, true);
+                s.QuadraticBezierTo(at, To(at, after), true, true);
+            }
+        return g;
+    }
+    private static Geometry Eight(double x, double y, double r) => Cut(4, [.. Enumerable.Range(0, 8).Select(i => (x + r * Math.Cos((i + 0.5) * Math.PI / 4), y + r * Math.Sin((i + 0.5) * Math.PI / 4)))]);
+
+    private void Fill(Geometry g, Color top, Color? bottom = null, Color? edge = null, double thick = 2)
     {
         g.Freeze();
         var brush = Pieces.Slope(top, bottom ?? top, 90);
-        var pen = edge is { } e ? new Pen(Pieces.Solid(e), 3) : null;
-        pen?.Freeze();
+        var pen = edge is { } e ? Line(Pieces.Solid(e), thick) : null;
         Body.Add(dc => dc.DrawGeometry(brush, pen, g));
     }
-    private void Shell(Geometry g, Color colour) => Fill(g, Mix(colour, White, 0.1), Mix(colour, Black, 0.18), Mix(colour, Black, 0.4));
+    private void Trace(string path, Color colour, double thick = 2, bool both = false)
+    {
+        foreach (var g in both ? new[] { Geometry.Parse(path), Mirrored(Geometry.Parse(path)) } : [Geometry.Parse(path)])
+        {
+            g.Freeze();
+            var pen = Line(Pieces.Solid(colour), thick);
+            Body.Add(dc => dc.DrawGeometry(null, pen, g));
+        }
+    }
 
-    private void Put(Button b, Geometry g, Color colour, Color? ink = null, double size = 28, Point? at = null, bool behind = false, string? label = null)
+    /// <summary>The case: thick, with light on its upper edge and shade on the lower one.</summary>
+    private void Shell(Geometry g, Color colour)
+    {
+        g.Freeze();
+        var face = new LinearGradientBrush([new(Mix(colour, White, 0.2), 0), new(colour, 0.4), new(Mix(colour, Black, 0.3), 1)], 90);
+        var rim = new LinearGradientBrush([new(Lit(0.42), 0), new(Lit(0.1), 0.45), new(Dark(0.3), 1)], 90);
+        face.Freeze();
+        rim.Freeze();
+        Brush under = Pieces.Solid(Mix(colour, Black, 0.72));
+        Pen light = Line(rim, 11), edge = Line(Pieces.Solid(Mix(colour, Black, 0.6)), 2);
+        Body.Add(dc =>
+        {
+            dc.PushTransform(new TranslateTransform(0, 6));
+            dc.DrawGeometry(under, null, g);
+            dc.Pop();
+            dc.DrawGeometry(face, null, g);
+            dc.PushClip(g);
+            dc.DrawGeometry(null, light, g);
+            dc.Pop();
+            dc.DrawGeometry(null, edge, g);
+        });
+    }
+
+    /// <summary>Something let into the case: dark at the top and light at the lower edge.</summary>
+    private void Well(Geometry g, Color colour)
+    {
+        g.Freeze();
+        var rim = new LinearGradientBrush(Dark(0.55), Lit(0.3), 90);
+        rim.Freeze();
+        var pen = Line(rim, 3);
+        var brush = Pieces.Slope(Mix(colour, Black, 0.35), Mix(colour, White, 0.06), 90);
+        Body.Add(dc => dc.DrawGeometry(brush, pen, g));
+    }
+
+    private void Put(Button b, Geometry g, Color colour, Color? ink = null, double size = 28, Point? at = null, bool behind = false, string? label = null, bool arm = false)
     {
         if (!_console.Buttons.TryGetValue(b, out var own)) return;
         g.Freeze();
         var box = g.Bounds;
-        Parts.Add(new(b, g, colour, label ?? own, ink ?? White, size, at ?? new(box.X + box.Width / 2, box.Y + box.Height / 2), behind));
+        Parts.Add(new(b, g, colour, label ?? own, ink ?? White, size, at ?? new(box.X + box.Width / 2, box.Y + box.Height / 2), behind) { Arm = arm });
     }
 
-    private void Cross(double x, double y, double thick, double arm, Color colour, bool apart = false)
+    /// <summary>A cross in one piece, with an arrow on each arm.</summary>
+    private void Cross(double x, double y, double thick, double arm, Color colour, Color? hole = null, bool arrows = true)
     {
-        var (h, gap) = (thick / 2, apart ? 7.0 : 0);
-        if (!apart) Fill(Bar(x - h, y - h, thick, thick, 0), colour);
-        Put(Button.Up, Bar(x - h, y - h - arm - gap, thick, arm, 6), colour, label: "");
-        Put(Button.Down, Bar(x - h, y + h + gap, thick, arm, 6), colour, label: "");
-        Put(Button.Left, Bar(x - h - arm - gap, y - h, arm, thick, 6), colour, label: "");
-        Put(Button.Right, Bar(x + h + gap, y - h, arm, thick, 6), colour, label: "");
-        if (!apart) { var d = Disc(x, y, thick * 0.26); Fill(d, Mix(colour, Black, 0.35)); }
+        var (h, far) = (thick / 2, thick / 2 + arm);
+        Geometry Whole(double more) => Both(Bar(x - h - more, y - far - more, thick + more * 2, (far + more) * 2, 5 + more), Bar(x - far - more, y - h - more, (far + more) * 2, thick + more * 2, 5 + more));
+        if (hole is { } dark) Well(Whole(4), dark);
+        var whole = Whole(0);
+        Fill(whole, Mix(colour, White, 0.16), Mix(colour, Black, 0.25), Mix(colour, Black, 0.6));
+        foreach (var (b, dx, dy) in new[] { (Button.Up, 0, -1), (Button.Down, 0, 1), (Button.Left, -1, 0), (Button.Right, 1, 0) })
+        {
+            Put(b, dx == 0 ? Bar(x - h, dy < 0 ? y - far : y + h, thick, arm, 5) : Bar(dx < 0 ? x - far : x + h, y - h, arm, thick, 5), colour, label: "", arm: true);
+            if (!arrows) continue;
+            var (mx, my, s) = (x + dx * (h + arm * 0.56), y + dy * (h + arm * 0.56), thick * 0.2);
+            Fill(Cut(1, (mx + dx * s, my + dy * s), (mx - dx * s * 0.7 - dy * s, my - dy * s * 0.7 + dx * s), (mx - dx * s * 0.7 + dy * s, my - dy * s * 0.7 - dx * s)), Mix(colour, Black, 0.45), edge: Mix(colour, White, 0.12), thick: 1);
+        }
+        Fill(Disc(x, y, thick * 0.26), Mix(colour, Black, 0.4), Mix(colour, White, 0.1));
     }
 
-    /// <summary>A small button with its word under it.</summary>
+    /// <summary>A small button with its word beside it.</summary>
     private void Word(Button b, Geometry g, Color colour, Color ink, double x, double y, double size = 17) => Put(b, g, colour, ink, size, new(x, y), label: _console.Buttons.GetValueOrDefault(b)?.ToUpperInvariant());
 
-    private void Stick(bool other, double x, double y, double size, Color colour, Color well, string label = "")
+    private void Stick(bool other, double x, double y, double size, Color colour, Color well, string label = "", bool eight = false, bool rings = false)
     {
-        Fill(Disc(x, y, size * 1.5), Mix(well, Black, 0.35), well);
+        Well(eight ? Eight(x, y, size * 1.5) : Disc(x, y, size * 1.42), well);
+        Fill(Disc(x, y, size * 0.8), Mix(well, Black, 0.6));
         var b = other ? Button.R3 : Button.L3;
-        Sticks.Add(new(other, new(x, y), size, colour, label, _console.Buttons.TryGetValue(b, out var own) && own == label ? b : null));
+        Sticks.Add(new(other, new(x, y), size, colour, label, label.Length > 0 && _console.Buttons.TryGetValue(b, out var own) && own == label ? b : null, rings));
     }
 
-    private const string Handles = "M160 66C215 42 300 46 326 66H434C460 46 545 42 600 66C672 92 704 180 724 280C736 344 712 374 680 372C640 368 612 318 584 268H176C148 318 120 368 80 372C48 374 24 344 36 280C56 180 88 92 160 66Z";
+    /// <summary>A display that is off, with a little light across it.</summary>
+    private void Glass(double x, double y, double w, double h, Color colour)
+    {
+        Fill(Bar(x, y, w, h, 3), Mix(colour, White, 0.12), Mix(colour, Black, 0.12), Dark(0.6), 3);
+        Fill(Geometry.Parse(FormattableString.Invariant($"M{x + w * 0.1} {y + 2}H{x + w * 0.42}L{x + w * 0.16} {y + h - 2}H{x + 2}V{y + h * 0.36}Z")), Lit(0.1), Lit(0.02));
+    }
 
     // ---- The consoles ----
 
     private void Nes()
     {
-        var (light, ink) = (Look.Rgb(0xCFCDC8), Look.Rgb(0xB3201F));
-        Shell(Bar(20, 30, 720, 300, 12), light);
-        Fill(Bar(46, 84, 668, 222, 10), Black);
-        for (var i = 0; i < 4; i++) Fill(Bar(292, 84 + (i < 2 ? i * 40 : 148 + (i - 2) * 40), 176, 30, 6), Look.Rgb(0xA9A8A6));
-        Fill(Bar(292, 172, 176, 52, 8), light);
-        Cross(166, 196, 50, 48, Look.Rgb(0x3A3B42));
-        Word(Button.Select, Bar(308, 186, 62, 24, 12), Look.Rgb(0x2B2C31), ink, 339, 139, 16);
-        Word(Button.Start, Bar(390, 186, 62, 24, 12), Look.Rgb(0x2B2C31), ink, 421, 139, 16);
-        foreach (var (b, x) in new[] { (Button.B, 546.0), (Button.A, 648.0) })
+        var (light, ink, pill) = (Look.Rgb(0xD6D4CF), Look.Rgb(0xC92A25), Look.Rgb(0x2B2C31));
+        Shell(Bar(10, 10, 740, 320, 10), light);
+        Well(Bar(31, 63, 698, 246, 7), Look.Rgb(0x26282B));
+        var strip = Look.Rgb(0xA3A29F);
+        Fill(Geometry.Parse("M248 64H455V89Q455 97 447 97H256Q248 97 248 89Z"), strip);
+        Fill(Bar(248, 110, 207, 32, 8), strip);
+        Fill(Bar(248, 154, 207, 34, 8), strip);
+        Fill(Geometry.Parse("M248 308H455V298Q455 290 447 290H256Q248 290 248 298Z"), strip);
+        Fill(Bar(248, 200, 207, 76, 9), light, Mix(light, Black, 0.12), Dark(0.4));
+        Fill(Both(Bar(114, 138, 56, 134, 8), Bar(75, 177, 134, 56, 8)), White, light);
+        Cross(142, 205, 40, 38, Look.Rgb(0x25262B), Black);
+        foreach (var (b, x) in new[] { (Button.Select, 303.0), (Button.Start, 400.0) })
         {
-            Fill(Bar(x - 44, 150, 88, 88, 10), light);
-            Put(b, Disc(x, 194, 36), Red, Look.Rgb(0xE8504B), 28, new(x + 28, 268));
+            Well(Bar(x - 35, 222, 70, 32, 16), light);
+            Word(b, Bar(x - 31, 227, 62, 22, 11), pill, ink, x, 170, 17);
+        }
+        foreach (var (b, x) in new[] { (Button.B, 536.0), (Button.A, 640.0) })
+        {
+            Fill(Bar(x - 44, 195, 88, 88, 7), White, light, Dark(0.4));
+            Well(Disc(x, 239, 39), light);
+            Put(b, Disc(x, 239, 35), Look.Rgb(0xDD2B24), Look.Rgb(0xE8504B), 21, new(x + 32, 295));
         }
     }
 
     private void Master()
     {
-        Shell(Bar(20, 56, 720, 270, 18), Look.Rgb(0x26272C));
-        Fill(Bar(46, 82, 668, 6, 3), Red);
-        Fill(Bar(70, 112, 180, 180, 22), Look.Rgb(0x15161A));
-        Cross(160, 202, 52, 50, Look.Rgb(0x4A4C57));
-        foreach (var (b, x) in new[] { (Button.B, 520.0), (Button.A, 640.0) })
+        var (dark, plate) = (Look.Rgb(0x1E1F23), Look.Rgb(0x7F8189));
+        Shell(Bar(10, 14, 740, 324, 9), Look.Rgb(0x2A2B30));
+        // The cross lies on a plate of its own, and the right side is a step lower.
+        Fill(Bar(300, 24, 440, 74, 5), Look.Rgb(0x35363C), Look.Rgb(0x222327), Dark(0.5));
+        Fill(Bar(300, 104, 440, 220, 5), Look.Rgb(0x17181B), edge: Dark(0.6));
+        Fill(Bar(24, 26, 268, 300, 5), Look.Rgb(0x141518), edge: Dark(0.6));
+        Fill(Bar(33, 35, 250, 282, 10), Look.Rgb(0x141518), edge: Red, thick: 3);
+        Fill(Bar(44, 62, 228, 228, 4), Mix(plate, White, 0.15), Mix(plate, Black, 0.3));
+        Trace("M44 62L272 290M272 62L44 290", Look.Rgb(0x2A2B30), 3);
+        Text("CONTROL PAD", 158, 49, 16, White);
+        foreach (var (x, y, a) in new[] { (158.0, 73.0, 0.0), (261, 176, 90), (158, 279, 180), (55, 176, 270) }) Fill(Turned(Cut(1, (x, y - 5), (x + 6, y + 5), (x - 6, y + 5)), a, x, y), White);
+        Well(Bar(70, 88, 176, 176, 54), dark);
+        Fill(Bar(76, 94, 164, 164, 50), Look.Rgb(0x3B3D44), Look.Rgb(0x1E1F23), Dark(0.6));
+        foreach (var (b, x, y, w, h) in new[] { (Button.Up, 134.0, 100.0, 48.0, 48.0), (Button.Down, 134, 204, 48, 48), (Button.Left, 82, 152, 48, 48), (Button.Right, 186, 152, 48, 48) })
+            Put(b, Bar(x, y, w, h, 12), Look.Rgb(0x3B3D44), label: "", arm: true);
+        Trace("M158 106V126M158 226V246M88 176H108M208 176H228M110 128L122 140M206 128L194 140M110 224L122 212M206 224L194 212", Look.Rgb(0x6B6E78), 4);
+        Fill(Disc(158, 176, 20), Look.Rgb(0x17181B), Look.Rgb(0x4A4C55));
+        for (var x = 312; x < 474; x += 9) Fill(Bar(x, 112, 3, 38, 1), Look.Rgb(0x4A4C55));
+        foreach (var (b, x) in new[] { (Button.B, 546.0), (Button.A, 672.0) })
         {
-            Fill(Disc(x, 202, 54), Look.Rgb(0x15161A));
-            Put(b, Disc(x, 202, 43), Look.Rgb(0x50525E), size: 34);
+            Fill(Bar(x - 57, 116, 114, 24, 2), Red);
+            Fill(Bar(x - 57, 144, 114, 126, 3), Mix(plate, White, 0.1), Mix(plate, Black, 0.3));
+            Well(Disc(x, 207, 46), dark);
+            Put(b, Disc(x, 207, 40), Look.Rgb(0x34363D), White, 19, new(x, 128));
         }
         // This one is on the console itself.
-        Fill(Bar(284, 168, 156, 118, 14), Look.Rgb(0x15161A));
-        Word(Button.Start, Bar(325, 186, 74, 36, 10), Look.Rgb(0x8B8D99), White, 362, 244);
-        Text("on the console", 362, 268, 15, Grey);
+        Well(Bar(318, 162, 146, 128, 12), Look.Rgb(0x2A2B30));
+        Word(Button.Start, Bar(354, 180, 74, 34, 7), Look.Rgb(0x8B8D99), White, 391, 238);
+        Text("on the console", 391, 264, 16, Grey);
     }
 
     private void Genesis()
     {
-        Put(Button.Select, Bar(590, 54, 110, 50, 16), Look.Rgb(0x4A4C57), size: 19, at: new(645, 70), behind: true, label: "MODE");
-        Shell(Geometry.Parse("M190 80H570C680 80 738 150 738 225C738 310 680 352 610 352C560 352 530 322 480 318H280C230 322 200 352 150 352C80 352 22 310 22 225C22 150 80 80 190 80Z"), Look.Rgb(0x2A2B31));
-        Fill(Disc(160, 212, 96), Look.Rgb(0x17181C));
-        Cross(160, 212, 50, 46, Look.Rgb(0x4A4C57));
-        Word(Button.Start, Bar(346, 186, 68, 28, 14), Look.Rgb(0x8B8D99), White, 380, 236);
-        foreach (var (b, x, y, r) in new[] { (Button.L, 500.0, 176.0, 27.0), (Button.X, 566, 158, 27), (Button.R, 632, 141, 27), (Button.Y, 512, 258, 35), (Button.B, 591, 241, 35), (Button.A, 670, 222, 35) })
-            Put(b, Disc(x, y, r), Look.Rgb(0x5A5C69), size: r > 30 ? 30 : 24);
+        Put(Button.Select, Turned(Bar(556, 20, 104, 70, 12), 22, 608, 55), Look.Rgb(0x3C3E46), size: 16, at: new(618, 47), behind: true, label: "MODE");
+        Shell(Sides(Geometry.Parse("M382 20C318 20 262 28 222 44C120 84 52 164 28 254C14 312 18 362 40 388C62 412 100 416 138 402C168 392 188 376 222 360C268 338 322 326 382 326Z")), Look.Rgb(0x28292E));
+        Trace("M272 32C262 50 262 60 276 66C340 54 420 54 484 66C498 60 498 50 488 32", Dark(0.5));
+        Well(Geometry.Parse("M190 72C262 66 304 104 296 160C286 224 224 274 158 272C92 268 70 220 92 162C110 112 146 76 190 72Z"), Look.Rgb(0x1B1C20));
+        Fill(Disc(190, 168, 82), Look.Rgb(0x34353B), Look.Rgb(0x1E1F23), Dark(0.6));
+        Cross(190, 168, 46, 44, Look.Rgb(0x3E4047));
+        Well(Geometry.Parse("M556 62C634 48 692 82 698 144C704 214 640 268 562 270C486 272 434 236 436 176C438 112 482 76 556 62Z"), Look.Rgb(0x1B1C20));
+        Well(Bar(338, 136, 84, 32, 16), Look.Rgb(0x1B1C20));
+        Word(Button.Start, Bar(344, 141, 72, 22, 11), Look.Rgb(0x7E808C), White, 380, 190);
+        foreach (var (b, x, y, r) in new[] { (Button.L, 482.0, 146.0, 24.0), (Button.X, 546, 114, 24), (Button.R, 614, 98, 24), (Button.Y, 494, 220, 31), (Button.B, 566, 186, 31), (Button.A, 642, 166, 31) })
+            Put(b, Disc(x, y, r), r > 30 ? Look.Rgb(0x2D2F36) : Look.Rgb(0x5D606B), size: r > 30 ? 28 : 23);
     }
 
     private void Snes()
     {
-        var dark = Look.Rgb(0x4A4B57);
-        Put(Button.L, Bar(85, 12, 190, 60, 28), Grey, size: 22, at: new(180, 27), behind: true);
-        Put(Button.R, Bar(485, 12, 190, 60, 28), Grey, size: 22, at: new(580, 27), behind: true);
-        Shell(Geometry.Parse("M180 45H580A143 143 0 1 1 478 288H282A143 143 0 1 1 180 45Z"), Look.Rgb(0xCDCED5));
-        Fill(Disc(580, 188, 122), Look.Rgb(0xA3A4B1));
-        Cross(180, 188, 58, 52, dark);
-        Word(Button.Select, Turned(Bar(296, 190, 64, 20, 10), -38, 328, 200), dark, Look.Rgb(0x5A5B68), 330, 250);
-        Word(Button.Start, Turned(Bar(384, 190, 64, 20, 10), -38, 416, 200), dark, Look.Rgb(0x5A5B68), 420, 250);
-        Put(Button.X, Disc(580, 122, 34), Blue);
-        Put(Button.Y, Disc(514, 188, 34), Green);
-        Put(Button.A, Disc(646, 188, 34), Red);
-        Put(Button.B, Disc(580, 254, 34), Yellow);
+        var (shell, plate, dark, ink) = (Look.Rgb(0xCFCED2), Look.Rgb(0x9C9AA9), Look.Rgb(0x3F4046), Look.Rgb(0x74747F));
+        foreach (var (b, x) in new[] { (Button.L, 174.0), (Button.R, 586.0) }) Put(b, Bar(x - 82, -14, 164, 70, 24), Look.Rgb(0xB9B8BF), Night, 22, new(x, 4), true);
+        Shell(Both(Disc(168, 176, 156), Disc(592, 176, 156), Geometry.Parse("M168 20H592V296H168Z")), shell);
+        Well(Disc(168, 176, 88), Mix(shell, White, 0.2));
+        Fill(Disc(168, 176, 85), shell);
+        Cross(168, 176, 47, 42, dark, Look.Rgb(0x8A8990));
+        Fill(Disc(592, 176, 138), Mix(plate, White, 0.08), Mix(plate, Black, 0.1), Dark(0.3));
+        // Two of them lie in a hollow each.
+        foreach (var (x, y) in new[] { (557.0, 148.0), (627, 204) }) Well(Turned(Bar(x - 82, y - 38, 164, 76, 38), -38.7, x, y), Mix(shell, White, 0.1));
+        foreach (var (b, x) in new[] { (Button.Select, 310.0), (Button.Start, 392.0) })
+        {
+            Well(Turned(Bar(x - 34, 187, 68, 26, 13), -40, x, 200), shell);
+            Word(b, Turned(Bar(x - 30, 190, 60, 20, 10), -40, x, 200), dark, ink, x - 3, 252);
+        }
+        var (deep, pale) = (Look.Rgb(0x5542A8), Look.Rgb(0xB3AAE0));
+        foreach (var (b, c, x, y, tx, ty) in new[] { (Button.X, pale, 592.0, 120.0, 640.0, 82.0), (Button.Y, pale, 522, 176, 478, 216), (Button.A, deep, 662, 176, 708, 136), (Button.B, deep, 592, 232, 544, 270) })
+            Put(b, Disc(x, y, 30), c, White, 24, new(tx, ty));
     }
 
-    private void GameBoy(Color shell, Color bezel, Color round, Color small, Color ink)
+    private void GameBoy()
     {
-        Shell(Geometry.Parse("M16 4H284A12 12 0 0 1 296 16V410A66 66 0 0 1 230 476H16A12 12 0 0 1 4 464V16A12 12 0 0 1 16 4Z"), shell);
-        Fill(Geometry.Parse("M34 32H266A10 10 0 0 1 276 42V196A34 34 0 0 1 242 230H34A10 10 0 0 1 24 220V42A10 10 0 0 1 34 32Z"), bezel);
-        Fill(Bar(66, 54, 168, 152, 3), _console.Id == "gb" ? Look.Rgb(0x8E9B2A) : Look.Rgb(0x5C6B6A));
-        Cross(80, 316, 34, 33, Look.Rgb(0x2A2B31));
-        Put(Button.B, Disc(192, 334, 25), round, ink, 21, new(200, 373));
-        Put(Button.A, Disc(252, 306, 25), round, ink, 21, new(260, 345));
-        Word(Button.Select, Turned(Bar(82, 404, 48, 15, 7.5), -25, 106, 411), small, ink, 112, 438, 14);
-        Word(Button.Start, Turned(Bar(150, 404, 48, 15, 7.5), -25, 174, 411), small, ink, 180, 438, 14);
-        for (var i = 0; i < 4; i++) Fill(Turned(Bar(226 + i * 14, 402, 6, 44, 3), 25, 229 + i * 14, 424), Mix(shell, Black, 0.35));
+        var (shell, ink, pill) = (Look.Rgb(0xC9C7C1), Look.Rgb(0x2C3180), Look.Rgb(0x86878E));
+        Shell(Geometry.Parse("M14 4H286A10 10 0 0 1 296 14V412A72 72 0 0 1 224 484H14A10 10 0 0 1 4 474V14A10 10 0 0 1 14 4Z"), shell);
+        Trace("M5 28H295M24 5V28M276 5V28", Dark(0.28));
+        Fill(Geometry.Parse("M32 44H268A10 10 0 0 1 278 54V200A38 38 0 0 1 240 238H32A10 10 0 0 1 22 228V54A10 10 0 0 1 32 44Z"), Look.Rgb(0x777684), Look.Rgb(0x65646F), Dark(0.35));
+        Trace("M36 57H264", Look.Rgb(0x8E2A5C));
+        Trace("M36 63H264", Look.Rgb(0x34387E));
+        Glass(70, 74, 160, 146, Look.Rgb(0x8C9A2E));
+        Fill(Disc(44, 118, 5), Look.Rgb(0xC5313A), Look.Rgb(0x7A1B22));
+        Cross(74, 318, 32, 29, Look.Rgb(0x26272C), Look.Rgb(0xA6A49E));
+        Well(Turned(Bar(156, 280, 126, 58, 29), -25, 219, 309), Mix(shell, White, 0.1));
+        foreach (var (b, x, y) in new[] { (Button.B, 189.0, 323.0), (Button.A, 249, 295) }) Put(b, Disc(x, y, 24), Look.Rgb(0x9A1F55), ink, 20, new(x + 13, y + 41));
+        foreach (var (b, x) in new[] { (Button.Select, 98.0), (Button.Start, 164.0) })
+        {
+            Well(Turned(Bar(x - 27, 401, 54, 20, 10), -25, x, 411), shell);
+            Word(b, Turned(Bar(x - 23, 404, 46, 14, 7), -25, x, 411), pill, ink, x + 6, 438, 13);
+        }
+        for (var i = 0; i < 6; i++) Fill(Turned(Bar(206 + i * 13, 408, 5, 48, 2.5), 25, 208 + i * 13, 432), Mix(shell, Black, 0.6), Mix(shell, Black, 0.35));
+    }
+
+    private void GameBoyColor()
+    {
+        var (shell, small) = (Look.Rgb(0x14A39C), Look.Rgb(0x26272D));
+        Shell(Geometry.Parse("M20 6C100 1 200 1 280 6Q294 7 295 22L298 452C298 474 290 484 270 488C200 506 100 506 30 488C10 484 2 474 2 452L5 22Q6 7 20 6Z"), shell);
+        Fill(Bar(118, 8, 64, 10, 4), Look.Rgb(0x2B2226), Look.Rgb(0x4A3A40));
+        Fill(Geometry.Parse("M34 28H266Q278 28 278 40V214C278 232 268 240 252 244C190 258 110 258 48 244C32 240 22 232 22 214V40Q22 28 34 28Z"), Look.Rgb(0x25262B), Look.Rgb(0x17181B), Dark(0.4));
+        Glass(66, 48, 168, 152, Look.Rgb(0x7C8A82));
+        Fill(Disc(42, 92, 5), Look.Rgb(0xC5313A), Look.Rgb(0x7A1B22));
+        Well(Disc(76, 322, 54), Mix(shell, Black, 0.08));
+        Cross(76, 322, 31, 28, small);
+        foreach (var (b, x, y) in new[] { (Button.B, 188.0, 336.0), (Button.A, 248, 312) })
+        {
+            Well(Disc(x, y, 28), shell);
+            Put(b, Disc(x, y, 24), small, White, 21);
+        }
+        foreach (var (b, x) in new[] { (Button.Select, 104.0), (Button.Start, 172.0) })
+        {
+            Well(Bar(x - 27, 400, 54, 20, 10), shell);
+            Word(b, Bar(x - 23, 403, 46, 14, 7), small, White, x, 434, 13);
+        }
+        for (var y = -2; y <= 2; y++) for (var x = -2; x <= 2; x++) if (Math.Abs(x) + Math.Abs(y) < 4) Fill(Disc(246 + x * 13, 436 + y * 13, 3.6), Mix(shell, Black, 0.75));
     }
 
     private void Advance()
     {
-        Put(Button.L, Bar(44, 24, 170, 60, 24), Grey, size: 22, at: new(122, 38), behind: true);
-        Put(Button.R, Bar(546, 24, 170, 60, 24), Grey, size: 22, at: new(638, 38), behind: true);
-        Shell(Geometry.Parse("M120 52C300 34 460 34 640 52C718 62 750 116 746 200C742 296 704 346 620 356C460 374 300 374 140 356C56 346 18 296 14 200C10 116 42 62 120 52Z"), Look.Rgb(0x5A4FBE));
-        Fill(Bar(214, 78, 332, 236, 16), Black);
-        Fill(Bar(242, 98, 276, 184, 3), Look.Rgb(0x5C6B6A));
-        Cross(116, 166, 42, 38, Look.Rgb(0xB9BBC6));
-        Put(Button.B, Disc(612, 188, 30), Look.Rgb(0xB9BBC6), Night, 26);
-        Put(Button.A, Disc(684, 154, 30), Look.Rgb(0xB9BBC6), Night, 26);
-        Word(Button.Start, Disc(180, 258, 12), Look.Rgb(0xB9BBC6), White, 132, 258, 15);
-        Word(Button.Select, Disc(180, 292, 12), Look.Rgb(0xB9BBC6), White, 132, 292, 15);
+        var (shell, pale) = (Look.Rgb(0x5648B4), Look.Rgb(0xC9CAD2));
+        // Light grey at both upper corners, around the edge.
+        foreach (var (b, right) in new[] { (Button.L, false), (Button.R, true) })
+        {
+            var g = Geometry.Parse("M192 22C150 10 96 12 66 36C34 62 20 104 12 150L120 200L220 80Z");
+            Put(b, right ? Mirrored(g) : g, Look.Rgb(0xBFC0CA), Night, 22, new(right ? 656 : 104, 38), true);
+        }
+        Shell(Sides(Geometry.Parse("M382 14C310 14 248 16 210 20C178 24 172 46 142 54C104 62 66 72 48 108C26 156 10 210 10 262C10 316 30 346 72 362C160 396 270 436 382 438Z")), shell);
+        Fill(Sides(Geometry.Parse("M382 52H226C200 52 192 64 190 88L178 300C176 332 188 344 214 350C268 362 320 368 382 368Z")), Look.Rgb(0x24252A), Look.Rgb(0x131417), Dark(0.5), 3);
+        Glass(222, 84, 316, 212, Look.Rgb(0x6E7672));
+        Cross(110, 170, 38, 34, pale, Look.Rgb(0x2C2560));
+        foreach (var (b, x, y) in new[] { (Button.B, 612.0, 196.0), (Button.A, 686.0, 168.0) })
+        {
+            Well(Disc(x, y, 32), Look.Rgb(0x3A3080));
+            Put(b, Disc(x, y, 28), pale, Night, 26);
+        }
+        foreach (var (b, y) in new[] { (Button.Start, 264.0), (Button.Select, 304.0) })
+        {
+            Well(Bar(28, y - 15, 136, 30, 15), shell);
+            Word(b, Disc(148, y, 11), pale, White, 82, y, 16);
+        }
+        for (var i = 0; i < 6; i++) Fill(Turned(Bar(596, 262 + i * 13, 92, 6, 3), -6, 642, 265 + i * 13), Look.Rgb(0x221C50));
+        Fill(Disc(622, 106, 6), Look.Rgb(0x6BDC5B), Look.Rgb(0x2B7A28));
     }
 
     private void GameGear()
     {
-        Shell(Geometry.Parse("M90 42H670C724 42 750 84 750 196C750 308 724 352 670 352H90C36 352 10 308 10 196C10 84 36 42 90 42Z"), Look.Rgb(0x2C2E36));
-        Fill(Bar(204, 72, 352, 250, 18), Black);
-        Fill(Bar(252, 100, 256, 192, 3), Look.Rgb(0x5C6B6A));
-        Fill(Disc(108, 196, 78), Look.Rgb(0x1A1B20));
-        Cross(108, 196, 42, 36, Look.Rgb(0x5A5C69));
-        Put(Button.B, Disc(612, 236, 33), Look.Rgb(0x5A5C69));
-        Put(Button.A, Disc(690, 196, 33), Look.Rgb(0x5A5C69));
-        Word(Button.Start, Bar(620, 92, 64, 24, 12), Look.Rgb(0x3E77D8), White, 652, 138);
+        var shell = Look.Rgb(0x2B2D33);
+        Shell(Sides(Geometry.Parse("M382 10H92C52 10 34 26 28 68C16 150 8 230 12 320C14 382 38 404 92 406H382Z")), shell);
+        Trace("M29 48C140 38 260 36 380 36C500 36 620 38 731 48", Dark(0.45));
+        Fill(Geometry.Parse("M150 50H562C592 50 602 66 594 92L550 250C538 292 520 304 482 304H230C192 304 174 292 162 250L118 92C110 66 120 50 150 50Z"), Look.Rgb(0x1A1B1E), Look.Rgb(0x0C0D0F), Mix(shell, White, 0.18), 3);
+        Fill(Bar(226, 62, 260, 226, 6), Look.Rgb(0x74767C), Look.Rgb(0x3A3C41), Dark(0.6));
+        Glass(246, 84, 220, 176, Look.Rgb(0x565B5A));
+        // Three colours, and the light that says it is on.
+        foreach (var (x, c) in new[] { (158.0, Red), (174.0, Green), (190.0, Blue) }) Fill(Turned(Bar(x - 5, 76, 10, 20, 5), 25, x, 86), c);
+        Fill(Disc(174, 132, 5), Look.Rgb(0xE24A3F), Look.Rgb(0x7A1B22));
+        Well(Disc(76, 176, 54), Look.Rgb(0x1A1B1F));
+        Fill(Disc(76, 176, 48), Look.Rgb(0x3A3C43), Look.Rgb(0x1B1C20));
+        Cross(76, 176, 30, 28, Look.Rgb(0x41434B));
+        for (var y = 0; y < 5; y++) for (var x = 0; x < 6; x++) Fill(Disc(104 + x * 13, 324 + y * 13, 3.6), Look.Rgb(0x0C0D0F));
+        Trace("M622 176L662 140", Look.Rgb(0x8B8D99), 2);
+        Put(Button.B, Disc(630, 216, 29), Look.Rgb(0x34363D));
+        Put(Button.A, Disc(696, 164, 29), Look.Rgb(0x34363D));
+        Word(Button.Start, Cut(8, (616, 74), (650, 94), (622, 118)), Look.Rgb(0x3E77D8), White, 690, 96);
     }
 
-    private void Shock(Color shell, Color dark, Color button, Color ink)
+    /// <summary>The outline with two handles and a stick beside the middle at each side.</summary>
+    private static Geometry TwoHandles() => Sides(Disc(170, 150, 106), Bar(236, 72, 146, 214, 0), Disc(266, 262, 78),
+        Geometry.Parse("M65 140C58 214 38 300 30 372C22 434 52 466 96 466C138 466 158 438 172 400C188 358 204 330 224 306L262 190Z"));
+
+    private void Shock(Color shell, Color dark, Color stick, Color ink, bool home = false)
     {
-        foreach (var (l, x) in new[] { (true, 122.0), (false, 498.0) })
+        foreach (var (l, x) in new[] { (true, 176.0), (false, 584.0) })
         {
-            Put(l ? Button.L2 : Button.R2, Bar(x + 6, -28, 128, 70, 20), Mix(dark, Black, 0.3), size: 20, at: new(x + 70, -12), behind: true);
-            Put(l ? Button.L : Button.R, Bar(x, 14, 140, 60, 16), Mix(dark, Black, 0.1), size: 20, at: new(x + 70, 30), behind: true);
+            Put(l ? Button.L2 : Button.R2, Cut(16, (x - 50, -34), (x + 50, -34), (x + 60, 30), (x - 60, 30)), Mix(shell, Black, 0.35), size: 20, at: new(x, -16), behind: true);
+            Put(l ? Button.L : Button.R, Cut(18, (x - 60, 4), (x + 60, 4), (x + 72, 80), (x - 72, 80)), Mix(shell, Black, 0.12), size: 20, at: new(x, 24), behind: true);
         }
-        Shell(Both(Geometry.Parse(Handles), Disc(282, 254, 84), Disc(478, 254, 84)), shell);
-        Fill(Disc(172, 154, 82), dark);
-        Fill(Disc(588, 154, 82), dark);
-        Cross(172, 154, 32, 34, button, true);
-        Word(Button.Select, Bar(306, 134, 44, 20, 4), button, ink, 328, 114, 14);
-        Word(Button.Start, Geometry.Parse("M412 131L452 144L412 157Z"), button, ink, 432, 114, 14);
-        var signs = Look.Rgb(0x24252B);
-        Put(Button.X, Disc(588, 106, 27), signs, Look.Rgb(0x3FC98E), 36);
-        Put(Button.A, Disc(636, 154, 27), signs, Look.Rgb(0xF2605A), 36);
-        Put(Button.B, Disc(588, 202, 27), signs, Look.Rgb(0x7FA6F2), 36);
-        Put(Button.Y, Disc(540, 154, 27), signs, Look.Rgb(0xEB92CC), 36);
-        Stick(false, 282, 254, 42, button, dark, "L3");
-        Stick(true, 478, 254, 42, button, dark, "R3");
+        Shell(TwoHandles(), shell);
+        var seam = Mix(shell, Black, 0.5);
+        foreach (var x in new[] { 170.0, 590.0 })
+        {
+            Fill(Disc(x, 150, 94), Mix(shell, White, 0.1), Mix(shell, Black, 0.08), seam);
+            Well(Cut(12, (x - 24, 84), (x + 24, 84), (x + 24, 126), (x + 66, 126), (x + 66, 174), (x + 24, 174), (x + 24, 216), (x - 24, 216), (x - 24, 174), (x - 66, 174), (x - 66, 126), (x - 24, 126)), x < 380 ? shell : Mix(shell, White, 0.1));
+        }
+        // Each arm is a button of its own, with its point to the middle.
+        foreach (var (b, a) in new[] { (Button.Up, 0.0), (Button.Right, 90), (Button.Down, 180), (Button.Left, 270) })
+            Put(b, Turned(Cut(6, (152, 90), (188, 90), (188, 118), (170, 138), (152, 118)), a, 170, 150), dark, label: "");
+        foreach (var (b, x, y, c) in new[] { (Button.X, 590.0, 92.0, 0x3FC98Eu), (Button.A, 648, 150, 0xF2605Au), (Button.B, 590, 208, 0x7FA6F2u), (Button.Y, 532, 150, 0xEB92CCu) }) Put(b, Disc(x, y, 28), dark, Look.Rgb(c), 30);
+        Word(Button.Select, Bar(300, 142, 36, 20, 3), dark, ink, 318, 122, 15);
+        Word(Button.Start, Cut(3, (426, 140), (464, 152), (426, 164)), dark, ink, 444, 122, 15);
+        if (home)
+        {
+            Well(Disc(380, 186, 24), shell);
+            Fill(Disc(380, 186, 19), Look.Rgb(0x5D606B), Look.Rgb(0x24252A));
+        }
+        else
+        {
+            Text("ANALOG", 380, 196, 13, ink);
+            Fill(Bar(363, 208, 34, 20, 3), Mix(dark, White, 0.12), dark, Dark(0.5));
+            Fill(Bar(370, 236, 20, 6, 2), Look.Rgb(0xE2372F), Look.Rgb(0x8E1B1B));
+        }
+        foreach (var other in new[] { false, true }) Stick(other, other ? 494 : 266, 262, 46, stick, Mix(shell, Black, 0.35), other ? "R3" : "L3");
     }
 
     /// <summary>A computer had none of its own. This is one of today, with the keys that its buttons press.</summary>
     private void Computer()
     {
         var (shell, dark, button) = (_console.Colour, Look.Rgb(0x6E6858), Look.Rgb(0x3A3831));
-        foreach (var (l, x) in new[] { (true, 122.0), (false, 498.0) })
+        foreach (var (l, x) in new[] { (true, 176.0), (false, 584.0) })
         {
-            Put(l ? Button.L2 : Button.R2, Bar(x + 6, -28, 128, 70, 20), dark, size: 20, at: new(x + 70, -12), behind: true);
-            Put(l ? Button.L : Button.R, Bar(x, 14, 140, 60, 16), Mix(dark, White, 0.15), size: 20, at: new(x + 70, 30), behind: true);
+            Put(l ? Button.L2 : Button.R2, Cut(16, (x - 50, -34), (x + 50, -34), (x + 60, 30), (x - 60, 30)), dark, size: 20, at: new(x, -16), behind: true);
+            Put(l ? Button.L : Button.R, Cut(18, (x - 60, 4), (x + 60, 4), (x + 72, 80), (x - 72, 80)), Mix(dark, White, 0.15), size: 20, at: new(x, 24), behind: true);
         }
-        Shell(Both(Geometry.Parse(Handles), Disc(282, 254, 84), Disc(478, 254, 84)), shell);
-        Cross(172, 154, 32, 34, button);
-        Word(Button.Select, Bar(306, 134, 44, 20, 6), button, button, 328, 114, 16);
-        Word(Button.Start, Bar(410, 134, 44, 20, 6), button, button, 432, 114, 16);
-        Put(Button.X, Disc(588, 98, 31), button, White, 16);
-        Put(Button.A, Disc(644, 154, 31), button, White, 16);
-        Put(Button.B, Disc(588, 210, 31), button, White, 16);
-        Put(Button.Y, Disc(532, 154, 31), button, White, 16);
-        var mac = _console.Id == Mac.Id;
-        Stick(false, 282, 254, 42, button, dark, mac ? "Mouse" : "Keys");
-        Stick(true, 478, 254, 42, button, dark, mac ? "Slow" : "F2");
+        Shell(TwoHandles(), shell);
+        Well(Disc(170, 150, 84), Mix(shell, Black, 0.12));
+        Cross(170, 150, 40, 38, button);
+        Well(Bar(294, 138, 48, 26, 13), shell);
+        Well(Bar(418, 138, 48, 26, 13), shell);
+        Word(Button.Select, Bar(298, 142, 40, 18, 9), button, button, 318, 118, 16);
+        Word(Button.Start, Bar(422, 142, 40, 18, 9), button, button, 442, 118, 16);
+        foreach (var (b, x, y) in new[] { (Button.X, 590.0, 90.0), (Button.A, 650, 150), (Button.B, 590, 210), (Button.Y, 530, 150) }) Put(b, Disc(x, y, 32), button, White, 17);
+        foreach (var other in new[] { false, true })
+            Stick(other, other ? 494 : 266, 262, 46, button, dark, _console.Id == Mac.Id ? other ? "Slow" : "Mouse" : other ? "F2" : "Keys");
     }
 
     private void N64()
     {
-        var shell = Look.Rgb(0xA6A8B0);
-        Put(Button.L, Bar(96, 18, 170, 70, 24), Grey, size: 24, at: new(172, 38), behind: true);
-        Put(Button.R, Bar(494, 18, 170, 70, 24), Grey, size: 24, at: new(588, 38), behind: true);
+        var (shell, dark) = (Look.Rgb(0xA3A5AB), Look.Rgb(0x55575F));
+        foreach (var (b, x, a) in new[] { (Button.L, 166.0, -14.0), (Button.R, 594.0, 14.0) }) Put(b, Turned(Bar(x - 66, 58, 132, 80, 22), a, x, 98), Mix(shell, Black, 0.25), size: 24, at: new(x - a * 0.5, 80), behind: true);
         // On the back of the middle handle.
-        Put(Button.L2, Bar(246, 288, 110, 74, 18), Look.Rgb(0x55575F), size: 26, at: new(274, 324), behind: true);
-        Shell(Geometry.Parse("M150 66C230 38 530 38 610 66C692 88 732 150 738 232C744 316 730 372 694 374C656 376 636 326 620 280C590 268 510 266 466 272C458 340 444 402 380 402C316 402 302 340 294 272C250 266 170 268 140 280C124 326 104 376 66 374C30 372 16 316 22 232C28 150 68 88 150 66Z"), shell);
-        Cross(146, 166, 44, 42, Look.Rgb(0x55575F));
-        Put(Button.Start, Disc(380, 116, 24), Red, Look.Rgb(0x4A4C55), 17, new(380, 156), label: "START");
-        Fill(Geometry.Parse("M356 190H404L438 224V272L404 306H356L322 272V224Z"), Look.Rgb(0x8A8C95), Look.Rgb(0x74767F), Look.Rgb(0x64666E));
-        Sticks.Add(new(false, new(380, 248), 32, Look.Rgb(0xCFD0D6), "", null));
-        Put(Button.Y, Disc(494, 158, 30), Green);
-        Put(Button.B, Disc(552, 216, 30), Blue);
-        foreach (var (b, x, y) in new[] { (Button.X, 634.0, 108.0), (Button.L3, 590, 152), (Button.R3, 678, 152), (Button.A, 634, 196) })
-            Put(b, Disc(x, y, 25), Yellow, Look.Rgb(0x5E4708), 22, label: _console.Buttons[b][1..]);
-        Text("C", 634, 152, 26, Look.Rgb(0x5A5C65));
+        Put(Button.L2, Bar(222, 352, 110, 80, 18), dark, size: 28, at: new(250, 392), behind: true);
+        Shell(Sides(Geometry.Parse("M382 12C338 12 300 16 270 24C258 28 256 36 252 52C248 76 244 88 228 92C174 98 122 108 90 140C62 170 58 216 54 262C46 316 34 366 36 420C38 462 58 488 88 486C122 484 136 452 150 414C162 380 168 344 182 318C194 296 214 290 240 294C260 298 268 312 270 340C276 404 292 470 312 530C326 574 346 596 382 596Z")), shell);
+        Trace("M252 52C262 82 300 96 380 96C460 96 498 82 508 52", Dark(0.16), 3);
+        Well(Disc(170, 194, 66), Mix(shell, White, 0.06));
+        Cross(170, 194, 38, 38, dark);
+        Put(Button.Start, Disc(380, 162, 23), Red, Look.Rgb(0x4A4C55), 15, new(380, 199), label: "START");
+        // The stick stands in a hollow with eight corners.
+        Well(Disc(380, 288, 74), Look.Rgb(0x6A6C74));
+        Fill(Eight(380, 288, 52), Look.Rgb(0x3C3E45), Look.Rgb(0x5A5C64), Dark(0.4));
+        Sticks.Add(new(false, new(380, 288), 31, Look.Rgb(0xC9CAD0), "", null, true));
+        foreach (var (b, x, y, c) in new[] { (Button.Y, 478.0, 196.0, Green), (Button.B, 524.0, 246.0, Blue) }) Put(b, Disc(x, y, 29), c, White, 28);
+        Trace("M602 134A46 46 0 1 1 601 134Z", Dark(0.3));
+        foreach (var (b, x, y) in new[] { (Button.X, 602.0, 138.0), (Button.L3, 560, 180), (Button.R3, 644, 180), (Button.A, 602, 222) })
+            Put(b, Disc(x, y, 23), Yellow, Look.Rgb(0x5E4708), 20, label: _console.Buttons[b][1..]);
+        Text("C", 602, 180, 24, Look.Rgb(0x5A5C65));
     }
 
     private void Xbox()
     {
-        var part = Look.Rgb(0x4A4C55);
-        Put(Button.L2, Bar(104, 4, 170, 90, 34), Look.Rgb(0x565862), size: 24, at: new(184, 30), behind: true);
-        Put(Button.R2, Bar(486, 4, 170, 90, 34), Look.Rgb(0x565862), size: 24, at: new(576, 30), behind: true);
-        Shell(Both(Geometry.Parse(Handles), Disc(280, 254, 80), Disc(480, 254, 80)), Look.Rgb(0x2B2C32));
-        Fill(Disc(380, 134, 46), Look.Rgb(0x8FD13F), Look.Rgb(0x3E7F1B), Look.Rgb(0x15161A));
-        Stick(false, 168, 142, 38, part, Look.Rgb(0x1B1C21), "L3");
-        Fill(Disc(276, 252, 66), Look.Rgb(0x1B1C21));
-        Cross(276, 252, 34, 34, part);
-        Stick(true, 482, 252, 38, part, Look.Rgb(0x1B1C21), "R3");
-        Word(Button.Start, Disc(118, 226, 13), part, White, 118, 252, 13);
-        Word(Button.Select, Disc(164, 246, 13), part, White, 164, 272, 13);
-        Put(Button.X, Disc(596, 92, 26), Yellow, Black, 25);
-        Put(Button.A, Disc(642, 138, 26), Red, null, 25);
-        Put(Button.B, Disc(596, 184, 26), Green, null, 25);
-        Put(Button.Y, Disc(550, 138, 26), Blue, null, 25);
-        Put(Button.R, Disc(660, 214, 16), Black, White, 13, new(660, 244));
-        Put(Button.L, Disc(610, 246, 16), White, White, 13, new(610, 276));
+        var (shell, part, well) = (Look.Rgb(0x2C2D31), Look.Rgb(0x33353B), Look.Rgb(0x141518));
+        foreach (var (b, x, a) in new[] { (Button.L2, 206.0, -20.0), (Button.R2, 554.0, 20.0) }) Put(b, Turned(Cut(26, (x - 60, -18), (x + 60, -18), (x + 70, 70), (x - 70, 70)), a, x, 26), Look.Rgb(0x4A4C54), size: 24, at: new(x - a * 0.3, 6), behind: true);
+        Shell(Sides(Geometry.Parse("M382 20C342 18 314 8 284 4C254 14 206 40 168 66C132 92 110 128 96 172C74 250 56 340 48 430C44 484 62 524 100 526C140 528 158 496 178 452C192 420 206 392 222 374C262 358 320 354 382 354Z")), shell);
+        Trace("M96 176C120 260 172 320 224 372", Dark(0.5), 3, both: true);
+        Trace("M97 172C122 254 174 314 226 366", Lit(0.12), 2, both: true);
+        Trace("M284 6C296 62 306 80 318 92", Dark(0.5), 3, both: true);
+        // Something green and round, as everybody remembers it.
+        Well(Disc(380, 140, 62), well);
+        var gem = new RadialGradientBrush([new(Look.Rgb(0xB6F25E), 0), new(Look.Rgb(0x5FA024), 0.45), new(Look.Rgb(0x1D3A10), 1)]) { GradientOrigin = new(0.42, 0.3) };
+        gem.Freeze();
+        Body.Add(dc => dc.DrawEllipse(gem, null, new(380, 140), 53, 53));
+        Fill(new EllipseGeometry(new Point(380, 112), 34, 17), Lit(0.4), Lit(0));
+        Stick(false, 170, 142, 40, part, well, "L3");
+        Stick(true, 490, 252, 40, part, well, "R3");
+        Well(Disc(270, 252, 66), well);
+        Fill(Disc(270, 252, 57), Look.Rgb(0x26272C), Look.Rgb(0x17181B));
+        Cross(270, 252, 34, 34, Look.Rgb(0x36383F), arrows: false);
+        foreach (var (b, x, y, tx, ty) in new[] { (Button.Select, 128.0, 234.0, 128.0, 262.0), (Button.Start, 166.0, 274.0, 166, 302) })
+        {
+            Well(Disc(x, y, 18), well);
+            Word(b, Disc(x, y, 14), Look.Rgb(0x4A4C55), Look.Rgb(0xB9BBC6), tx, ty, 13);
+        }
+        foreach (var (b, x, y, c) in new[] { (Button.X, 574.0, 92.0, Look.Rgb(0xF0B21E)), (Button.A, 624, 142, Look.Rgb(0xE2461F)), (Button.B, 574, 192, Look.Rgb(0x7DBB2E)), (Button.Y, 524, 142, Look.Rgb(0x4B7BDC)) })
+        {
+            Well(Disc(x, y, 30), well);
+            Put(b, Disc(x, y, 26), c, b == Button.X ? Black : White, 26);
+        }
+        foreach (var (b, x, y, c) in new[] { (Button.R, 632.0, 226.0, Look.Rgb(0x24252A)), (Button.L, 582, 264, Look.Rgb(0xE6E7EC)) })
+        {
+            Well(Disc(x, y, 20), well);
+            Put(b, Disc(x, y, 16), c, Look.Rgb(0xB9BBC6), 13, new(x, y + 30));
+        }
     }
 
     private void Cube()
     {
-        var part = Look.Rgb(0xB9BBC6);
-        Put(Button.L2, Bar(104, 6, 160, 90, 34), part, Night, 24, new(180, 28), true);
-        Put(Button.R2, Bar(496, -22, 160, 90, 34), part, Night, 24, new(580, -4), true);
-        Put(Button.R, Bar(502, 18, 152, 60, 16), Look.Rgb(0x4B3FB5), null, 20, new(580, 33), true);
-        Shell(Both(Geometry.Parse(Handles), Disc(280, 262, 72), Disc(480, 262, 72)), Look.Rgb(0x6A5CC8));
-        Stick(false, 164, 148, 40, part, Look.Rgb(0x8F86D6));
-        Cross(280, 262, 32, 32, part);
-        Stick(true, 480, 262, 34, Yellow, Look.Rgb(0x8F86D6), "C");
-        Put(Button.Start, Disc(380, 142, 17), part, White, 15, new(380, 176), label: "START");
-        Put(Button.B, Disc(596, 158, 42), Green, null, 36);
-        Put(Button.Y, Disc(520, 200, 24), Red, null, 24);
-        Put(Button.A, Bow(596, 158, 72, -26, 36, 34), part, Night, 24, new(668, 158));
-        Put(Button.X, Bow(596, 158, 72, -126, -64, 34), part, Night, 24, new(596, 86));
+        var (shell, part, well) = (Look.Rgb(0x6456BE), Look.Rgb(0xC2C4CE), Look.Rgb(0x4A3F94));
+        Put(Button.L2, Cut(24, (108, -44), (222, -44), (238, 60), (92, 60)), part, Night, 24, new(166, -14), true);
+        Put(Button.R2, Cut(24, (538, -44), (652, -44), (668, 60), (522, 60)), part, Night, 24, new(594, -28), true);
+        Put(Button.R, Cut(14, (516, -8), (660, -8), (672, 60), (506, 60)), Look.Rgb(0x3F35A0), White, 18, new(592, 5), true);
+        Shell(Sides(Disc(170, 122, 106), Disc(270, 264, 74), Geometry.Parse("M382 10C300 10 238 18 176 30L236 206H296C318 194 346 188 382 188Z"),
+            Geometry.Parse("M66 140C62 210 40 304 34 398C28 474 52 534 92 536C132 536 152 480 170 432C184 392 200 356 222 324L262 200Z")), shell);
+        Trace("M66 150C76 206 140 238 200 226C196 262 200 304 222 324", Dark(0.22), 3, both: true);
+        Well(Disc(170, 122, 80), Mix(shell, White, 0.12));
+        Stick(false, 170, 122, 42, part, well, eight: true, rings: true);
+        Well(Disc(270, 264, 56), Mix(shell, White, 0.05));
+        Cross(270, 264, 32, 28, part, well);
+        Stick(true, 490, 264, 35, Yellow, Mix(Yellow, Black, 0.35), "C", eight: true);
+        Put(Button.Start, Disc(380, 130, 17), part, White, 15, new(380, 164), label: "START");
+        Well(Disc(590, 122, 44), shell);
+        Put(Button.B, Disc(590, 122, 40), Look.Rgb(0x1FA58A), null, 36);
+        Put(Button.Y, Disc(514, 158, 25), Red, null, 24);
+        Put(Button.A, Bow(590, 122, 69, -28, 32, 34), part, Night, 24, new(659, 122));
+        Put(Button.X, Bow(590, 122, 69, -130, -70, 34), part, Night, 24, new(577, 54));
     }
 
     /// <summary>A button bent around another one.</summary>
@@ -318,7 +542,61 @@ internal sealed class PadPlan
     public static void Write(DrawingContext dc, string words, Point at, double size, Color ink)
     {
         if (words.Length == 0) return;
+        if (Sign(words, at, size / 2) is { } sign) { dc.DrawGeometry(null, Line(Pieces.Solid(ink), size / 9), sign); return; }
         var text = new FormattedText(words, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal), size, Pieces.Solid(ink), 1);
         dc.DrawText(text, new Point(at.X - text.Width / 2, at.Y - text.Height / 2));
+    }
+
+    /// <summary>The four signs of the PlayStation as lines, for no font has them in one size.</summary>
+    private static Geometry? Sign(string word, Point at, double r)
+    {
+        var g = word switch
+        {
+            "○" => Disc(at.X, at.Y, r), "□" => Bar(at.X - r * 0.9, at.Y - r * 0.9, r * 1.8, r * 1.8, 0),
+            "✕" => Geometry.Parse(FormattableString.Invariant($"M{at.X - r * 0.88} {at.Y - r * 0.88}L{at.X + r * 0.88} {at.Y + r * 0.88}M{at.X + r * 0.88} {at.Y - r * 0.88}L{at.X - r * 0.88} {at.Y + r * 0.88}")),
+            "△" => Geometry.Parse(FormattableString.Invariant($"M{at.X} {at.Y - r * 1.12}L{at.X + r * 1.05} {at.Y + r * 0.7}H{at.X - r * 1.05}Z")), _ => null,
+        };
+        g?.Freeze();
+        return g;
+    }
+
+    // ---- How they are painted ----
+
+    private static readonly Pen Ring = Line(Brushes.White, 4.5), Glow = Line(Pieces.Solid(Color.FromArgb(0x70, 0xF7, 0xBC, 0x35)), 16), Edge = Line(Pieces.Solid(Dark(0.6)), 2);
+    private static readonly Dictionary<Color, Brush> Faces = [];
+
+    private static Brush Face(Color c)
+    {
+        if (Faces.TryGetValue(c, out var b)) return b;
+        b = new LinearGradientBrush([new(Mix(c, White, 0.3), 0), new(c, 0.45), new(Mix(c, Black, 0.32), 1)], 90);
+        b.Freeze();
+        return Faces[c] = b;
+    }
+    private static readonly Brush Shine = Pieces.Slope(Lit(0.38), Lit(0), 90);
+
+    /// <param name="held">A bit for each button.</param>
+    public static void Paint(DrawingContext dc, PadPart p, int held, Button? asked)
+    {
+        var (on, ringed) = ((held & (1 << (int)p.Button)) != 0, p.Button == asked);
+        if (p.Arm && !on && !ringed) return;
+        if (on) dc.DrawGeometry(null, Glow, p.Shape);
+        dc.DrawGeometry(on ? Ui.Accent : p.Arm ? null : Face(p.Colour), on || ringed ? Ring : Edge, p.Shape);
+        var box = p.Shape.Bounds;
+        if (!p.Arm && p.Shape is EllipseGeometry) dc.DrawEllipse(Shine, null, new(box.X + box.Width / 2, box.Y + box.Height * 0.29), box.Width * 0.33, box.Height * 0.2);
+        Write(dc, p.Label, p.At, p.Size, on && box.Contains(p.At) ? Black : p.Ink);
+    }
+
+    /// <param name="x">Where it is moved to, from -1 to 1.</param>
+    public static void Paint(DrawingContext dc, PadStick s, float x, float y, int held, Button? asked)
+    {
+        var (on, ringed) = (s.Button is { } b && (held & (1 << (int)b)) != 0, s.Button is { } own && own == asked);
+        var at = new Point(s.Middle.X + x * s.Size * 0.4, s.Middle.Y + y * s.Size * 0.4);
+        dc.DrawEllipse(Pieces.Solid(Dark(0.4)), null, new(at.X, at.Y + s.Size * 0.14), s.Size * 1.05, s.Size * 1.05);
+        if (on) dc.DrawEllipse(null, Glow, at, s.Size, s.Size);
+        dc.DrawEllipse(on ? Ui.Accent : Face(s.Colour), on || ringed ? Ring : Edge, at, s.Size, s.Size);
+        var hollow = Pieces.Slope(Dark(0.34), Lit(0.16), 90);
+        if (s.Rings) foreach (var r in new[] { 0.78, 0.56, 0.34 }) dc.DrawEllipse(null, Line(hollow, 3), at, s.Size * r, s.Size * r);
+        else dc.DrawEllipse(hollow, null, at, s.Size * 0.74, s.Size * 0.74);
+        Write(dc, s.Label, at, s.Size * (s.Label.Length > 3 ? 0.42 : 0.5), on || s.Colour.R + s.Colour.G + s.Colour.B > 380 ? Black : White);
     }
 }

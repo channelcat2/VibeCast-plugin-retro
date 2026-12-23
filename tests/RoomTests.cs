@@ -684,4 +684,62 @@ public sealed class RoomTests
         Assert.InRange(Math.Abs(s[0] - s[^2]), 0, usual);
         Assert.InRange(s.Max(v => Math.Abs((int)v)), 50, 2600);
     });
+
+    [Fact]
+    public void WhatTurnsInAConsoleHasNoSeamAndIsQuiet() => Assert.All(Kit.All.Values.Select(Ears.Turns).OfType<string>().Distinct(), d =>
+    {
+        var s = Foley.Going(d);
+        Assert.DoesNotContain(s, v => !float.IsFinite(v));
+        var left = Enumerable.Range(0, s.Length / 2).Select(i => s[i * 2]).ToArray();
+        Assert.InRange(Math.Abs(left[0] - left[^1]), 0, Enumerable.Range(1, left.Length - 1).Max(i => Math.Abs(left[i] - left[i - 1])));
+        Assert.InRange(Making.Loudness(left), -46, -36);
+    });
+
+    private static World At(string kit)
+    {
+        var w = new World(null!, new Shelf(Games(3)), null!);
+        w.Look(w.Shelf.Places.First(p => p.Kit.Id == kit));
+        for (var i = 0; i < 600; i++) w.Step(1 / 60f);
+        return w;
+    }
+
+    /// <summary>A handheld has its own screen, but what is loaded is seen on the television, and the camera gets there and back without a jump.</summary>
+    [Fact]
+    public void TheTelevisionShowsWhatIsLoadedAlsoForAHandheld() => Assert.All(Kit.All.Keys, id =>
+    {
+        var w = At(id);
+        Assert.False(w.Turning);
+        w.T = w.End;
+        Assert.True(w.Turning);
+        var own = w.Station!.Own is not null;
+        var before = w.Glass;
+        w.Tape = 1;
+        var tv = w.Glass;
+        Assert.Equal(!own, before.At == tv.At);
+        Assert.InRange(tv.HalfW, 0.2f, 0.3f);
+        Assert.InRange(w.Screen().Bright, 0.9f, 10);
+        w.Fold = 1;
+        Assert.InRange(w.Screen().Bright, 0, 0.01f);
+        w.Fold = 0;
+        w.Swap = World.Caught;
+        Assert.False(w.Taped);
+        Assert.Equal(before.At, w.Glass.At);
+        (w.Tape, w.Swap) = (0, 0);
+        var last = w.Camera().At;
+        for (var i = 1; i <= 288; i++)
+        {
+            w.Watch = Math.Min(1, i / 288f);
+            var now = w.Camera().At;
+            Assert.InRange(Vector3.Distance(now, last), 0, 0.034f);
+            last = now;
+        }
+        Assert.InRange(Vector3.Distance(last, Kit.Couch.At), 0, own ? 0.05f : 0.2f);
+    });
+
+    [Fact]
+    public void ADiscTurnsWhereItIsSeen()
+    {
+        Assert.Equal(["gc", "psx"], Kit.All.Values.Where(k => k.Turns).Select(k => k.Id).Order());
+        Assert.All(Kit.All.Values.Where(k => k.Turns), k => Assert.True(k.HasLid && k.Slides == default));
+    }
 }

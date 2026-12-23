@@ -144,6 +144,17 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
     public float Clock;
     /// <summary>How far the tube has warmed up, and how far it has gone out: first to a line, then to a point.</summary>
     public float Warm, Off;
+    /// <summary>
+    /// What the television shows while the game is on its way: how far the tube has warmed up for that, how far it has gone out again, and how far it is
+    /// on the way from there to the game. Halfway the picture is another one. A handheld lights up by itself, and there <see cref="Swap"/> stays 0.
+    /// </summary>
+    public float Tape, Fold, Swap;
+    public const float Caught = 0.42f;
+    public bool Taped => Tape > 0 && Swap < Caught;
+    /// <summary>What turns in the console is at its speed.</summary>
+    public bool Turning => T >= Switch + 0.3f && Off == 0 && Fold == 0 && Press < 0.5f;
+    /// <summary>The camera is where the television is seen, also with a handheld.</summary>
+    public float Watch;
     /// <summary>Whether somebody blows on it this time. Changes only while nothing is on its way, or after <see cref="OverSlot"/>, where both ways are the same but for the hour.</summary>
     public bool Blow { get => _blow; set { var was = OverSlot; _blow = value; if (T >= was) T += OverSlot - was; } }
     private bool _blow;
@@ -375,6 +386,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
         else way.Key(In + 0.08f, k.Slot.In(table));
         var pose = way[t];
         if (t > In && k.Slides != default) pose = k.Slot.In(table) with { At = k.Slot.In(table).At + k.Slides * Moves(k, t).Lid };
+        if (k.Turns && t > Pushed) pose = pose with { Turn = Quaternion.Normalize(pose.Turn * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -Spun(t))) };
         if (Blow && t > BlowFrom && t < BlowTo)
         {
             // It is moved along in front of the mouth, there and back, and trembles in the breath.
@@ -385,6 +397,19 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
         }
         return pose;
     }
+
+    /// <summary>
+    /// How far a disc has turned: it begins when it lies in its place and the lid comes down. Backwards, whoever opens the lid too soon sees it turn for a
+    /// moment, slower and slower, as it is with a real one.
+    /// </summary>
+    private float Spun(float t)
+    {
+        const float fast = 34, up = 0.42f; // Five times a second.
+        t -= Pushed;
+        return t <= 0 ? 0 : t < up ? fast * t * t / (2 * up) : fast * (t - up / 2);
+    }
+    /// <summary>How fast the hours go here: slower while there is a disc to be seen that turns.</summary>
+    public float Pace => Focus is { Kit.Turns: true } ? 1 - 0.48f * Ease.Soft(T, Pushed - 0.12f, Pushed + 0.02f) * (1 - Ease.Soft(T, Pushed + 0.16f, Pushed + 0.30f)) : 1;
 
     /// <summary>How hard is blown: two breaths.</summary>
     public static float Breath(float t)
@@ -418,7 +443,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
     {
         get
         {
-            if (Station?.Own is { } own)
+            if (Station?.Own is { } own && !Taped)
             {
                 var p = own.Middle.In(Station.At);
                 return (p.At, Vector3.Transform(Vector3.UnitX, p.Turn), Vector3.Transform(Vector3.UnitY, p.Turn), Vector3.Transform(Vector3.UnitZ, p.Turn), own.HalfW, own.HalfH);
@@ -447,6 +472,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
             if (Blow) to.Key(BlowFrom, P(blow.To), true).Key(BlowTo - 0.05f, P(blow.To), true);
             to.Key(OverSlot - 0.08f, P(close.To)).Key(Switch, P(Vector3.Lerp(close.To, back.To, 0.35f))).Key(End, P(back.To));
             (eye.At, eye.To) = (at[T].At, to[T].At);
+            if (Watch > 0) { var u = Ease.Soft(Watch) * Ease.Soft(T, OverSlot, End); (eye.At, eye.To) = (Vector3.Lerp(eye.At, Kit.Couch.At, u), Vector3.Lerp(eye.To, Kit.Couch.To, u)); }
             if (Reach > 0) { var (near, u) = (p.Kit.Bent, Ease.Soft(Reach)); (eye.At, eye.To) = (Vector3.Lerp(eye.At, near.At, u), Vector3.Lerp(eye.To, near.To, u)); }
         }
         if (Z > 0)
@@ -471,13 +497,26 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
     public Glass Screen()
     {
         var g = Glass;
+        if (Taped)
+        {
+            // Towards the change it gets brighter than a tube can be.
+            var leaves = Ease.Part(Swap, 0, Caught);
+            return new()
+            {
+                At = g.At, X = g.X * g.HalfW, Y = g.Y * g.HalfH, Z = g.Z, Bulge = Plan.TvBulge,
+                Bright = Bright * Ease.Soft(Tape, 0.1f, 1) * Ease.Soft(1 - Fold, 0, 0.35f), Wide = Ease.Mix(1, 0.004f, Ease.Soft(Fold, 0.40f, 0.85f)), High = Ease.Mix(Ease.Soft(Tape, 0, 0.35f), 0.004f, Ease.Soft(Fold, 0, 0.42f)),
+                Flash = Fold > 0 ? 1.6f * Ease.Soft(Fold, 0.05f, 0.42f) * (1 - Ease.Soft(Fold, 0.62f, 1)) : 0.16f * Tape * (1 - Tape) * 4 + 0.10f * leaves * leaves * leaves,
+                Snow = 0.10f * Ease.Soft(leaves, 0.75f, 1),
+            };
+        }
+        var caught = Swap > 0 ? 1 - Ease.Out(Ease.Part(Swap, Caught, 1)) : 0;
         var (w, h) = Part;
         return new()
         {
             At = g.At, X = g.X * g.HalfW, Y = g.Y * g.HalfH, Z = g.Z, Bulge = Station?.Own is null ? Plan.TvBulge * (1 - Ease.Soft(Z, 0.15f, 0.92f)) : 0,
             Bright = Bright * Warm * (1 - Blank) * Ease.Soft(1 - Off, 0, 0.35f), Wide = w * Ease.Mix(1, 0.004f, Ease.Soft(Off, 0.40f, 0.85f)), High = h * Ease.Mix(1, 0.004f, Ease.Soft(Off, 0, 0.42f)),
-            Flash = Off > 0 ? 1.6f * Ease.Soft(Off, 0.05f, 0.42f) * (1 - Ease.Soft(Off, 0.62f, 1)) : 0.05f * Warm * (1 - Warm) * 4,
-            Snow = Off > 0 || Station?.Own is not null ? 0 : 0.010f * Ease.Soft(T, Switch, Switch + 0.25f) * (1 - Warm),
+            Flash = Off > 0 ? 1.6f * Ease.Soft(Off, 0.05f, 0.42f) * (1 - Ease.Soft(Off, 0.62f, 1)) : 0.05f * Warm * (1 - Warm) * 4 + 0.10f * caught * caught * caught, Stray = caught,
+            Snow = Off > 0 || Station?.Own is not null ? 0 : 0.010f * Ease.Soft(T, Switch, Switch + 0.25f) * (1 - Warm) + 0.22f * caught * caught,
         };
     }
     /// <summary>Around the picture it gets dark at the very end.</summary>
@@ -510,9 +549,9 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
             things.Add(new(models.Table, one));
             var tv = At(Plan.TvScreen.X, Plan.TvScreen.Y, Plan.TvZ);
             things.Add(new(models.Tv, tv));
-            var own = Station?.Own is not null;
+            var own = Station?.Own is not null && !Taped;
             things.Add(new(models.TvGlass, At(Plan.TvScreen.X, Plan.TvScreen.Y, Plan.TvScreen.Z)) { Screen = !own });
-            things.Add(new(models.TvLed, Matrix4x4.CreateTranslation(Furniture.TvLed) * tv) { Led = own ? 0 : Ease.Soft(T, Switch + 0.05f, On) });
+            things.Add(new(models.TvLed, Matrix4x4.CreateTranslation(Furniture.TvLed) * tv) { Led = own ? 0 : Math.Max(Ease.Soft(Tape * 4) * (1 - Fold), Station?.Own is null ? Ease.Soft(T, Switch + 0.05f, On) : 0) });
             things.Add(new(models.Lamp, At(-0.80f, Plan.TableY, -0.47f)) { Bulb = 1.5f, NoShadow = true });
             if (Station is { } k)
             {
@@ -523,7 +562,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
                 var (light, moved) = (Pressed(Press).On, Pressed(Math.Max(Press, Touch)));
                 var shine = Shine;
                 foreach (var (part, shape) in models.Kits[k.Id].Console)
-                    things.Add(new(shape, (part.Moves?.Invoke(moved) ?? one) * k.At.Matrix * lifted) { Led = part.Led ? light : 0, Screen = part.Screen, Picked = shine > 0 && IsButton(part, Pressed) ? 1 + shine : 0 });
+                    things.Add(new(shape, (part.Moves?.Invoke(moved) ?? one) * k.At.Matrix * lifted) { Led = part.Led ? light : 0, Screen = part.Screen && own, Picked = shine > 0 && IsButton(part, Pressed) ? 1 + shine : 0 });
             }
         }
         // When nothing slides, only those are there that are in the bookcase.

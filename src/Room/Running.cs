@@ -3,8 +3,8 @@ namespace VibeCast.Retro.Room;
 /// <summary>A game on the television of the room, whether it runs here or at somebody else's. As a page of its own it does without all of this.</summary>
 internal abstract class Running : Screen
 {
-    /// <summary>What it waits for. Null when the game runs, or can't.</summary>
-    public abstract string? Doing { get; }
+    /// <summary>What it waits for, and how much of that is done when it is known. Null when the game runs, or can't.</summary>
+    public abstract (string What, double? Share)? Doing { get; }
     /// <summary>The first picture is there.</summary>
     public abstract bool Began { get; }
     /// <summary>How its picture is drawn, as it is chosen now.</summary>

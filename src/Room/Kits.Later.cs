@@ -146,6 +146,7 @@ internal sealed class PlayStation : Kit
     public override Vector3 MediaSize => new(0.120f, 0.120f, 0.0014f);
     public override bool Blown => false;
     public override bool HasLid => true;
+    public override bool Turns => true;
 
     private const float W = 0.270f, D = 0.188f, Roof = 0.0480f, Well = 0.0340f, LidZ = -0.012f, Hinge = -0.0860f;
     // It lies down on the spindle with its picture up.

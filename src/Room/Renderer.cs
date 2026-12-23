@@ -66,6 +66,8 @@ internal struct Glass
     public float Bulge;
     /// <summary>0 when it is off. The picture can be squeezed to a line, and light added to it.</summary>
     public float Bright, Wide, High, Flash, Snow;
+    /// <summary>How far the signal is from being caught, from 0 to 1: then the picture rolls and its lines are torn.</summary>
+    public float Stray;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -263,7 +265,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         return new(L(rgb >> 16), L(rgb >> 8), L(rgb));
     }
 
-    private static byte[] Bytes(string name) => Code.GetOrAdd(name, static n =>
+    internal static byte[] Bytes(string name) => Code.GetOrAdd(name, static n =>
     {
         using var s = typeof(Renderer).Assembly.GetManifestResourceStream("Room." + n)!;
         var b = new byte[s.Length];
@@ -557,7 +559,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         (_f.RayX, _f.RayY, _f.RayZ) = (new(x * eye.Lens * aspect, 0), new(y * eye.Lens, 0), new(z, 0));
         (_f.ScreenAt, _f.ScreenX, _f.ScreenY, _f.ScreenZ) = (new(glass.At, 0), new(glass.X, 0), new(glass.Y, 0), new(glass.Z, glass.Bulge));
         _f.Picture = new(game is null ? 0 : glass.Bright, glass.Wide, glass.High, glass.Flash);
-        _f.Glass = new(dim, 0, dark, glass.Snow);
+        _f.Glass = new(dim, glass.Stray, dark, glass.Snow);
         _f.Size = new(_size.W, _size.H, 1f / _size.W, 1f / _size.H);
         _f.Output = new(pq ? 1 : 0, white, Ease.Mix(look.From.Exposure, look.To.Exposure, Ease.Soft(look.Mix)), _number++ % 4096);
 
