@@ -39,6 +39,9 @@ internal sealed unsafe class Stage : IDisposable
     /// <summary>The people beside a shared game, and what each player holds.</summary>
     public (Far.SideView? View, Far.Held[]? Held) Sides { get; set; }
     private Hint? _sides;
+    private AvatarPainter? _painter;
+    /// <summary>The graphics card can't draw the characters, so icons take their place.</summary>
+    internal static bool Faceless { get; private set; }
     public ID3D11Device Device => _device;
     public ID3D11DeviceContext Context => _context;
     public ID3D11RenderTargetView? Target => _target;
@@ -170,22 +173,60 @@ internal sealed unsafe class Stage : IDisposable
         if (_view is null) return true;
         if (!Fit()) return false;
         var (x, y, w, h) = Where(how, aspect);
+        var people = Sides.View is { } who && Draw(who, Sides.Held); // First, for they leave nothing set.
         Filter(how, time, _target!, _size.W, _size.H, (x, y, w, h), _hdr ? FrameColour.Pq : FrameColour.Sdr);
         if (Say.Words != _hint?.Of) { _hint?.Dispose(); _hint = Say.Words is null ? null : new Hint(_device, Say.Words); }
         _hint?.Draw(_context, _target!, _size.W, _size.H, Say.Strength, _hdr, how.White);
         if (Sides.View?.Sheet != _sides?.Of) { _sides?.Dispose(); _sides = Sides.View is { } v ? new Hint(_device, v.Sheet) : null; }
-        if (_sides is not null) Beside(Sides.View!, Sides.Held, (int)x, (int)(x + w), how.White);
+        if (_sides is not null) Beside(Sides.View!, Sides.Held, (int)x, (int)(x + w), how.White, people);
         return Present(refreshes);
     }
 
-    /// <summary>In the black at the sides of the picture, or over its edges when there is none.</summary>
-    private void Beside(Far.SideView view, Far.Held[]? held, int left, int right, float white)
+    private readonly List<AvatarShot> _shots = [];
+    private int _wide, _high;
+
+    /// <summary>The characters of the people, one beside the other in a picture of their own. They press what is pressed.</summary>
+    private bool Draw(Far.SideView view, Far.Held[]? held)
     {
+        if (Faceless) return false;
+        _shots.Clear();
+        (_wide, _high) = (0, 0);
+        foreach (var p in view.Panels)
+        {
+            if (p.Who is null) continue;
+            if (p.Player >= 0)
+            {
+                var now = held is not null && p.Player < held.Length ? held[p.Player] : default;
+                lock (p.Who) p.Who.Press(now.Buttons, now.X, now.Y, now.OtherX, now.OtherY);
+            }
+            _shots.Add(new(p.Who, _wide, 0, p.At.W, p.At.H, p.Player < 0 ? AvatarFrame.Whole : AvatarFrame.Bust, p.Right ? 0.3f : -0.3f, 0.35f));
+            _wide += p.At.W;
+            _high = Math.Max(_high, p.At.H);
+        }
+        if (_shots.Count == 0) return false;
+        try
+        {
+            _painter ??= new(_device.NativePointer, _context.NativePointer);
+            _painter.Draw(_shots, _wide, _high, System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency);
+            return true;
+        }
+        catch (Exception e) when (e is COMException or DllNotFoundException or EntryPointNotFoundException) { Faceless = true; return false; }
+    }
+
+    /// <summary>In the black at the sides of the picture, or over its edges when there is none.</summary>
+    private void Beside(Far.SideView view, Far.Held[]? held, int left, int right, float white, bool people)
+    {
+        var at = 0;
         _sides!.Begin(_context, _target!);
         foreach (var p in view.Panels)
         {
             var (x, y) = (p.Right ? Math.Min(_size.W - view.Edge - p.From.W, right + view.Edge) : Math.Max(view.Edge, left - view.Edge - p.From.W), _size.H / 2 + p.Y);
             _sides.Put(_context, x, y, p.From, 1, _hdr, white);
+            if (p.Who is not null)
+            {
+                if (people) _sides.Put(_context, _painter!.Picture, _wide, _high, x + p.At.X, y + p.At.Y, new(at, 0, p.At.W, p.At.H), _hdr, white);
+                at += p.At.W;
+            }
             if (p.Player < 0) continue;
             var now = held is not null && p.Player < held.Length ? held[p.Player] : default;
             foreach (var k in view.Knobs)
@@ -323,6 +364,7 @@ internal sealed unsafe class Stage : IDisposable
     {
         _hint?.Dispose();
         _sides?.Dispose();
+        _painter?.Dispose();
         _tube?.Dispose();
         foreach (var f in _filters.Values) f.Dispose();
         _target?.Dispose();

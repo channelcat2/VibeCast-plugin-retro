@@ -22,18 +22,26 @@ internal readonly record struct Lamp(Button Button, Piece From, int X, int Y);
 internal readonly record struct Knob(bool Other, Piece From, Button Button, Piece? Lit, int X, int Y, int Reach);
 
 /// <param name="Y">Its upper edge, from the middle of the screen.</param>
-internal sealed record SidePanel(int Player, bool Right, int Y, Piece From);
+/// <param name="Who">The character of whoever it is, for the thread that draws the game.</param>
+/// <param name="At">Where the character goes on the panel.</param>
+internal sealed record SidePanel(int Player, bool Right, int Y, Piece From, Avatar? Who, Piece At);
 
 /// <summary>The people of a shared game beside its picture, ready for the thread that draws the game: only pieces of one picture are put on the screen.</summary>
 internal sealed record SideView(Words Sheet, int Edge, IReadOnlyList<SidePanel> Panels, IReadOnlyList<Lamp> Lamps, IReadOnlyList<Knob> Knobs);
 
-/// <summary>Draws the people of a shared game, each with the controller of the console, and tells VibeCast where their faces are.</summary>
+/// <summary>Draws the people of a shared game, each as their character who plays with the controller of the console, and tells VibeCast where their faces are.</summary>
 internal sealed class Crowd(Retro retro)
 {
-    private const double Wide = 208, Edge = 16, High = 306, Low = 72, Between = 14, PadTop = 178;
+    private const double Wide = 208, Edge = 16, Low = 84, Between = 14;
     private const int MostLooking = 4;
     private string _made = "";
     private SideView? _view;
+    /// <summary>They go on as they were when somebody else comes or goes.</summary>
+    private readonly Dictionary<string, Avatar> _avatars = [];
+    /// <summary>How high a character is. With three below each other there is less room.</summary>
+    private double _tall;
+    private double High => _tall + 200;
+    private double PadTop => _tall + 72;
 
     /// <summary>The same as before while nothing has changed. Null when there is nobody to show.</summary>
     public SideView? Of(FrameworkElement at, GameSystem console, IReadOnlyList<Side>? people)
@@ -41,7 +49,7 @@ internal sealed class Crowd(Retro retro)
         if (people is not { Count: > 0 } || !retro.Settings.Beside || at.ActualHeight <= 0) { Gone(); return null; }
         var scale = PlayScreen.ScaleOf(at);
         var who = people.Select(s => (Side: s, Person: retro.Host.Server.People.FirstOrDefault(p => p.Id == s.Person))).ToList();
-        var now = $"{console.Id} {scale:0.0000} " + string.Join('|', who.Select(w => $"{w.Side} {w.Person?.Name} {w.Person?.Face} {w.Person?.Colour}"));
+        var now = $"{console.Id} {scale:0.0000} " + string.Join('|', who.Select(w => $"{w.Side} {w.Person?.Name} {w.Person?.Face} {w.Person?.Colour} {w.Person?.Avatar}")) + Stage.Faceless;
         if (now == _made) return _view;
         _made = now;
         return _view = Make(console, scale, who);
@@ -59,6 +67,7 @@ internal sealed class Crowd(Retro retro)
         int Px(double v) => (int)Math.Round(v * scale);
         var playing = who.Where(w => w.Side.Player >= 0).OrderBy(w => w.Side.Player).ToList();
         var looking = who.Where(w => w.Side.Player < 0).ToList();
+        _tall = playing.Count > 4 ? 122 : 206;
         // The first at the left, the second at the right, and so on. Those who look on go where there is more room.
         var columns = new List<(FrameworkElement What, double High, Side? Side)>[] { [], [] };
         foreach (var (w, i) in playing.Select((w, i) => (w, i))) columns[i % 2].Add((Panel(console, w.Side, w.Person), High, w.Side));
@@ -79,10 +88,11 @@ internal sealed class Crowd(Retro retro)
             foreach (var (what, high, side) in column)
             {
                 Put(sheet, what, x / scale, 0);
-                panels.Add(new(side?.Player ?? -1, right, Px(y), new(x, 0, Px(Wide), Px(high))));
+                var (left, top, w, h) = side is { Player: >= 0 } ? (Wide / 2 - Math.Min(100, _tall * 0.55), 4, Math.Min(200, _tall * 1.1), _tall) : (4.0, 1.0, 68.0, 82.0);
+                panels.Add(new(side?.Player ?? -1, right, Px(y), new(x, 0, Px(Wide), Px(high)), side is null || Stage.Faceless ? null : Act(console, side, who.First(p => p.Side == side).Person, right), new(Px(left), Px(top), Px(w), Px(h))));
                 x += Px(Wide) + 2;
                 if (side is not null)
-                    places.TryAdd(side.Person, new(right ? 1920 - Edge - (side.Player < 0 ? Wide - 40 : Wide / 2) : Edge + (side.Player < 0 ? 40 : Wide / 2), Math.Clamp(540 + y + (side.Player < 0 ? Low / 2 : 62), 240, 920)));
+                    places.TryAdd(side.Person, new(right ? 1920 - Edge - (side.Player < 0 ? Wide - 38 : Wide / 2) : Edge + (side.Player < 0 ? 38 : Wide / 2), Math.Clamp(540 + y + (side.Player < 0 ? 32 : 4 + _tall * 0.36), 240, 920)));
                 y += high + Between;
             }
         }
@@ -114,6 +124,18 @@ internal sealed class Crowd(Retro retro)
         return new(Picture(sheet, across, cy + row + 2, scale), Px(Edge), panels, lamps, knobs);
     }
 
+    private Avatar Act(GameSystem console, Side side, Person? p, bool right)
+    {
+        var id = Avatar.IdOf(p?.Avatar, p?.Face ?? "");
+        if (!_avatars.TryGetValue(side.Person, out var a) || a.Id != id) { _avatars[side.Person] = a = new(id, p?.Colour ?? 0); a.StandFor(side.Person); }
+        lock (a)
+        {
+            a.Colour = p?.Colour ?? 0;
+            (a.Act, a.Pad, a.Screen) = (side.Player < 0 ? AvatarAct.Watch : AvatarAct.Play, PadSketch.InHand(console), new(right ? -0.7f : 0.7f, 0.05f));
+        }
+        return a;
+    }
+
     private static void Put(Canvas on, UIElement what, double x, double y) { Canvas.SetLeft(what, x); Canvas.SetTop(what, y); on.Children.Add(what); }
 
     private static Words Picture(Canvas sheet, int width, int height, double scale)
@@ -138,18 +160,16 @@ internal sealed class Crowd(Retro retro)
         return t;
     }
 
-    private static FrameworkElement Panel(GameSystem console, Side side, Person? p)
+    private FrameworkElement Panel(GameSystem console, Side side, Person? p)
     {
-        var face = FaceOf(side, p, 96);
-        face.HorizontalAlignment = HorizontalAlignment.Center;
         var all = new Grid { Width = Wide, Height = High };
         all.Children.Add(new Border { Background = Ground, CornerRadius = new CornerRadius(22) });
         void Add(FrameworkElement e, double top) { e.VerticalAlignment = VerticalAlignment.Top; e.Margin = new Thickness(0, top, 0, 0); all.Children.Add(e); }
-        Add(face, 14);
+        if (Stage.Faceless) { var face = FaceOf(side, p, 96); face.HorizontalAlignment = HorizontalAlignment.Center; Add(face, _tall - 100); }
         var name = Line(p?.Name ?? side.Name, 25, true);
         name.MaxWidth = Wide - 20;
-        Add(name, 114);
-        Add(Line($"Player {side.Player + 1}", 18, false, Ui.Dim), 146);
+        Add(name, _tall + 6);
+        Add(Line($"Player {side.Player + 1}", 18, false, Ui.Dim), _tall + 39);
         Add(new Drawing(dc => PadSketch.Draw(dc, console)) { HorizontalAlignment = HorizontalAlignment.Left }, PadTop);
         return all;
     }
@@ -161,7 +181,7 @@ internal sealed class Crowd(Retro retro)
         var what = Line("Watching", 16, false, Ui.Dim);
         what.HorizontalAlignment = HorizontalAlignment.Left;
         var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), Children = { name, what } };
-        return new Border { Width = Wide, Height = Low, Background = Ground, CornerRadius = new CornerRadius(22), Child = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 0, 8, 0), Children = { FaceOf(side, p, 52), words } } };
+        return new Border { Width = Wide, Height = Low, Background = Ground, CornerRadius = new CornerRadius(22), Child = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 0, 8, 0), Children = { Stage.Faceless ? FaceOf(side, p, 52) : new Border { Width = 58 }, words } } };
     }
 
     private static FrameworkElement More(int people)
@@ -256,6 +276,21 @@ internal static class PadSketch
             if (console.Id is not ("n64" or "dc" or "arcade")) Stick(Button.R3, console.Id == "gc" ? 113 : 129);
         }
         return Made[console.Id] = all;
+    }
+
+    private static readonly Dictionary<string, AvatarPad> Held = [];
+
+    /// <summary>The same controller for the hands of a character, in the colours it had.</summary>
+    public static AvatarPad InHand(GameSystem console)
+    {
+        if (Held.TryGetValue(console.Id, out var made)) return made;
+        var body = console.Id switch
+        {
+            "snes" => 0xC4C2CCu, "nes" => 0xB4B1AAu, "n64" => 0x9DA0A8u, "gb" or "gbc" => 0xC2BFB6u, "gba" or "gc" => 0x6A5FB8u, "psx" or "dc" => 0xBFC1C7u, "ps2" or "ps3" => 0x34363Eu, "genesis" or "sms" or "gg" or "xbox" => 0x30323Au, "arcade" => 0x5A3B78u, _ => 0x3A3E49u,
+        };
+        var light = (body >> 8 & 255) > 0x90;
+        // Sticks come first, for a character has only so many buttons in its hands.
+        return Held[console.Id] = new(Outline(console), Look.Rgb(body), [.. Of(console).OrderByDescending(p => p.Knob).Select(p => new AvatarButton((int)p.Button, p.Shape, p.Colour == Plain && light ? Look.Rgb(0x34363F) : p.Colour, p.Knob, p.Button == Button.R3 && p.Knob, p.Shape.Bounds.Top < 10))]);
     }
 
     /// <summary>What is printed on it, as far as it has room.</summary>
