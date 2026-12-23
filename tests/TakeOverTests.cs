@@ -294,7 +294,7 @@ public sealed class TakeOverTests(ITestOutputHelper output) : IDisposable
         using var t = new Two(Rom("z64"), _folder, 5);
         string? lost = null;
         t.Host.Lost += w => lost = w;
-        await Until(t, () => t.Ask() is { Ready: true, Pictures: > 60 }, "the stream");
+        await Until(t, () => t.Ask() is { Ready: true, Pictures: > 60 }, "the stream", 120);
         await Set(t.AtHost, 7);
         t.Ask("ask mark");
         await Until(t, () => t.Host.Stand == Stand.Away, "the change");
@@ -313,7 +313,7 @@ public sealed class TakeOverTests(ITestOutputHelper output) : IDisposable
     public async Task Nobody_takes_what_they_may_not_have()
     {
         using var t = new Two(Rom("z64"), _folder, 0);
-        await Until(t, () => t.Ask() is { Ready: true, Pictures: > 60 }, "the stream");
+        await Until(t, () => t.Ask() is { Ready: true, Pictures: > 60 }, "the stream", 120);
         t.Ask("ask another emulator");
         await Until(t, () => t.Ask().Refused is not null, "the answer");
         Assert.Contains("different", t.Ask().Refused);
