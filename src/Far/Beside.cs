@@ -17,7 +17,37 @@ internal readonly record struct Piece(int X, int Y, int W, int H);
 /// <param name="Up">Its lower edge, from that of the screen.</param>
 /// <param name="Who">The character of whoever it is, for the thread that draws the game.</param>
 /// <param name="At">Where the character goes on the panel.</param>
-internal sealed record SidePanel(int Player, bool Right, int X, int Up, Piece From, Avatar? Who, Piece At);
+/// <param name="Moves">How it comes and goes.</param>
+internal sealed record SidePanel(int Player, bool Right, int X, int Up, Piece From, Avatar? Who, Piece At, Entrance? Moves = null);
+
+/// <summary>How somebody comes up from below the edge, sinks a little while asleep, and goes down again. Told by the page, and read by the thread that draws.</summary>
+internal sealed class Entrance(double from)
+{
+    private const double Up = 0.55, Down = 0.4, Nod = 1.4;
+    public static double Now => System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency;
+
+    private sealed record Way(double Since, double From, double To, double Takes);
+    private volatile Way _way = new(from, 1, 0, Up);
+
+    public void Come() => Go(0, Up);
+    public void Doze() => Go(Slump, Nod);
+    public void Leave() => Go(1, Down);
+    private void Go(double to, double takes) { if (_way.To != to) _way = new(Now, Below(Now), to, takes); }
+
+    /// <summary>How far one nods down in the chair, which the name below does not follow.</summary>
+    public const double Slump = 0.12;
+
+    /// <summary>How far it is below its place: 1 is out of sight. A little less than 0 for a moment, when it jumps up.</summary>
+    public double Below(double now)
+    {
+        var w = _way;
+        var t = Math.Clamp((now - w.Since) / w.Takes, 0, 1);
+        if (w.To == 1) t *= t;
+        else if (w.Takes == Up) t = 1 + 2.2 * Math.Pow(t - 1, 3) + 1.2 * Math.Pow(t - 1, 2);
+        else t = t * t * (3 - 2 * t);
+        return w.From + (w.To - w.From) * t;
+    }
+}
 
 /// <summary>The people of a shared game, ready for the thread that draws it: only pieces of one picture are put on the screen.</summary>
 internal sealed record SideView(Words Sheet, IReadOnlyList<SidePanel> Panels);
@@ -34,13 +64,83 @@ internal sealed class Crowd(Retro retro)
     /// <summary>They go on as they were when somebody else comes or goes.</summary>
     private readonly Dictionary<string, Avatar> _avatars = [];
 
+    /// <summary>Somebody at the edge, who stays there for a moment after they left the game, and for as long as the party keeps their place.</summary>
+    private sealed class Guest(Side side, Entrance moves)
+    {
+        public Side Side = side;
+        public readonly Entrance Moves = moves;
+        public long GoneAt, WavedAt, BackAt; // 0 while they are there.
+        public bool Asleep, Sinks;
+    }
+    private readonly Dictionary<Side, Guest> _guests = [];
+    // Most connections are back in a moment, and whoever left on purpose is known by the server right away.
+    private const int LostMs = 3500, KnownMs = 700, ReturnMs = 20000, WaveMs = 1500, SinkMs = 450;
+    private const string Wave = "\U0001F44B";
+
+    /// <summary>Who is there now, and who is still on the way out.</summary>
+    private List<Guest> Follow(IReadOnlyList<Side> people)
+    {
+        var (now, first) = (Environment.TickCount64, _guests.Count == 0);
+        var server = retro.Host.Server;
+        // Somebody whose controller got another number is the same person, not one who comes and goes.
+        foreach (var g in _guests.Values.Where(g => !people.Contains(g.Side)).ToList())
+        {
+            if (people.FirstOrDefault(p => p.Person == g.Side.Person && !_guests.ContainsKey(p)) is not { } other) continue;
+            _guests.Remove(g.Side);
+            g.Side = other;
+            _guests[other] = g;
+        }
+        foreach (var s in people)
+        {
+            if (!_guests.TryGetValue(s, out var g))
+            {
+                _guests[s] = new(s, new(Entrance.Now + (first ? 0.12 * _guests.Count : 0)));
+                if (!first) Tell(s.Person, a => a.Feel(Wave));
+                continue;
+            }
+            if (g.GoneAt == 0) continue;
+            (g.GoneAt, g.WavedAt, g.BackAt, g.Asleep, g.Sinks) = (0, 0, 0, false, false); // The character wakes up by itself.
+            g.Moves.Come();
+        }
+        foreach (var g in _guests.Values.Where(g => !people.Contains(g.Side)).ToList())
+        {
+            if (g.GoneAt == 0) g.GoneAt = now;
+            var gone = now - g.GoneAt;
+            var member = server.Party?.Members.Contains(g.Side.Person) == true;
+            var lost = member && server.People.FirstOrDefault(p => p.Id == g.Side.Person) is { Online: false };
+            if (lost && g.WavedAt == 0)
+            {
+                g.BackAt = 0;
+                if (gone < LostMs || g.Asleep) continue;
+                g.Asleep = true;
+                g.Moves.Doze();
+            }
+            else if (g.Asleep && !g.Sinks && member && people.All(p => p.Person != g.Side.Person) && (g.BackAt == 0 || now - g.BackAt < ReturnMs))
+            {
+                if (g.BackAt == 0) g.BackAt = now; // They are back, and soon in the game again.
+            }
+            else if (g.Asleep && !g.Sinks || people.Any(p => p.Person == g.Side.Person)) { (g.Sinks, g.WavedAt) = (true, now - WaveMs); g.Moves.Leave(); }
+            else if (g.WavedAt == 0)
+            {
+                if (gone < KnownMs) continue;
+                g.WavedAt = now;
+                Tell(g.Side.Person, a => { a.Act = AvatarAct.Idle; a.Feel(Wave); });
+            }
+            else if (!g.Sinks && now - g.WavedAt >= WaveMs) { g.Sinks = true; g.Moves.Leave(); }
+            else if (g.Sinks && now - g.WavedAt >= WaveMs + SinkMs) _guests.Remove(g.Side);
+        }
+        return [.. _guests.Values];
+    }
+
+    private void Tell(string person, Action<Avatar> what) { if (_avatars.TryGetValue(person, out var a)) lock (a) what(a); }
+
     /// <summary>The same as before while nothing has changed. Null when there is nobody to show.</summary>
     public SideView? Of(FrameworkElement at, GameSystem console, IReadOnlyList<Side>? people)
     {
         if (people is not { Count: > 0 } || !retro.Settings.Beside || at.ActualHeight <= 0) { Gone(); return null; }
         var scale = PlayScreen.ScaleOf(at);
-        var who = people.Select(s => (Side: s, Person: retro.Host.Server.People.FirstOrDefault(p => p.Id == s.Person))).ToList();
-        var now = $"{console.Id} {scale:0.0000} " + string.Join('|', who.Select(w => $"{w.Side} {w.Person?.Name} {w.Person?.Face} {w.Person?.Colour} {w.Person?.Avatar}")) + Stage.Faceless;
+        var who = Follow(people).Select(g => (Guest: g, g.Side, Person: retro.Host.Server.People.FirstOrDefault(p => p.Id == g.Side.Person))).ToList();
+        var now = $"{console.Id} {scale:0.0000} " + string.Join('|', who.Select(w => $"{w.Side} {w.Guest.Asleep} {w.Guest.WavedAt > 0} {w.Person?.Name} {w.Person?.Face} {w.Person?.Colour} {w.Person?.Avatar}")) + Stage.Faceless;
         if (now == _made) return _view;
         _made = now;
         return _view = Make(console, scale, who);
@@ -48,18 +148,19 @@ internal sealed class Crowd(Retro retro)
 
     public void Gone()
     {
+        _guests.Clear();
         if (_made == "") return;
         (_made, _view) = ("", null);
         retro.Host.PlacePeople(null);
     }
 
-    private SideView Make(GameSystem console, double scale, List<(Side Side, Person? Person)> who)
+    private SideView Make(GameSystem console, double scale, List<(Guest Guest, Side Side, Person? Person)> who)
     {
         int Px(double v) => (int)Math.Round(v * scale);
         var playing = who.Where(w => w.Side.Player >= 0).OrderBy(w => w.Side.Player).ToList();
         var looking = who.Where(w => w.Side.Player < 0).ToList();
         // The first at the left, the second at the right, and so on, from the corners inwards. Those who look on come after them.
-        var seats = playing.Concat(looking.Take(looking.Count > MostLooking ? MostLooking - 1 : MostLooking)).Select(w => ((Side Side, Person? Person)?)w).ToList();
+        var seats = playing.Concat(looking.Take(looking.Count > MostLooking ? MostLooking - 1 : MostLooking)).Select(w => ((Guest Guest, Side Side, Person? Person)?)w).ToList();
         if (looking.Count > MostLooking) seats.Add(null);
 
         var sheet = new Canvas();
@@ -68,23 +169,24 @@ internal sealed class Crowd(Retro retro)
         {
             var (right, column, row, from) = (i % 2 == 1, i / 2 % Beside, i / 2 / Beside, i * (Px(Wide) + 2));
             var (x, up) = (Edge + column * Wide, Low + row * High);
-            if (seats[i] is not var (side, person)) { Put(sheet, Name($"+{looking.Count - MostLooking + 1}"), from / scale, 0); panels.Add(new(-1, right, Px(x), Px(up), new(from, 0, Px(Wide), Px(High)), null, default)); continue; }
+            if (seats[i] is not var (guest, side, person)) { Put(sheet, Name($"+{looking.Count - MostLooking + 1}"), from / scale, 0); panels.Add(new(-1, right, Px(x), Px(up), new(from, 0, Px(Wide), Px(High)), null, default)); continue; }
             Put(sheet, Label(side, person), from / scale, 0);
-            panels.Add(new(side.Player, right, Px(x), Px(up), new(from, 0, Px(Wide), Px(High)), Stage.Faceless ? null : Act(console, side, person, right), new(0, 0, Px(Wide), Px(Tall))));
+            panels.Add(new(side.Player, right, Px(x), Px(up), new(from, 0, Px(Wide), Px(High)), Stage.Faceless ? null : Act(console, guest, person, right), new(0, 0, Px(Wide), Px(Tall)), guest.Moves));
             places.TryAdd(side.Person, new(right ? 1920 - x - Wide / 2 : x + Wide / 2, 1080 - up - High + Tall * 0.4));
         }
         retro.Host.PlacePeople(places);
         return new(Picture(sheet, seats.Count * (Px(Wide) + 2), Px(High), scale), panels);
     }
 
-    private Avatar Act(GameSystem console, Side side, Person? p, bool right)
+    private Avatar Act(GameSystem console, Guest guest, Person? p, bool right)
     {
+        var side = guest.Side;
         var id = Avatar.IdOf(p?.Avatar, p?.Face ?? "");
         if (!_avatars.TryGetValue(side.Person, out var a) || a.Id != id) { _avatars[side.Person] = a = new(id, p?.Colour ?? 0); a.StandFor(side.Person); }
         lock (a)
         {
             a.Colour = p?.Colour ?? 0;
-            (a.Act, a.Pad, a.Screen) = (side.Player < 0 ? AvatarAct.Watch : AvatarAct.Play, PadSketch.InHand(console), new(right ? -0.7f : 0.7f, 0.05f));
+            (a.Act, a.Pad, a.Screen) = (guest.Asleep ? AvatarAct.Away : guest.WavedAt > 0 ? AvatarAct.Idle : side.Player < 0 ? AvatarAct.Watch : AvatarAct.Play, PadSketch.InHand(console), new(right ? -0.7f : 0.7f, 0.05f));
         }
         return a;
     }
