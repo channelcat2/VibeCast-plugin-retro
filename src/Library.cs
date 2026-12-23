@@ -201,7 +201,7 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
     }
 
     /// <summary>One of the known games, without a file: for tests and for looking at the room.</summary>
-    internal static Game Example(GameSystem system, string key) => system.Discs
+    internal static Game Example(GameSystem system, string key) => system.Discs || key == Myst.Fact
         ? Of("x" + system.Endings[0], null, Crc32.HashToUInt32(System.Text.Encoding.UTF8.GetBytes(key)), 1, key, null, system) : Of("x" + system.Endings[0], null, Convert.ToUInt32(key, 16), 1);
 
     /// <summary>"Legend of Zelda, The - A Link to the Past (USA) (Rev 1)" is The Legend of Zelda: A Link to the Past, with "USA, Rev 1".</summary>
