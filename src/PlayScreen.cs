@@ -503,9 +503,7 @@ internal sealed class PlayScreen : Room.Running
             foreach (var (name, key, help) in MacKeys) yield return new(name, () => Chord(key), Then.Close) { Icon = MenuIcons.Rows, Help = help };
         }
         yield return GameMenu.Filter(_retro, _game, Refresh, TryFilters);
-        yield return GameMenu.Sound(_retro, _game, Refresh);
-        yield return GameMenu.Mode(_retro, _game, Refresh, _runner?.Speakers ?? 0);
-        if (IsDos) yield return GameMenu.Card(_retro, _game, () => _card, () => _ = Rebuild(_retro.Settings.Of(_game).Settings.Card));
+        yield return GameMenu.Sound(_retro, _game, Refresh, _runner?.Speakers ?? 0, IsDos ? GameMenu.Card(_retro, _game, () => _card, () => _ = Rebuild(_retro.Settings.Of(_game).Settings.Card)) : null);
         yield return new("Settings of this game", () => { }) { Icon = MenuIcons.Settings, Sub = () => GameMenu.Settings(_retro, _game, Apply) };
         if (_runner?.Discs > 1) yield return new("Change the disc", () => { }) { Icon = MenuIcons.Update, Value = () => $"{_runner?.Disc + 1} of {_runner?.Discs}", Help = "When the game asks for another one.",
             Sub = () => Enumerable.Range(0, _runner?.Discs ?? 0).Select(i => new MenuItem($"Disc {i + 1}", () => { _ = _runner?.Insert(i); }, Then.Close, _runner?.Disc == i) { Radio = true }) };
