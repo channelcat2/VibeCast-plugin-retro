@@ -78,5 +78,8 @@ float4 FigureShow(F v) : SV_Target
     float graze = 1 - saturate(dot(s.Normal, look));
     c += (p.colour * 0.6 + 0.04) * plush * pow(graze, 3) * (Bounced(v.At, s.Normal) * 1.2 + Turned.z * 0.35 / Output.z) * (0.55 + 0.6 * saturate(n.y)) * lerp(0.4, 1, ao);
     c = lerp(c, p.colour * 1.15 / Output.z, saturate(p.glow)) + p.colour * max(0, p.glow - 1) * 0.6 / Output.z;
+    // White plush close to a lamp keeps its folds.
+    float most = max(c.r, max(c.g, c.b)) * Output.z;
+    if (most > 0.9) c *= (0.9 + 0.5 * (1 - exp(-(most - 0.9) / 0.5))) / most;
     return float4(Aired(v.At, c) * (1 - Glass.x), 0);
 }

@@ -5,9 +5,10 @@ namespace VibeCast.Retro.Room;
 /// <summary>Somebody whose character is in the room.</summary>
 /// <param name="Key">Tells them apart, and is their number on the server when they have one.</param>
 /// <param name="Avatar">Which character, and the colour of its clothes.</param>
-/// <param name="Me">Whoever looks into the room: their character is where they look. </param>
+/// <param name="Me">Whoever looks into the room: their character is where they look.</param>
 /// <param name="Game">The game that somebody else looks at now, when that is known.</param>
-internal sealed record Guest(string Key, string Avatar, int Colour, bool Me, string? Game = null);
+/// <param name="Console">Where that is, for when this shelf does not have it.</param>
+internal sealed record Guest(string Key, string Avatar, int Colour, bool Me, string? Game = null, string? Console = null);
 
 // The characters. They walk about before the shelf where their people browse, and sit down before the screen when a game is started. They only follow
 // what happens: nothing waits for them, and the camera does not know about them.
@@ -16,10 +17,12 @@ internal sealed partial class World
     /// <summary>How large they are: one of their own units in the room. A character is about three of them high.</summary>
     private const float Size = 0.098f;
     private const float Soles = AvatarFigure.Soles * Size;
-    /// <summary>How far before the shelf they walk, and how far beside the middle of the picture whoever looks has their own.</summary>
-    private const float Aisle = 0.26f, OwnSide = 0.425f;
+    /// <summary>How far beside the middle of the picture whoever looks has their own.</summary>
+    private const float OwnSide = 0.425f;
     /// <summary>Right of this they are before the shelf, left of it before the table.</summary>
     private const float Corner = 0.98f;
+    /// <summary>Nearer to the wall than this the table is in the way.</summary>
+    private const float Edge = 0.235f;
 
     private sealed class Walker(Guest guest)
     {
@@ -43,8 +46,9 @@ internal sealed partial class World
     public List<Shown> People { get; } = [];
     /// <summary>What they hold while they play, for the console that is played. Ready to be drawn.</summary>
     public AvatarPad? Pad { get; set; }
-    /// <summary>Something about them moves in every picture.</summary>
     public bool Lively => _people.Count > 0;
+    /// <summary>Nobody is on the way to anywhere, or all of them have stopped with the room.</summary>
+    private bool Settled => Life <= 0 || _people.TrueForAll(static w => !w.Walks && w.Seen is 0 or 1);
 
     /// <summary>These are here now. Whoever was here before goes on where they are.</summary>
     public void Invite(IReadOnlyList<Guest> all)
@@ -63,18 +67,19 @@ internal sealed partial class World
     }
 
     /// <summary>Before the screen of the console that stands there, seen from where the camera is at the end: at its side, so that nobody sits before the picture.</summary>
-    private (Vector3 At, Vector3 Looks) SeatOf(int which)
+    /// <remarks>What is small is looked at from near by. There they sit on a cushion on the table, beside it.</remarks>
+    private (Vector3 At, Vector3 Looks, bool OnTable) SeatOf(int which)
     {
         var (eye, to) = (Focus ?? Shelf.Places[0]).Kit.Ready;
         var g = Glass;
-        var z = Math.Max(0.235f, eye.Z - 0.74f);
+        var (side, row) = (which % 2 == 0 ? 1 : -1, which / 2);
+        if (eye.Z < 0.70f) return (new(side * ((Handy ? 0.225f : 0.275f) + row * 0.2f), Plan.TableY + 0.028f, (Handy ? -0.07f : -0.03f) - row * 0.03f), g.At, true);
+        var z = Math.Max(Edge, eye.Z - 0.74f);
         var u = (eye.Z - z) / Math.Max(0.1f, eye.Z - to.Z);
         var middle = Vector3.Lerp(eye, to, u);
         // Two beside the picture, and the others farther out. Whoever looks has the one next to the shelf.
-        var side = which % 2 == 0 ? 1 : -1;
-        var x = middle.X + side * (0.292f + which / 2 * 0.215f);
-        var top = Math.Clamp(middle.Y - 0.125f, 0.24f, 1.1f) - 2.42f * Size;
-        return (new(x, top, z + which / 2 * 0.03f), g.At);
+        var x = middle.X + side * (0.292f + row * 0.215f);
+        return (new(x, Math.Max(0.24f, middle.Y - 0.125f) - 2.42f * Size, z + row * 0.03f), g.At, false);
     }
 
     /// <summary>A game is on its way to the screen, or is there.</summary>
@@ -106,12 +111,12 @@ internal sealed partial class World
     /// <summary>The middle of its body over the floor.</summary>
     private float HeightOf(Walker w)
     {
-        var stands = w.High + Soles + (Swims ? 0.012f * MathF.Sin((float)_alive * 1.7f + w.Yaw) : 0);
+        var stands = GroundAt(w.At) + w.High + Soles + (Footing.Floats ? 0.012f * MathF.Sin((float)_alive * 1.7f + w.Yaw) : 0);
         return w.Sits <= 0 ? stands : Ease.Mix(stands, w.Hips, Ease.Soft(w.Sits)) + 0.07f * MathF.Sin(MathF.PI * w.Sits);
     }
 
-    /// <summary>Under water nobody needs anything to stand on.</summary>
-    private bool Swims => _is.Own == "Sea";
+    private Footing Footing => (_change < 0.5f ? _was : _is).Footing;
+    private float GroundAt(Vector2 at) => Footing.Ground?.Invoke(at.X, at.Y) ?? 0;
 
     // ---- Before the shelf ----
 
@@ -120,7 +125,7 @@ internal sealed partial class World
         if (w.Guest.Me) { w.Fancies = Focus; w.Left = false; }
         else if ((w.Until -= seconds) <= 0 || w.Fancies is null || !Shelf.Places.Contains(w.Fancies))
         {
-            var known = w.Guest.Game is { } id ? Shelf.Find(id) : null;
+            var known = w.Guest.Game is { } id ? Shelf.Find(id) ?? Shelf.Places.FirstOrDefault(p => !p.Prized && p.Kit.Id == w.Guest.Console) : null;
             w.Until = known is not null ? 1e6f : 5 + 6 * _chance.NextSingle();
             // Not known: somewhere near, where there is something to see.
             if (known is null && _chance.Next(4) > 0 && w.Fancies is not null) known = w.Fancies;
@@ -133,7 +138,7 @@ internal sealed partial class World
         float high;
         if (w.Guest.Me)
         {
-            to = new(Stands + OwnSide, Plan.ShelfFront + Aisle);
+            to = new(Stands + OwnSide, Plan.ShelfFront + Footing.Aisle);
             high = _y.Now - 0.255f;
             if (Math.Max(Wide, Whole) > 0.5f) high = Math.Min(high, 0.5f);
         }
@@ -143,10 +148,10 @@ internal sealed partial class World
             var x = Here(looks.At.X);
             var from = x - Stands;
             var beside = MathF.Abs(from) < 0.62f ? -0.52f - from : from > 0 ? 0.16f : -0.16f;
-            to = Ground(Stand(new(new(x + beside, 0, Plan.ShelfFront + Aisle + 0.02f), Quaternion.Identity), looks.Bay).At);
+            to = Ground(Stand(new(new(x + beside, 0, Plan.ShelfFront + Footing.Aisle + 0.02f), Quaternion.Identity), looks.Bay).At);
             high = looks.At.Y - 0.33f;
         }
-        high = Math.Max(0, high);
+        high = Math.Max(0, high - GroundAt(to));
         if (!w.There)
         {
             // It comes in from the side.
@@ -163,7 +168,7 @@ internal sealed partial class World
         lock (w.Who)
         {
             (w.Who.Standing, w.Who.Act) = (true, AvatarAct.Browse);
-            Face(w, new(game.X, game.Y, game.Z + 0.05f), 0.42f, seconds);
+            Face(w, new(game.X, game.Y, game.Z + 0.05f), 0.80f, seconds);
         }
     }
 
@@ -171,14 +176,15 @@ internal sealed partial class World
 
     private void Sit(Walker w, int which, float seconds)
     {
-        var (seat, looks) = SeatOf(which);
+        var (seat, looks, _) = SeatOf(which);
         w.Hips = seat.Y;
-        var to = new Vector2(seat.X, seat.Z);
-        if (!w.There) (w.There, w.At, w.Sits) = (true, to, Plays ? 1 : 0);
+        var (to, on) = (new Vector2(seat.X, Math.Max(Edge, seat.Z)), new Vector2(seat.X, seat.Z));
+        if (!w.There) (w.There, w.At, w.Sits) = (true, Plays ? on : to, Plays ? 1 : 0);
         if (!Plays)
         {
             // Up again.
             w.Sits = Math.Max(0, w.Sits - seconds / 0.30f);
+            w.At = Vector2.Lerp(to, on, Ease.Soft(w.Sits));
             lock (w.Who) w.Who.Standing = true;
             return;
         }
@@ -192,7 +198,8 @@ internal sealed partial class World
         }
         else
         {
-            w.At = Vector2.Lerp(to, w.At, MathF.Exp(-14 * seconds));
+            w.Speed = Vector2.Zero;
+            w.At = Vector2.Lerp(on, w.At, MathF.Exp(-14 * seconds));
             w.Sits = Math.Min(1, w.Sits + seconds / 0.34f);
         }
         lock (w.Who)
@@ -211,7 +218,7 @@ internal sealed partial class World
     /// <summary>On to that place, around the corner of the table.</summary>
     private void Go(Walker w, Vector2 to, float fast, float seconds)
     {
-        var lane = SeatOf(0).At.Z + 0.10f;
+        var lane = Math.Max(Edge, SeatOf(0).At.Z) + 0.10f;
         var goal = to;
         if (w.At.X >= Corner && to.X < Corner && w.At.Y < lane - 0.06f) goal = new(Corner + 0.03f, lane);
         else if (w.At.X < Corner && to.X >= Corner) goal = new(Corner + 0.05f, lane);
@@ -249,18 +256,20 @@ internal sealed partial class World
     {
         var set = models.Rooms[_change < 0.5f ? _was : _is].Perch;
         static Matrix4x4 On(float x, float y, float z, float tall = 1) => Matrix4x4.CreateScale(1, tall, 1) * Matrix4x4.CreateTranslation(x, y, z);
-        void Put(int top, float x, float high, float z, float seen, float thick)
+        void Put(int top, float x, float high, float z, float seen, float thick, bool laid = false)
         {
-            things.Add(new(set.Foot, On(x, 0, z)) { Seen = seen });
-            if (high > thick + 0.012f) things.Add(new(set.Post, On(x, 0.010f, z, high - thick - 0.010f)) { Seen = seen });
+            if (laid) { things.Add(new(top, On(x, high, z)) { Seen = seen }); return; }
+            var low = GroundAt(new(x, z));
+            things.Add(new(set.Foot, On(x, low, z)) { Seen = seen });
+            if (high - low > thick + 0.012f) things.Add(new(set.Post, On(x, low + 0.010f, z, high - low - thick - 0.010f)) { Seen = seen });
             things.Add(new(top, On(x, high, z)) { Seen = seen });
         }
         var seat = 0;
         foreach (var w in _people)
         {
             if (!w.There) continue;
-            if (w.High > 0.03f && !Swims && w.Sits <= 0) Put(set.Deck, w.At.X, w.High, w.At.Y, Ease.Soft(w.High, 0.03f, 0.10f) * w.Seen, 0.02f);
-            if (T > 0 || w.Sits > 0) { var (at, _) = SeatOf(seat); Put(set.Seat, at.X, at.Y + 0.004f, at.Z, w.Seen, 0.04f); }
+            if (w.High > 0.03f && !Footing.Floats && w.Sits <= 0) Put(set.Deck, w.At.X, GroundAt(w.At) + w.High, w.At.Y, Ease.Soft(w.High, 0.03f, 0.10f) * w.Seen, 0.02f);
+            if (T > 0 || w.Sits > 0) { var (at, _, laid) = SeatOf(seat); Put(laid ? set.Pillow : set.Seat, at.X, at.Y + 0.004f, at.Z, w.Seen, 0.04f, laid); }
             seat++;
         }
     }

@@ -7,7 +7,7 @@ internal static partial class Skins
     /// <summary>The level under water that everybody was afraid of. Here nobody runs out of air.</summary>
     private static Skin Sea() => One("Under the sea", "Light that falls through the waves, kelp, schools of fish, jellyfish, a sunken town, and a whale once in a while.", new()
     {
-        Id = "sea", Systems = [], Wall = None, Floor = new(0, 0x8C7B52, 0x8C7B52), Rug = None, Own = "Sea",
+        Id = "sea", Systems = [], Wall = None, Floor = new(0, 0x8C7B52, 0x8C7B52), Rug = None, Own = "Sea", Footing = new() { Floats = true },
         Sun = Vector3.Normalize(new(-0.30f, 0.88f, 0.36f)), SunColour = V(1.5f, 2.35f, 2.15f), Lamp = V(0.62f, 0.40f, 0.12f), Ceiling = default, Track = V(0.90f, 1.35f, 1.35f), Strip = V(0.42f, 1.10f, 0.98f), Exposure = 1.05f, Gobo = (1, 0.80f),
         Fog = V(0.006f, 0.118f, 0.195f), Thick = 0.115f, Comes = V(0.35f, 1.5f, 1.5f), Back = 0.24f, Whole = (V(1.30f, 1.60f, 3.70f), V(0.36f, 0.72f, 0.0f)),
         Far = d => d.Y < 0 ? V(0.05f, 0.12f, 0.13f) : Vector3.Lerp(V(0.02f, 0.16f, 0.24f), V(0.20f, 0.85f, 0.90f), Ease.Clamp(d.Y * 1.3f)),

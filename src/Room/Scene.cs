@@ -109,6 +109,13 @@ internal sealed class Scene : IDisposable
     public bool Whole { set => Do(() => { _touched = Environment.TickCount64; if (_world is not null) _world.Showing = value; }); }
 
     /// <summary>Somebody is there.</summary>
+    /// <summary>Whose characters are in the room.</summary>
+    public IReadOnlyList<Guest> Guests { set => Do(() => { _guests = value; _touched = Environment.TickCount64; _world?.Invite(value); }); }
+    private IReadOnlyList<Guest> _guests = [];
+    /// <summary>What they hold when they play now. Once it can be drawn.</summary>
+    public AvatarPad? Pad { set { if (_pad == value || value is null) return; _pad = value; AvatarPainter.Warm("", value).ContinueWith(_ => Do(() => { if (_pad == value && _world is not null) _world.Pad = value; })); } }
+    private AvatarPad? _pad;
+
     public void Touch() { _touched = Environment.TickCount64; _wake.Set(); }
     public void Pick(float x, float y, Action<Place> found) => Do(() => { if (_way == Way.Shelf && _world?.Pick(x, y) is { } p) found(p); });
 
@@ -456,7 +463,7 @@ internal sealed class Scene : IDisposable
     }
 
     /// <summary>How long the room goes on moving when nobody does anything. Where much is to be seen, that is longer.</summary>
-    private int Patience => _world?.Room.To.Own is null ? 9000 : 180_000;
+    private int Patience => _world is null or { Lively: false, Room.To.Own: null } ? 9000 : 180_000;
 
     private void Loop(Stopwatch timer)
     {
@@ -478,6 +485,8 @@ internal sealed class Scene : IDisposable
                 _models!.Merge(!_models.Has(_skin));
                 _world = new World(_models!, _shelf, _pictures!) { Sheets = _sheets, Fade = 1, Wide = Short ? 0.5f : 1, Skin = _skin };
                 _world.Look(_focus);
+                _world.Invite(_guests);
+                _world.Pad = _pad;
                 _ears = new Ears(_world, h => Sounds?.Play(h));
                 _pictures!.Around(_shelf, _focus);
             }
