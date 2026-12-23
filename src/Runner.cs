@@ -557,6 +557,9 @@ internal sealed unsafe class Runner : IDisposable
     private bool _toldSlow;
 
     /// <param name="lead">When others run the game too: then what everybody holds goes out before the picture is worked out.</param>
+    /// <summary>A bit for each player who has a controller. A remote or a keyboard is the first one too.</summary>
+    internal static int Seats(IEnumerable<int> players) => players.Where(p => p is >= 0 and <= 4).Aggregate(1, (all, p) => all | 1 << p);
+
     private void Listen(Core core, Far.Leading? lead)
     {
         Span<int> now = stackalloc int[5];
@@ -574,6 +577,7 @@ internal sealed unsafe class Runner : IDisposable
             _taken = taken;
             if (!_deaf && !taken) _pads.Read(all =>
             {
+                if (_session.Console.Id == "ps3") core.Plugged = Seats(all.Select(p => shares?.Mine(p.Player) ?? p.Player).Concat(shares?.Sides.Select(s => s.Player) ?? []));
                 foreach (var p in all)
                 {
                     if (p.Player is < 0 or > 4) continue;
