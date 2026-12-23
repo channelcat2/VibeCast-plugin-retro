@@ -13,6 +13,8 @@ internal sealed record Session(GameSystem Console, string? Memory, int Ahead, st
 {
     /// <summary>For a game that somebody else runs, and that is run here as well: see <see cref="Far.Netplay"/>.</summary>
     public Far.Following? Follow { get; init; }
+    /// <summary>It only gets ready to go on with a game of somebody else. Until <see cref="Runner.Step"/> nothing is seen or heard of it.</summary>
+    public bool Standby { get; init; }
 }
 
 /// <summary>
@@ -61,8 +63,8 @@ internal sealed unsafe class Runner : IDisposable
     private (int X, int Y, bool Left, bool Right) _mouse;
 
     /// <summary>Where the picture and the sound go for others, and where their buttons come from. Null while nobody else is in the game.</summary>
-    public Far.Sharing? Shares { get => _shares; set => _shares = value; }
-    private volatile Far.Sharing? _shares;
+    public Far.IShares? Shares { get => _shares; set => _shares = value; }
+    private volatile Far.IShares? _shares;
 
     /// <summary>The first picture is there. On the game's thread, as are the others.</summary>
     public event Action? Started;
@@ -85,7 +87,8 @@ internal sealed unsafe class Runner : IDisposable
     public Runner(Session session, nint window, Pads pads, Showing showing, Action<string> log, Room.Lent? lent = null)
     {
         (_lent, _paused) = (lent, lent is not null);
-        lent?.Bind(() => _wake.Set());
+        _standing = session.Standby;
+        if (!_standing) lent?.Bind(() => _wake.Set());
         (_session, _window, _pads, _showing, _log, _port1, _port2) = (session, window, pads, showing, log, session.Port1, session.Port2);
         (_ahead, _finer, _options) = (session.Ahead, session.Finer, session.Options);
         _follow = session.Follow;
@@ -146,6 +149,86 @@ internal sealed unsafe class Runner : IDisposable
     private void Drop() { while (_orders.TryDequeue(out var o)) o(null!); }
 
     public Task<(byte[] State, BitmapSource? Picture)> Save() => Do(c => { var state = c.Save(); c.Touch(); return (state, Snapshot(c)); });
+
+    // ---- When the game moves to another PC of the party, and back ----
+
+    private volatile Far.Distant? _afar;
+    private Far.Distant? _known;
+    private float? _shape; // Of a picture from afar.
+    private volatile bool _standing;
+    private Stage? _given;
+    /// <summary>While the game runs somewhere else: gets what is held here, and by the others who joined. On the game's thread.</summary>
+    public volatile Action<Far.Held[]>? Relays;
+    /// <summary>It waits and can go on from anywhere.</summary>
+    public event Action? Warmed;
+    /// <summary>The game runs somewhere else, and its picture is shown here.</summary>
+    public bool Afar => _afar is not null;
+
+    /// <summary>Where the game stands. From then on it waits, and what comes from afar is shown instead, when that is given. Null when it can't be told yet.</summary>
+    public Task<byte[]?> Take(Far.Distant? then = null) => Do(c =>
+    {
+        if (_afar is not null) return null;
+        var all = Far.Moment.Of(c, _options, _port1, _port2);
+        if (all is not null && then is not null) Look(then);
+        return all;
+    });
+    /// <summary>Goes on from there, whatever was shown before.</summary>
+    public Task<bool> Enter(byte[] all) => Do(c =>
+    {
+        if (!Settle(c, all)) return false;
+        Look(null);
+        return true;
+    });
+    /// <summary>Brings the game that waits here to that place, so that it can be saved.</summary>
+    public Task<bool> Place(byte[] all) => Do(c => _afar is not null && Settle(c, all));
+    /// <summary>The same with a picture, for the place that is kept every minute.</summary>
+    public Task<(byte[] State, BitmapSource? Picture)> Keep(byte[] all) => Do(c => _afar is not null && Settle(c, all) ? (c.Save(), Snapshot(c)) : ([], null));
+    /// <summary>Shows what comes from afar.</summary>
+    public Task<bool> Watch(Far.Distant from) => Do(_ => { Look(from); return true; });
+    /// <summary>The game goes on from where it waits.</summary>
+    public Task<bool> GoOn() => Do(_ => { Look(null); return true; });
+    /// <summary>It gets the screen now, and begins.</summary>
+    public void Step(Stage? stage) { _given = stage; _lent?.Bind(() => _wake.Set()); _standing = false; _wake.Set(); }
+
+    private bool Settle(Core c, byte[] all)
+    {
+        if (!Far.Moment.Enter(c, _session.Console, all, out var about)) return false;
+        (_options, _port1, _port2) = (about!.Options, about.One, about.Two);
+        _battery?.Keep(c);
+        return true;
+    }
+
+    private void Look(Far.Distant? from)
+    {
+        if (_afar is { } old && from is null) old.Quiet();
+        if (from is not null) { from.Wake = () => _wake.Set(); _known = from; }
+        _afar = from;
+    }
+
+    /// <summary>One look at what comes from afar.</summary>
+    private void Watch(Core core, Far.Distant far, ref Stage stage, bool away, double now, nint timer)
+    {
+        if (Relays is not null) Listen(core, null);
+        if (far.Empty) Sleep(timer, 0.003);
+        var how = _showing;
+        var fresh = far.Next(false, _sound, _mode, _volume);
+        if (fresh > 0)
+        {
+            (_frame[0], _frameSize, _shape, _place) = (far.Picture, far.Size, far.Aspect, 0);
+            if (how.NoEdges) fixed (byte* p = _frame[0]) _edges.See(p, _frameSize.W, _frameSize.H);
+        }
+        if (away) { if (fresh > 0 || _redraw) { _redraw = false; Give(core); } return; }
+        if (fresh == 0 && !_redraw && stage.Size == Seen() && !(how.Filter.Moves && now - _drawn > 0.012)) return;
+        (_redraw, _drawn) = (false, now);
+        if (_lent is not null) stage = _lent.Stage;
+        stage.Ahead = 1;
+        for (var i = 0; i < _holds.Length; i++) _holds[i] = far.Holds is var h && i < h.Length ? h[i] : default;
+        stage.Wait();
+        Draw(core, ref stage, how, now, 0);
+    }
+    private double _drawn;
+    private float Aspect(Core core) => _shape ?? core.Aspect;
+
     /// <summary>Goes to a saved place, and shows it at once, also while paused.</summary>
     public Task<bool> Restore(byte[] state, int disc = 0) => Do(c =>
     {
@@ -285,7 +368,7 @@ internal sealed unsafe class Runner : IDisposable
             var rim = _session.Console.Id == "n64" && _session.Unswept is null ? new Rim() : null;
             core.OnPicture = _keep = (data, w, h, pitch) =>
             {
-                _place = 0;
+                (_place, _shape) = (0, null);
                 if (_frame[0]?.Length != w * h * 4) _frame[0] = new byte[w * h * 4];
                 _frameSize = (w, h);
                 fixed (byte* to = _frame[0]) for (var y = 0; y < h; y++) Buffer.MemoryCopy((byte*)data + y * pitch, to + y * w * 4, w * 4, w * 4);
@@ -298,9 +381,20 @@ internal sealed unsafe class Runner : IDisposable
                 if ((_session.Unswept ?? rim?.Found) is { } u) fixed (byte* p = _frame[0]) VibeCast.Retro.Edges.Sweep(p, w, h, u);
                 if (_showing.NoEdges) fixed (byte* p = _frame[0]) _edges.See(p, w, h);
             };
-            _onCard = _session.Console.Apart ? (place, w, h) => (_place, _frameSize) = (place, (w, h)) : null;
+            _onCard = _session.Console.Apart ? (place, w, h) => (_place, _frameSize, _shape) = (place, (w, h), null) : null;
             (_disc, _discs) = (core.Disc, core.Discs);
-            stage = _lent?.Stage ?? new Stage(_window, _session.Hdr);
+            if (_standing)
+            {
+                (core.OnPicture, core.OnSound) = (null, null);
+                while (core.Ran < Far.Netplay.Warm && !core.Ended && !_end) core.Run();
+                (core.OnPicture, core.OnSound) = (_keep, Hear);
+                if (core.Ended) { Failed?.Invoke("the emulator can't go on with this game"); return; }
+                Warmed?.Invoke();
+                while (_standing && !_end) { while (_orders.TryDequeue(out var o)) o(core); _wake.WaitOne(50); }
+                if (_end) return;
+            }
+            stage = _lent?.Stage ?? _given ?? new Stage(_window, _session.Hdr);
+            _given = null;
             Loop(core, twin, ref stage, timer);
         }
         catch (Exception e)
@@ -317,6 +411,8 @@ internal sealed unsafe class Runner : IDisposable
             if (!HandsOver) _lent?.End();
             if (_lent is null) try { stage?.Dispose(); } catch (Exception e) { _log($"{e.Message}"); }
             _audio?.Dispose();
+            _known?.Dispose();
+            _given?.Dispose();
             if (core is { Ended: false }) _battery?.Keep(core);
             if (twin is not null) { twin.Use(); twin.Close(); core!.Use(); }
             core?.Close();
@@ -348,6 +444,14 @@ internal sealed unsafe class Runner : IDisposable
             // Also a game that is paused gives the room its picture of now, not the last one from before it had the screen.
             if (away && !lent) _redraw = true;
             lent = away;
+            if (_afar is { } far)
+            {
+                if (sounding) { core.Untype(); _pads.Calm(); _audio!.Play(sounding = false); _battery?.Keep(core); }
+                Watch(core, far, ref stage, away, Now(), timer);
+                due = Now();
+                if (!started && _frameSize.W > 0) { started = true; Started?.Invoke(); }
+                continue;
+            }
             if (_paused)
             {
                 if (sounding) { core.Untype(); _pads.Calm(); _audio!.Play(sounding = false); _battery?.Keep(core); }
@@ -505,12 +609,12 @@ internal sealed unsafe class Runner : IDisposable
     private (int, int) Seen() { GetClientRect(_window, out var r); return (Math.Max(8, r.R), Math.Max(8, r.B)); }
 
     /// <summary>How many lines the console sent for the last picture. 0 when nobody knows.</summary>
-    private int Lines(Core core) => core.Lines is > 0 and var known ? known : Fit.LinesOf(_frameSize.H, Finer);
+    private int Lines(Core core) => _shape is not null ? 0 : core.Lines is > 0 and var known ? known : Fit.LinesOf(_frameSize.H, Finer);
     /// <summary>See <see cref="Fit.Finer"/>.</summary>
     public int Finer { get => _finer; set => _finer = value; }
     private volatile int _finer;
 
-    private void Give(Core core) { if (_frameSize.W > 0 && Bytes(core) is { } data) _lent!.Give(data, _frameSize.W, _frameSize.H, core.Aspect, Lines(core), _edges.Now); }
+    private void Give(Core core) { if (_frameSize.W > 0 && Bytes(core) is { } data) _lent!.Give(data, _frameSize.W, _frameSize.H, Aspect(core), Lines(core), _edges.Now); }
 
     private void Draw(Core core, ref Stage stage, Showing how, double time, int refreshes)
     {
@@ -533,7 +637,7 @@ internal sealed unsafe class Runner : IDisposable
         if (_stays is { } stays) (stage.Say, _stayed) = ((stays, 1), true);
         else if (_stayed) (stage.Say, _stayed) = ((null, 0), false);
         stage.Sides = (_sides, _paused ? null : _holds);
-        if (stage.Show(how, core.Aspect, time, refreshes)) return;
+        if (stage.Show(how, Aspect(core), time, refreshes)) return;
         _log("the graphics card was lost, starting it again");
         stage.Dispose();
         Thread.Sleep(300);
@@ -601,6 +705,17 @@ internal sealed unsafe class Runner : IDisposable
         if (shares is not null)
         {
             shares.Read(now, core.Sticks, lead?.Frame);
+            if (_afar is not null)
+            {
+                // Whoever runs the game gets it as it would be given to the emulator here.
+                if (menu) MenuAsked?.Invoke();
+                if (_ignored == 1) { for (var i = 0; i < 5; i++) _held[i] = now[i]; _ignored = 2; }
+                var all = new Far.Held[5];
+                for (var i = 0; i < 5; i++) { _held[i] &= now[i]; all[i] = new(now[i] & ~_held[i], core.Sticks[i].X, core.Sticks[i].Y, core.Sticks[i].OtherX, core.Sticks[i].OtherY); }
+                if (_session.Console.Id == "n64" && (Keys & Cross) != 0 && keys >= 0) all[keys] = new(all[keys].Buttons & ~Cross, Full(all[keys].Buttons, Button.Right) - Full(all[keys].Buttons, Button.Left), Full(all[keys].Buttons, Button.Down) - Full(all[keys].Buttons, Button.Up), all[keys].OtherX, all[keys].OtherY);
+                Relays?.Invoke(all);
+                return;
+            }
             for (var i = 0; i < 5; i++) _holds[i] = new(now[i], core.Sticks[i].X, core.Sticks[i].Y, core.Sticks[i].OtherX, core.Sticks[i].OtherY);
             shares.Show(_holds);
         }

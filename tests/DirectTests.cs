@@ -15,25 +15,38 @@ public sealed class DirectTests
     [CollectionDefinition("Direct", DisableParallelization = true)] public sealed class Alone;
 
     /// <summary>The server's part: passes on what both say, some milliseconds later.</summary>
-    private sealed class Middle : IDisposable
+    internal sealed class Middle : IDisposable
     {
-        private readonly FarTests.Near _host = new(), _guest = new();
+        private readonly FarTests.Near _host = new() { Me = new("a", "Ann", "", 0) }, _guest = new() { Me = new("b", "Bo", "", 1) };
         private readonly CancellationTokenSource _stop = new();
         public int FromHost, FromGuest;
+        /// <summary>Nothing comes from the guest any more.</summary>
+        public volatile bool Silent;
         public IServer Host => _host;
         public IServer Guest => _guest;
 
+        /// <summary>The guest is another program, which opens this.</summary>
+        public string? Pipe { get; init; }
+        private async Task<WebSocket> Outside()
+        {
+            var pipe = new NamedPipeServerStream(Pipe!, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+            await pipe.WaitForConnectionAsync(_stop.Token);
+            return WebSocket.CreateFromStream(pipe, new() { IsServer = true });
+        }
+
         public async Task Run(int ms)
         {
-            while (_host.Other is null || _guest.Other is null) await Task.Delay(2);
+            var there = Pipe is null ? null : await Outside();
+            while (_host.Other is null || there is null && _guest.Other is null) await Task.Delay(2);
+            there ??= _guest.Other!;
             var one = new SemaphoreSlim(1);
             await Say(_host.Other!, [Msg.Server, Msg.Came, 3, (byte)'b'], one);
-            _ = Pass(_host.Other!, _guest.Other!, ms, m =>
+            _ = Pass(_host.Other!, there, ms, m =>
             {
                 Interlocked.Increment(ref FromHost);
                 return m[0] != Msg.Lends || (m[1] >> 3 & 1) != 0 ? m : null;
             }, new(1));
-            _ = Pass(_guest.Other!, _host.Other!, ms, m => { Interlocked.Increment(ref FromGuest); return [3, .. m]; }, one);
+            _ = Pass(there, _host.Other!, ms, m => { Interlocked.Increment(ref FromGuest); return Silent ? null : [3, .. m]; }, one);
         }
 
         public Task Leave() => Say(_host.Other!, [Msg.Server, Msg.Left, 3], new(1));

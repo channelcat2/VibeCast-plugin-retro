@@ -79,7 +79,7 @@ internal sealed class HostLine : IDisposable
     /// <param name="whole">Somebody needs a picture that stands on its own.</param>
     public HostLine(IServer server, string path, Action<byte[]> take, Action<bool> state, Action whole, Action<string> log)
     {
-        (_take, _whole, _log) = (take, whole, log);
+        (_take, _whole, _log) = (take, () => Task.Run(whole), log); // Not within the lock here, for whoever hears it may want to send something.
         lock (_gate) _wire = new(server, path, Take, on => { if (!on) lock (_gate) { foreach (var g in _guests.Values) g?.Link?.Dispose(); _guests.Clear(); } state(on); }, log);
     }
 
@@ -90,16 +90,20 @@ internal sealed class HostLine : IDisposable
     public bool Direct(byte number) { lock (_gate) return _guests.GetValueOrDefault(number) is { Out: true }; }
 
     public void Send(byte[] m) => Send(m, false);
+    /// <summary>To all but this one, as far as that can be. Over the server it comes to everybody.</summary>
+    public void Send(byte[] m, byte except) => Send(m, false, except);
     /// <summary>Something large, which goes when nothing else waits.</summary>
     public void Slowly(byte[] m) => Send(m, true);
-    private void Send(byte[] m, bool slowly)
+    private void Send(byte[] m, bool slowly, byte? except = null)
     {
         lock (_gate)
         {
             var some = m[0] == Msg.Lends && m.Length > 2 ? m[1] | m[2] << 8 : -1;
             var rest = some;
+            if (except is { } own && _guests.Keys.All(n => n == own)) return;
             foreach (var (number, g) in _guests)
             {
+                if (number == except) continue;
                 if (g is not { Out: true, Link: { } link }) continue;
                 if (some != -1 && (some >> number & 1) == 0) continue;
                 if (link.Send(m, slowly)) rest &= ~(1 << number);
@@ -110,7 +114,7 @@ internal sealed class HostLine : IDisposable
                 if (rest == 0) return;
                 if (rest != some) m = [m[0], (byte)rest, (byte)(rest >> 8), .. m.AsSpan(3)];
             }
-            else if (_guests.Count > 0 && _guests.Values.All(g => g is { Out: true })) return;
+            else if (_guests.Count > 0 && _guests.All(g => g.Value is { Out: true } || g.Key == except)) return;
             if (slowly) _wire.Slowly(m); else _wire.Send(m);
         }
     }
@@ -240,10 +244,17 @@ internal sealed class GuestLine : IDisposable
     {
         lock (_gate)
         {
-            if (_now is { Out: true, Link: { } link }) link.Send(m);
-            else _wire.Send(m);
+            if (_now is { Out: true, Link: { } link } now)
+            {
+                if (link.Send(m)) return;
+                Return(now, "it can't keep up");
+            }
+            _wire.Send(m);
         }
     }
+
+    /// <summary>Pictures that wait to be sent, when the game runs here.</summary>
+    public int Pictures { get { lock (_gate) return _now is { Out: true, Link: { } l } ? l.Pictures : _wire.Pictures; } }
 
     private void Take(byte[] m)
     {

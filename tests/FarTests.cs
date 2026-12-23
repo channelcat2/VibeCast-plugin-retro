@@ -162,8 +162,16 @@ public sealed class FarTests(ITestOutputHelper output)
         public Browsing? BrowsingOf(string person) => null;
         public event Action<string>? BrowsingChanged { add { } remove { } }
         public WebSocket? Other { get; private set; }
+        /// <summary>Another program has the other end.</summary>
+        public string? Pipe { get; init; }
         public Task<WebSocket> Open(string path, CancellationToken ct = default)
         {
+            if (Pipe is not null)
+            {
+                var there = new NamedPipeClientStream(".", Pipe, PipeDirection.InOut, PipeOptions.Asynchronous);
+                there.Connect(3000);
+                return Task.FromResult(WebSocket.CreateFromStream(there, new()));
+            }
             if (Other is not null) throw new WebSocketException("Only once");
             var name = "vibecast-test-" + Guid.NewGuid().ToString("N");
             var one = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
