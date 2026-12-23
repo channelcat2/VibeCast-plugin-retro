@@ -206,7 +206,7 @@ internal sealed class RoomScreen : Screen
         // Without a button for the list, the menu has it.
         (Nav Does, string? Key, string Says)[] keys = _bar is not null ? InHand.With == Hand.Mouse ? [] : [(Nav.Select, InHand.Name(Nav.Select), "To the shelf"), (Nav.Back, InHand.Name(Nav.Back), "Return")]
             : InHand.With == Hand.Mouse ? [(Nav.Select, "Click", play), (Nav.Menu, "Right-click", "More")]
-            : [(Nav.Select, InHand.Name(Nav.Select), play), (Nav.PlayPause, _around.SwapKey, "Look"), (Nav.Menu, InHand.Name(Nav.Menu), "More")];
+            : [(Nav.Select, InHand.Name(Nav.Select), play), (Nav.PlayPause, _around.SwapKey, "Theme"), (Nav.Menu, InHand.Name(Nav.Menu), "More")];
         PadStyle? pad = InHand.With == Hand.Controller ? InHand.Pad : null;
         scene.Say("keys", $"{play} {_bar is null} {pad} {string.Join(' ', keys.Select(k => k.Key))}", new Size(660, 60), unit => Keys(unit, pad, [.. keys.Where(k => k.Key is not null)]));
     }
@@ -476,8 +476,8 @@ internal sealed class RoomScreen : Screen
         if (_focus is not { } at || _shelf is not { } shelf) yield break;
         foreach (var i in GameMenu.For(_retro, at.Game, () => Fill(), Play, null, Take)) yield return i;
         yield return MenuItem.Heading("The room");
-        yield return new("Go to", () => { }) { Icon = MenuIcons.Rows, Value = () => at.Section == Section.Console ? at.Game.Console.Name : shelf.Bays[at.Bay].Name, Help = "Another console, a letter, or what was played lately.", Sub = () => Places(shelf, at) };
-        yield return new("Look of the room", () => { }) { Icon = MenuIcons.Screen, Value = () => _scene?.Skin.Name ?? "", Help = _around.SwapKey is { } key ? $"{key} does this too, and shows each of them at once." : "Another place for your games, or a plain list.", Sub = AllLooks };
+        yield return new("Jump to", () => { }) { Icon = MenuIcons.Rows, Value = () => at.Section == Section.Console ? at.Game.Console.Name : shelf.Bays[at.Bay].Name, Help = "A console, a letter, your favourites or recent games.", Sub = () => Places(shelf, at) };
+        yield return new("Room theme", () => { }) { Icon = MenuIcons.Screen, Value = () => _scene?.Skin.Name ?? "", Help = _around.SwapKey is { } key ? $"Shortcut: {key}" : "Changes how the game room looks, or switches to a list.", Sub = AllLooks };
         yield return new("Controllers", () => _retro.Host.Open(new PadsScreen(_retro)), Then.Leave) { Icon = MenuIcons.Pad };
         yield return new("Settings", () => _retro.Host.ShowSettings(_retro.Host.Manifest.Name), Then.Leave) { Icon = MenuIcons.Settings };
     }
@@ -489,7 +489,7 @@ internal sealed class RoomScreen : Screen
             if (shelf.Places.FirstOrDefault(p => p.Section == section) is { } first) yield return new(name, () => To(first), Current: at.Section == section) { Icon = icon };
         var kinds = shelf.Places.Where(p => !p.Prized).GroupBy(p => p.Kit).ToList();
         if (shelf.Letters(at) is { Count: > 1 } letters)
-            yield return new($"A letter of {at.Game.Console.Name}", () => { }) { Icon = MenuIcons.Rows, Value = () => at.Game.Letter.ToString(), Sub = () => letters.Select(l => new MenuItem(l.Key.ToString(), () => To(l.First()), Current: l.Key == at.Game.Letter) { Value = () => l.Count().ToString() }) };
+            yield return new("Jump to letter", () => { }) { Icon = MenuIcons.Rows, Value = () => at.Game.Letter.ToString(), Sub = () => letters.Select(l => new MenuItem(l.Key.ToString(), () => To(l.First()), Current: l.Key == at.Game.Letter) { Value = () => l.Count().ToString() }) };
         if (kinds.Count > 1) yield return MenuItem.Heading("Consoles");
         if (kinds.Count > 1)
             foreach (var k in kinds)
@@ -501,9 +501,9 @@ internal sealed class RoomScreen : Screen
     /// <summary>All looks by their names, and the list as one of them.</summary>
     private IEnumerable<MenuItem> AllLooks()
     {
-        yield return new("Look at all of them", Looks) { Icon = MenuIcons.Screen, Help = "Goes through them in front of you." };
+        yield return new("Live preview", Looks) { Icon = MenuIcons.Screen, Help = "Browse the themes in the room itself." };
         foreach (var s in Skin.All) yield return new(s.Name, () => Wear(s), Current: _scene?.Skin == s) { Radio = true, Help = s.About };
-        yield return new("Plain list", _around.Swap) { Radio = true, Help = "Covers in rows, without a room." };
+        yield return new("List view", _around.Swap) { Radio = true, Help = "Covers in rows, without the 3D room." };
     }
 
     private void Wear(Skin s)

@@ -90,7 +90,7 @@ public sealed class RetroPlugin : IPlugin
             Value = () => GamesScreen.Views.First(v => v.Id == s.View).Name, Choices = () => [.. GamesScreen.Views.Select(v => v.Name)],
             At = () => GamesScreen.Views.ToList().FindIndex(v => v.Id == s.View), Pick = i => { s.View = GamesScreen.Views[i].Id; s.Save(); },
         };
-        yield return new("Games", MenuIcons.Screen, "Look of the game room", () => Room.Skin.Of(s.RoomSkin).About + " In the room itself, its menu lets you walk through all of them.")
+        yield return new("Games", MenuIcons.Screen, "Game room theme", () => Room.Skin.Of(s.RoomSkin).About + " Preview every theme from the menu of the game room.")
         {
             Value = () => Room.Skin.Of(s.RoomSkin).Name, Choices = () => [.. Room.Skin.All.Select(k => k.Name)],
             At = () => Math.Max(0, Array.FindIndex(Room.Skin.All, k => k.Id == s.RoomSkin)), Pick = i => { s.RoomSkin = Room.Skin.All[i].Id; s.Save(); },

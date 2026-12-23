@@ -51,8 +51,8 @@ internal sealed record Caption(string Key, Size Size, Func<double, DrawingVisual
     public static Caption Of(Skin s, string? list)
     {
         var mouse = InHand.With == Hand.Mouse;
-        List<(Nav Does, string? Key, string Says)> all = [(Nav.Right, mouse ? "Click the sides" : "\u2190  \u2192", $"{Array.IndexOf(Skin.All, s) + 1} of {Skin.All.Length}"), (Nav.Select, mouse ? "Click the middle" : InHand.Name(Nav.Select), "Keep it"),
-            (Nav.PlayPause, mouse ? null : list, "Plain list"), (Nav.Back, mouse ? "Right-click" : InHand.Name(Nav.Back), "As it was")];
+        List<(Nav Does, string? Key, string Says)> all = [(Nav.Right, mouse ? "Click the sides" : "\u2190  \u2192", $"{Array.IndexOf(Skin.All, s) + 1} of {Skin.All.Length}"), (Nav.Select, mouse ? "Click the middle" : InHand.Name(Nav.Select), "Select"),
+            (Nav.PlayPause, mouse ? null : list, "List view"), (Nav.Back, mouse ? "Right-click" : InHand.Name(Nav.Back), "Cancel")];
         return Made(s.Name, [.. all.Where(k => k.Key is not null)]);
     }
 
