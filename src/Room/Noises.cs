@@ -18,7 +18,7 @@ internal sealed record Voice(string Box, string Media, string Way, float Size, s
         ["psx"] = new("jewel", "disc", "lid", 0.95f, "push", "push", "cd"), ["gc"] = new("case", "disc", "lid", 0.9f, "push", "push", "mini"),
         ["ps2"] = new("case", "disc", "tray", 1.1f, "soft", "soft", "dvd"), ["xbox"] = new("case", "disc", "tray", 1.4f, "soft", "soft", "disk"), ["ps3"] = new("case", "disc", "pull", 1.4f, "soft", "soft", "slot"),
         ["dos"] = new("carton", "floppy", "drive", 1.7f, "push", "push", "pc"),
-        ["arcade"] = new("case", "cart", "slot", 0.8f, "push", "push"),
+        ["arcade"] = new("case", "cart", "slot", 1.6f, "soft", "push"),
         ["dc"] = new("jewel", "disc", "lid", 0.9f, "push", "push", "giga"),
         ["mac"] = new("carton", "floppy", "drive", 1.2f, "push", "push", "floppy"),
     };
@@ -44,6 +44,7 @@ internal static class Noises
         Jewel = new(16, 20, (900, 0.045f), (11500, 0.013f), 0.0f, 0.40f), Disc = new(17, 14, (640, 0.110f), (9200, 0.035f), 1.0f, 0.15f), Wood = new(18, 14, (92, 0.090f), (1700, 0.020f), 4.6f, 0.10f),
         Board = new(19, 12, (170, 0.060f), (3000, 0.014f), 3.2f, 0.15f), Spring = new(20, 9, (1650, 0.130f), (8800, 0.045f), 1.6f, 0), Pins = new(21, 12, (2400, 0.022f), (10500, 0.007f), 1.0f, 0.5f), Static = new(23, 0, default, default, 0, 1), Glass = new(22, 8, (240, 0.160f), (3900, 0.050f), 5, 0);
 
+    private static readonly Body Coin = new(27, 9, (2350, 0.085f), (8200, 0.030f), 0.5f, 0.1f);
     private static Body Box(string kind) => kind switch { "case" => Soft, "jewel" => Jewel, _ => Card };
     private static Body Media(string kind) => kind switch { "disc" => Disc, "small" => Cart(0.55f), "floppy" => Cart(0.8f), _ => Cart(1) };
 
@@ -175,6 +176,12 @@ internal static class Noises
                     .Hum(t => 150 + 40 * Ease.Soft(t, 1.10f, 1.34f), t => 0.045f * Swell(t, 1.08f, 1.36f) + 0.035f * Swell(t, 1.46f, 1.62f), 1, 0.6f, 0.4f, 0.2f).Of(Console(size), t => t.Hit(1.36f, 1.2f, 0.9f)).Dull(4600).At(-30, 0.2f);
             }
             case "pcoff": return New(1.3f).Air(t => 150 + 360 * MathF.Exp(-t * 2.4f), 0.9f, t => 0.26f * MathF.Exp(-t * 2.6f)).Hum(t => 20 + 100 * MathF.Exp(-t * 2), t => 0.03f * MathF.Exp(-t * 2.6f), 1, 0.4f, 0.25f).Dull(4200).At(-32, 0);
+
+            // ---- An arcade machine ----
+
+            // A coin goes over the edge of the slot, rolls down a way of metal inside, and falls to the others.
+            case "coin": return New(0.95f).Of(Coin, t => t.Hit(0.160f, 0.30f, 0.30f).Bounce(0.300f, 0.35f, 0.22f, 3, 0.035f).Hit(0.440f, 0.35f, 0.20f).Bounce(0.600f, 0.5f, 0.42f, 4, 0.034f))
+                .Of(Console(1.6f), t => t.Hit(0.165f, 0.8f, 0.9f).Hit(0.302f, 1.0f, 0.8f).Hit(0.442f, 1.0f, 0.7f).Hit(0.602f, 1.4f, 2.0f)).Air(1500, 0.9f, t => 0.05f * Swell(t, 0.19f, 0.58f)).Dull(6800).At(-27, 0.4f);
 
             // ---- Switches ----
 

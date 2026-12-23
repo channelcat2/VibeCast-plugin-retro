@@ -12,6 +12,8 @@ internal sealed record Prop(Mesh Shape, Matrix4x4 At, bool AtEnd = false, bool N
     public Func<float, Matrix4x4>? Moves { get; init; }
     /// <summary>Where it is on its way at a time, seen from its place, and how large it is there.</summary>
     public Func<float, Era, (Vector3 At, float Size)>? Travel { get; init; }
+    /// <summary>It belongs to the desk or the seat, and is gone when a machine stands there, see <see cref="Kit.Stands"/>. Null when that is told by its place.</summary>
+    public bool? Desk { get; init; }
     /// <summary>It is there once for each part of the bookcase that is in the room.</summary>
     public bool InBays { get; init; }
     /// <summary>There is one of it after each such distance, along the whole bookcase, and it goes along when that slides.</summary>

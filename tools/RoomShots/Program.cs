@@ -6,6 +6,7 @@
 // "missing <games.json of a server> <a list of the pictures it has>" says which of its games have no box, label or print.
 // "pages <folder>" shows how the manuals in it are cut into pages.
 // "tape=share,seconds,on,fold,swap" as one more part shows what the television shows while a game is on its way, with a share of -1 when nobody knows it.
+// "next=dos,0.5" as one more part goes on to a game of that console and waits so long.
 // A shot is console:time[:zoom[:wide]], such as snes:3.2, gb:6.35:1 or nes:0. With "look=x,y,z,x,y,z" instead of the time, the camera is there.
 using System.IO;
 using System.Net.Http;
@@ -174,7 +175,8 @@ internal static class Shots
             var (skin, time) = (shot.Split(':').FirstOrDefault(q => q.StartsWith("skin=")), shot.Split(':').FirstOrDefault(q => q.StartsWith("time=")));
             var taped = shot.Split(':').FirstOrDefault(q => q.StartsWith("tape="))?[5..].Split(',').Select(float.Parse).ToArray();
             var bar = shot.Split(':').FirstOrDefault(q => q.StartsWith("bar="))?[4..].Split(',').Select(float.Parse).ToArray();
-            var p = shot.Split(':').Where(q => !q.StartsWith("bar=") && q != hand && q != skin && q != time && !q.StartsWith("tape=")).ToArray();
+            var next = shot.Split(':').FirstOrDefault(q => q.StartsWith("next="))?[5..].Split(',');
+            var p = shot.Split(':').Where(q => !q.StartsWith("bar=") && q != hand && q != skin && q != time && !q.StartsWith("tape=") && !q.StartsWith("next=")).ToArray();
             var kit = p[0];
             var place = shelf.Places.Where(q => kit is "lately" ? q.Section == Section.Lately : kit is "favourites" ? q.Section == Section.Favourites : !q.Prized && q.Kit.Id == kit).Take(1 + int.Parse(p.ElementAtOrDefault(4) ?? "33")).Last();
             // ROOM_TITLE names the game.
@@ -234,7 +236,7 @@ internal static class Shots
             }
             world.Time = time is null ? 20 : float.Parse(time[5..]);
             (world.Tape, world.Fold, world.Swap) = taped is null ? (0, 0, 0) : (taped[2], taped[3], taped[4]);
-            world.Watch = world.Taped && place.Kit.Own is not null ? 1 : 0;
+            world.Watch = world.Taped && place.Kit.Handy ? 1 : 0;
             var glass = game;
             if (world.Taped)
             {
@@ -247,6 +249,8 @@ internal static class Shots
                 for (var t = 0f; t < taped[1]; t += 1 / 60f) tape.Draw(1 / 60f, share, world.Swap / World.Caught);
                 glass = tape.View;
             }
+            // "next=dos,0.5" is so long after somebody went on to a game of that console.
+            if (next is not null) { world.Look(shelf.Places.First(q => !q.Prized && q.Kit.Id == next[0])); for (var t = 0f; t < float.Parse(next[1]); t += 1 / 120f) world.Step(1 / 120f); }
             world.Show(things, motes, look is not null);
             var eye = look is null ? world.Camera() : new Eye { At = new(look[0], look[1], look[2]), To = new(look[3], look[4], look[5]), Lens = World.Lens };
             var baking = System.Diagnostics.Stopwatch.StartNew();

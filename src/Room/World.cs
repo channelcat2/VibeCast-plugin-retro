@@ -12,7 +12,7 @@ internal sealed class Models
     public readonly int Shell, Table, Tv, TvGlass, TvLed, Lamp, Side, Sign, Star, Leaf;
     public readonly int[] Fillers;
     /// <summary>What belongs to each room: the numbers of its shapes, -1 for what it does not have.</summary>
-    internal sealed record Plot(int Shell, int Side, int Table, int Lamp, int Tv, int Board, int Claw, Dictionary<int, (int Bay, int End)> Bays, (Prop Prop, int Shape)[] Props);
+    internal sealed record Plot(int Shell, int Side, int Table, int Lamp, int Tv, int Board, int Claw, Dictionary<int, (int Bay, int End)> Bays, (Prop Prop, int Shape, bool Desk)[] Props);
     /// <summary>The rooms that are there by now, see <see cref="Merge"/>.</summary>
     public readonly Dictionary<Era, Plot> Rooms = [];
     /// <summary>For each shape, what draws the part of it that only its room can draw.</summary>
@@ -77,16 +77,29 @@ internal sealed class Models
         int One(Mesh? m) => m is null ? -1 : Take(m);
         var from = before + to.Count;
         Plot plot;
-        if (e.Build is not { } build) plot = new(Shell, Side, Table, Lamp, Tv, -1, -1, _bays, [.. Dressing.Of(e, _ink).Select(p => (p, Take(p.Shape)))]);
+        if (e.Build is not { } build) plot = new(Shell, Side, Table, Lamp, Tv, -1, -1, _bays, [.. Dressing.Of(e, _ink).Select(p => (p, Take(p.Shape), OnDesk(p)))]);
         else
         {
             var f = build(_ink);
             // The same shape in several places is there only once.
             var shapes = new Dictionary<Mesh, int>();
-            plot = new(One(f.Shell), One(f.Side), One(f.Table), One(f.Lamp), f.Tv is null ? Tv : One(f.Tv), One(f.Board), One(f.Claw), Bays(f.Bay, f.BayEnd, Take), [.. f.Props.Select(p => (p, shapes.TryGetValue(p.Shape, out var s) ? s : shapes[p.Shape] = Take(p.Shape)))]);
+            plot = new(One(f.Shell), One(f.Side), One(f.Table), One(f.Lamp), f.Tv is null ? Tv : One(f.Tv), One(f.Board), One(f.Claw), Bays(f.Bay, f.BayEnd, Take), [.. f.Props.Select(p => (p, shapes.TryGetValue(p.Shape, out var s) ? s : shapes[p.Shape] = Take(p.Shape), OnDesk(p)))]);
         }
         if (e.Own is { } name) for (var i = from; i < before + to.Count; i++) own[i] = name;
         return plot;
+    }
+
+    /// <summary>It stands on the desk, in it or under it, or is the seat before it. What hangs on the wall behind is not.</summary>
+    internal static bool OnDesk(Prop p)
+    {
+        if (p.Desk is { } said) return said;
+        if (p.InBays || p.AtEnd || p.Every > 0 || p.Shape.Vertices.Count == 0) return false;
+        var (min, max) = (new Vector3(float.MaxValue), new Vector3(float.MinValue));
+        foreach (var v in p.Shape.Vertices) { var at = Vector3.Transform(v.At, p.At); (min, max) = (Vector3.Min(min, at), Vector3.Max(max, at)); }
+        var mid = (min + max) / 2;
+        // A rug lies there also under a machine.
+        if (max.Y < 0.04f || mid.Y > 1.35f || min.Y < -0.5f) return false;
+        return mid.X is > -1.15f and < 0.82f && (mid.Z is > -0.74f and < 0.20f || mid.Z is >= 0.20f and < 2.2f);
     }
 
     // ---- The looks that nobody asked for first ----
@@ -154,9 +167,11 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
     public float OverSlot => _blow ? 2.82f : 1.58f;
     public float In => OverSlot + 0.25f;
     public float Pushed => OverSlot + 0.47f;
-    public float Switch => OverSlot + 0.60f;
-    public float On => OverSlot + 0.72f;
-    public float End => OverSlot + 1.00f;
+    /// <summary>A coin takes this long, and then the camera has a longer way back.</summary>
+    private float Paid => Focus?.Kit.Pays is null ? 0 : 0.94f;
+    public float Switch => OverSlot + 0.60f + Paid;
+    public float On => OverSlot + 0.72f + Paid;
+    public float End => OverSlot + 1.00f + 1.35f * Paid;
     /// <summary>How fast the play runs on the way back, and how it slows down while the box goes home to its shelf, so that it settles there instead of stopping. Not for somebody in a hurry.</summary>
     public static float Homeward(float t, bool hurry) => hurry ? 1.55f * 1.5f : 1.55f * Ease.Mix(0.55f, 1, Ease.Part(t, 0, Arrive));
     public const float Lens = 0.315f;
@@ -363,13 +378,18 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
         if (Station != Focus.Kit)
         {
             _wait += seconds;
-            if (_x.Now - Lens * Aspect * 1.3f > 0.65f && T <= 0) (Station, _lift) = (Focus.Kit, 0);
-            else if (T > 0 || _wait > 0.25f) { _lift += seconds / 0.32f; if (_lift >= 1) (Station, _lift) = (Focus.Kit, 1); }
+            if (_x.Now - Lens * Aspect * 1.3f > 0.65f && T <= 0 && Wide <= 0 && Whole <= 0) (_other, Station, _lift) = (Focus.Kit, Focus.Kit, 0);
+            else if (T > 0 || _wait > 0.25f) { _other = Focus.Kit; _lift += seconds / 0.32f; if (_lift >= 1) (_other, Station, _lift) = (Station, Focus.Kit, 1); }
         }
-        else { _wait = 0; _lift = Math.Max(0, _lift - seconds / 0.36f); }
+        else { _wait = 0; if ((_lift = Math.Max(0, _lift - seconds / 0.36f)) == 0) _other = Station; }
     }
 
     private float _lift, _wait;
+    /// <summary>While consoles are exchanged: the one that comes next, or the one that was there.</summary>
+    private Kit? _other;
+    /// <summary>How much is there of something that some consoles need and others do not. It goes and comes as they are exchanged.</summary>
+    private float There(Func<Kit, bool> needs) => Station is not { } k ? 1 : needs(k) ? _other is { } o && !needs(o) ? 1 - Ease.Soft(_lift) : 1 : 0;
+    private float Desk => There(static k => !k.Stands);
     /// <summary>How far the console is above the table, while it is exchanged for another.</summary>
     public float Lifted => _lift;
 
@@ -397,7 +417,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
         get
         {
             var (a, b, mix) = (_was.Lives?.Invoke(Time) ?? new(), _is.Lives?.Invoke(Time) ?? new(), Ease.Soft(_change));
-            return new() { Sun = Ease.Mix(a.Sun, b.Sun, mix), Lamp = Ease.Mix(a.Lamp, b.Lamp, mix), Track = Ease.Mix(a.Track, b.Track, mix), Strip = Ease.Mix(a.Strip, b.Strip, mix), Moving = mix < 0.5f ? a.Moving : b.Moving, MovingColour = Vector3.Lerp(a.MovingColour, b.MovingColour, mix) };
+            return new() { Sun = Ease.Mix(a.Sun, b.Sun, mix), Lamp = Desk * Ease.Mix(a.Lamp, b.Lamp, mix), Track = Ease.Mix(a.Track, b.Track, mix), Strip = Ease.Mix(a.Strip, b.Strip, mix), Moving = mix < 0.5f ? a.Moving : b.Moving, MovingColour = Vector3.Lerp(a.MovingColour, b.MovingColour, mix) };
         }
     }
 
@@ -599,7 +619,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
     {
         var on = Ease.Soft(t, Switch, Switch + 0.14f);
         var lid = k.HasLid ? Ease.Soft(t, OverSlot - 0.62f, OverSlot - 0.14f) * (1 - Ease.Soft(t, Pushed - 0.02f, Pushed + 0.28f)) : 0;
-        return new(on, lid, Ease.Soft(t, OverSlot, In));
+        return new(on, lid, Ease.Soft(t, OverSlot, In)) { Pay = k.Pays is null || Back ? 0 : Ease.Part(t, Pushed + 0.05f, Switch) };
     }
 
     // ---- The camera ----
@@ -624,7 +644,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
     {
         get
         {
-            if (Station?.Own is { } own && !Taped)
+            if (Station?.Own is { } own && (Station.Brings || !Taped))
             {
                 var p = own.Middle.In(Station.At);
                 return (p.At, Vector3.Transform(Vector3.UnitX, p.Turn), Vector3.Transform(Vector3.UnitY, p.Turn), Vector3.Transform(Vector3.UnitZ, p.Turn), own.HalfW, own.HalfH);
@@ -648,10 +668,17 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
             var back = p.Kit.Ready;
             var at = new Way().Key(0, P(eye.At)).Key(Arrive + 0.06f, P(show.At));
             if (Blow) at.Key(BlowFrom + 0.1f, P(blow.At), true).Key(BlowTo - 0.05f, P(Vector3.Lerp(blow.At, blow.To, 0.06f)), true);
-            at.Key(OverSlot - 0.03f, P(close.At)).Key(Switch, P(Vector3.Lerp(close.At, back.At, 0.35f))).Key(End, P(back.At));
+            var pay = p.Kit.Pays;
+            at.Key(OverSlot - 0.03f, P(close.At));
+            if (pay is { } from) at.Key(Pushed + 0.30f, P(from.At), true).Key(Switch, P(Vector3.Lerp(from.At, back.At, 0.04f)));
+            else at.Key(Switch, P(Vector3.Lerp(close.At, back.At, 0.35f)));
+            at.Key(End, P(back.At));
             var to = new Way().Key(0, P(eye.To)).Key(Arrive, P(show.To));
             if (Blow) to.Key(BlowFrom, P(blow.To), true).Key(BlowTo - 0.05f, P(blow.To), true);
-            to.Key(OverSlot - 0.08f, P(close.To)).Key(Switch, P(Vector3.Lerp(close.To, back.To, 0.35f))).Key(End, P(back.To));
+            to.Key(OverSlot - 0.08f, P(close.To));
+            if (pay is { } look) to.Key(Pushed + 0.30f, P(look.To), true).Key(Switch, P(Vector3.Lerp(look.To, back.To, 0.04f)));
+            else to.Key(Switch, P(Vector3.Lerp(close.To, back.To, 0.35f)));
+            to.Key(End, P(back.To));
             (eye.At, eye.To) = (at[T].At, to[T].At);
             if (Watch > 0) { var u = Ease.Soft(Watch) * Ease.Soft(T, OverSlot, End); (eye.At, eye.To) = (Vector3.Lerp(eye.At, Kit.Couch.At, u), Vector3.Lerp(eye.To, Kit.Couch.To, u)); }
             if (Reach > 0) { var (near, u) = (p.Kit.Bent, Ease.Soft(Reach)); (eye.At, eye.To) = (Vector3.Lerp(eye.At, near.At, u), Vector3.Lerp(eye.To, near.To, u)); }
@@ -675,6 +702,8 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
         return eye;
     }
 
+    private bool Handy => Station is { Handy: true };
+    private float Bulge => Station is { Brings: true } k ? k.Bulge : Plan.TvBulge;
     public Glass Screen()
     {
         var g = Glass;
@@ -684,7 +713,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
             var leaves = Ease.Part(Swap, 0, Caught);
             return new()
             {
-                At = g.At, X = g.X * g.HalfW, Y = g.Y * g.HalfH, Z = g.Z, Bulge = Plan.TvBulge,
+                At = g.At, X = g.X * g.HalfW, Y = g.Y * g.HalfH, Z = g.Z, Bulge = Bulge,
                 Bright = Bright * Ease.Soft(Tape, 0.1f, 1) * Ease.Soft(1 - Fold, 0, 0.35f), Wide = Ease.Mix(1, 0.004f, Ease.Soft(Fold, 0.40f, 0.85f)), High = Ease.Mix(Ease.Soft(Tape, 0, 0.35f), 0.004f, Ease.Soft(Fold, 0, 0.42f)),
                 Flash = Fold > 0 ? 1.6f * Ease.Soft(Fold, 0.05f, 0.42f) * (1 - Ease.Soft(Fold, 0.62f, 1)) : 0.16f * Tape * (1 - Tape) * 4 + 0.10f * leaves * leaves * leaves,
                 Snow = 0.10f * Ease.Soft(leaves, 0.75f, 1),
@@ -694,10 +723,10 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
         var (w, h) = Part;
         return new()
         {
-            At = g.At, X = g.X * g.HalfW, Y = g.Y * g.HalfH, Z = g.Z, Bulge = Station?.Own is null ? Plan.TvBulge * (1 - Ease.Soft(Z, 0.15f, 0.92f)) : 0,
+            At = g.At, X = g.X * g.HalfW, Y = g.Y * g.HalfH, Z = g.Z, Bulge = Handy ? 0 : Bulge * (1 - Ease.Soft(Z, 0.15f, 0.92f)),
             Bright = Bright * Warm * (1 - Blank) * Ease.Soft(1 - Off, 0, 0.35f), Wide = w * Ease.Mix(1, 0.004f, Ease.Soft(Off, 0.40f, 0.85f)), High = h * Ease.Mix(1, 0.004f, Ease.Soft(Off, 0, 0.42f)),
             Flash = Off > 0 ? 1.6f * Ease.Soft(Off, 0.05f, 0.42f) * (1 - Ease.Soft(Off, 0.62f, 1)) : 0.05f * Warm * (1 - Warm) * 4 + 0.10f * caught * caught * caught, Stray = caught,
-            Snow = Off > 0 || Station?.Own is not null ? 0 : 0.010f * Ease.Soft(T, Switch, Switch + 0.25f) * (1 - Warm) + 0.22f * caught * caught,
+            Snow = Off > 0 || Handy ? 0 : 0.010f * Ease.Soft(T, Switch, Switch + 0.25f) * (1 - Warm) + 0.22f * caught * caught,
         };
     }
     /// <summary>Around the picture it gets dark at the very end.</summary>
@@ -730,14 +759,21 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
         var (left, right) = (Math.Min(middle, eye.At.X) - reach - 0.45f, Math.Max(middle, eye.At.X) + reach + 0.45f);
         if (all) (left, right) = (Era.Left, Ends + Era.Beyond);
         if (right > Ends) Both(was.Side, now.Side, new(0, At(Ends + Era.Beyond, 0, 0)) { NoShadow = true });
-        // The things of these years, and while the room changes also those of the others.
+        // The things of these years, and while the room changes also those of the others. Those on the desk go with it.
+        var (desk, sets) = (Desk, There(static k => !k.Brings));
+        void Going(float there, int before, int after, Thing t)
+        {
+            if (there >= 1) Both(before, after, t);
+            else if (there > 0 && after >= 0) things.Add(t with { Shape = after, Seen = there });
+        }
         for (var k = _change < 1 ? 0 : 1; k < 2; k++)
-            foreach (var (p, shape) in (k == 0 ? was : now).Props)
+            foreach (var (p, shape, onDesk) in (k == 0 ? was : now).Props)
             {
+                if (onDesk && desk <= 0) continue;
                 var own = (k == 0 ? _was : _is).Own is not null;
                 var put = p.Moves is { } moves ? moves(Time) * p.At : p.At;
                 if (p.Travel is { } travel) { var (gone, size) = travel(Time, k == 0 ? _was : _is); if (size <= 0.001f) continue; put = Matrix4x4.CreateScale(size) * put * Matrix4x4.CreateTranslation(gone); }
-                var t = new Thing(shape, put) { NoShadow = p.NoShadow, Seen = k == 0 ? going : coming, Tint = p.Tint, Leaf = p.Sway, Slide = Slid };
+                var t = new Thing(shape, put) { NoShadow = p.NoShadow, Seen = onDesk && desk < 1 ? desk : k == 0 ? going : coming, Tint = p.Tint, Leaf = p.Sway, Slide = Slid };
                 if (p.InBays) { for (var n = 0; n < Parts; n++) things.Add(t with { At = put * Matrix4x4.CreateTranslation(n * Plan.BayStep, 0, 0), Bulb = n }); }
                 else if (p.Every > 0)
                 {
@@ -756,23 +792,30 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
         }
         if (left < 1.0f)
         {
-            Both(was.Table, now.Table, new(0, one));
+            Going(desk, was.Table, now.Table, new(0, one));
             var tv = At(Plan.TvScreen.X, Plan.TvScreen.Y, Plan.TvZ);
-            Both(was.Tv, now.Tv, new(0, tv));
-            var own = Station?.Own is not null && !Taped;
-            things.Add(new(models.TvGlass, At(Plan.TvScreen.X, Plan.TvScreen.Y, Plan.TvScreen.Z)) { Screen = !own });
-            things.Add(new(models.TvLed, Matrix4x4.CreateTranslation(Furniture.TvLed) * tv) { Led = own ? 0 : Math.Max(Ease.Soft(Tape * 4) * (1 - Fold), Station?.Own is null ? Ease.Soft(T, Switch + 0.05f, On) : 0) });
-            Both(was.Lamp, now.Lamp, new(0, At(-0.80f, Plan.TableY, -0.47f)) { Bulb = 1.5f * Now.Lamp, NoShadow = true });
+            Going(sets, was.Tv, now.Tv, new(0, tv));
+            // Whose glass has the picture.
+            var own = Station is { Brings: true } || Handy && !Taped;
+            if (sets >= 1) things.Add(new(models.TvGlass, At(Plan.TvScreen.X, Plan.TvScreen.Y, Plan.TvScreen.Z)) { Screen = !own });
+            if (sets >= 1) things.Add(new(models.TvLed, Matrix4x4.CreateTranslation(Furniture.TvLed) * tv) { Led = own ? 0 : Math.Max(Ease.Soft(Tape * 4) * (1 - Fold), !Handy ? Ease.Soft(T, Switch + 0.05f, On) : 0) });
+            Going(desk, was.Lamp, now.Lamp, new(0, At(-0.80f, Plan.TableY, -0.47f)) { Bulb = 1.5f * Now.Lamp, NoShadow = true });
             if (Station is { } k)
             {
-                var lifted = Matrix4x4.CreateTranslation(0, 1.3f * _lift * _lift, 0);
+                // What is too large to be carried away comes and goes where it is.
+                var there = k.Brings ? 1 - Ease.Soft(_lift) : 1;
+                var lifted = k.Brings ? one : Matrix4x4.CreateTranslation(0, 1.3f * _lift * _lift, 0);
                 var act = k == Focus?.Kit ? Moves(k, T) : default;
                 Act Pressed(float far) => k.HasReset ? act with { Reset = far } : act with { On = act.On * (1 - far) };
                 // Touching a switch does not turn it off yet, so its light stays as it is.
                 var (light, moved) = (Pressed(Press).On, Pressed(Math.Max(Press, Touch)));
                 var shine = Shine;
                 foreach (var (part, shape) in models.Kits[k.Id].Console)
-                    things.Add(new(shape, (part.Moves?.Invoke(moved) ?? one) * k.At.Matrix * lifted) { Led = part.Led ? light : 0, Screen = part.Screen && own, Picked = shine > 0 && IsButton(part, Pressed) ? 1 + shine : 0 });
+                {
+                    var t = new Thing(shape, (part.Moves?.Invoke(moved) ?? one) * k.At.Matrix * lifted) { Led = !part.Led ? 0 : part.Named ? 0.30f + 0.70f * light : light, Screen = part.Screen && own && there >= 1, Seen = there, Picked = shine > 0 && IsButton(part, Pressed) ? 1 + shine : 0 };
+                    if (part.Named && Focus is { } named && named.Kit == k) covers.Label(ref t, named);
+                    if (there > 0) things.Add(t);
+                }
             }
         }
         // When nothing slides, only those are there that are in the bookcase.

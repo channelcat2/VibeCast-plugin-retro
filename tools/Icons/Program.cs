@@ -54,9 +54,6 @@ internal static class Icons
         {
             "lately" => [(Clock(), Matrix4x4.Identity, 0)],
             "favourites" => [(Furniture.Star(), Matrix4x4.Identity, 0)],
-            "arcade" => Cabinet(ink),
-            "dos" => [.. Parts(id, ink), .. Monitor()],
-            "mac" => [.. Parts(id, ink), (new Mesh().Quad(new(0, 0.1620f, 0.0906f), X * 0.1350f, Y * 0.1030f, Matter.TvTrim), Matrix4x4.Identity, 1)],
             "ps2" => [.. Parts(id, ink).Select(p => (p.Item1, p.Item2 * Matrix4x4.CreateRotationZ(MathF.PI / 2), p.Item3)), .. Stand()],
             _ => Parts(id, ink),
         };
@@ -67,72 +64,13 @@ internal static class Icons
             var all = Kit.All[id].Console(ink).ToList();
             if (all.FindIndex(p => p.Cable) is >= 0 and var cable) all = all[..cable];
             if (Kit.All[id] is VibeCast.Retro.Room.Kits.Handheld) all = all[..^2];
-            return [.. all.Where(p => !p.Pad && !p.Shape.Vertices.Any(v => ((Matter)(int)v.Matter).ToString() == "PadBlack")).Select(p => (p.Shape, p.Moves?.Invoke(new(1, 0, 0)) ?? Matrix4x4.Identity, p.Screen ? 1 : p.Led ? 2 : 0))];
+            if (id == "arcade") all = all[..^2]; // The coin and the stool.
+            return [.. all.Where(p => !p.Pad && !p.Shape.Vertices.Any(v => ((Matter)(int)v.Matter).ToString() == "PadBlack")).Select(p => (p.Shape, p.Moves?.Invoke(new(1, 0, 0)) ?? Matrix4x4.Identity, p.Screen ? 1 : p.Named ? 3 : p.Led ? 2 : 0))];
         }
 
         private static IEnumerable<(Mesh, Matrix4x4, int)> Stand()
         {
             yield return (new Mesh().Block(new(-0.039f, -0.1560f, 0), new(0.110f, 0.010f, 0.150f), 0.003f, Matter.PadBlue, 3), Matrix4x4.Identity, 0);
-        }
-
-        /// <summary>The television is its screen in the room. By itself it needs one of its own.</summary>
-        private static IEnumerable<(Mesh, Matrix4x4, int)> Monitor()
-        {
-            const float w = 0.330f, h = 0.270f, y = 0.282f, z = 0.130f;
-            var m = new Mesh();
-            m.Block(new(0, 0.120f, 0), new(0.200f, 0.075f, 0.170f), 0.008f, Matter.Cream, 3);
-            m.Block(new(0, y, z - 0.040f), new(w, h, 0.080f), 0.012f, Matter.Cream, 4);
-            m.Block(new(0, y, z - 0.150f), new(w - 0.05f, h - 0.05f, 0.180f), 0.030f, Matter.Cream, 4);
-            m.Block(new(0, y + 0.012f, z), new(w - 0.044f, h - 0.060f, 0.004f), 0.0015f, Matter.DmgDark, 2);
-            m.Block(new(0.120f, y - h / 2 + 0.018f, z + 0.001f), new(0.026f, 0.012f, 0.005f), 0.0015f, Matter.DmgGrey, 2);
-            yield return (m, Matrix4x4.Identity, 0);
-            yield return (new Mesh().Quad(new(0, y + 0.012f, z + 0.0026f), X * (w - 0.066f), Y * (h - 0.082f), Matter.TvTrim), Matrix4x4.Identity, 1);
-        }
-
-        /// <summary>A whole machine, for what is only a box with a slot in the room.</summary>
-        private static List<(Mesh, Matrix4x4, int)> Cabinet(Ink ink)
-        {
-            var all = new List<(Mesh, Matrix4x4, int)>();
-            // From the side: how far to the front, and how high.
-            Vector2[] line = [new(-0.36f, 0), new(0.28f, 0), new(0.28f, 0.80f), new(0.42f, 0.90f), new(0.42f, 0.97f), new(0.12f, 1.08f), new(0.00f, 1.50f), new(0.24f, 1.55f), new(0.27f, 1.78f), new(-0.28f, 1.82f), new(-0.36f, 1.74f)];
-            var m = new Mesh();
-            foreach (var s in new[] { -1, 1 })
-            {
-                m.Put(new Mesh().Plate(line, 0.030f, 0.006f, Matter.Navy, 2), Matrix4x4.CreateRotationY(-MathF.PI / 2) * Matrix4x4.CreateTranslation(s * 0.325f, 0, 0));
-                // Stripes on its side.
-                for (var i = 0; i < 3; i++)
-                {
-                    var (a, b) = (new Vector2(-0.345f, 0.30f + i * 0.13f), new Vector2(0.27f, 0.62f + i * 0.13f - (i == 2 ? 0.10f : 0)));
-                    var mid = (a + b) / 2;
-                    var up = Vector3.Normalize(new Vector3(0, b.X - a.X, -(b.Y - a.Y)));
-                    if (i < 2) m.Quad(new(s * 0.3405f, mid.Y, mid.X), new Vector3(0, b.Y - a.Y, b.X - a.X) * -s, up * 0.095f, i == 0 ? Matter.Pink : Matter.Yellow);
-                }
-            }
-            Mesh Sheet(int from, float inset, float wide, Matter c)
-            {
-                var (a, b) = (line[from], line[from + 1]);
-                var along = b - a;
-                var (mid, up) = ((a + b) / 2, new Vector3(0, along.Y, along.X));
-                var n = Vector3.Normalize(Vector3.Cross(X, up));
-                return new Mesh().Quad(new Vector3(0, mid.Y, mid.X) - n * inset, X * wide, up, c);
-            }
-            for (var i = 1; i < line.Length - 1; i++) m.Put(Sheet(i, i is 5 or 7 ? 0.03f : 0.012f, 0.62f, i == 4 ? Matter.TvTrim : i is 5 or 6 ? Matter.CaseBlack : i == 2 ? Matter.Pink : Matter.TvShell));
-            // The door for the coins.
-            m.Block(new(0, 0.42f, 0.272f), new(0.30f, 0.34f, 0.02f), 0.006f, Matter.Silver, 2);
-            foreach (var s in new[] { -1, 1 }) { m.Block(new(s * 0.07f, 0.48f, 0.284f), new(0.07f, 0.09f, 0.01f), 0.004f, Matter.TvTrim, 2); m.Block(new(s * 0.07f, 0.48f, 0.290f), new(0.045f, 0.05f, 0.008f), 0.003f, Matter.GlowRed, 1); }
-            // A stick with a ball, and buttons, on the slope.
-            var slope = Matrix4x4.CreateRotationX(-MathF.PI / 2 + MathF.Atan2(1.08f - 0.97f, 0.30f)) * Matrix4x4.CreateTranslation(0, 1.012f, 0.272f);
-            var ball = new (float, float)[13];
-            for (var i = 0; i < ball.Length; i++) { var a = -MathF.PI / 2 + MathF.PI * i / 12; ball[i] = (MathF.Max(0.0001f, 0.036f * MathF.Cos(a)), 0.105f + 0.036f * MathF.Sin(a)); }
-            m.Put(new Mesh().Turned(Matter.Chrome, true, false, 24, (0.010f, 0), (0.010f, 0.09f)).Put(new Mesh().Turned(Matter.Red, false, false, 36, ball)), Matrix4x4.CreateTranslation(-0.17f, 0, 0) * slope);
-            Matter[] buttons = [Matter.Yellow, Matter.White, Matter.Teal, Matter.Red, Matter.Lime, Matter.Pink];
-            for (var i = 0; i < 6; i++) m.Put(new Mesh().Turned(buttons[i], true, false, 28, (0.029f, 0), (0.029f, 0.014f), (0.024f, 0.022f)), Matrix4x4.CreateTranslation(0.01f + i % 3 * 0.085f, 0.04f - i / 3 * 0.085f, 0) * slope);
-            all.Add((m, Matrix4x4.Identity, 0));
-            // Its picture, and the sign that is lit from behind.
-            var glass = Sheet(5, 0.024f, 0.52f, Matter.TvTrim);
-            all.Add((glass, Matrix4x4.Identity, 1));
-            all.Add((Sheet(7, 0.022f, 0.60f, Matter.Yellow), Matrix4x4.Identity, 3));
-            return all;
         }
 
         private static Mesh Clock()
@@ -158,6 +96,8 @@ internal static class Icons
                 var c = Vector3.Lerp(L(0xFF3D8B), L(0xFFC233), p.Y);
                 return (Math.Abs(p.X - 0.5f) < 0.34f && Math.Abs(p.Y - 0.5f) < 0.24f ? On(["###  #    ##  # #", "# #  #   #  # # #", "###  #   ####  # ", "#    #   #  #  # ", "#    ### #  #  # "], (p.X - 0.18f) / 0.64f * 17, (p.Y - 0.26f) / 0.48f * 5) ? L(0x2A1050) : c : c) * 1.5f;
             }
+            // The glass of a tube goes from -1 to 1, and up.
+            if (id is "arcade" or "dos" or "mac") p = new((p.X + 1) / 2, (1 - p.Y) / 2);
             if (id == "arcade")
             {
                 // Rows of visitors, a ship and its shot.

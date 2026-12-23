@@ -194,7 +194,7 @@ public class StickerTests
         var shelf = new Shelf([.. Facts.Of(GameSystem.Of("n64")!).Games.Keys.Select(k => Game.Example(GameSystem.Of("n64")!, k)).Take(300)], [], []);
         var (got, away, never) = (new System.Collections.Concurrent.ConcurrentBag<string>(), 5, shelf.Places[4].Game.Id);
         using var p = new Pictures(Directory.CreateTempSubdirectory("stickers").FullName, _ => Task.FromResult<BitmapSource?>(null), () => false, _ => { })
-            { Gap = 1, Pause = 50, Again = 1000, Box = g => { if (g.Id == never || Interlocked.Decrement(ref away) >= 0) throw new IOException("away"); got.Add(g.Id); return Task.FromResult(true); } };
+            { Gap = 1, Pause = 50, Again = 4000, Box = g => { if (g.Id == never || Interlocked.Decrement(ref away) >= 0) throw new IOException("away"); got.Add(g.Id); return Task.FromResult(true); } };
         p.Around(shelf, shelf.Places[0]);
         var to = new Places();
         for (var i = 0; i < 20000 && got.Distinct().Count() < 299; i++) { p.Take(to, 1, 40); Thread.Sleep(5); }

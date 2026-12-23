@@ -39,6 +39,7 @@ internal sealed class Ears(World world, Action<Heard> play, Random? chance = nul
             case "pull": all.AddRange([new(into - 0.02f, Sized("touch." + v.Media, v), 0.6f, Spot.Media), new(into + 0.02f, Sized("draw", v), 1, Spot.Console)]); break;
             default: all.AddRange([new(into - 0.13f, Sized("rub." + v.Media, v), 1, Spot.Media), new(into + 0.02f, Sized("seat." + v.Media, v), 1, Spot.Console)]); break;
         }
+        if (k.Pays is not null) all.Add(new(w.Switch - 0.62f, "coin", 1, Spot.Console));
         all.Add(new(w.Switch, On(v), 1, Spot.Console));
         if (v.Runs != "") all.Add(new(w.Switch + 0.16f, Starts(v), 1, Spot.Console));
         return all;
@@ -167,7 +168,7 @@ internal sealed class Ears(World world, Action<Heard> play, Random? chance = nul
 
     /// <summary>The first picture is on the tube, or the last one is gone.</summary>
     /// <param name="tape">It is what the television shows before that, also with a handheld.</param>
-    public void Tube(bool on, bool tape = false) { if (tape || world.Station is { Own: null }) Say(on ? "tube" : "dark", 1, Spot.Tv); }
+    public void Tube(bool on, bool tape = false) { if (tape || world.Station is { Handy: false }) Say(on ? "tube" : "dark", 1, Spot.Tv); }
     /// <summary>The television goes over to the signal of the console.</summary>
     public void Caught() => Say("caught", 1, Spot.Tv);
 
@@ -196,7 +197,7 @@ internal sealed class Ears(World world, Action<Heard> play, Random? chance = nul
         var at = from switch
         {
             Spot.Box when world.Focus is { } p => world.Box(p).At, Spot.Media when world.Focus is { } p => world.Media(p).At,
-            Spot.Tv => Plan.TvScreen, _ => (world.Station?.At.At ?? new(0, Plan.TableY, 0)) + new Vector3(0, 0.05f, 0),
+            Spot.Tv => world.Glass.At, _ => world.Station is { Stands: true } k ? k.At.At + k.Button : (world.Station?.At.At ?? new(0, Plan.TableY, 0)) + new Vector3(0, 0.05f, 0),
         };
         var (side, near) = Where(world.Camera(), at, world.Aspect);
         play(new(name, loud, side, near, 0));

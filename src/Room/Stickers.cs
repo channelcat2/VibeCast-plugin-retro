@@ -298,6 +298,31 @@ internal static class Stickers
                 double hub = N * (kit.Hole + 0.010) / kit.MediaSize.X;
                 d.DrawEllipse(Silver, null, new(N / 2.0, N / 2.0), hub, hub);
             }
+            else if (kit.Id == "arcade")
+            {
+                // The lit sign of a cabinet: the picture on the left runs out into a sunset, and the title is as large as it can be in one or two lines.
+                double wide = N * kit.Sticker, art = N * Math.Min(1.0, box * 1.35);
+                d.PushTransform(new ScaleTransform(1 / kit.Sticker, 1));
+                d.DrawRectangle(new LinearGradientBrush([new(Color.FromRgb(0x2A, 0x10, 0x5E), 0), new(Color.FromRgb(0xC4, 0x24, 0x86), 0.62), new(Color.FromRgb(0xFF, 0x9A, 0x3C), 1)], 90), null, new(0, 0, wide, N));
+                d.PushOpacityMask(new LinearGradientBrush([new(Colors.Black, 0.72), new(Colors.Transparent, 1)], 0));
+                d.DrawRectangle(Part(from, new(N * 0.015, N * 0.06, N * 0.97, N * 0.97 * box / (art / N))), null, new(0, 0, art, N));
+                d.Pop();
+                var (left, room) = (art + N * 0.02, wide - art - N * 0.10);
+                FormattedText Title(double size, Brush ink)
+                {
+                    var t = Ink.Text(g.Title, size, ink, true);
+                    (t.MaxTextWidth, t.LineHeight, t.TextAlignment) = (room, size * 1.02, TextAlignment.Center);
+                    return t;
+                }
+                var size = N * 0.60;
+                while (size > N * 0.16 && (Title(size, Brushes.White).Height > Math.Min(N * 0.84, size * 2.2) || g.Title.Split(' ').Any(w => Ink.Text(w, size, Brushes.White, true).Width > room))) size -= N * 0.015;
+                foreach (var (ink, by) in new (Brush, double)[] { (Ink.Solid(0x14062E, 0.75), size * 0.055), (Ink.Solid(0xFFF2C0), 0) })
+                {
+                    var t = Title(size, ink);
+                    (t.MaxTextHeight, t.Trimming) = (N * 0.92, TextTrimming.CharacterEllipsis);
+                    d.DrawText(t, new(left + by, (N - t.Height) / 2 + by));
+                }
+            }
             else if (kit.Sticker > 3.5)
             {
                 d.DrawRectangle(Ink.Solid(kit.Band), null, all);

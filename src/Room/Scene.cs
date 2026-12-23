@@ -654,7 +654,7 @@ internal sealed class Scene : IDisposable
     /// <summary>The television goes on for a game that takes a moment, and over to it when it is there.</summary>
     private void Tell(World w, float seconds, bool first)
     {
-        var own = w.Station?.Own is not null;
+        var own = w.Station is { Handy: true };
         w.Watch = Math.Clamp(w.Watch + (own && w.Tape > 0 && w.Fold == 0 && w.T >= w.End && _seen > 0.4f ? seconds / 1.2f : -seconds / 0.8f), 0, 1);
         if (w.Tape == 0)
         {
