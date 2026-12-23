@@ -122,6 +122,40 @@ public unsafe class CoreTests(ITestOutputHelper say) : IDisposable
         Assert.All(said, s => Assert.Equal(why, s));
         if (why == 0) Assert.Equal(42, result);
     }
+    /// <summary>A game that waits for a slow disk or for shaders is no hanging one: only the emulator's own code counts.</summary>
+    [Fact]
+    public void Waiting_does_not_count_as_hanging()
+    {
+        var library = NativeLibrary.Load(Path.Combine(AppContext.BaseDirectory, "retro_guard.dll"));
+        var me = (delegate* unmanaged[Cdecl]<nint>)NativeLibrary.GetExport(library, "guard_me");
+        var busy = (delegate* unmanaged[Cdecl]<nint, int>)NativeLibrary.GetExport(library, "guard_busy");
+        var free = (delegate* unmanaged[Cdecl]<nint, int>)NativeLibrary.GetExport(library, "guard_free");
+        var call = (delegate* unmanaged[Cdecl]<nint, nint, nint, nint, nint, nint*, nuint*, uint>)NativeLibrary.GetExport(library, "guard_call");
+        ((delegate* unmanaged[Cdecl]<nint, void>)NativeLibrary.GetExport(library, "guard_watch"))(NativeLibrary.Load(Path.Combine(AppContext.BaseDirectory, "blastem_libretro.dll")));
+        var at = VirtualAlloc(0, 4096, 0x3000, 0x40);
+        Marshal.Copy(new byte[] { 0xEB, 0xFE }, 0, at, 2); // Goes round in a circle.
+        var sleep = NativeLibrary.GetExport(NativeLibrary.Load("kernel32"), "Sleep");
+        foreach (var (what, hangs) in new[] { (sleep, false), (at, true) })
+        {
+            nint work = 0;
+            var why = 1u;
+            var t = new Thread(() =>
+            {
+                nint r = 0;
+                nuint where = 0;
+                Volatile.Write(ref work, me());
+                why = call(what, 1500, 0, 0, 0, &r, &where);
+            });
+            t.Start();
+            while (Volatile.Read(ref work) == 0) Thread.Sleep(1);
+            Thread.Sleep(300);
+            for (var i = 0; i < 20; i++) Assert.Equal(hangs, busy(work) != 0);
+            Assert.Equal(hangs, free(work) != 0);
+            Assert.True(t.Join(10_000));
+            Assert.Equal(hangs ? 0xE0000E12 : 0, why);
+        }
+    }
+
     [DllImport("kernel32")] private static extern nint VirtualAlloc(nint at, nuint size, uint how, uint protect);
 
     /// <summary>Kirby's Pinball Land and others with an MBC2 read their save right away, which ended the whole program.</summary>

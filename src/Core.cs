@@ -90,9 +90,9 @@ internal unsafe class Core
     private static delegate* unmanaged[Cdecl]<nint, void> _watch, _leave;
     private static delegate* unmanaged[Cdecl]<nint, nint, nint, nint, nint, nint*, nuint*, uint> _guarded;
     private static delegate* unmanaged[Cdecl]<nint> _me;
-    private static delegate* unmanaged[Cdecl]<nint, int> _free;
+    private static delegate* unmanaged[Cdecl]<nint, int> _free, _inside;
     private const uint Stuck = 0xE0000E12;
-    /// <summary>A picture that takes this long will never come, in seconds.</summary>
+    /// <summary>A picture that keeps the emulator itself busy for this long will never come, in seconds. A slow disk, or shaders that are made, don't count.</summary>
     internal static int Longest = 15;
     private nint _thread; // For _free.
     private int _busy; // The number of the picture that is worked out now. 0 between them.
@@ -128,7 +128,8 @@ internal unsafe class Core
         _watcher = new(_ =>
         {
             var now = Volatile.Read(ref _busy);
-            (last, looks) = (now, now != 0 && now == last ? looks + 1 : 0);
+            if (now == 0 || now != last) { (last, looks) = (now, 0); return; }
+            looks = _inside(_thread) != 0 ? looks + 1 : Math.Max(0, looks - 2);
             if (looks >= (unwanted?.Invoke() == true ? 2 : Longest)) _free(_thread);
         }, null, 1000, 1000);
     }
@@ -143,6 +144,7 @@ internal unsafe class Core
             _leave = (delegate* unmanaged[Cdecl]<nint, void>)NativeLibrary.GetExport(guard, "guard_leave");
             _me = (delegate* unmanaged[Cdecl]<nint>)NativeLibrary.GetExport(guard, "guard_me");
             _free = (delegate* unmanaged[Cdecl]<nint, int>)NativeLibrary.GetExport(guard, "guard_free");
+            _inside = (delegate* unmanaged[Cdecl]<nint, int>)NativeLibrary.GetExport(guard, "guard_busy");
             _watch = (delegate* unmanaged[Cdecl]<nint, void>)NativeLibrary.GetExport(guard, "guard_watch");
         }
         if (Libraries.TryGetValue(library, out var there)) return there;

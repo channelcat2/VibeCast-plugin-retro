@@ -126,6 +126,21 @@ EXPORT Work *guard_me(void)
 }
 
 /*
+ * From another thread: whether that one is in the emulator's own code just now, and not waiting for a disk or having the driver make shaders.
+ */
+EXPORT int guard_busy(Work *w)
+{
+    CONTEXT c;
+    void *block;
+    int there;
+    c.ContextFlags = CONTEXT_CONTROL;
+    if (SuspendThread(w->thread) == (DWORD)-1) return 0;
+    there = GetThreadContext(w->thread, &c);
+    ResumeThread(w->thread);
+    return there && (ours(c.Rip) || made(c.Rip, &block));
+}
+
+/*
  * From another thread: takes that one out of a call that doesn't end. 0 when it can't be done just now, such as while the emulator is in Windows,
  * a driver or VibeCast, which hold locks there. While the thread stands still, nothing may be called here that needs one.
  */
