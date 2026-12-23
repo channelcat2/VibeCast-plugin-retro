@@ -291,11 +291,17 @@ internal sealed class Copying : IDisposable
     {
         while (_manners == m && !ct.IsCancellationRequested)
         {
-            var began = System.Diagnostics.Stopwatch.StartNew();
+            var (began, sent) = (System.Diagnostics.Stopwatch.StartNew(), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
             using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
             wait.CancelAfter(AskMs * 6);
-            try { await _server.Ask<JsonElement>(HttpMethod.Get, "v1/hello", null, wait.Token).ConfigureAwait(false); m.Heard((int)began.ElapsedMilliseconds); }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { m.Heard((int)began.ElapsedMilliseconds); }
+            try
+            {
+                var hello = await _server.Ask<JsonElement>(HttpMethod.Get, "v1/hello", null, wait.Token).ConfigureAwait(false);
+                // Only the way there matters, since a film fills the way back. A server before 0.1.128 does not tell, and then it is both together.
+                if (hello.ValueKind == JsonValueKind.Object && hello.TryGetProperty("now", out var there) && there.GetInt64() is > 0 and var at) m.Heard((int)Math.Clamp(at - sent, -1L << 30, 1 << 30));
+                else m.Heard((int)began.ElapsedMilliseconds, true);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { m.Lost((int)began.ElapsedMilliseconds); }
             catch (Exception) { } // It is away, which the file notices too.
             try { await Task.Delay((int)Math.Max(50, (m.Unsure ? 0 : AskMs) - began.ElapsedMilliseconds), ct).ConfigureAwait(false); }
             catch (OperationCanceledException) { return; }

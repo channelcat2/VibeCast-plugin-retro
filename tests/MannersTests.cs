@@ -26,8 +26,9 @@ public class MannersTests
             Delays.Clear();
             for (; Now < end; Now++)
             {
-                Waits = Math.Max(0, Waits + (Film - Line) / 1000);
-                while (Now >= _next) { var n = Copy.Piece; Waits += n; Sent += n; _next = Now + Copy.After(n); if (_next == Now) break; }
+                Waits = Math.Clamp(Waits + (Film - Line) / 1000, 0, Line / 2);
+                // Nothing more is taken once half a second of it waits.
+                while (Now >= _next && Waits < Line / 2 * 0.95) { var n = Copy.Piece; Waits += n; Sent += n; _next = Now + Copy.After(n); if (_next == Now) break; }
                 var late = Waits * 1000 / Line;
                 Delays.Add(late);
                 // The next is only asked for when the last was answered.
@@ -70,6 +71,19 @@ public class MannersTests
         wire.Film = 0.1e6;
         wire.Go(400);
         Assert.True(wire.Copy.Rate > before * 0.6, $"{wire.Copy.Rate:0} after {before:0}");
+    }
+
+    [Fact]
+    public void AnAnswerThatAFilmHoldsUpLeavesItItsFairPart()
+    {
+        var now = 1000L;
+        var copy = new Manners(1e6, () => now);
+        for (var i = 0; i < 600; i++)
+        {
+            for (var end = now + 500; now < end;) now += Math.Max(1, copy.After(copy.Piece));
+            copy.Heard(i == 0 ? 20 : 400, true);
+        }
+        Assert.Equal(1e6, copy.Rate);
     }
 
     [Fact]
