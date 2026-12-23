@@ -7,7 +7,7 @@ namespace VibeCast.Retro.Room;
 /// <param name="Size">1 is a console as large as a Super Nintendo. A larger one sounds deeper.</param>
 /// <param name="Power">What turns it on: slide, push, small or soft.</param>
 /// <param name="Reset">The same for its reset button.</param>
-/// <param name="Runs">What is heard when it is on: spin, pc or nothing.</param>
+/// <param name="Runs">What turns in it while it is on, one of <see cref="Drive.All"/>, or nothing.</param>
 internal sealed record Voice(string Box, string Media, string Way, float Size, string Power, string Reset, string Runs = "")
 {
     public static readonly Dictionary<string, Voice> All = new()
@@ -15,10 +15,10 @@ internal sealed record Voice(string Box, string Media, string Way, float Size, s
         ["nes"] = new("carton", "cart", "press", 1.15f, "push", "push"), ["snes"] = new("carton", "cart", "slot", 1, "slide", "slide"), ["n64"] = new("carton", "cart", "slot", 1.1f, "slide", "push"),
         ["genesis"] = new("case", "cart", "slot", 0.95f, "slide", "push"), ["sms"] = new("case", "cart", "slot", 1.05f, "push", "push"),
         ["gb"] = new("carton", "small", "slot", 0.5f, "small", "small"), ["gbc"] = new("carton", "small", "slot", 0.47f, "small", "small"), ["gba"] = new("carton", "small", "slot", 0.45f, "small", "small"), ["gg"] = new("carton", "small", "slot", 0.58f, "small", "small"),
-        ["psx"] = new("jewel", "disc", "lid", 0.95f, "push", "push", "spin"), ["gc"] = new("case", "disc", "lid", 0.9f, "push", "push", "spin"),
-        ["ps2"] = new("case", "disc", "tray", 1.1f, "soft", "soft", "spin"), ["xbox"] = new("case", "disc", "tray", 1.4f, "soft", "soft", "spin"), ["ps3"] = new("case", "disc", "pull", 1.4f, "soft", "soft", "spin"),
+        ["psx"] = new("jewel", "disc", "lid", 0.95f, "push", "push", "cd"), ["gc"] = new("case", "disc", "lid", 0.9f, "push", "push", "mini"),
+        ["ps2"] = new("case", "disc", "tray", 1.1f, "soft", "soft", "dvd"), ["xbox"] = new("case", "disc", "tray", 1.4f, "soft", "soft", "disk"), ["ps3"] = new("case", "disc", "pull", 1.4f, "soft", "soft", "slot"),
         ["dos"] = new("carton", "floppy", "drive", 1.7f, "push", "push", "pc"),
-        ["mac"] = new("carton", "floppy", "drive", 1.2f, "push", "push", "pc"),
+        ["mac"] = new("carton", "floppy", "drive", 1.2f, "push", "push", "floppy"),
     };
     /// <summary>A console that nobody thought of here still makes some sound.</summary>
     public static Voice Of(Kit k) => All.GetValueOrDefault(k.Id) ?? new(k.Kind == BoxKind.Case ? "case" : "carton", "cart", "slot", 1, "push", "push");
@@ -157,15 +157,9 @@ internal static class Noises
                 float On(float t) => t < end ? Ease.Soft(t, 0, 0.05f) : MathF.Exp(-(t - end) * 60);
                 return New(0.72f).Hum(t => 150 + (what == "draw" ? 70 : -30) * Ease.Soft(t, 0, 0.3f), t => 0.034f * On(t), 1, 0.4f, 0.5f, 0.2f, 0.2f).Of(Console(size), t => t.Teeth(0.01f, end, _ => 390, 0.45f, _ => 0.10f).Rub(0, end, 600, 0.6f, 0.35f).Hit(end + 0.02f, 1.0f, 2.2f).Hit(end + 0.06f, 0.8f, 1.2f)).Of(Disc, t => t.Rub(0, 0.3f, 300, 0.4f, 0.10f)).Dull(5200).At(-25.5f);
             }
-            // The disc gets up to its speed, and the laser looks for its beginning.
-            case "spin":
-            {
-                float Fast(float t) => 1 - MathF.Exp(-t * 2.2f);
-                float On(float t) => Ease.Soft(t, 0, 0.25f) * (1 - Ease.Soft(t, 1.1f, 2.4f));
-                return New(2.45f).Air(t => 260 + 900 * Fast(t), 2.4f, t => 0.30f * On(t) * (0.85f + 0.15f * MathF.Sin(MathF.Tau * t * (3 + 9 * Fast(t))))).Hum(t => 40 + 215 * Fast(t), t => 0.020f * On(t), 1, 0.6f, 0.25f, 0.3f)
-                    .Of(Console(size), t => { foreach (var at in new[] { 0.55f, 0.62f, 0.69f, 0.98f, 1.12f }) t.Teeth(at, at + 0.035f, _ => 230, 0.5f, _ => 0.10f); }).Dull(4200).At(-31, 0);
-            }
-            case "spun": return New(1.1f).Air(t => 180 + 850 * MathF.Exp(-t * 3), 2.4f, t => 0.3f * MathF.Exp(-t * 3.2f) * Ease.Soft(t, 0, 0.05f)).Hum(t => 30 + 220 * MathF.Exp(-t * 2.6f), t => 0.020f * MathF.Exp(-t * 3) * Ease.Soft(t, 0, 0.05f), 1, 0.6f, 0.25f, 0.3f).Dull(3800).At(-32, 0);
+            // What turns in it gets up to its speed, and stops again. See Drive for what is heard between the two.
+            case "spin": return Drive.All[kind].Start(New(2.7f), size);
+            case "spun": return Drive.All[kind].Stop(New(1.5f), size);
 
             // ---- A PC ----
 
@@ -176,7 +170,7 @@ internal static class Noises
                 float On(float t) => Ease.Soft(t, 0, 0.5f) * (1 - Ease.Soft(t, 1.7f, 3.0f));
                 return New(3.05f).Air(t => 180 + 330 * Fast(t), 0.9f, t => 0.26f * On(t)).Hum(t => 20 + 100 * Fast(t), t => 0.030f * On(t), 1, 0.4f, 0.25f).Hum(t => 60 + 420 * Fast(t), t => 0.006f * On(t), 1, 0.5f, 0.3f)
                     .Hum(_ => 896, t => 0.060f * Ease.Soft(t, 0.72f, 0.723f) * (1 - Ease.Soft(t, 0.90f, 0.905f)), 1, 0, 0.33f, 0, 0.2f, 0, 0.14f)
-                    .Of(Console(size), t => t.Teeth(1.10f, 1.34f, _ => 165, 0.5f, _ => 0.26f).Hit(1.35f, 0.8f, 1.2f).Teeth(1.48f, 1.60f, _ => 165, 0.5f, _ => 0.22f).Crackle(0.5f, 1.7f, 26, 0.3f, 0.7f)).Dull(5600).At(-29, 0.4f);
+                    .Hum(t => 150 + 40 * Ease.Soft(t, 1.10f, 1.34f), t => 0.045f * Swell(t, 1.08f, 1.36f) + 0.035f * Swell(t, 1.46f, 1.62f), 1, 0.6f, 0.4f, 0.2f).Of(Console(size), t => t.Hit(1.36f, 1.2f, 0.9f)).Dull(4600).At(-30, 0.2f);
             }
             case "pcoff": return New(1.3f).Air(t => 150 + 360 * MathF.Exp(-t * 2.4f), 0.9f, t => 0.26f * MathF.Exp(-t * 2.6f)).Hum(t => 20 + 100 * MathF.Exp(-t * 2), t => 0.03f * MathF.Exp(-t * 2.6f), 1, 0.4f, 0.25f).Dull(4200).At(-32, 0);
 

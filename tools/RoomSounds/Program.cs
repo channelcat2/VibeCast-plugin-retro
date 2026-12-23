@@ -3,6 +3,7 @@
 // "all" writes each sound with all its takes, and a table with how loud, how long and how bright each one is.
 // "visit" writes a whole visit: along the shelf, a game into its console and back, as it is heard in the room.
 // "tunes" writes all tunes of a console, as they are heard by somebody who walks along its shelf.
+// "drives" writes what turns in each console while it is on, once around.
 // "rooms" writes the background of each room.
 // "device" plays some of them on the real sound output, so quietly that nobody hears it, to see that this works.
 using System.IO;
@@ -18,6 +19,7 @@ internal static class Program
         if (args.Contains("all")) All(folder, kits);
         if (args.Contains("visit")) Parallel.ForEach(kits, new() { MaxDegreeOfParallelism = 6 }, k => Visit(folder, k));
         if (args.Contains("tunes")) foreach (var k in kits) Sung(folder, k);
+        if (args.Contains("drives")) foreach (var k in kits) if (Ears.Turns(k) is { } d) { var s = Foley.Going(d); Write(Path.Combine(folder, $"drive_{k.Id}.wav"), s, 2, Making.Rate); Console.WriteLine($"{d}: {Making.Loudness([.. s.Where((_, i) => i % 2 == 0)]):0.0} dB, seam {Math.Abs(s[0] - s[^2]):0.00000}, usual step {Enumerable.Range(1, s.Length / 2 - 1).Average(i => Math.Abs(s[i * 2] - s[i * 2 - 2])):0.00000}"); }
         if (args.Contains("device")) Device(kits[0]);
         if (args.Contains("rooms")) foreach (var e in Era.All) { var s = Quiet.Of(e.Id); Write(Path.Combine(folder, $"room_{e.Id}.wav"), [.. s.Select(v => v / 32768f)], 2, Quiet.Rate); }
     }

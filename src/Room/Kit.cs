@@ -71,6 +71,8 @@ internal abstract class Kit
     /// <summary>A stop between the two, for those that go in and are then pushed down.</summary>
     public virtual Pose? Between => null;
     public virtual bool HasLid => false;
+    /// <summary>A disc is seen turning in it while its lid is not quite shut.</summary>
+    public virtual bool Turns => false;
     /// <summary>How far a tray comes out. The game lies on it and goes in with it. Nothing for a lid.</summary>
     public virtual Vector3 Slides => default;
     /// <summary>The glass of a handheld, seen from the console: its middle, and half its size. Null when it needs the television.</summary>
