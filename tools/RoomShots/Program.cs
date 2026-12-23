@@ -4,6 +4,7 @@
 // "stickers <folder>" shows what is cut out of the scans in it.
 // "instead" shows what stands in for the labels of games without a scan, for each console.
 // "pages <folder>" shows how the manuals in it are cut into pages.
+// "tape=share,seconds,on,fold,swap" as one more part shows what the television shows while a game is on its way, with a share of -1 when nobody knows it.
 // A shot is console:time[:zoom[:wide]], such as snes:3.2, gb:6.35:1 or nes:0. With "look=x,y,z,x,y,z" instead of the time, the camera is there.
 using System.IO;
 using System.Net.Http;
@@ -147,12 +148,14 @@ internal static class Shots
         using var game = Pretend(device, context!, h * 4 / 3, h, out var meant);
         var (things, motes, panels) = (new List<Thing>(), new List<Mote>(), new List<Panel>());
         Sheets? sheets = null;
+        Tape? tape = null;
         Place? held = null;
         foreach (var shot in args.Skip(2))
         {
             var hand = shot.Split(':').FirstOrDefault(q => q.StartsWith("hand=") || q.StartsWith("book="));
             var (skin, time) = (shot.Split(':').FirstOrDefault(q => q.StartsWith("skin=")), shot.Split(':').FirstOrDefault(q => q.StartsWith("time=")));
-            var p = shot.Split(':').Where(q => q != hand && q != skin && q != time).ToArray();
+            var taped = shot.Split(':').FirstOrDefault(q => q.StartsWith("tape="))?[5..].Split(',').Select(float.Parse).ToArray();
+            var p = shot.Split(':').Where(q => q != hand && q != skin && q != time && !q.StartsWith("tape=")).ToArray();
             var kit = p[0];
             var place = shelf.Places.Where(q => kit is "lately" ? q.Section == Section.Lately : kit is "favourites" ? q.Section == Section.Favourites : !q.Prized && q.Kit.Id == kit).Take(1 + int.Parse(p.ElementAtOrDefault(4) ?? "33")).Last();
             // ROOM_TITLE names the game.
@@ -211,20 +214,34 @@ internal static class Shots
                 sheets.Give(r, 1);
             }
             world.Time = time is null ? 20 : float.Parse(time[5..]);
+            (world.Tape, world.Fold, world.Swap) = taped is null ? (0, 0, 0) : (taped[2], taped[3], taped[4]);
+            world.Watch = world.Taped && place.Kit.Own is not null ? 1 : 0;
+            var glass = game;
+            if (world.Taped)
+            {
+                tape ??= new Tape(device, context!) { Light = true };
+                tape.Begin(place.Kit.Id);
+                tape.Box(Pictures.Front(Fetch(place.Game, kept).Result, place.Game, place.Kit), place.Kit);
+                float? share = taped![0] < 0 ? null : taped[0];
+                var says = Environment.GetEnvironmentVariable("ROOM_SAYS")?.Replace("\\n", "\n") ?? "Coming from Living room server";
+                tape.Words(Ink.Pixels(Tape.Say(place.Game.Title, says, share), Tape.Width, Tape.WordsHigh));
+                for (var t = 0f; t < taped[1]; t += 1 / 60f) tape.Draw(1 / 60f, share, world.Swap / World.Caught);
+                glass = tape.View;
+            }
             world.Show(things, motes, look is not null);
             var eye = look is null ? world.Camera() : new Eye { At = new(look[0], look[1], look[2]), To = new(look[3], look[4], look[5]), Lens = World.Lens };
             var baking = System.Diagnostics.Stopwatch.StartNew();
             Baker.For(world.Room.To, world.Room.End).Wait();
             if (baking.ElapsedMilliseconds > 2) Console.WriteLine($"  the light took {baking.ElapsedMilliseconds} ms");
-            r.Draw(target.Target, w, h, 1, eye, world.Screen(), world.Dark, things, motes, panels, game, false, 80, world.Time, world.Room, 1, world.Dim);
+            r.Draw(target.Target, w, h, 1, eye, world.Screen(), world.Dark, things, motes, panels, glass, false, 80, world.Time, world.Room, 1, world.Dim);
             var (every, none) = (new List<Thing>(), new List<Mote>());
             while (r.Curious(world.Room)) { world.Show(every, none, true); r.Reflect(every, world.Room); }
             world.Show(things, motes, look is not null);
             // ROOM_IN shows the labels while they come in, from 0 to 1.
             if (Environment.GetEnvironmentVariable("ROOM_IN") is { } part)
                 for (var i = 0; i < things.Count; i++) if (things[i].Front >= Renderer.FrontSlots) things[i] = things[i] with { FrontIn = float.Parse(part), Was = things.First(t => t.Front >= 0).Front };
-            for (var i = 0; i < 6; i++) r.Draw(target.Target, w, h, 1, eye, world.Screen(), world.Dark, things, motes, panels, game, false, 80, world.Time, world.Room, 1, world.Dim);
-            if (Environment.GetEnvironmentVariable("ROOM_RUNS") is { } runs) for (var i = 0; i < int.Parse(runs); i++) { r.Draw(target.Target, w, h, 1, eye, world.Screen(), world.Dark, things, motes, panels, game, false, 80, world.Time, world.Room, 1, world.Dim); context!.Flush(); }
+            for (var i = 0; i < 6; i++) r.Draw(target.Target, w, h, 1, eye, world.Screen(), world.Dark, things, motes, panels, glass, false, 80, world.Time, world.Room, 1, world.Dim);
+            if (Environment.GetEnvironmentVariable("ROOM_RUNS") is { } runs) for (var i = 0; i < int.Parse(runs); i++) { r.Draw(target.Target, w, h, 1, eye, world.Screen(), world.Dark, things, motes, panels, glass, false, 80, world.Time, world.Room, 1, world.Dim); context!.Flush(); }
             context!.CopyResource(read, target.Texture);
             var map = context.Map(read, 0, MapMode.Read);
             var bytes = new byte[w * h * 4];

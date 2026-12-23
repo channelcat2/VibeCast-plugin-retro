@@ -82,7 +82,7 @@ internal sealed class RoomScreen : Screen
         var scene = _scene = new Scene(_window.Handle, _retro.Host.Hdr.On, _retro.Host.Data, g => _retro.Art.Cover(g, 640), _retro.Art.Scan,
             new Sheets(_retro.Art.Side, g => _retro.Art.Cover(g, 1000), _retro.Art.Scene, _retro.Host.Log), () => _retro.Pads.Taken, _retro.Host.Log) { Short = _short, Hears = () => _retro.Settings.RoomSound, Skin = Skin.Of(_retro.Settings.RoomSkin) };
         scene.Opened += () => _retro.Host.Later(() => { if (!_closed) _ready(); });
-        scene.Switched += () => _retro.Host.Later(() => { _play?.Power(); SayWait(); });
+        scene.Switched += () => _retro.Host.Later(() => { _play?.Power(); if (_play is { } p) Tells(p, 450); });
         scene.Pressed += () => _retro.Host.Later(() => _play?.Reset());
         scene.Arrived += () => _retro.Host.Later(() => { _arrived = true; _play?.Arrive(); Fill(true); });
         scene.Ended += () => _retro.Host.Later(End);
@@ -284,19 +284,25 @@ internal sealed class RoomScreen : Screen
         if (!_closed && mine == _notes) _scene?.Say("note", null);
     }
 
-    /// <summary>The television shows only snow for as long as a console takes. When that is more than a moment, it is said why.</summary>
-    private async void SayWait()
+    private Running? _tells;
+    /// <summary>The television shows only snow for as long as a console takes. When that is more than a moment, it shows what is being done instead, until the game is there.</summary>
+    private async void Tells(Running play, int wait = 0)
     {
-        if (_play is not { } play) return;
-        var said = false;
-        await Task.Delay(1200);
-        while (!_closed && _play == play && !_coming && play.Doing is { } what)
+        if (wait > 0) await Task.Delay(wait);
+        if (_tells == play) return;
+        _tells = play;
+        while (!_closed && _play == play && !_coming && !_arrived && play.Doing is { } now)
         {
-            said = true;
-            _scene?.Say("note", what, NoteSize(what), unit => Note(unit, what));
-            await Task.Delay(300);
+            if (_focus is { } at) _scene?.Tell(at.Game.Title, now.What, now.Share, Drawn(play, at.Kit));
+            await Task.Delay(100);
         }
-        if (said && !_closed && play.Began) _scene?.Say("note", null);
+    }
+
+    /// <summary>How the television draws that: as the game will be drawn. The filter of a handheld is for its own small screen.</summary>
+    private Showing Drawn(Running play, Kit kit)
+    {
+        var how = play.Showing() with { Shape = "tv", NoEdges = false };
+        return kit.Own is null || _retro.Host.Filters.FirstOrDefault(f => f.Id == Retro.Plain) is not { } plain ? how : how with { Filter = plain, Values = plain.Values(new()) };
     }
 
     // ---- Moving ----
@@ -627,7 +633,7 @@ internal sealed class RoomScreen : Screen
         {
             var play = new PlayScreen(_retro, at.Game, slot, (_window, lent, Leave, Reach, () => Take(true)));
             play.Failed += why => { if (_play != play) return; SayNote(why); Leave(); };
-            play.Waiting += what => { if (_play == play) _scene?.Say("note", what, NoteSize(what ?? ""), unit => Note(unit, what!)); };
+            play.Waiting += () => { if (_play == play) Tells(play); };
             return play;
         });
     }

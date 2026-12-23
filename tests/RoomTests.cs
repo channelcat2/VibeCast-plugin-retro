@@ -525,6 +525,54 @@ public sealed class RoomTests
     [Fact]
     public void EveryConsoleHasSoundsOfItsOwn() => Assert.All(Kit.All.Keys, id => Assert.Contains(id, Voice.All.Keys));
 
+    /// <summary>Every console has a few tunes of its own, and every note of them is among those that are made.</summary>
+    [Fact]
+    public void EveryConsoleHasTunes() => Assert.All(Kit.All.Keys, id =>
+    {
+        Assert.Contains(id, Tunes.Games.Keys);
+        Assert.InRange(Tunes.For(id).Distinct().Count(), 4, 99);
+        Assert.Equal(Tunes.For(id).Count, Tunes.For(id).Distinct().Count());
+        Assert.All(Tunes.For(id), t => { Assert.InRange(t.Notes.Length, 10, 99); Assert.All(t.Notes, n => Assert.InRange(n, Tunes.Low, Tunes.High)); });
+    });
+
+    /// <summary>Tetris, as anybody knows it: E B C D C B A.</summary>
+    [Fact]
+    public void ATuneIsReadAsItIsWritten()
+    {
+        var tetris = Tunes.For("gb")[0].Notes;
+        Assert.Equal([7, 2, 3, 5, 3, 2, 0], tetris.Take(7).Select(n => n - tetris[6]));
+    }
+
+    /// <summary>Along the shelf each step is the next note of one tune, and whoever comes back to a console hears another one until all were heard.</summary>
+    [Fact]
+    public void StepsAreATune()
+    {
+        var shelf = new Shelf(Games(40));
+        var parts = shelf.Places.GroupBy(p => p.Kit.Id).Take(2).Select(g => g.ToList()).ToList();
+        var world = new World(null!, shelf, null!);
+        var heard = new List<Heard>();
+        var ears = new Ears(world, heard.Add, new Random(4));
+        var (here, there) = (parts[0], parts[1]);
+        var all = Tunes.For(there[0].Kit.Id);
+        var tunes = new List<Tune>();
+        for (var visit = 0; visit < all.Count; visit++)
+        {
+            ears.Along(there[0], here[0]);
+            ears.Step(1);
+            heard.Clear();
+            ears.Along(here[0], there[0]);
+            for (var i = 1; i < 12; i++) { ears.Step(0.3f); ears.Along(there[i - 1], there[i]); }
+            var notes = heard.Select(h => int.Parse(h.Name[5..])).ToList();
+            tunes.Add(Assert.Single(all, t => Enumerable.Range(0, notes.Count).All(i => t.Notes[i % t.Notes.Length] == notes[i])));
+        }
+        Assert.Equal(all.Count, tunes.Distinct().Count());
+        // Faster than anybody can hear.
+        heard.Clear();
+        ears.Step(0.02f);
+        ears.Along(there[11], there[12]);
+        Assert.Empty(heard);
+    }
+
     /// <summary>A visit with every console, and with all of its ways: whatever is heard was made before, each thing is heard once on the way there, and all of it comes from somewhere.</summary>
     [Fact]
     public void WhatIsHeardIsReadyAndInItsPlace()
@@ -636,4 +684,62 @@ public sealed class RoomTests
         Assert.InRange(Math.Abs(s[0] - s[^2]), 0, usual);
         Assert.InRange(s.Max(v => Math.Abs((int)v)), 50, 2600);
     });
+
+    [Fact]
+    public void WhatTurnsInAConsoleHasNoSeamAndIsQuiet() => Assert.All(Kit.All.Values.Select(Ears.Turns).OfType<string>().Distinct(), d =>
+    {
+        var s = Foley.Going(d);
+        Assert.DoesNotContain(s, v => !float.IsFinite(v));
+        var left = Enumerable.Range(0, s.Length / 2).Select(i => s[i * 2]).ToArray();
+        Assert.InRange(Math.Abs(left[0] - left[^1]), 0, Enumerable.Range(1, left.Length - 1).Max(i => Math.Abs(left[i] - left[i - 1])));
+        Assert.InRange(Making.Loudness(left), -46, -36);
+    });
+
+    private static World At(string kit)
+    {
+        var w = new World(null!, new Shelf(Games(3)), null!);
+        w.Look(w.Shelf.Places.First(p => p.Kit.Id == kit));
+        for (var i = 0; i < 600; i++) w.Step(1 / 60f);
+        return w;
+    }
+
+    /// <summary>A handheld has its own screen, but what is loaded is seen on the television, and the camera gets there and back without a jump.</summary>
+    [Fact]
+    public void TheTelevisionShowsWhatIsLoadedAlsoForAHandheld() => Assert.All(Kit.All.Keys, id =>
+    {
+        var w = At(id);
+        Assert.False(w.Turning);
+        w.T = w.End;
+        Assert.True(w.Turning);
+        var own = w.Station!.Own is not null;
+        var before = w.Glass;
+        w.Tape = 1;
+        var tv = w.Glass;
+        Assert.Equal(!own, before.At == tv.At);
+        Assert.InRange(tv.HalfW, 0.2f, 0.3f);
+        Assert.InRange(w.Screen().Bright, 0.9f, 10);
+        w.Fold = 1;
+        Assert.InRange(w.Screen().Bright, 0, 0.01f);
+        w.Fold = 0;
+        w.Swap = World.Caught;
+        Assert.False(w.Taped);
+        Assert.Equal(before.At, w.Glass.At);
+        (w.Tape, w.Swap) = (0, 0);
+        var last = w.Camera().At;
+        for (var i = 1; i <= 288; i++)
+        {
+            w.Watch = Math.Min(1, i / 288f);
+            var now = w.Camera().At;
+            Assert.InRange(Vector3.Distance(now, last), 0, 0.034f);
+            last = now;
+        }
+        Assert.InRange(Vector3.Distance(last, Kit.Couch.At), 0, own ? 0.05f : 0.2f);
+    });
+
+    [Fact]
+    public void ADiscTurnsWhereItIsSeen()
+    {
+        Assert.Equal(["gc", "psx"], Kit.All.Values.Where(k => k.Turns).Select(k => k.Id).Order());
+        Assert.All(Kit.All.Values.Where(k => k.Turns), k => Assert.True(k.HasLid && k.Slides == default));
+    }
 }

@@ -86,9 +86,28 @@ internal sealed class Making
             return this;
         }
 
-        /// <summary>One rough surface goes along another: a great many tiny touches, most of them weak. It is fastest in the middle.</summary>
-        /// <param name="often">How many there are in a second when it is fastest.</param>
+        /// <summary>
+        /// One surface goes along another, fastest in the middle. It is one smooth sound: when the many small touches can be told apart, it creaks.
+        /// </summary>
+        /// <param name="often">How many touches there are in a second when it is fastest.</param>
+        /// <param name="ms">How long each one is. Long ones are dull.</param>
         public Touch Rub(float from, float to, float often, float ms, float much, float peak = 0.5f)
+        {
+            float a = 0, b = 0;
+            var k = 1 - MathF.Exp(-MathF.Tau * Math.Min(700 / ms, 15000) / Rate);
+            var strong = much * 0.75f * MathF.Sqrt(often / Rate);
+            for (var i = (int)(from * Rate); i < Math.Min(Force.Length, (int)(to * Rate)); i++)
+            {
+                var fast = MathF.Sin(MathF.PI * MathF.Pow((i / (float)Rate - from) / (to - from), MathF.Log(0.5f) / MathF.Log(peak)));
+                a += k * (m.Any(-1, 1) - a);
+                b += k * (a - b);
+                Force[i] += b * strong * MathF.Pow(Math.Max(0, fast), 1.5f);
+            }
+            return this;
+        }
+
+        /// <summary>A great many tiny touches, most of them weak, that are heard one by one.</summary>
+        public Touch Crackle(float from, float to, float often, float ms, float much, float peak = 0.5f)
         {
             var t = from;
             while (t < to)
@@ -97,18 +116,6 @@ internal sealed class Making
                 var fast = MathF.Sin(MathF.PI * MathF.Pow(u, MathF.Log(0.5f) / MathF.Log(peak)));
                 t += -MathF.Log(1 - 0.999f * m.Chance) / (often * Math.Max(0.05f, fast));
                 if (t < to) Knock(t, ms * m.Any(0.35f, 0.9f), much * fast * MathF.Pow(m.Chance, 2.2f) * (m.Chance < 0.5f ? -1 : 1));
-            }
-            return this;
-        }
-
-        /// <summary>Something sticks and slips, over and over: the creak of a hinge.</summary>
-        public Touch Creak(float from, float to, float slow, float fast, float ms, float much)
-        {
-            for (var t = from; t < to;)
-            {
-                var u = (t - from) / (to - from);
-                Knock(t, ms, much * MathF.Sin(MathF.PI * u) * m.Any(0.5f, 1.1f));
-                t += m.Any(0.86f, 1.14f) / (slow + (fast - slow) * MathF.Sin(MathF.PI * u));
             }
             return this;
         }

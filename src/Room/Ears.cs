@@ -6,7 +6,7 @@ namespace VibeCast.Retro.Room;
 internal readonly record struct Heard(string Name, float Loud, float Side, float Near, float Wait);
 
 /// <summary>Knows what is heard at which moment of the play, on the way there and on the way back, and from where. It only looks on, and plays nothing itself.</summary>
-internal sealed class Ears(World world, Action<Heard> play)
+internal sealed class Ears(World world, Action<Heard> play, Random? chance = null)
 {
     private enum Spot { Box, Media, Console, Tv }
     private readonly record struct Mark(float At, string Name, float Loud, Spot From);
@@ -40,7 +40,7 @@ internal sealed class Ears(World world, Action<Heard> play)
             default: all.AddRange([new(into - 0.13f, Sized("rub." + v.Media, v), 1, Spot.Media), new(into + 0.02f, Sized("seat." + v.Media, v), 1, Spot.Console)]); break;
         }
         all.Add(new(w.Switch, On(v), 1, Spot.Console));
-        if (v.Runs != "") all.Add(new(w.Switch + 0.16f, v.Runs == "pc" ? Sized("pc", v) : Sized("spin", v), 1, Spot.Console));
+        if (v.Runs != "") all.Add(new(w.Switch + 0.16f, Starts(v), 1, Spot.Console));
         return all;
     }
 
@@ -71,19 +71,21 @@ internal sealed class Ears(World world, Action<Heard> play)
         return all;
     }
 
+    private static string Starts(Voice v) => Sized(v.Runs == "pc" ? "pc" : "spin." + v.Runs, v);
+    private static string Stops(Voice v) => v.Runs == "pc" ? "pcoff" : Sized("spun." + v.Runs, v);
     private static string On(Voice v) => Sized("on." + v.Power, v);
     private static string Off(Voice v) => Sized("off." + v.Power, v);
 
     /// <summary>These are always needed, for the next console along the shelf may have another kind of box.</summary>
-    private static readonly string[] Shelves = [.. new[] { "carton", "case", "jewel" }.SelectMany(b => new[] { "out." + b, "home." + b, "brush." + b, "grab." + b, "turn." + b, "open." + b, "shut." + b }), "glide", "slide", "leaf"];
+    private static readonly string[] Shelves = [.. Enumerable.Range(Tunes.Low, Tunes.High - Tunes.Low + 1).Select(n => "note:" + n), .. new[] { "carton", "case", "jewel" }.SelectMany(b => new[] { "home." + b, "grab." + b, "turn." + b, "open." + b, "shut." + b }), "slide", "leaf"];
 
     /// <summary>All that is needed for a console, so that it can be made before.</summary>
     public static IEnumerable<string> Needed(Kit k, World w)
     {
         var v = Voice.Of(k);
         // First what comes first.
-        return ((string[])[.. Shelves, .. There(k, w).OrderBy(m => m.At).Select(m => m.Name), .. k.Own is null ? new[] { "tube", "dark" } : [],
-            Off(v), Sized("on." + v.Reset, v), Sized("off." + v.Reset, v), .. v.Runs switch { "pc" => new[] { "pcoff" }, "" => [], _ => ["spun"] }, .. Back(k, w).Select(m => m.Name), Sized("stand", v), "blow"]).Distinct().Where(n => n != "blow" || k.Blown);
+        return ((string[])[.. Shelves, .. There(k, w).OrderBy(m => m.At).Select(m => m.Name), "tube", "dark", "caught",
+            Off(v), Sized("on." + v.Reset, v), Sized("off." + v.Reset, v), .. v.Runs == "" ? [] : new[] { Stops(v) }, .. Back(k, w).Select(m => m.Name), Sized("stand", v), "blow"]).Distinct().Where(n => n != "blow" || k.Blown);
     }
 
     // ---- What happens ----
@@ -137,31 +139,48 @@ internal sealed class Ears(World world, Action<Heard> play)
     }
     private float _lifted;
 
-    /// <summary>Somebody went along the shelf from one game to another.</summary>
+    private readonly Tunes _tunes = new(chance ?? new());
+    private (Section, string)? _part;
+
+    /// <summary>
+    /// Somebody went along the shelf from one game to another, and each step is the next note of a tune. What was played lately and the favourites have games of
+    /// many consoles, and are heard as one part, with a tune of the console that was first.
+    /// </summary>
     public void Along(Place? from, Place to)
     {
         if (from == to) return;
-        var (fast, v) = (_since < 0.15f, Voice.Of(to.Kit));
+        (Section, string) Part(Place p) => (p.Section, p.Prized ? "" : p.Kit.Id);
+        var entered = _part is not null && _part != Part(to) || from is not null && Part(from) != Part(to);
+        // In a hurry there are more steps than notes that anybody could tell apart. A new part is always heard.
+        if (_since < 0.055f && !entered) return;
+        var fast = _since < 0.15f;
         _since = 0;
+        if (entered || _part is null) _tunes.Enter(to.Kit.Id);
+        _part = Part(to);
         // Where it will be, not where it is now: whoever looks goes along.
         var far = from is null ? 0 : Vector3.Distance(from.At, to.At);
-        var side = from is null ? 0 : Math.Clamp((to.At.X - from.At.X) * 0.9f, -0.45f, 0.45f);
-        if (far > 1.3f) play(new("glide", 1, side, 1, 0));
-        else if (fast) { play(new("brush." + v.Box, 1, side, 1, 0)); return; }
-        play(new("out." + v.Box, 1, side * 0.6f, 1, far > 1.3f ? 0.24f : 0));
-        if (from is not null && far <= 1.3f) play(new("home." + Voice.Of(from.Kit).Box, 1, -side, 0.9f, 0.11f));
+        var side = from is null ? 0 : Math.Clamp((to.At.X - from.At.X) * 0.9f, -0.35f, 0.35f);
+        play(new("note:" + _tunes.Note(), fast ? 0.6f : 1, side, 1, 0));
+        // A long way is two notes.
+        if (far > 1.3f && !fast) play(new("note:" + _tunes.Note(), 0.9f, side, 1, 0.13f));
     }
 
     /// <summary>The first picture is on the tube, or the last one is gone.</summary>
-    public void Tube(bool on) { if (world.Station is { Own: null }) Say(on ? "tube" : "dark", 1, Spot.Tv); }
+    /// <param name="tape">It is what the television shows before that, also with a handheld.</param>
+    public void Tube(bool on, bool tape = false) { if (tape || world.Station is { Own: null }) Say(on ? "tube" : "dark", 1, Spot.Tv); }
+    /// <summary>The television goes over to the signal of the console.</summary>
+    public void Caught() => Say("caught", 1, Spot.Tv);
 
     public void PowerOff()
     {
         if (world.Station is not { } k) return;
         var v = Voice.Of(k);
         Say(Off(v), 1, Spot.Console);
-        if (v.Runs != "") Say(v.Runs == "pc" ? "pcoff" : "spun", 1, Spot.Console);
+        if (v.Runs != "") Say(Stops(v), 1, Spot.Console);
     }
+
+    /// <summary>What turns in the console on the table, for <see cref="Foley.Runs"/>. Null when nothing does.</summary>
+    public static string? Turns(Kit k) => Voice.Of(k) is { Runs: not "" } v ? Sized(v.Runs, v) : null;
 
     /// <summary>The button for starting again goes down, or up.</summary>
     public void Press(bool down)

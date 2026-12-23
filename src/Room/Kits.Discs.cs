@@ -103,6 +103,7 @@ internal sealed class GameCube : Kit
     public override uint Band => 0x3A3378;
     public override Vector3 MediaSize => new(0.080f, 0.080f, 0.0014f);
     public override bool Blown => false;
+    public override bool Turns => true;
     public override bool HasLid => true;
 
     private const float W = 0.150f, D = 0.156f, Roof = 0.1060f, Well = 0.0900f, LidZ = -0.0120f, LidR = 0.0540f, Hinge = LidZ - 0.0560f;

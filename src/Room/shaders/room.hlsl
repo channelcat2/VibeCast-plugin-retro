@@ -19,7 +19,7 @@ cbuffer Frame : register(b0)
     float4 Lamp, LampColour;
     float4 ScreenAt, ScreenX, ScreenY, ScreenZ; // the middle of the picture, half its width, half its height, and where it looks. ScreenZ.w: how far the glass bulges
     float4 Picture;           // how bright the picture is, its squeeze in width and height, light added to it
-    float4 Glass;             // x: how much darker everything is but what is held in the hand; z: how dark the room is made; w: snow
+    float4 Glass;             // x: how much darker everything is but what is held in the hand; y: how far the signal is from being caught; z: how dark the room is made; w: snow
     float4 Size;              // of the target: width, height, and one divided by them
     float4 Output;            // 1 for PQ, nits of white, exposure, the number of the picture
     float4 Way;               // for steps over the whole picture
@@ -875,6 +875,16 @@ float3 OnTube(float2 pixel)
     float2 c = OnGlass(pixel), uv = float2(0.5 + c.x * 0.5, 0.5 - c.y * 0.5);
     float2 q = (uv - 0.5) / max(Picture.yz, 0.002) + 0.5;
     float2 dx = ddx(q), dy = ddy(q);
+    float gap = 1;
+    [branch] if (Glass.y > 0)
+    {
+        // Another signal: its lines are not yet where they belong, and the picture rolls until it is caught.
+        float t = Glass.y, l = floor(uv.y * 240), now = floor(Eye.w * 60) % 977;
+        q.x += t * (0.035 * sin(uv.y * 5 + Eye.w * 31) + 0.05 * t * (Hash(float3(l, now, 3)) - 0.5) + 0.22 * t * exp(-uv.y * 9));
+        q.y = frac(q.y + t * t * 1.35);
+        gap = smoothstep(0, 0.035, q.y) * smoothstep(1, 0.965, q.y);
+        gap = lerp(1, gap, saturate(t * 12));
+    }
     float2 e = max(abs(dx) + abs(dy), 1e-6) * 0.5;
     float2 in_ = saturate((q + e) / (2 * e)) * saturate((1 - q + e) / (2 * e));
     // The stripes and lines of a tube make waves when they are drawn a little smaller. So they melt together until every point has its own pixel.
@@ -894,7 +904,7 @@ float3 OnTube(float2 pixel)
             sum += Game.SampleGrad(Fine, saturate(q + at * wide), dx, dy).rgb * weight;
             all += weight;
         }
-    float3 p = sum / all * Picture.x + Picture.w * float3(0.75, 0.85, 1);
+    float3 p = sum / all * gap * Picture.x + Picture.w * float3(0.75, 0.85, 1);
     if (Glass.w > 0)
     {
         float2 cell = floor(uv * float2(320, 240));
@@ -943,6 +953,114 @@ float4 Final(W v) : SV_Target
     if (Picture.x + Picture.w + Glass.w > 0) light += OnTube(v.Pos.xy) * max(saturate(c.a), dark) * (1 - Glass.x); // The frame around the glass gives way at the very end.
     float n = Hash(float3(v.Pos.xy, Output.w % 64)) - Hash(float3(v.Pos.xy + 71.7, Output.w % 64 + 3));
     return float4(Out(light) + n / (Output.x > 0.5 ? 1023 : 255), 1);
+}
+
+// ---- What the television shows while a game is on its way ----
+
+cbuffer Tape : register(b5)
+{
+    float4 Now;                              // seconds, how much of the game is here, 1 when that is known and not all, how far it flies away at the end
+    float4 Box;                              // its shape, how far the box and the words have come in
+    float4 Sky, SkyLow, SunLow, SunHigh, Line;
+};
+static const float Horizon = 236, Focal = 560;
+
+/// The floating box, seen along a ray: its colour, and how much of it covers what is behind.
+float4 BoxAlong(float3 o, float3 d, float turn, float seconds)
+{
+    float s, c; sincos(turn, s, c);
+    o.z -= 3.2; // where it is
+    o = float3(c * o.x - s * o.z, o.y, s * o.x + c * o.z);
+    d = float3(c * d.x - s * d.z, d.y, s * d.x + c * d.z);
+    float3 half_ = float3(Box.xy * 0.58 * (0.75 + 0.25 * Box.z), 0.075);
+    float3 k = 1 / (abs(d) < 1e-5 ? 1e-5 : d), a = (-half_ - o) * k, b = (half_ - o) * k, lo = min(a, b), hi = max(a, b);
+    float t = max(lo.x, max(lo.y, lo.z)), far = min(hi.x, min(hi.y, hi.z));
+    if (t > far || t < 0) return 0;
+    float3 p = o + d * t;
+    float2 uv = float2(p.x / half_.x * 0.5 + 0.5, 0.5 - p.y / half_.y * 0.5);
+    bool front = lo.z >= t - 1e-4;
+    float3 cover = A.SampleLevel(Smooth, front ? uv : float2(p.x > 0 ? 0.97 : 0.03, uv.y), front ? 0 : 3).rgb;
+    if (!front) cover *= lo.y >= t - 1e-4 ? 0.75 : 0.42;
+    // It is built from blocks, from below. What is not here yet is a shape of light.
+    float2 cells = max(4, round(Box.xy * 22)), cell = floor(uv * cells);
+    float at = 1 - (cell.y + Hash(float3(cell, 5)) * 1.8) / (cells.y + 0.8), here = Now.y * 1.02 - at;
+    float2 in_ = abs(frac(uv * cells) - 0.5), rim = min(uv, 1 - uv) * Box.xy * 200;
+    float grid = smoothstep(0.40, 0.50, max(in_.x, in_.y)), edge = smoothstep(2.4, 0.9, min(rim.x, rim.y));
+    float scan = 0.5 + 0.5 * sin(uv.y * 60 - seconds * 5);
+    float3 ghost = Line.rgb * (0.10 + 0.30 * grid + 0.75 * edge + 0.06 * scan) + dot(cover, float3(0.3, 0.6, 0.1)) * Line.rgb * 0.30;
+    if (Now.y >= 1) here = 1;
+    if (here < 0) return float4(ghost, 0.62 * Box.z);
+    cover += (Line.rgb * 0.7 + 0.5) * exp(-here * 26) * saturate(Now.z + (Now.y < 1));
+    // Light passes over it now and then.
+    float gleam = frac(seconds * 0.28) * 3.4 - 0.7 - (uv.x + uv.y * 0.35);
+    cover += 0.30 * exp(-gleam * gleam * 90) * (Now.y >= 1);
+    return float4(cover, Box.z);
+}
+
+float4 TapePicture(W v) : SV_Target
+{
+    float seconds = Now.x, fly = Now.w, in_ = smoothstep(0, 0.5, seconds);
+    float2 mid = float2(320, Horizon - 40), p = mid + (v.Uv * float2(640, 480) - mid) / (1 + fly * fly * 5);
+    float3 c;
+    float haze = exp(-dot((p - float2(320, Horizon)) / float2(330, 120), (p - float2(320, Horizon)) / float2(330, 120)));
+    if (p.y < Horizon)
+    {
+        float up = 1 - p.y / Horizon;
+        c = lerp(SkyLow.rgb, Sky.rgb, smoothstep(0, 0.85, up));
+        // Stars.
+        float2 q = floor(p / 4); float r = Hash(float3(q, 1));
+        c += step(0.9925, r) * (0.35 + 0.35 * sin(seconds * 2.1 + r * 9000)) * smoothstep(0.05, 0.5, up);
+        c += SunLow.rgb * haze * 0.45;
+        // The sun, in stripes that sink.
+        float2 s = p - float2(320, Horizon - 46); float l = length(s);
+        float disc = saturate(118.5 - l), deep = saturate((s.y + 118) / 170);
+        float low = saturate((p.y - (Horizon - 105)) / 105), stripe = frac(low * 7 - seconds * 0.32);
+        disc *= low > 0 ? smoothstep(0, 0.10, abs(stripe - 0.5) - 0.5 * (0.10 + 0.50 * low) + 0.02) : 1;
+        c = lerp(c, lerp(SunHigh.rgb, SunLow.rgb, deep), disc * in_);
+    }
+    else
+    {
+        // A floor of light that runs towards it.
+        float z = 44 / (p.y - Horizon + 1.2), x = (p.x - 320) * z / 44;
+        c = lerp(Sky.rgb * 0.7, SkyLow.rgb * 0.55, smoothstep(3, 0, p.y - Horizon - 20)) * 0.9 + SunLow.rgb * haze * 0.20;
+        float2 g = float2(x * 1.6, z * 3.4 + seconds * 1.7), w = float2(1.6 * z / 44, 3.4 * z * z / 44) * 0.9;
+        float2 f = abs(frac(g) - 0.5), l = smoothstep(0.5 - 0.022 - w, 0.5 - 0.012, f) * saturate(1.4 - w * 2.2);
+        c += Line.rgb * max(l.x, l.y) * lerp(0.25, 0.95, smoothstep(0, 180, p.y - Horizon));
+        c += SunHigh.rgb * exp(-(p.y - Horizon) * 0.45) * 0.8;
+    }
+    // The box, and its image in the floor.
+    if (Box.z > 0)
+    {
+        float y = 0.235 + 0.03 * sin(seconds * 1.7), turn = sin(seconds * 0.9) * 0.42 + (1 - Box.z) * (1 - Box.z) * 3;
+        float3 d = float3((p.x - 320) / Focal, (Horizon - p.y) / Focal, 1);
+        if (p.y > Horizon) { float4 m = BoxAlong(float3(0, -1.10 - y, 0), d * float3(1, -1, 1), turn, seconds); c = lerp(c, m.rgb, m.a * 0.20 * smoothstep(140, 10, p.y - Horizon)); }
+        float4 b = BoxAlong(float3(0, -y, 0), d, turn, seconds);
+        c = lerp(c, b.rgb, b.a);
+    }
+    // Blocks that are still coming fall into it.
+    if (Now.z > 0)
+        [loop] for (int i = 0; i < 26; i++)
+        {
+            float n = i * 7.31, t = seconds * (0.55 + 0.5 * Hash(float3(i, 1, 1))) + n, k = floor(t), f = frac(t);
+            float2 to = float2(320 + (Hash(float3(i, k, 2)) - 0.5) * Box.x * 190, Horizon - 41 - (Now.y - 0.5) * Box.y * 203), at = float2(to.x + (1 - f) * (1 - f) * (Hash(float3(i, k, 3)) - 0.5) * 260, lerp(-14, to.y, f * f));
+            float2 e = abs(p - at); float size = 2.5 + 2.5 * Hash(float3(i, k, 4));
+            float on = step(max(e.x, e.y), size), trail = step(e.x, size) * step(p.y, at.y) * saturate(1 - (at.y - p.y) / (50 * f + 1));
+            c += (lerp(Line.rgb, 1, 0.55) * on + Line.rgb * trail * 0.35) * Now.z;
+        }
+    c *= 1 - 0.45 * smoothstep(306 - 12, 306 + 20, p.y) * smoothstep(470, 420, p.y);
+    // How much is here, in blocks. When nobody knows, a light runs along.
+    float2 bar = (p - float2(320 - 210, 306 + 54)) / float2(15, 15);
+    if (bar.x >= 0 && bar.x < 28 && bar.y >= 0 && bar.y < 1)
+    {
+        float2 e = abs(frac(bar) - 0.5); float n = floor(bar.x), block = step(max(e.x, e.y), 0.37);
+        float on = saturate(Now.y * 28 - n), run = saturate(1 - abs(n - (frac(seconds * 0.55) * 38 - 5)) / 4);
+        c = lerp(c, lerp(lerp(c, 1, 0.16), lerp(SunLow.rgb, SunHigh.rgb, n / 28), lerp(run, on, Now.z)), block * in_);
+    }
+    float2 at = p - float2(0, 306);
+    if (at.y >= 0 && at.y < 156) { float4 w = B.SampleLevel(Smooth, at / float2(640, 156), 0); c = c * (1 - w.a * Box.w) + w.rgb * Box.w; }
+    c = lerp(c, SunHigh.rgb * 0.62 + 0.12, smoothstep(0.35, 1, fly) * 0.95) * smoothstep(0, 0.3, seconds);
+    c = saturate(c);
+    return float4(Sky.w < 0.5 ? pow(c, 2.2) : c, 1);
 }
 
 // ---- Words and signs over it ----

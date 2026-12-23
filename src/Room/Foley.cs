@@ -21,7 +21,7 @@ internal sealed unsafe class Foley : IDisposable
     private readonly Func<string> _how;
     private readonly SDL_AudioDeviceID _device;
     private readonly SDL_AudioStream*[] _streams = new SDL_AudioStream*[10];
-    private readonly SDL_AudioStream* _quiet;
+    private readonly SDL_AudioStream* _quiet, _turns;
     private readonly bool _there;
     private readonly Random _chance = new();
     private int _next;
@@ -46,6 +46,8 @@ internal sealed unsafe class Foley : IDisposable
         for (var i = 0; i < _streams.Length; i++) _streams[i] = Open(SDL_AudioFormat.SDL_AUDIO_F32LE, Making.Rate);
         _quiet = Open(SDL_AudioFormat.SDL_AUDIO_S16LE, Quiet.Rate);
         if (_quiet is not null) SDL_SetAudioStreamGain(_quiet, 0);
+        _turns = Open(SDL_AudioFormat.SDL_AUDIO_F32LE, Making.Rate);
+        if (_turns is not null) SDL_SetAudioStreamGain(_turns, 0);
         SDL_ResumeAudioDevice(_device);
         _maker = new Thread(Work) { IsBackground = true, Name = "Room sounds", Priority = ThreadPriority.BelowNormal };
         _maker.Start();
@@ -63,15 +65,20 @@ internal sealed unsafe class Foley : IDisposable
     private readonly Thread? _maker;
     private readonly object _work = new();
     private string[] _wanted = [];
-    private string? _room;
+    private string? _room, _drive;
+    private readonly ConcurrentDictionary<string, float[]> _drives = [];
     private bool _end;
 
     /// <summary>These are needed soon, the first ones first. What was made for other consoles goes when there is too much of it.</summary>
-    public void Ready(IEnumerable<string> names, string room)
+    /// <param name="drive">What turns in the console, see <see cref="Drive"/>. Null for nothing.</param>
+    public void Ready(IEnumerable<string> names, string room, string? drive = null)
     {
         var all = names.ToArray();
-        lock (_work) { (_wanted, _room) = (all, room); Monitor.PulseAll(_work); }
+        lock (_work) { (_wanted, _room, _drive) = (all, room, drive); Monitor.PulseAll(_work); }
     }
+
+    /// <summary>All takes of a note are alike, and it is always in tune.</summary>
+    private static bool Note(string name) => name.StartsWith("note:");
 
     private void Work()
     {
@@ -80,24 +87,38 @@ internal sealed unsafe class Foley : IDisposable
             while (true)
             {
                 (string Name, int Take)? job = null;
-                string? room = null;
+                string? room = null, drive = null;
                 lock (_work)
                 {
                     if (_end) return;
                     if (_how() != None)
                     {
                         // One of each, and then the others.
-                        for (var k = 0; k < Noises.Takes && job is null; k++) foreach (var n in _wanted) if (!_made.ContainsKey((n, k))) { job = (n, k); break; }
-                        if (job is null && _room is { } r && _how() == All && !_rooms.ContainsKey(r)) room = r;
+                        for (var k = 0; k < Noises.Takes && job is null; k++) foreach (var n in _wanted) if ((k == 0 || !Note(n)) && !_made.ContainsKey((n, k))) { job = (n, k); break; }
+                        if (job is null && _drive is { } d && !_drives.ContainsKey(d)) drive = d;
+                        else if (job is null && _room is { } r && _how() == All && !_rooms.ContainsKey(r)) room = r;
                     }
-                    if (job is null && room is null) { Monitor.Wait(_work, 2000); continue; }
+                    if (job is null && room is null && drive is null) { Monitor.Wait(_work, 2000); continue; }
                     if (_made.Count > 260) foreach (var old in _made.Keys) if (!_wanted.Contains(old.Name)) _made.TryRemove(old, out _);
                 }
                 if (job is { } j) _made[j] = Finished(j.Name, j.Take);
+                else if (drive is not null) { _drives.Clear(); _drives[drive] = Going(drive); }
                 else { _rooms.Clear(); _rooms[room!] = Quiet.Of(room!); }
             }
         }
         catch (Exception e) { _log($"the sounds of the room can't be made: {e}"); }
+    }
+
+    /// <summary>What goes on for as long as a console is on, for both ears and with what the room answers. Its end fits its beginning.</summary>
+    internal static float[] Going(string drive)
+    {
+        var colon = drive.IndexOf(':');
+        var one = Drive.All[drive[..colon]].On(drive, int.Parse(drive[(colon + 1)..]) / 100f);
+        // The second time around, the room still answers to the first.
+        var echo = Echo.Of([.. one, .. one]);
+        var to = new float[one.Length * 2];
+        for (var i = 0; i < to.Length; i++) to[i] = (one[i / 2] + 0.42f * echo[to.Length + i]) * Master;
+        return to;
     }
 
     // ---- Playing them ----
@@ -132,7 +153,7 @@ internal sealed unsafe class Foley : IDisposable
         SDL_AudioStream* s = null;
         for (var i = 0; i < _streams.Length && s is null; i++) if (_streams[(_next + i) % _streams.Length] is var free && free is not null && SDL_GetAudioStreamQueued(free) == 0) { s = free; _next += i + 1; }
         if (s is null) { s = _streams[_next++ % _streams.Length]; if (s is null) return; SDL_ClearAudioStream(s); }
-        SDL_SetAudioStreamFrequencyRatio(s, h.Name is "blow" or "tube" || h.Name.StartsWith("pc") ? 1 : 0.975f + 0.05f * (float)_chance.NextDouble());
+        SDL_SetAudioStreamFrequencyRatio(s, h.Name is "blow" or "tube" || Note(h.Name) || h.Name.StartsWith("pc") ? 1 : 0.975f + 0.05f * (float)_chance.NextDouble());
         if (Check) _log($"heard {h.Name}, loud {h.Loud:0.0}, side {h.Side:0.00}, near {h.Near:0.00}");
         var a = Mix(take, h);
         fixed (float* p = a) SDL_PutAudioStreamData(s, (nint)p, a.Length * 4);
@@ -152,6 +173,23 @@ internal sealed unsafe class Foley : IDisposable
             foreach (var s in _streams) if (s is not null) { waits += SDL_GetAudioStreamQueued(s); if (SDL_GetAudioStreamDevice(s) != 0) on++; }
             return $"{SDL_GetCurrentAudioDriver()}, output {(uint)_device}{(known ? $", {spec.channels} speakers at {spec.freq} Hz, {samples} at a time" : ", unknown")}, {(SDL_AudioDevicePaused(_device) ? "rests" : "runs")}, {waits} bytes wait, {on} of {_streams.Length} connected";
         }
+    }
+
+    private string? _on;
+    private float _loud;
+    /// <summary>What turns in the console is heard this much, from 0 to 1. It never begins or ends at once.</summary>
+    public void Runs(double seconds, string? drive, float loud)
+    {
+        if (!_there || _device == 0 || _turns is null) return;
+        if (_how() == None || drive is null) loud = 0;
+        if (_on != drive) { loud = 0; if (_loud <= 0) { _on = drive; SDL_ClearAudioStream(_turns); } }
+        var before = _loud;
+        _loud += Math.Clamp(loud - _loud, -(float)seconds / 0.45f, (float)seconds / 1.4f);
+        if (_loud != before) SDL_SetAudioStreamGain(_turns, _loud * _loud);
+        if (Check && before <= 0 != _loud <= 0) _log(_loud > 0 ? $"heard {_on} turning" : $"{_on} is still");
+        if (_loud <= 0) return;
+        Wake();
+        if (_drives.GetValueOrDefault(_on!) is { } sound && SDL_GetAudioStreamQueued(_turns) < Making.Rate * 8 * 3) fixed (float* p = sound) SDL_PutAudioStreamData(_turns, (nint)p, sound.Length * 4);
     }
 
     private bool _rests;
@@ -189,6 +227,7 @@ internal sealed unsafe class Foley : IDisposable
         if (!_there) return;
         foreach (var s in _streams) if (s is not null) SDL_DestroyAudioStream(s);
         if (_quiet is not null) SDL_DestroyAudioStream(_quiet);
+        if (_turns is not null) SDL_DestroyAudioStream(_turns);
         if (_device != 0) SDL_CloseAudioDevice(_device);
         SDL_QuitSubSystem(SDL_InitFlags.SDL_INIT_AUDIO);
     }

@@ -43,7 +43,7 @@ internal sealed unsafe class Stage : IDisposable
     public ID3D11DeviceContext Context => _context;
     public ID3D11RenderTargetView? Target => _target;
     private Room.Sheet? _tube;
-    public bool HasPicture => _picture is not null;
+    public bool HasPicture => _view is not null;
     public bool Hdr => _hdr;
 
     /// <param name="room">For the game room: one more picture may wait there, which hides small delays. See <see cref="Ahead"/>.</param>
@@ -92,7 +92,7 @@ internal sealed unsafe class Stage : IDisposable
     /// <summary>Makes a filter ready, so that it can start in the middle of a movement.</summary>
     public unsafe void Warm(Showing how)
     {
-        if (_picture is null)
+        if (_view is null)
         {
             var black = new byte[256 * 224 * 4];
             fixed (byte* p = black) Take((nint)p, 256, 224, 256 * 4);
@@ -128,6 +128,7 @@ internal sealed unsafe class Stage : IDisposable
     public void Take(nint data, int width, int height, int pitch, int lines = 0, (float, float, float, float) edges = default)
     {
         (_lines, _edges) = (lines, edges);
+        if (_borrowed) (_view, _borrowed, _pictureSize) = (null, false, default);
         if (_picture is null || _pictureSize != (width, height))
         {
             _view?.Dispose();
@@ -139,6 +140,14 @@ internal sealed unsafe class Stage : IDisposable
         var map = _context.Map(_picture, 0, MapMode.WriteDiscard);
         for (var y = 0; y < height; y++) Buffer.MemoryCopy((byte*)data + y * pitch, (byte*)map.DataPointer + y * map.RowPitch, map.RowPitch, width * 4);
         _context.Unmap(_picture, 0);
+    }
+
+    private bool _borrowed;
+    /// <summary>A picture that the graphics card made itself, in place of one of a game. It belongs to whoever gave it, and has to be there until another one comes.</summary>
+    public void Take(ID3D11ShaderResourceView picture, int width, int height)
+    {
+        if (!_borrowed) { _view?.Dispose(); _picture?.Dispose(); _picture = null; }
+        (_view, _borrowed, _pictureSize, _lines, _edges) = (picture, true, (width, height), 0, default);
     }
 
     /// <summary>Where a picture of this shape goes, in pixels.</summary>
@@ -158,7 +167,7 @@ internal sealed unsafe class Stage : IDisposable
     /// <summary>Draws the last picture and shows it at the next refresh, or some refreshes later. False when the graphics card is gone.</summary>
     public bool Show(Showing how, float aspect, double time, int refreshes)
     {
-        if (_picture is null || _view is null) return true;
+        if (_view is null) return true;
         if (!Fit()) return false;
         var (x, y, w, h) = Where(how, aspect);
         Filter(how, time, _target!, _size.W, _size.H, (x, y, w, h), _hdr ? FrameColour.Pq : FrameColour.Sdr);
@@ -198,7 +207,7 @@ internal sealed unsafe class Stage : IDisposable
     /// </summary>
     public (ID3D11ShaderResourceView View, float X, float Y, float W, float H)? Tube(Showing how, float aspect, double time, bool draw)
     {
-        if (_picture is null || _view is null || !Fit()) return null;
+        if (_view is null || !Fit()) return null;
         var (x, y, w, h) = Where(how, aspect);
         var fresh = _tube is null || (_tube.Width, _tube.Height) != ((int)w, (int)h);
         if (fresh)
@@ -293,7 +302,7 @@ internal sealed unsafe class Stage : IDisposable
         _tube?.Dispose();
         foreach (var f in _filters.Values) f.Dispose();
         _target?.Dispose();
-        _view?.Dispose();
+        if (!_borrowed) _view?.Dispose();
         _picture?.Dispose();
         _context.ClearState();
         _context.Flush();

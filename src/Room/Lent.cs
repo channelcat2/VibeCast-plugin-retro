@@ -29,12 +29,13 @@ internal sealed class Lent(Stage stage)
     public void Ask() { _asked = true; _wake?.Invoke(); }
 
     /// <summary>Puts the last picture of the game on the stage. False when there is no new one.</summary>
-    public unsafe bool Take(out float aspect)
+    /// <param name="again">Also when it was there before, for something else was shown since.</param>
+    public unsafe bool Take(out float aspect, bool again = false)
     {
         lock (_lock)
         {
             aspect = _size.Aspect;
-            if (_number == _taken) return false;
+            if (_number == _taken && !again || _number == 0) return false;
             _taken = _number;
             fixed (byte* p = _picture) Stage.Take((nint)p, _size.W, _size.H, _size.W * 4, _size.Lines, _size.Edges);
             return true;

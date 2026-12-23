@@ -93,7 +93,7 @@ internal sealed class FarScreen : Room.Running
 
     // ---- In the room ----
 
-    public override string? Doing => _began || _gone ? null : $"Joining {Host}'s game";
+    public override (string, double?)? Doing => _began || _gone ? null : ($"Joining {Host}'s game", _part >= 0 ? _part : null);
     public override bool Began => _began;
     public override Showing Showing() => PlayScreen.ShowingOf(_retro, _game);
     public override void Power() { _powered = true; if (_far is { } f) f.Silent = false; if (_runner is { } r) r.Paused = false; }
