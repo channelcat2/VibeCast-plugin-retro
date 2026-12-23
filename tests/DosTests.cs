@@ -375,6 +375,8 @@ public sealed class DosTests(ITestOutputHelper say) : IDisposable
     {
         foreach (var id in SoundCard.All.Select(c => c.Id).Append(null)) Assert.Equal(5, SoundCard.For(id).DistinctBy(o => o.Key).Count());
         Assert.Contains(("dosbox_pure_tandysound", "on"), SoundCard.For("tandy"));
+        Assert.Contains(("dosbox_pure_sblaster_type", "none"), SoundCard.For("adlib"));
+        Assert.Contains(("dosbox_pure_sblaster_type", "sb16"), SoundCard.For("adlib", true));
         Assert.Contains(("dosbox_pure_sblaster_type", "sb16"), SoundCard.For(null));
     }
 

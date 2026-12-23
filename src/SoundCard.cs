@@ -24,8 +24,9 @@ internal sealed record SoundCard(string Id, string Name, string Help, params (st
     public static SoundCard? Of(string? id) => All.FirstOrDefault(c => c.Id == id);
 
     /// <summary>What the emulator is told. Without a choice it has a Sound Blaster 16, and music for a synthesizer goes nowhere.</summary>
-    public static IEnumerable<(string Key, string Value)> For(string? id) =>
-        new[] { ("midi", "disabled"), ("sblaster_type", "sb16"), ("sblaster_adlib_mode", "auto"), ("gus", "false"), ("tandysound", "auto") }.Select(o => ("dosbox_pure_" + o.Item1, Of(id)?.Options.FirstOrDefault(c => c.Key == o.Item1).Value ?? o.Item2));
+    /// <param name="asked">The game asks for this card itself. With AdLib it then still counts on a Sound Blaster for its voices, as Dune on CD does, and stops without one.</param>
+    public static IEnumerable<(string Key, string Value)> For(string? id, bool asked = false) =>
+        new[] { ("midi", "disabled"), ("sblaster_type", "sb16"), ("sblaster_adlib_mode", "auto"), ("gus", "false"), ("tandysound", "auto") }.Select(o => ("dosbox_pure_" + o.Item1, (asked && id == "adlib" ? null : Of(id))?.Options.FirstOrDefault(c => c.Key == o.Item1).Value ?? o.Item2));
 
     /// <summary>Whether everything for it is here. The MT-32 is a computer of its own, whose two files nobody may hand on.</summary>
     /// <param name="folder">Where the emulator looks for such files.</param>

@@ -197,9 +197,11 @@ internal static partial class Dos
 
     // ---- Playing ----
 
-    private static readonly string[] Setups = ["setsound", "sndsetup", "soundset", "setsnd", "sound", "setup", "setblast", "sbsetup", "config", "install"];
+    private static readonly string[] Setups = ["setsound", "sndsetup", "soundset", "setsnd", "sound", "setup", "setblast", "sbsetup", "config"];
+    /// <summary>Some collections have a second version of the game in a folder of its own, which is not the one that starts.</summary>
+    [GeneratedRegex(@"\\(floppy|cga|ega|older|demo)\\", RegexOptions.IgnoreCase)] private static partial Regex OtherVersion();
     /// <summary>The program that came with a game to choose its sound, or null.</summary>
-    public static string? Setup(Game g) => g.Programs.Where(p => Setups.Contains(Path.GetFileNameWithoutExtension(p).ToLowerInvariant()))
+    public static string? Setup(Game g) => g.Programs.Where(p => !p.EndsWith(".bat", StringComparison.OrdinalIgnoreCase) && !OtherVersion().IsMatch(p) && Setups.Contains(Path.GetFileNameWithoutExtension(p).ToLowerInvariant()))
         .OrderBy(p => Array.IndexOf(Setups, Path.GetFileNameWithoutExtension(p).ToLowerInvariant())).ThenBy(p => p.Count(c => c == '\\')).FirstOrDefault();
 
     /// <summary>The program that starts, or null when it is chosen in the menu that the emulator shows then.</summary>
