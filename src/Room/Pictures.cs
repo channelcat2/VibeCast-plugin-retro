@@ -261,7 +261,9 @@ internal sealed class Pictures : ICovers, IDisposable
             var wordsOnly = false; // The last try, with nothing that may be the cause.
             lock (_lock)
             {
-                foreach (var w in _wanted) if (!_done.Contains((w.Key, w.What)) && Due(w) && _doing.Add((w.Key, w.What))) { t = w; break; }
+                // The real label of the game one is at, and of those next to it, comes before all that is further away.
+                if (fetches) foreach (var w in _wanted.Take(8)) if (_plain.Contains((w.Key, w.What)) && Due(w) && _doing.Add((w.Key, w.What))) { (t, again) = (w, true); break; }
+                if (t is null) foreach (var w in _wanted) if (!_done.Contains((w.Key, w.What)) && Due(w) && _doing.Add((w.Key, w.What))) { t = w; break; }
                 if (t is null && fetches) foreach (var w in _wanted) if (_plain.Contains((w.Key, w.What)) && Due(w) && _doing.Add((w.Key, w.What))) { (t, again) = (w, true); break; }
                 if (t is null) { Monitor.Wait(_lock, 500); continue; }
                 (round, wordsOnly) = (_round, _failed.GetValueOrDefault((t.Key, t.What)).Times >= Tries - 1);
