@@ -503,7 +503,6 @@ internal sealed class PlayScreen : Room.Running
         if (IsMac)
         {
             yield return new("Type text", Write, Then.Leave) { Icon = MenuIcons.Rows, Help = "Opens the on-screen keyboard." };
-            foreach (var (name, key, help) in MacKeys) yield return new(name, () => Chord(key), Then.Close) { Icon = MenuIcons.Rows, Help = help };
         }
         yield return GameMenu.Filter(_retro, _game, Refresh, TryFilters);
         yield return GameMenu.Sound(_retro, _game, Refresh, _runner?.Speakers ?? 0, IsDos ? GameMenu.Card(_retro, _game, () => _card, () => _ = Rebuild(_retro.Settings.Of(_game).Settings.Card)) : null);
@@ -846,21 +845,6 @@ internal sealed class PlayScreen : Room.Running
     }
     private uint? _pushed;
     private int _pushes;
-
-    private static readonly (string Name, uint Key, string Help)[] MacKeys = [("Quit Mac program", 'q', "Presses ⌘Q. Most games ask if you want to save.")];
-    /// <summary>A key together with the one that has the clover leaf on it.</summary>
-    private async void Chord(uint key)
-    {
-        if (_runner is not { } r) return;
-        await Task.Delay(150);
-        r.Type(DosKeys.LeftCtrl, true);
-        await Task.Delay(60);
-        r.Type(key, true);
-        await Task.Delay(90);
-        r.Type(key, false);
-        await Task.Delay(60);
-        r.Type(DosKeys.LeftCtrl, false);
-    }
 
     private void Write() => _retro.Host.Write("Type text", "Goes to the Mac as soon as the game goes on.", "", 200, text => { Typed(text); return Task.FromResult<string?>(null); });
     private async void Typed(string text)

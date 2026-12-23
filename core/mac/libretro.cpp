@@ -242,15 +242,22 @@ static std::vector<uint8_t> Bytes(const std::string& hex)
     return all;
 }
 
-/// Puts our program over the Finder of a disk. What it is to open comes as bytes, in the way that program wants them.
-static bool Start(Disk& d, const std::vector<uint8_t>& wishes)
+/// What the first sector of a volume says, and where the pieces of its files are.
+struct Volume
 {
-    uint8_t about[512], node[512];
-    if (sizeof Starter < Wishes + wishes.size() || !Part(d, 1024, about) || about[0] != 'B' || about[1] != 'D') return false;
-    uint32_t unit = Big(about + 20), begin = Short(about + 28) * 512u, folder = Big(about + 92);
-    if (unit == 0 || unit % 512 != 0 || folder == 0) return false;
-    // Where a piece of a file is that begins in up to three stretches. The Finder and the list of files are hardly ever in more.
-    auto place = [&](const uint8_t* stretches, uint32_t off) -> int64_t
+    Disk& d;
+    bool first; // As the disk came, without what was written since.
+    uint8_t about[512];
+    uint32_t unit = 0, begin = 0;
+    Volume(Disk& d, bool first) : d(d), first(first)
+    {
+        if (!Sector(1024, about) || about[0] != 'B' || about[1] != 'D' || Big(about + 20) % 512 != 0) return;
+        unit = Big(about + 20);
+        begin = Short(about + 28) * 512u;
+    }
+    bool Sector(uint32_t at, uint8_t* to) { return first ? at / 512 < d.size / 512 && Read(d, at, to, 512) : Part(d, at, to); }
+    /// Where a piece of a file is that begins in up to three stretches. The Finder and the list of files are hardly ever in more.
+    int64_t Place(const uint8_t* stretches, uint32_t off)
     {
         for (int i = 0; i < 3; i++)
         {
@@ -259,40 +266,89 @@ static bool Start(Disk& d, const std::vector<uint8_t>& wishes)
             off -= size;
         }
         return -1;
-    };
-    auto list = [&](uint32_t number) { auto at = number > 0xFFFFFF ? -1 : place(about + 150, number * 512); return at >= 0 && at < d.size && Part(d, (uint32_t)at, node); };
-    if (!list(0)) return false;
-    uint32_t next = Big(node + 24);
-    for (int tries = 0; next != 0 && tries < 100000; tries++)
-    {
-        if (!list(next) || node[8] != 0xFF) return false;
-        next = Big(node);
-        for (int i = 0, count = std::min<int>(Short(node + 10), 200); i < count; i++)
-        {
-            unsigned r = Short(node + 510 - i * 2);
-            if (r + 8 > 512 || node[r] < 6 || Big(node + r + 2) != folder) continue;
-            unsigned f = r + ((node[r] + 2u) & ~1u);
-            if (f + 102 > 512 || node[f] != 2 || memcmp(node + f + 4, "FNDR", 4) != 0) continue;
-            uint8_t where[12];
-            memcpy(where, node + f + 86, 12);
-            if (Big(node + f + 36) < sizeof Starter) return false;
-            std::vector<uint8_t> all((sizeof Starter + 511) & ~511u);
-            memcpy(all.data(), Starter, sizeof Starter);
-            memcpy(all.data() + Wishes, wishes.data(), wishes.size());
-            Blocks ours;
-            for (uint32_t off = 0; off < all.size(); off += 512)
-            {
-                auto at = place(where, off);
-                if (at < 0 || at + 512 > d.size) return false;
-                Block b;
-                memcpy(b.data(), all.data() + off, 512);
-                ours[(uint32_t)(at / 512)] = b;
-            }
-            d.ours = std::move(ours);
-            return true;
-        }
     }
-    return false;
+    /// Goes through all files until one is the right one. Each has the folder and the name first, and then what is known of it.
+    template<class F> bool Find(F right)
+    {
+        uint8_t node[512];
+        auto list = [&](uint32_t number) { auto at = number > 0xFFFFFF ? -1 : Place(about + 150, number * 512); return at >= 0 && at < d.size && Sector((uint32_t)at, node); };
+        if (unit == 0 || !list(0)) return false;
+        uint32_t next = Big(node + 24);
+        for (int tries = 0; next != 0 && tries < 100000; tries++)
+        {
+            if (!list(next) || node[8] != 0xFF) return false;
+            next = Big(node);
+            for (int i = 0, count = std::min<int>(Short(node + 10), 200); i < count; i++)
+            {
+                unsigned r = Short(node + 510 - i * 2);
+                if (r + 8 > 512 || node[r] < 6) continue;
+                unsigned f = r + ((node[r] + 2u) & ~1u);
+                if (f + 102 > 512 || node[f] != 2 || node[r + 6] > 31 || r + 7 + node[r + 6] > 512) continue;
+                if (right(Big(node + r + 2), std::string((const char*)node + r + 7, node[r + 6]), node + f)) return true;
+            }
+        }
+        return false;
+    }
+};
+
+/// Somebody may have given the program, or its disk, another name in the Finder, or put it in another folder: a click and a key are enough. It
+/// keeps its number, so it is found again by that.
+static std::vector<uint8_t> Followed(std::vector<uint8_t> wishes)
+{
+    std::string disk((const char*)wishes.data() + 7, std::min<size_t>(wishes[6], 27)), name((const char*)wishes.data() + 41, wishes[40]);
+    uint32_t made = Big(wishes.data() + 2), folder = Big(wishes.data() + 36);
+    for (auto& d : disks)
+    {
+        if (d.changed.empty()) continue;
+        Volume was(d, true), now(d, false);
+        if (was.unit == 0 || now.unit == 0 || Big(was.about + 2) != made || was.about[36] != disk.size() || memcmp(was.about + 37, disk.data(), disk.size()) != 0) continue;
+        uint32_t number = 0;
+        if (!was.Find([&](uint32_t in, const std::string& called, const uint8_t* file) { if (in != folder || called != name) return false; number = Big(file + 20); return true; })) continue;
+        now.Find([&](uint32_t in, const std::string& called, const uint8_t* file)
+        {
+            if (Big(file + 20) != number) return false;
+            memcpy(wishes.data() + 2, now.about + 2, 4);
+            memset(wishes.data() + 6, 0, 30);
+            wishes[6] = std::min<uint8_t>(now.about[36], 27);
+            memcpy(wishes.data() + 7, now.about + 37, wishes[6]);
+            for (int i = 0; i < 4; i++) wishes[36 + i] = (uint8_t)(in >> (24 - i * 8));
+            wishes.resize(41);
+            wishes[40] = (uint8_t)called.size();
+            wishes.insert(wishes.end(), called.begin(), called.end());
+            return true;
+        });
+        break;
+    }
+    return wishes;
+}
+
+/// Puts our program over the Finder of a disk. What it is to open comes as bytes, in the way that program wants them.
+static bool Start(Disk& d, const std::vector<uint8_t>& wishes)
+{
+    Volume v(d, false);
+    uint32_t folder = v.unit == 0 ? 0 : Big(v.about + 92);
+    uint8_t where[12];
+    if (sizeof Starter < Wishes + wishes.size() || folder == 0) return false;
+    if (!v.Find([&](uint32_t in, const std::string&, const uint8_t* file)
+    {
+        if (in != folder || memcmp(file + 4, "FNDR", 4) != 0) return false;
+        memcpy(where, file + 86, 12);
+        return Big(file + 36) >= sizeof Starter;
+    })) return false;
+    std::vector<uint8_t> all((sizeof Starter + 511) & ~511u);
+    memcpy(all.data(), Starter, sizeof Starter);
+    memcpy(all.data() + Wishes, wishes.data(), wishes.size());
+    Blocks ours;
+    for (uint32_t off = 0; off < all.size(); off += 512)
+    {
+        auto at = v.Place(where, off);
+        if (at < 0 || at + 512 > d.size) return false;
+        Block b;
+        memcpy(b.data(), all.data() + off, 512);
+        ours[(uint32_t)(at / 512)] = b;
+    }
+    d.ours = std::move(ours);
+    return true;
 }
 
 // ---- The Mac ----
@@ -344,15 +400,32 @@ static int Step()
     }
     return Short(m + where + 8);
 }
-static void Forget()
-{
-    auto m = MacMemory();
-    memset(m + 0xA78, 0, 8);
-    for (uint32_t at = 0x1000; at + 12 <= MacMemorySize(); at += 2) if (m[at] == 'V' && memcmp(m + at, "VbCaVbCa", 8) == 0) memset(m + at, 0, 8);
-}
 enum { Begun = 1, Opened, Left, Kept_, Failed };
+static void Choose();
 static bool unseen; // The Mac is still to start, which nobody has to watch.
 static std::string title; // Of the program that is opened.
+static std::vector<uint8_t> wishes; // Which program that is, for ours. Empty when the Mac shows its desktop.
+static std::vector<uint8_t> asleep; // All that the Mac knows before it does anything.
+
+/// Turns the Mac off and on. The Macintosh II doesn't get through the reset of Mini vMac: it stands still for ever.
+/// @param direct Whether the game is opened right away.
+static void Fresh(bool direct)
+{
+    uint32_t n;
+    auto section = Section(n);
+    memcpy(section, asleep.data(), n);
+    memcpy(block, asleep.data() + n, blockSize);
+    Choose();
+    disks[0].ours.clear();
+    unseen = false;
+    if (direct && !wishes.empty())
+    {
+        auto today = Followed(wishes);
+        title.assign((const char*)today.data() + 41, today[40]);
+        unseen = Start(disks[0], today);
+    }
+    for (auto& d : disks) Insert(d);
+}
 
 static void Silent()
 {
@@ -363,7 +436,7 @@ static void Silent()
 }
 
 /// Runs the Mac as fast as it goes until the game shows something.
-static void Hurry()
+static bool Ready()
 {
     unseen = false;
     auto since = GetTickCount64();
@@ -380,12 +453,14 @@ static void Hurry()
     }
     int step = Step();
     if (say) say(RETRO_LOG_INFO, "the Mac was ready after %d turns in %d ms, step %d", turns, (int)(GetTickCount64() - since), step);
-    if (step == Begun || step == Opened) return;
-    // It is started in the usual way then, with its desktop.
+    return step == Begun || step == Opened;
+}
+static void Hurry()
+{
+    if (Ready()) return;
+    // It is started in the usual way then, with its desktop. Reset tries it again.
     Complain("The game can't be opened directly");
-    for (auto& d : disks) { d.ours.clear(); if (d.drive < 0) Insert(d); }
-    Forget();
-    MacReset();
+    Fresh(false);
 }
 
 static bool crossPoints;
@@ -524,32 +599,63 @@ RETRO_API bool retro_load_game(const retro_game_info* game)
     }
     if (disks.empty()) return false;
     Recall();
-    if (auto wishes = Bytes(Option("mac_open")); wishes.size() > 41 && wishes.size() <= 104 && wishes[40] > 0 && 41u + wishes[40] <= wishes.size())
-    {
-        unseen = Start(disks[0], wishes);
-        title.assign((const char*)wishes.data() + 41, std::min<size_t>(wishes[40], 31));
-        if (!unseen) Complain("The startup disk has no Finder that can be passed by");
-    }
+    wishes = Bytes(Option("mac_open"));
+    if (wishes.size() <= 41 || wishes[40] == 0 || wishes[40] > 31 || 41u + wishes[40] != wishes.size()) wishes.clear();
 
     blockSize = (MacNeeds() + 0xFFFF) & ~0xFFFFu;
     block = (uint8_t*)VirtualAlloc((void*)0x310000000, blockSize, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     if (!block) block = (uint8_t*)VirtualAlloc(nullptr, blockSize, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE); // Moments of other days don't fit then.
     if (!block || !MacStart(block, blockSize, rom.data(), (unsigned)rom.size(), Date())) { Complain("The Mac can't start"); return false; }
-    Choose();
+    uint32_t n;
+    auto section = Section(n);
+    asleep.assign(section, section + n);
+    asleep.insert(asleep.end(), block, block + blockSize);
     MacSize(&width, &height);
     picture.resize((size_t)width * height);
-    for (auto& d : disks) Insert(d);
+    Fresh(true);
+    if (!wishes.empty() && !unseen) Complain("The startup disk has no Finder that can be passed by");
     return true;
 }
 RETRO_API bool retro_load_game_special(unsigned, const retro_game_info*, size_t) { return false; }
-RETRO_API void retro_unload_game() { Remember(); disks.clear(); others.clear(); }
+/// Quits the game as one does on a Mac, while nobody looks any more: some only write down what one reached when they are quit, and the Mac itself
+/// has some of it in its memory. When the game asks something, or takes too long, the disks stay as they are now.
+static void Quit()
+{
+    if (unseen || MacOff() || disks.empty() || disks[0].ours.empty() || Step() != Opened) return;
+    auto since = GetTickCount64();
+    std::vector<Blocks> were;
+    for (auto& d : disks) were.push_back(d.changed);
+    auto had = written;
+    auto run = [&](int turns) { for (int i = 0; i < turns; i++) Silent(); };
+    const uint8_t command = 0x37, q = 0x0C;
+    for (int k = 0; k < 128; k++) MacKey(k, false);
+    MacMouse(0, 0, false);
+    run(4);
+    MacKey(command, true); run(4);
+    MacKey(q, true); run(5);
+    MacKey(q, false); run(4);
+    MacKey(command, false);
+    bool done = false;
+    int after = 0;
+    for (int i = 0; i < 60 * 20 && !done && GetTickCount64() - since < 1200; i++)
+    {
+        Silent();
+        int step = Step();
+        if (step == Kept_) after++;
+        done = MacOff() || after > 60;
+    }
+    if (say) say(RETRO_LOG_INFO, "the game was %s in %d ms", done ? "quit" : "left as it was", (int)(GetTickCount64() - since));
+    if (done) return;
+    for (size_t i = 0; i < disks.size(); i++) disks[i].changed = std::move(were[i]);
+    written = had;
+}
+RETRO_API void retro_unload_game() { Quit(); Remember(); disks.clear(); others.clear(); }
 RETRO_API unsigned retro_get_region() { return RETRO_REGION_NTSC; }
 RETRO_API void retro_reset()
 {
-    for (auto& d : disks) if (d.drive < 0) Insert(d);
-    Forget();
-    MacReset();
-    unseen = !disks.empty() && !disks[0].ours.empty();
+    if (say) say(RETRO_LOG_INFO, "the Mac is turned off and on");
+    Remember();
+    Fresh(true);
 }
 
 RETRO_API void retro_run()
@@ -646,6 +752,8 @@ RETRO_API bool retro_unserialize(const void* data, size_t size)
         drives.push_back({ drive, back });
         if (!r.Disk(kept[i]) || kept[i].name != disks[i].name || kept[i].size != disks[i].size || !r.Disk(ours[i])) return false;
     }
+    // A desktop where the game could not be opened is no place to go back to: nobody came further from there.
+    if (!wishes.empty() && ours[0].changed.empty() && memcmp(from + was.section + (MacMemory() - block) + 0x910, "\6Finder", 7) == 0) return false;
     uint32_t n;
     memcpy(Section(n), from, was.section);
     memcpy(block, from + was.section, was.size);
