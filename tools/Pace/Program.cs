@@ -13,6 +13,7 @@ using VibeCast.Retro;
 //                   Without it, Start and the lower button in turn, and then the lower button held with the stick moving.
 //   set:<option>=<value>     another setting of the emulator
 //   saves=folder    what the games keep, such as the shaders they made. Without it, each run is the first one.
+//   see=1           how much each picture differs from the one before, in the .csv: shows how soon a press is seen
 //   state=file      goes to a saved place first
 //   again=5         saves after 5 seconds, or first= seconds, and goes back there every 5 seconds from then on. With write=file that place is kept.
 //   cores=8         only so many threads of the processor
@@ -54,6 +55,9 @@ unsafe
         var (w, h, seen, last) = (0, 0, 0, 0UL);
         var changes = new List<int>(); // Pictures that differ from the one before, by the run they came in.
         var came = 0;
+        var see = given.GetValueOrDefault("see") == "1";
+        byte[] before = [];
+        var other = new Dictionary<int, double>(); // How much a picture differs from the one before.
         var i = 0;
         core.OnPicture = (data, wide, high, pitch) =>
         {
@@ -61,6 +65,13 @@ unsafe
             if (picture.Length != wide * high * 4) picture = new byte[wide * high * 4];
             (w, h) = (wide, high);
             for (var y = 0; y < high; y++) Marshal.Copy(data + y * pitch, picture, y * wide * 4, wide * 4);
+            if (see)
+            {
+                var part = new byte[picture.Length / 401];
+                for (var n = 0; n < part.Length; n++) part[n] = picture[n * 401];
+                if (part.Length == before.Length) other[i] = part.Zip(before, (a, b) => Math.Abs(a - b)).Average();
+                before = part;
+            }
             var sum = System.IO.Hashing.XxHash3.HashToUInt64(picture);
             if (sum != last) { last = sum; seen++; changes.Add(i); }
         };
@@ -134,7 +145,7 @@ unsafe
         var steps = changes.Where(c => c >= skip).Zip(changes.Where(c => c >= skip).Skip(1), (a, b) => b - a).GroupBy(s => Math.Min(s, 9)).OrderByDescending(g => g.Count()).Take(4).Select(g => $"{g.Key}:{g.Count()}");
         Console.WriteLine($"{name}{(core.Ended ? " ENDED" : "")} | {w}x{h} at {core.Fps:0.000}{(core.Fps != fps0 ? $" (said {fps0:0.000})" : "")} | ms: mid {At(0.5):0.0}, 99% {At(0.99):0.0}, most {sorted[^1]:0.0}, over {part.Count(t => t > limit)} of {part.Length} | sound {after.Average():0.0} of {wanted:0.0} each, from {after.Min()} to {after.Max()} | buffer ran dry {dry}, thrown away {dropped}, from {low * 1000:0} to {high2 * 1000:0} ms | gaps {gaps} | steps {string.Join(' ', steps)}");
         var news = changes.ToHashSet();
-        File.WriteAllLines(Path.Combine(folder, name + ".csv"), Enumerable.Range(0, n).Select(k => $"{k},{took[k]:0.00},{heard[k]},{(news.Contains(k) ? 1 : 0)}"));
+        File.WriteAllLines(Path.Combine(folder, name + ".csv"), Enumerable.Range(0, n).Select(k => $"{k},{took[k]:0.00},{heard[k]},{(news.Contains(k) ? 1 : 0)}{(see ? $",{other.GetValueOrDefault(k):0.00}" : "")}"));
         Wave(Path.Combine(folder, name + ".wav"), sound, core.SampleRate);
         core.Close();
         if (keep is null) try { Directory.Delete(saves, true); } catch (IOException) { }

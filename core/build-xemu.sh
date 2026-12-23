@@ -43,33 +43,48 @@ change(apu + 'apu.c', [
     ('    mcpx_apu_reset_locked(d);\n    qemu_mutex_unlock(&d->lock);\n    return 0;', '    mcpx_apu_reset_locked(d);\n    d->part_unknown = true;\n    qemu_mutex_unlock(&d->lock);\n    return 0;')])
 change(apu + 'dsp/gp_ep.c', [
     ('        d->ep_frame_div = 0; /* FIXME', '        d->part_unknown = false;\n        d->ep_frame_div = 0; /* FIXME'),
-    ('void mcpx_apu_dsp_frame(', """static uint32_t gp_written(MCPXAPUState *d, int index)
-{
-    return GET_MASK(d->regs[NV_PAPU_GPOFCUR0 + 0x10 * index], NV_PAPU_GPOFCUR0_VALUE);
-}
+    ('static void gp_scratch_rw(', """/* A state saved without the part: the GP hands the EP its samples in blocks
+ * of 32, side by side, and the EP takes eight at once. So the EP is to run
+ * when the GP has just finished a group of eight, or it reads a group that is
+ * half old and half new, and that is a robotic sound. */
+static unsigned gp_blocks[8];
 
-/* From how far the GP is in its ring, and how much it wrote just now. */
-static void find_part(MCPXAPUState *d, const uint32_t *before)
+static void find_part(MCPXAPUState *d)
 {
-    for (int i = 0; i < GP_OUTPUT_FIFO_COUNT; i++) {
-        uint32_t base = GET_MASK(d->regs[NV_PAPU_GPOFBASE0 + 0x10 * i], NV_PAPU_GPOFBASE0_VALUE);
-        uint32_t end = GET_MASK(d->regs[NV_PAPU_GPOFEND0 + 0x10 * i], NV_PAPU_GPOFEND0_VALUE);
-        uint32_t cur = gp_written(d, i);
-        if (end <= base || cur < base || cur >= end || before[i] < base || before[i] >= end) {
-            continue;
+    static int last = -1, steady;
+    int part = -1, kinds = 0;
+    for (int i = 0; i < 8; i++) {
+        if (gp_blocks[i]) {
+            part = i;
+            kinds++;
         }
-        uint32_t ring = end - base, step = (cur + ring - before[i]) % ring;
-        if (step && ring % (8 * step) == 0 && (cur - base) % step == 0) {
-            d->ep_frame_div = (d->ep_frame_div | 7) + 1 + (cur - base) / step % 8;
-            d->part_unknown = false;
-            return;
-        }
+    }
+    memset(gp_blocks, 0, sizeof(gp_blocks));
+    if (kinds != 1) {
+        last = -1;
+        steady = 0;
+        return;
+    }
+    steady = part == (last + 1) % 8 && last >= 0 ? steady + 1 : 0;
+    last = part;
+    if (steady == 4) {
+        d->ep_frame_div = (d->ep_frame_div | 7) + 1 + (part + 1) % 8;
+        d->part_unknown = false;
+        last = -1;
+        steady = 0;
     }
 }
 
-void mcpx_apu_dsp_frame("""),
-    ('    /* Run GP */\n', '    uint32_t before[GP_OUTPUT_FIFO_COUNT];\n    for (int i = 0; i < GP_OUTPUT_FIFO_COUNT; i++) {\n        before[i] = gp_written(d, i);\n    }\n\n    /* Run GP */\n'),
-    ('    /* Run EP */\n', '    if (d->part_unknown) {\n        find_part(d, before);\n    }\n\n    /* Run EP */\n')])
+static void gp_scratch_rw("""),
+    ("""    scatter_gather_rw(d, d->regs[NV_PAPU_GPSADDR], d->regs[NV_PAPU_GPSMAXSGE],
+                      ptr, addr, len, dir);
+""", """    if (dir && d->part_unknown && len == NUM_SAMPLES_PER_FRAME * 4 && addr % len == 0) {
+        gp_blocks[addr / len % 8]++;
+    }
+    scatter_gather_rw(d, d->regs[NV_PAPU_GPSADDR], d->regs[NV_PAPU_GPSMAXSGE],
+                      ptr, addr, len, dir);
+"""),
+    ('    /* Run EP */\n', '    if (d->part_unknown) {\n        find_part(d);\n    }\n\n    /* Run EP */\n')])
 SOUND
 ver=$(sed -n "s/^project('dsp56300', version: '\(.*\)')/\1/p" subprojects/dsp56300/meson.build); a=dsp56300-$ver-x86_64-pc-windows-gnu.tar.gz
 [ -f subprojects/dsp56300/$a ] || python3 -c "import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])" https://github.com/mborgerson/dsp56300/releases/download/v$ver/$a subprojects/dsp56300/$a
