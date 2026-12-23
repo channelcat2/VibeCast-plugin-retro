@@ -114,7 +114,7 @@ internal sealed class Joining : IDisposable
     private volatile Words? _says;
     /// <summary>Words over the picture, for as long as they are true.</summary>
     public Words? Says { set { _says = value; _redraw = true; _wake.Set(); } }
-    public string Describe() => $"{_pictures} pictures from afar, {(_wire.Direct is { } ms ? $"directly in {ms:0.0} ms" : "over the server")}, {_delay} ms from a button to its picture, {_behind} pictures not shown in time";
+    public string Describe() => $"{_pictures} pictures from afar, {_wire.Ways}, {_delay} ms from a button to its picture, {_behind} pictures not shown in time";
 
     private void Take(byte[] m)
     {

@@ -249,6 +249,7 @@ float Seen(float3 at, float size) { float px = length(fwidth(at)); return satura
 #define FRONTPAGE 104 // Matter.PageFront
 #define LED2 102 // Matter.LedGreen
 #define CARTSILVER 146 // Matter.CartSilver
+#define CARTWHITE 147 // Matter.CartWhite
 struct Surface { float3 Colour, Normal; float Rough, Metal, Coat; };
 // The clear layer on top of a thing: how rough it is, how it is bent, and how near to the eyes it is held. What it mirrors is kept apart, for
 // that is as bright as it is, however bright the print below is allowed to be.
@@ -922,9 +923,10 @@ float4 Solid(V v) : SV_Target
     {
         // The plastic of a cartridge, as its mold left it: a fine grain and a coarser one, and not quite the same colour everywhere.
         bool silver = v.Matter == CARTSILVER;
-        if (!silver) s.Colour = Dyed(o, s.Colour);
+        bool white = v.Matter == CARTWHITE;
+        if (!silver && !white) s.Colour = Dyed(o, s.Colour);
         // Gold and silver plastic has flecks of metal in it, which are only seen from near by.
-        if (silver || o.Tint.w < -0.5)
+        if (silver || o.Tint.w < -0.5 && !white)
         {
             // Two sizes of grains, each with its own place, brightness and share of the light.
             float grains = 0;

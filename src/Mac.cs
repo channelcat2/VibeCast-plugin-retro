@@ -25,19 +25,7 @@ internal static partial class Mac
     /// <summary>The disk in a file, which can be a copy of nothing but the disk, one made with Disk Copy, or one of a whole hard disk or CD. Null when it is none of a Mac.</summary>
     public static Volume? Look(Stream f)
     {
-        if (f.Length < 2048) return null;
-        var head = Part(0)!;
-        var (from, length) = (0L, f.Length);
-        if (head[0x52] == 1 && head[0x53] == 0 && head[0] < 64 && BinaryPrimitives.ReadUInt32BigEndian(head.AsSpan(0x40)) is >= 2048 and var data && data % 512 == 0 && 84L + data + BinaryPrimitives.ReadUInt32BigEndian(head.AsSpan(0x44)) <= f.Length) (from, length) = (84, data);
-        else
-            for (int i = 1, count = 1; i <= count && i < 64 && Part(i * 512L) is { } part && part.AsSpan().StartsWith("PM\0\0"u8); i++)
-            {
-                count = (int)Math.Min(64, BinaryPrimitives.ReadUInt32BigEndian(part.AsSpan(4)));
-                if (!part.AsSpan(48).StartsWith("Apple_HFS\0"u8)) continue;
-                (from, length) = (BinaryPrimitives.ReadUInt32BigEndian(part.AsSpan(8)) * 512L, BinaryPrimitives.ReadUInt32BigEndian(part.AsSpan(12)) * 512L);
-                break;
-            }
-        if (Part(from) is not { } boot || Part(from + 1024) is not { } about) return null;
+        if (Place(f) is not var (from, length) || Part(f, from) is not { } boot || Part(f, from + 1024) is not { } about) return null;
         var first = about[0] == 0xD2 && about[1] == 0xD7;
         if (!first && !(about[0] == 'B' && about[1] == 'D') || about[36] is 0 or > 27) return null;
         // The later kind of disk, which none of these can read, says so in here.
@@ -45,9 +33,22 @@ internal static partial class Mac
         // The number of the folder with the system, where disks have folders.
         var starts = boot[0] == 'L' && boot[1] == 'K' && (first || BinaryPrimitives.ReadUInt32BigEndian(about.AsSpan(0x5C)) != 0);
         return new(Encoding.Latin1.GetString(about, 37, about[36]), starts, first, length);
-
-        byte[]? Part(long at) { var b = new byte[512]; if (at < 0 || at + 512 > f.Length) return null; f.Position = at; return f.ReadAtLeast(b, 512, false) == 512 ? b : null; }
     }
+    /// <summary>Where the disk itself begins in a file.</summary>
+    internal static long? Begin(Stream f) => Place(f)?.From;
+    private static (long From, long Length)? Place(Stream f)
+    {
+        if (f.Length < 2048) return null;
+        var head = Part(f, 0)!;
+        if (head[0x52] == 1 && head[0x53] == 0 && head[0] < 64 && BinaryPrimitives.ReadUInt32BigEndian(head.AsSpan(0x40)) is >= 2048 and var data && data % 512 == 0 && 84L + data + BinaryPrimitives.ReadUInt32BigEndian(head.AsSpan(0x44)) <= f.Length) return (84, data);
+        for (int i = 1, count = 1; i <= count && i < 64 && Part(f, i * 512L) is { } part && part.AsSpan().StartsWith("PM\0\0"u8); i++)
+        {
+            count = (int)Math.Min(64, BinaryPrimitives.ReadUInt32BigEndian(part.AsSpan(4)));
+            if (part.AsSpan(48).StartsWith("Apple_HFS\0"u8)) return (BinaryPrimitives.ReadUInt32BigEndian(part.AsSpan(8)) * 512L, BinaryPrimitives.ReadUInt32BigEndian(part.AsSpan(12)) * 512L);
+        }
+        return (0, f.Length);
+    }
+    private static byte[]? Part(Stream f, long at) { var b = new byte[512]; if (at < 0 || at + 512 > f.Length) return null; f.Position = at; return f.ReadAtLeast(b, 512, false) == 512 ? b : null; }
     public static Volume? Look(string path)
     {
         try { using var f = DiscFile.Open(path); return Look(f); }
@@ -112,7 +113,7 @@ internal static partial class Mac
     // ---- Which Mac, and which disks ----
 
     /// <summary>Whether a game fits the Macintosh II, with its colours. The very first games were written for one screen only, and those on floppy disks with a system of their own for one that the later Mac doesn't know.</summary>
-    internal static bool Later(Game g, Volume? disk) => Year(g) is { } year ? year >= 1988 : disk is not { First: true } and not { Size: <= 800 << 10 };
+    internal static bool Later(Game g, Volume? disk) => Year(g) is { } year ? year >= 1988 : disk is not { First: true } and not { Starts: true, Size: <= 800 << 10 };
     /// <summary>Of a game whose year is not known, the name of its file may say it.</summary>
     private static int? Year(Game g) => g.Fact?.Year ?? Year(g.Title + " " + g.Tags) ?? Year(g.File);
     private static int? Year(string name) => Years().Match(name) is { Success: true } m ? int.Parse(m.Value) : null;
@@ -126,7 +127,12 @@ internal static partial class Mac
     internal sealed record Setup(bool Second, IReadOnlyList<string> Disks, Game? Packed = null, Game? From = null)
     {
         public string Library => Second ? SecondCore : PlusCore;
+        /// <summary>The program that is opened right away, or null for the desktop.</summary>
+        public MacApps.App? Opens(Game g, GameSettings s) => From is null && Startup().IsMatch(g.Title) && s.Program is null ? null : MacApps.Of(g, s, From is null ? Disks : Disks.Skip(1));
     }
+    /// <summary>The programs on the disks of a game, as far as they can be read without waiting: not in an archive and not only on the server.</summary>
+    internal static List<MacApps.App> Programs(Game g) => Startup().IsMatch(g.Title) ? [] : MacApps.Sort((g.Discs.Count > 1 ? g.Discs : [g.Path])
+        .Where(d => Packed.Inside(d) is null && !d.EndsWith(".m3u", StringComparison.OrdinalIgnoreCase) && File.Exists(d)).SelectMany(MacApps.On), g.Title);
 
     /// <param name="all">Everything in the folder, among which there may be a disk with a system.</param>
     /// <returns>Null when there is no system.</returns>
@@ -165,14 +171,20 @@ internal static partial class Mac
     }
 
     /// <summary>How often the speed of the first Macs is doubled for a game, by its year. Games with music or in 3D need the faster Macs of their time, and older ones may run too fast on those.</summary>
-    internal static string Speed(Game g) => Year(g) switch { null => g.Size <= 801 << 10 ? "0" : "1", < 1990 => "0", < 1993 => "1", < 1995 => "2", _ => "3" };
+    internal static string Speed(Game g) => Year(g) switch { null => g.Size <= 801 << 10 ? "0" : g.Size <= 10 << 20 ? "1" : "2", < 1990 => "0", < 1993 => "1", < 1995 => "2", _ => "3" };
 
     public static Dictionary<string, string> Options(Game g, GameSettings s) => new()
     {
         ["mac_speed"] = s.Speed is "0" or "1" or "2" or "3" or "4" ? s.Speed : Speed(g), ["mac_cross"] = s.Port1 == "pointer" ? "pointer" : "keys",
     };
     /// <summary>The same and where its ROM is.</summary>
-    public static Dictionary<string, string> Options(Game g, GameSettings s, string data, bool second) => new(Options(g, s)) { ["mac_rom"] = RomFile(data, second) };
+    /// <param name="opens">The program to open without the desktop.</param>
+    public static Dictionary<string, string> Options(Game g, GameSettings s, string data, bool second, MacApps.App? opens = null) =>
+        new(Options(g, s)) { ["mac_rom"] = RomFile(data, second), ["mac_open"] = opens is null ? "" : MacApps.Wish(opens, second ? Colours(opens.Kind) : 0) };
+
+    /// <summary>How many bits a point has for a game that can't start with the colours the Mac comes with. 0 leaves them.</summary>
+    /// <param name="kind">Glider 4 stops with 16 colours, and Cap'n Magneto knows only black and white. Both ask otherwise.</param>
+    internal static int Colours(string kind) => kind is "GLID" or "GWCM" ? 1 : 0;
 
     // ---- A remote control ----
 

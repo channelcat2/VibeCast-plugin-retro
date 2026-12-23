@@ -1,7 +1,7 @@
-# Builds the emulators that run in a program of their own, and that program: .\core\build-heavy.ps1 [dolphin] [pcsx2] [player] [dosbox] [mac]
+# Builds the emulators that run in a program of their own, and that program: .\core\build-heavy.ps1 [dolphin] [pcsx2] [player] [dosbox] [mac] [guard]
 # They need Visual Studio with C++ (the newest for dolphin, 2022 for the others), CMake and Ninja, which come with it.
 # The sources go into core\build, each at a fixed version. All that is changed in them is in core\patches.
-param([string[]]$Which = @('dolphin', 'pcsx2', 'player', 'dosbox', 'mac'))
+param([string[]]$Which = @('dolphin', 'pcsx2', 'player', 'dosbox', 'mac', 'guard'))
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $build = Join-Path $here 'build'
@@ -54,6 +54,11 @@ if ($Which -contains 'player') { # The program they run in. It takes libretro.h 
     $from = Get-Source 'pcsx2' 'https://github.com/libretro/ps2.git' 'c2bee450175649a117eeae0435bb87a852a94ca4'
     Invoke-Compiler '[17.0,18.0)' @(
         "cl /nologo /std:c++20 /O2 /MT /EHsc /W3 /utf-8 /I `"$from\libretro\libretro-common\include`" /Fo:`"$build\player.obj`" /Fe:`"$here\retro_player.exe`" `"$here\player\player.cpp`" user32.lib avrt.lib d3d11.lib d3dcompiler.lib ole32.lib opengl32.lib gdi32.lib /link /STACK:16777216 /SUBSYSTEM:WINDOWS")
+}
+
+if ($Which -contains 'guard') { # What catches the failures of those that run inside of VibeCast.
+    Invoke-Compiler '[17.0,18.0)' @(
+        "cl /nologo /O2 /MT /W3 /utf-8 /LD /Fo:`"$build\guard.obj`" /Fe:`"$here\retro_guard.dll`" `"$here\guard\guard.c`" /link /IMPLIB:`"$build\guard.lib`" /NOEXP")
 }
 
 if ($Which -contains 'dosbox') { # DOS. GPL 2 or later. Runs inside of VibeCast, as those of build.sh do.

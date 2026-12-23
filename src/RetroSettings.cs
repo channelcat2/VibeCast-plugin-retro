@@ -93,6 +93,8 @@ internal sealed class RetroSettings
     /// <summary>The people of a shared game are beside its picture, with what they press.</summary>
     public bool Beside { get; set; } = true;
     public bool PadsMove { get; set; } = true;
+    /// <summary>The characters of whoever is here walk around in the game room.</summary>
+    public bool Walkers { get; set; } = true;
     /// <summary>Games of the PlayStation start with the console's own intro, when its starting program is there.</summary>
     public bool Intro { get; set; } = true;
     /// <summary>Controllers shake when a game wants it.</summary>

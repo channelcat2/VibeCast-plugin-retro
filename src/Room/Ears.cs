@@ -86,7 +86,7 @@ internal sealed class Ears(World world, Action<Heard> play, Random? chance = nul
         var v = Voice.Of(k);
         // First what comes first.
         return ((string[])[.. Shelves, .. There(k, w).OrderBy(m => m.At).Select(m => m.Name), "tube", "dark", "caught",
-            Off(v), Sized("on." + v.Reset, v), Sized("off." + v.Reset, v), .. v.Runs == "" ? [] : new[] { Stops(v) }, .. Back(k, w).Select(m => m.Name), Sized("stand", v), "blow"]).Distinct().Where(n => n != "blow" || k.Blown);
+            Off(v), Sized("on." + v.Reset, v), Sized("off." + v.Reset, v), .. v.Runs == "" ? [] : new[] { Stops(v) }, .. Back(k, w).Select(m => m.Name), Sized("stand", v), .. k.Shutters ? new[] { "shutter.open", "shutter.shut" } : [], "blow"]).Distinct().Where(n => n != "blow" || k.Blown);
     }
 
     // ---- What happens ----
@@ -113,11 +113,9 @@ internal sealed class Ears(World world, Action<Heard> play, Random? chance = nul
         if (Up(h1, h0, 0.18f)) Say("home." + box, 1.2f, Spot.Box);
         // Over a game that runs, there is only the manual.
         if (world.T > 0) { if (Up(m0, m1, 0.0001f) || Up(m1, m0, 0.5f)) play(new("slide", 1, 0, 1, 0)); return; }
-        if (world.O <= 0 && Up(m0, m1, 0.06f)) play(new("open." + box, 1, 0, 1, 0));
         if (Up(m0, m1, World.Opened + 0.06f) || Up(m1, m0, World.Opened + 0.50f)) play(new("slide", 1, 0, 1, 0));
         // Its cover lies down again when it is there.
         if (Up(m0, m1, World.Taken - 0.45f)) play(new("leaf", 0.6f, 0, 1, 0));
-        if (world.O <= 0 && Up(m1, m0, 0.30f)) play(new("shut." + box, 1, 0, 1, 0));
     }
 
     /// <summary>Its cartridge or its disc came out of the box, or went back into it.</summary>
@@ -126,15 +124,13 @@ internal sealed class Ears(World world, Action<Heard> play, Random? chance = nul
         if (world.Focus is not { } p || from == to) return;
         var box = Voice.Of(p.Kit).Box;
         bool Up(float a, float b, float at) => a < at && b >= at;
-        if (world.O <= 0 && Up(from, to, 0.0001f)) play(new("open." + box, 1, 0, 1, 0));
         if (Up(from, to, 0.38f) || Up(to, from, 0.90f)) play(new("slide", 0.8f, 0, 1, 0));
-        if (world.O <= 0 && Up(to, from, 0.20f)) play(new("shut." + box, 1, 0, 1, 0));
     }
 
-    /// <summary>The box was opened to look into it, or closed again.</summary>
+    /// <summary>The lid of the box went up or down, whatever that was for.</summary>
     public void Opened(float from, float to)
     {
-        if (world.Focus is not { } p || from == to) return;
+        if (world.Focus is not { } p || from == to || world.T > 0) return;
         if (from <= 0 && to > 0) play(new("open." + Voice.Of(p.Kit).Box, 1, 0, 1, 0));
         if (from > 0.35f && to <= 0.35f) play(new("shut." + Voice.Of(p.Kit).Box, 1, 0, 1, 0));
     }
@@ -143,6 +139,7 @@ internal sealed class Ears(World world, Action<Heard> play, Random? chance = nul
     public void Turned(Hands? from, Hands to)
     {
         if (from is not { } was || world.Focus is not { } p) return;
+        if (was.Slid != to.Slid) play(new(to.Slid ? "shutter.open" : "shutter.shut", 1, 0, 1, 0));
         if (was.Quarter != to.Quarter && !to.Reading && !to.Loose) play(new("turn." + Voice.Of(p.Kit).Box, 1, Math.Sign(to.Quarter - was.Quarter) * 0.25f, 1, 0));
         if (was.Loose && to.Loose && was.Spin != to.Spin) play(new("turn." + Voice.Of(p.Kit).Box, 0.7f, Math.Sign(to.Spin - was.Spin) * 0.25f, 1, 0));
         if (!was.Reading || !to.Reading || was.Leaf == to.Leaf) return;
