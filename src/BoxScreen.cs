@@ -1,3 +1,4 @@
+using VibeCast.Core;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -44,6 +45,9 @@ internal sealed class BoxScreen : Screen
     public BoxScreen(Retro retro, Game game, Wish what)
     {
         (_retro, _game, _kit, _held) = (retro, game, Kit.All.GetValueOrDefault(game.Console.Id), new Holding(what, Kit.All.GetValueOrDefault(game.Console.Id)?.Loose ?? default));
+        _grasp = new(() => retro.Pads.Holds(Nav.Forward), () => !_closed && _held.Slid, () => Handle(_held.Let()));
+        MouseDown += (_, e) => { if (e.ChangedButton == MouseButton.Middle && _held.Slides) { e.Handled = true; CaptureMouse(); Push(Nav.Forward, Hand.Keyboard); } };
+        MouseUp += (_, e) => { if (e.ChangedButton == MouseButton.Middle) { ReleaseMouseCapture(); _grasp.Up(); } };
         Background = Ui.Background;
         ClipToBounds = true;
         var back = new Backdrop();
@@ -122,7 +126,21 @@ internal sealed class BoxScreen : Screen
     {
         const int sheet = 2048;
         var ink = new Ink(sheet);
-        var mesh = kit.Media(ink, shell.Form, true);
+        var all = Parts(kit.Shutters ? Carts.Floppy(ink, true, false) : kit.Media(ink, shell.Form, true), ink, shell, sheet);
+        if (kit.Shutters)
+        {
+            var shutter = Parts(Carts.Shutter(), ink, shell, sheet);
+            shutter.Transform = _slide;
+            all.Children.Add(shutter);
+        }
+        all.Transform = new Transform3DGroup { Children = { new RotateTransform3D(_spin), new RotateTransform3D(_yaw), new RotateTransform3D(_lean), _out } };
+        return all;
+    }
+
+    private readonly TranslateTransform3D _slide = new();
+
+    private Model3DGroup Parts(Mesh mesh, Ink ink, Shell shell, int sheet)
+    {
         var all = new Model3DGroup();
         var parts = new Dictionary<Matter, MeshGeometry3D>();
         for (var i = 0; i < mesh.Indices.Count; i += 3)
@@ -162,7 +180,6 @@ internal sealed class BoxScreen : Screen
             part.Freeze();
             all.Children.Add(new GeometryModel3D(part, paint));
         }
-        all.Transform = new Transform3DGroup { Children = { new RotateTransform3D(_spin), new RotateTransform3D(_yaw), new RotateTransform3D(_lean), _out } };
         return all;
     }
 
@@ -300,6 +317,7 @@ internal sealed class BoxScreen : Screen
     private void Hold(Kit kit, Hands h, double aspect, double box, bool reads, bool now)
     {
         To(_spin, AxisAngleRotation3D.AngleProperty, World.YawOf(h.Spin), now);
+        To(_slide, TranslateTransform3D.OffsetXProperty, h.Slid ? Carts.Slides : 0, now);
         // In its box it is turned as that is.
         To(_lean, AxisAngleRotation3D.AngleProperty, h.Tilt * 38, now);
         if (!h.Loose)
@@ -451,6 +469,24 @@ internal sealed class BoxScreen : Screen
         Show();
     }
 
-    public override bool OnNav(Nav key) { if (_kit is null && key is (Nav.PlayPause or Nav.Play or Nav.Forward)) return true; Handle(_held.Press(key)); return true; }
+    public override bool OnNav(Nav key)
+    {
+        if (_kit is null && key is (Nav.PlayPause or Nav.Play or Nav.Forward)) return true;
+        Push(key);
+        return true;
+    }
+    private void Push(Nav key, Hand? by = null)
+    {
+        var did = _held.Press(key);
+        if (key == Nav.Forward && _held.Slid) _grasp.Down(by);
+        Handle(did);
+    }
+    private readonly Grasp _grasp;
+    public override bool OnKey(Key key, bool down, bool repeat)
+    {
+        if (key != Key.Tab || !_held.Slides || down && Keyboard.Modifiers != ModifierKeys.None) return false;
+        if (!down) _grasp.Up(); else if (!repeat) OnNav(Nav.Forward);
+        return true;
+    }
     public override void Close() { _closed = true; _gone.Cancel(); _pages?.Close(); }
 }

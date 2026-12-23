@@ -468,7 +468,8 @@ internal static class Carts
     }
 
     /// <summary>A disk of three and a half inches, with the label above and the metal slide below.</summary>
-    public static Mesh Floppy(Ink ink, bool near)
+    /// <param name="shutter">With its shutter, closed. Without it, <see cref="Shutter"/> goes over it.</param>
+    public static Mesh Floppy(Ink ink, bool near, bool shutter = true)
     {
         var c = new Cast(ink, near, Matter.Cart);
         const float w = 45, h = 47, z = 1.65f;
@@ -484,10 +485,8 @@ internal static class Carts
         {
             var x = s == front ? 1 : -1;
             // The shutter lies in a field of its own that is as long as it slides.
-            s.Dents.Add(new(Rect(x * -29.6f, -h + 0.7f, x * 30.6f, -15.4f, 0.6f), 0.35f, 0.12f));
-            var slide = new Mesh().Fill(Mesh.Holed(Rect(x * -29, -h + 0.5f, x * 21, -16.0f, 0.5f), [Rect(x * 1, -42, x * 11, -20, 0.6f)]), 0, true, Matter.Silver);
-            s.On.Put(slide, 0, 0, -0.06f);
-            s.On.Fill(Rect(x * 1, -42, x * 11, -20, 0.6f), -0.20f, true, Matter.MattBlack);
+            // In it is the window to the disk itself.
+            s.Dents.Add(new(Rect(x * -29.6f, -h + 0.7f, x * 33.0f, -15.4f, 0.6f), 0.35f, 0.12f, In: near ? [new(Rect(-5.2f, -41.4f, 5.2f, -20.6f, 1.2f), 0.85f, 0.15f, Matter.Magnetic)] : null));
             // Two square holes at its upper corners say that it is a dense one and that it may be written on.
             foreach (var e in new[] { -1, 1 }) s.Dents.Add(new(Rect(e * 39.2f, 38.6f, e * 42.6f, 43.0f), near ? 0.9f : 0.3f, 0.08f, e * x < 0 ? Matter.Hole : null));
         }
@@ -499,6 +498,26 @@ internal static class Carts
         back.On.Fill(Rect(6.6f, -0.6f, 10.4f, 2.0f, 0.2f, 1), -0.21f, true, Matter.Hole);
         c.Words(front, "HD", 41.0f, -30.0f, 4.4f, 0);
         c.Piece(line, -z, z, (0.5f, 0.5f), front, back);
+        if (shutter) c.Mesh.Put(Shutter());
         return c.Mesh;
+    }
+
+    /// <summary>How far the shutter of a disk slides until its opening is over the window, to the right when the label is in front.</summary>
+    public const float Slides = 0.01125f;
+    /// <summary>The metal shutter of a disk, bent around its lower edge, where it is when it is closed.</summary>
+    public static Mesh Shutter()
+    {
+        const float low = -47.06f, z = 1.69f;
+        var all = new Mesh();
+        foreach (var x in new[] { 1, -1 })
+        {
+            var (line, hole) = (Rect(x * -29, low, x * 21, -16.0f, 0.5f), Rect(x * -17.0f, -42, x * -5.5f, -20, 0.7f));
+            var side = new Mesh().Fill(Mesh.Holed(line, [hole]), 0, true, Matter.Shutter);
+            side.Skin([(line, -0.34f), (line, 0)], Matter.Shutter);
+            side.Skin([([.. hole.Reverse()], -0.22f), ([.. hole.Reverse()], 0)], Matter.Shutter);
+            all.Put(side, (x < 0 ? Matrix4x4.CreateRotationY(MathF.PI) : Matrix4x4.Identity) * Matrix4x4.CreateTranslation(0, 0, x * z));
+        }
+        all.Put(new Mesh().Fill(Rect(-29, -z, 21, z), 0, true, Matter.Shutter), Matrix4x4.CreateRotationX(MathF.PI / 2) * Matrix4x4.CreateTranslation(0, low, 0));
+        return new Mesh().Put(all, Matrix4x4.CreateScale(0.001f));
     }
 }

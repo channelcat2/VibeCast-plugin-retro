@@ -250,7 +250,7 @@ internal static class Shots
                 if (held != place) sheets.Open((held = place).Game, place.Kit);
                 sheets.Read(book);
                 sheets.Turn(n[5] > 0 && book is not null ? 0 : (int)n[0]);
-                var hands = loose ? new Hands(false, 0, n[1], n[2] > 0, n[3], n[4], 0, 0, 1) { Loose = true, Spin = (int)n[0] } : book is null ? new Hands(false, hand.StartsWith("wait") ? 0 : (int)n[0], n[1], n[2] > 0, n[3], n[4], 0, 0, 1) : new Hands(true, 0, 0, n[1] > 0, n[2], n[3], (int)n[0], book.Count, (float)book.Shape);
+                var hands = loose ? new Hands(false, 0, n[1], n[2] > 0, n[3], n[4], 0, 0, 1) { Loose = true, Spin = (int)n[0], Slid = n[6] > 0 } : book is null ? new Hands(false, hand.StartsWith("wait") ? 0 : (int)n[0], n[1], n[2] > 0, n[3], n[4], 0, 0, 1) : new Hands(true, 0, 0, n[1] > 0, n[2], n[3], (int)n[0], book.Count, (float)book.Shape);
                 world.Life = 0.7f;
                 world.Hold(hands);
                 for (var i = 0; i < 200; i++) world.Step(0.02f);

@@ -75,6 +75,9 @@ internal static class Noises
             case "slide": return New(0.42f).Air(t => 1500 + 1100 * Swell(t, 0, 0.36f), 1.2f, t => 0.7f * Swell(t, 0, 0.36f, 0.45f)).Of(Card, t => t.Hit(0.300f, 1.3f, 0.25f)).Dull(6500).At(-31, 0.15f);
             // A leaf is lifted, goes through the air and lies down.
             case "leaf": return New(0.40f).Air(t => 2700 - 1600 * Swell(t, 0.02f, 0.34f), 1.2f, t => 0.55f * Swell(t, 0, 0.13f, 0.3f) + 0.75f * Swell(t, 0.07f, 0.34f, 0.72f)).Of(Card, t => t.Hit(0.250f, 1.5f, 0.2f)).Dull(7500).At(-31, 0.1f);
+            // The thin metal of a disk scrapes along until it is open, and its spring snaps it back.
+            case "shutter" when kind == "open": return New(0.24f).Of(Pins, t => t.Rub(0, 0.10f, 2600, 0.25f, 0.5f, 0.6f).Hit(0.105f, 0.4f, 0.6f)).Of(Cart(0.8f), t => t.Hit(0.105f, 0.7f, 0.8f)).Dull(9000).At(-29);
+            case "shutter": return New(0.20f).Of(Pins, t => t.Rub(0, 0.035f, 3600, 0.25f, 0.4f, 0.7f).Hit(0.038f, 0.25f, 1.0f)).Of(Cart(0.8f), t => t.Bounce(0.038f, 0.5f, 1.3f, 2, 0.016f)).Dull(10000).At(-26);
             // A step along the shelf is a small soft note. Here the number is not a size but the note, and all takes are alike.
             case "note":
             {
