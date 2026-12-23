@@ -128,6 +128,8 @@ internal sealed unsafe class Apart : Core
         {
             (_head->Mouse[0], _head->Mouse[1], _head->Mouse[2], _head->Mouse[3]) = (MouseMove.X, MouseMove.Y, MouseMove.Left ? 1 : 0, MouseMove.Right ? 1 : 0);
             (MouseMove.X, MouseMove.Y) = (0, 0);
+            // Before the first touch as well, or it would be taken for a remote that always points.
+            if (_options.ContainsKey(WiiU.Pads) && Finger is null) Finger = (0.5f, 0.5f, false);
             if (Finger is { } f) (_head->Mouse[0], _head->Mouse[1], _head->Mouse[2], _head->Mouse[3]) = ((int)(f.X * 65534) - 32767, (int)(f.Y * 65534) - 32767, f.Down ? 1 : 0, 2); // 2: a touch screen, see player.cpp.
         }
         var pictures = _head->Pictures;
