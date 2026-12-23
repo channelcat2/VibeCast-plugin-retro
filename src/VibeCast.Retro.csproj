@@ -61,6 +61,7 @@
   <ItemDefinitionGroup><Shader><From>room</From></Shader></ItemDefinitionGroup>
   <Target Name="Shaders" BeforeTargets="BeforeBuild" Condition="'$(OS)' == 'Windows_NT'" Inputs="Room\shaders\room.hlsl;Room\shaders\skins\skin.hlsli;@(Shader->'Room\shaders\%(From).hlsl');@(Shader->'Room\shaders\compiled\%(Identity).cso');..\tools\shaders.ps1;$(MSBuildProjectFullPath)" Outputs="$(IntermediateOutputPath)shaders.stamp">
     <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File ..\tools\shaders.ps1 -Shaders Room\shaders -List &quot;@(Shader->'%(Identity)|%(Kind)|%(From)')&quot; -Fxc &quot;$(Fxc)&quot;" />
+    <MakeDir Directories="$(IntermediateOutputPath)" />
     <Touch Files="$(IntermediateOutputPath)shaders.stamp" AlwaysCreate="true" />
   </Target>
   <!-- VibeCast has these itself, for the Windows APIs that read a manual. -->
