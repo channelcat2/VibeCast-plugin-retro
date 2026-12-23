@@ -149,7 +149,7 @@ internal sealed class RoomScreen : Screen
     public static void Prepare(Retro retro)
     {
         var (games, lately, favourites) = Wall(retro);
-        var shelf = new Shelf(games, lately, favourites, Skin.Of(retro.Settings.RoomSkin).Line);
+        var shelf = new Shelf(games, lately, favourites);
         if (shelf.Places.Count == 0) return;
         _ = Models.Ready(Skin.Of(retro.Settings.RoomSkin));
         // The first picture of the loading screen takes ten times as long as the second, and it comes just when the card on the home page starts to grow.
@@ -163,10 +163,10 @@ internal sealed class RoomScreen : Screen
         if (_closed || _scene is not { } scene || _play is not null != playing || _held is not null || _letting) return;
         if (_retro.Games.Count == 0) return; // The page around this one shows the list then.
         var (games, lately, favourites) = Wall(_retro);
-        var filled = $"{scene.Skin.Line}|{_retro.Settings.Covers}|{_retro.Theirs.Shown}|{string.Join(',', games.Select(g => g.Id))}|{string.Join(',', lately.Select(g => g.Id))}|{string.Join(',', favourites.Select(g => g.Id))}";
+        var filled = $"{_retro.Settings.Covers}|{_retro.Theirs.Shown}|{string.Join(',', games.Select(g => g.Id))}|{string.Join(',', lately.Select(g => g.Id))}|{string.Join(',', favourites.Select(g => g.Id))}";
         if (filled != _filled)
         {
-            var shelf = new Shelf(games, lately, favourites, scene.Skin.Line);
+            var shelf = new Shelf(games, lately, favourites);
             if (playing && (_focus is null || shelf.Find(_focus.Game.Id) is null)) return;
             (_filled, _shelf) = (filled, shelf);
             if (_shelf.Places.Count == 0) { _broken(); return; }

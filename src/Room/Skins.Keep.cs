@@ -5,7 +5,6 @@ namespace VibeCast.Retro.Room;
 internal static partial class Skins
 {
     /// <summary>The radius of the round library.</summary>
-    private const float Library = 1.60f;
     /// <summary>The hall before the last door. Nobody has to fight today.</summary>
     private static Skin Keep() => One("Dragon's keep", "A castle hall by torchlight, with banners in the draught, the moon over the mountains, and a dragon that circles outside.", new()
     {
@@ -33,11 +32,10 @@ internal static partial class Skins
             [Matter.Wood] = new(0x6A4528, 0.55f, Kind: 2), [Matter.DarkWood] = new(0x482D1A, 0.60f, Kind: 2), [Matter.LampFoot] = new(0x4A4642, 0.45f, 0.85f, 0), [Matter.Sign] = new(0xC99A48, 0.35f, 1), [Matter.Strip] = new(0xFFB760, 0.9f, Kind: 8),
             [Matter.TvShell] = new(0x7A5A20, 0.42f, 0.4f, 0), [Matter.TvFront] = new(0xCC983A, 0.30f, 0.4f, 0), [Matter.TvTrim] = new(0x3A2A12, 0.4f, 0.9f, 0), [Matter.ClothB] = new(0x700E1A, 0.88f, 0, 0), [Matter.Cream] = new(0xB9A78C, 0.9f, 0, 0),
         },
-        Rack = new() { Curl = 1 / Library },
         Build = ink =>
         {
             const float wall = -1.62f, every = 2.766f, first = 0.40f;
-            var f = new Fittings { Shell = Dome().Put(Ground()), Table = KeepTable(), Tv = KeepTv(ink), Bay = (r, p) => Rack.Along(KeepBay(r, p), 1 / Library), BayEnd = KeepEnd };
+            var f = new Fittings { Shell = Dome().Put(Ground()), Table = KeepTable(), Tv = KeepTv(ink), Bay = KeepBay, BayEnd = KeepEnd };
             f.Props.Add(new(Arch(every, 0.36f, 1.55f, 3.3f, 0.34f), At(first, 0, wall), NoShadow: true) { Every = every });
             f.Props.Add(new(KeepSeat(), At(-0.42f, 0, 1.50f), NoShadow: true));
             // A low wall in the arches, so that nobody falls out.

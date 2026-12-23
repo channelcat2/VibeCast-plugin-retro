@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -18,7 +17,37 @@ internal readonly record struct Piece(int X, int Y, int W, int H);
 /// <param name="Up">Its lower edge, from that of the screen.</param>
 /// <param name="Who">The character of whoever it is, for the thread that draws the game.</param>
 /// <param name="At">Where the character goes on the panel.</param>
-internal sealed record SidePanel(int Player, bool Right, int X, int Up, Piece From, Avatar? Who, Piece At);
+/// <param name="Moves">How it comes and goes.</param>
+internal sealed record SidePanel(int Player, bool Right, int X, int Up, Piece From, Avatar? Who, Piece At, Entrance? Moves = null);
+
+/// <summary>How somebody comes up from below the edge, sinks a little while asleep, and goes down again. Told by the page, and read by the thread that draws.</summary>
+internal sealed class Entrance(double from)
+{
+    private const double Up = 0.55, Down = 0.4, Nod = 1.4;
+    public static double Now => System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency;
+
+    private sealed record Way(double Since, double From, double To, double Takes);
+    private volatile Way _way = new(from, 1, 0, Up);
+
+    public void Come() => Go(0, Up);
+    public void Doze() => Go(Slump, Nod);
+    public void Leave() => Go(1, Down);
+    private void Go(double to, double takes) { if (_way.To != to) _way = new(Now, Below(Now), to, takes); }
+
+    /// <summary>How far one nods down in the chair, which the name below does not follow.</summary>
+    public const double Slump = 0.12;
+
+    /// <summary>How far it is below its place: 1 is out of sight. A little less than 0 for a moment, when it jumps up.</summary>
+    public double Below(double now)
+    {
+        var w = _way;
+        var t = Math.Clamp((now - w.Since) / w.Takes, 0, 1);
+        if (w.To == 1) t *= t;
+        else if (w.Takes == Up) t = 1 + 2.2 * Math.Pow(t - 1, 3) + 1.2 * Math.Pow(t - 1, 2);
+        else t = t * t * (3 - 2 * t);
+        return w.From + (w.To - w.From) * t;
+    }
+}
 
 /// <summary>The people of a shared game, ready for the thread that draws it: only pieces of one picture are put on the screen.</summary>
 internal sealed record SideView(Words Sheet, IReadOnlyList<SidePanel> Panels);
@@ -35,13 +64,83 @@ internal sealed class Crowd(Retro retro)
     /// <summary>They go on as they were when somebody else comes or goes.</summary>
     private readonly Dictionary<string, Avatar> _avatars = [];
 
+    /// <summary>Somebody at the edge, who stays there for a moment after they left the game, and for as long as the party keeps their place.</summary>
+    private sealed class Guest(Side side, Entrance moves)
+    {
+        public Side Side = side;
+        public readonly Entrance Moves = moves;
+        public long GoneAt, WavedAt, BackAt; // 0 while they are there.
+        public bool Asleep, Sinks;
+    }
+    private readonly Dictionary<Side, Guest> _guests = [];
+    // Most connections are back in a moment, and whoever left on purpose is known by the server right away.
+    private const int LostMs = 3500, KnownMs = 700, ReturnMs = 20000, WaveMs = 1500, SinkMs = 450;
+    private const string Wave = "\U0001F44B";
+
+    /// <summary>Who is there now, and who is still on the way out.</summary>
+    private List<Guest> Follow(IReadOnlyList<Side> people)
+    {
+        var (now, first) = (Environment.TickCount64, _guests.Count == 0);
+        var server = retro.Host.Server;
+        // Somebody whose controller got another number is the same person, not one who comes and goes.
+        foreach (var g in _guests.Values.Where(g => !people.Contains(g.Side)).ToList())
+        {
+            if (people.FirstOrDefault(p => p.Person == g.Side.Person && !_guests.ContainsKey(p)) is not { } other) continue;
+            _guests.Remove(g.Side);
+            g.Side = other;
+            _guests[other] = g;
+        }
+        foreach (var s in people)
+        {
+            if (!_guests.TryGetValue(s, out var g))
+            {
+                _guests[s] = new(s, new(Entrance.Now + (first ? 0.12 * _guests.Count : 0)));
+                if (!first) Tell(s.Person, a => a.Feel(Wave));
+                continue;
+            }
+            if (g.GoneAt == 0) continue;
+            (g.GoneAt, g.WavedAt, g.BackAt, g.Asleep, g.Sinks) = (0, 0, 0, false, false); // The character wakes up by itself.
+            g.Moves.Come();
+        }
+        foreach (var g in _guests.Values.Where(g => !people.Contains(g.Side)).ToList())
+        {
+            if (g.GoneAt == 0) g.GoneAt = now;
+            var gone = now - g.GoneAt;
+            var member = server.Party?.Members.Contains(g.Side.Person) == true;
+            var lost = member && server.People.FirstOrDefault(p => p.Id == g.Side.Person) is { Online: false };
+            if (lost && g.WavedAt == 0)
+            {
+                g.BackAt = 0;
+                if (gone < LostMs || g.Asleep) continue;
+                g.Asleep = true;
+                g.Moves.Doze();
+            }
+            else if (g.Asleep && !g.Sinks && member && people.All(p => p.Person != g.Side.Person) && (g.BackAt == 0 || now - g.BackAt < ReturnMs))
+            {
+                if (g.BackAt == 0) g.BackAt = now; // They are back, and soon in the game again.
+            }
+            else if (g.Asleep && !g.Sinks || people.Any(p => p.Person == g.Side.Person)) { (g.Sinks, g.WavedAt) = (true, now - WaveMs); g.Moves.Leave(); }
+            else if (g.WavedAt == 0)
+            {
+                if (gone < KnownMs) continue;
+                g.WavedAt = now;
+                Tell(g.Side.Person, a => { a.Act = AvatarAct.Idle; a.Feel(Wave); });
+            }
+            else if (!g.Sinks && now - g.WavedAt >= WaveMs) { g.Sinks = true; g.Moves.Leave(); }
+            else if (g.Sinks && now - g.WavedAt >= WaveMs + SinkMs) _guests.Remove(g.Side);
+        }
+        return [.. _guests.Values];
+    }
+
+    private void Tell(string person, Action<Avatar> what) { if (_avatars.TryGetValue(person, out var a)) lock (a) what(a); }
+
     /// <summary>The same as before while nothing has changed. Null when there is nobody to show.</summary>
     public SideView? Of(FrameworkElement at, GameSystem console, IReadOnlyList<Side>? people)
     {
         if (people is not { Count: > 0 } || !retro.Settings.Beside || at.ActualHeight <= 0) { Gone(); return null; }
         var scale = PlayScreen.ScaleOf(at);
-        var who = people.Select(s => (Side: s, Person: retro.Host.Server.People.FirstOrDefault(p => p.Id == s.Person))).ToList();
-        var now = $"{console.Id} {scale:0.0000} " + string.Join('|', who.Select(w => $"{w.Side} {w.Person?.Name} {w.Person?.Face} {w.Person?.Colour} {w.Person?.Avatar}")) + Stage.Faceless;
+        var who = Follow(people).Select(g => (Guest: g, g.Side, Person: retro.Host.Server.People.FirstOrDefault(p => p.Id == g.Side.Person))).ToList();
+        var now = $"{console.Id} {scale:0.0000} " + string.Join('|', who.Select(w => $"{w.Side} {w.Guest.Asleep} {w.Guest.WavedAt > 0} {w.Person?.Name} {w.Person?.Face} {w.Person?.Colour} {w.Person?.Avatar}")) + Stage.Faceless;
         if (now == _made) return _view;
         _made = now;
         return _view = Make(console, scale, who);
@@ -49,18 +148,19 @@ internal sealed class Crowd(Retro retro)
 
     public void Gone()
     {
+        _guests.Clear();
         if (_made == "") return;
         (_made, _view) = ("", null);
         retro.Host.PlacePeople(null);
     }
 
-    private SideView Make(GameSystem console, double scale, List<(Side Side, Person? Person)> who)
+    private SideView Make(GameSystem console, double scale, List<(Guest Guest, Side Side, Person? Person)> who)
     {
         int Px(double v) => (int)Math.Round(v * scale);
         var playing = who.Where(w => w.Side.Player >= 0).OrderBy(w => w.Side.Player).ToList();
         var looking = who.Where(w => w.Side.Player < 0).ToList();
         // The first at the left, the second at the right, and so on, from the corners inwards. Those who look on come after them.
-        var seats = playing.Concat(looking.Take(looking.Count > MostLooking ? MostLooking - 1 : MostLooking)).Select(w => ((Side Side, Person? Person)?)w).ToList();
+        var seats = playing.Concat(looking.Take(looking.Count > MostLooking ? MostLooking - 1 : MostLooking)).Select(w => ((Guest Guest, Side Side, Person? Person)?)w).ToList();
         if (looking.Count > MostLooking) seats.Add(null);
 
         var sheet = new Canvas();
@@ -69,23 +169,24 @@ internal sealed class Crowd(Retro retro)
         {
             var (right, column, row, from) = (i % 2 == 1, i / 2 % Beside, i / 2 / Beside, i * (Px(Wide) + 2));
             var (x, up) = (Edge + column * Wide, Low + row * High);
-            if (seats[i] is not var (side, person)) { Put(sheet, Name($"+{looking.Count - MostLooking + 1}"), from / scale, 0); panels.Add(new(-1, right, Px(x), Px(up), new(from, 0, Px(Wide), Px(High)), null, default)); continue; }
+            if (seats[i] is not var (guest, side, person)) { Put(sheet, Name($"+{looking.Count - MostLooking + 1}"), from / scale, 0); panels.Add(new(-1, right, Px(x), Px(up), new(from, 0, Px(Wide), Px(High)), null, default)); continue; }
             Put(sheet, Label(side, person), from / scale, 0);
-            panels.Add(new(side.Player, right, Px(x), Px(up), new(from, 0, Px(Wide), Px(High)), Stage.Faceless ? null : Act(console, side, person, right), new(0, 0, Px(Wide), Px(Tall))));
+            panels.Add(new(side.Player, right, Px(x), Px(up), new(from, 0, Px(Wide), Px(High)), Stage.Faceless ? null : Act(console, guest, person, right), new(0, 0, Px(Wide), Px(Tall)), guest.Moves));
             places.TryAdd(side.Person, new(right ? 1920 - x - Wide / 2 : x + Wide / 2, 1080 - up - High + Tall * 0.4));
         }
         retro.Host.PlacePeople(places);
         return new(Picture(sheet, seats.Count * (Px(Wide) + 2), Px(High), scale), panels);
     }
 
-    private Avatar Act(GameSystem console, Side side, Person? p, bool right)
+    private Avatar Act(GameSystem console, Guest guest, Person? p, bool right)
     {
+        var side = guest.Side;
         var id = Avatar.IdOf(p?.Avatar, p?.Face ?? "");
         if (!_avatars.TryGetValue(side.Person, out var a) || a.Id != id) { _avatars[side.Person] = a = new(id, p?.Colour ?? 0); a.StandFor(side.Person); }
         lock (a)
         {
             a.Colour = p?.Colour ?? 0;
-            (a.Act, a.Pad, a.Screen) = (side.Player < 0 ? AvatarAct.Watch : AvatarAct.Play, PadSketch.InHand(console), new(right ? -0.7f : 0.7f, 0.05f));
+            (a.Act, a.Pad, a.Screen) = (guest.Asleep ? AvatarAct.Away : guest.WavedAt > 0 ? AvatarAct.Idle : side.Player < 0 ? AvatarAct.Watch : AvatarAct.Play, PadSketch.InHand(console), new(right ? -0.7f : 0.7f, 0.05f));
         }
         return a;
     }
@@ -125,13 +226,13 @@ internal sealed class Crowd(Retro retro)
     private static readonly Brush Ground = Pieces.Solid(Color.FromArgb(0x90, 0x14, 0x16, 0x1C));
 }
 
-/// <summary>A small drawing of the controller of a console, 208 wide and 112 high, whose buttons can be lit.</summary>
+/// <summary>The shape of the controller of a console, 208 wide and 112 high, from which the one in the hands of a character is made.</summary>
 internal static class PadSketch
 {
     /// <param name="Knob">The top of a stick, which moves. It is the button that is pressed with that stick.</param>
-    public sealed record Part(Button Button, Geometry Shape, Color Colour, string Label = "", bool Knob = false);
+    public sealed record Part(Button Button, Geometry Shape, Color Colour, bool Knob = false);
 
-    private static readonly Color Plain = Look.Rgb(0xE8EAF0), Body = Look.Rgb(0x3A3E49), Dark = Look.Rgb(0x1D1F26);
+    private static readonly Color Plain = Look.Rgb(0xE8EAF0);
     private static readonly Dictionary<string, List<Part>> Made = [];
 
     public static IReadOnlyList<Part> Of(GameSystem console)
@@ -140,15 +241,15 @@ internal static class PadSketch
         var all = new List<Part>();
         var cross = console.Sticks ? new Point(44, 50) : new Point(46, 62);
         var face = console.Sticks ? new Point(164, 50) : new Point(162, 62);
-        void Add(Button b, Geometry shape, Color? colour = null, string? label = null) { if (console.Has(b)) { shape.Freeze(); all.Add(new(b, shape, colour ?? Plain, label ?? Short(console.Buttons[b]))); } }
+        void Add(Button b, Geometry shape, Color? colour = null) { if (console.Has(b)) { shape.Freeze(); all.Add(new(b, shape, colour ?? Plain)); } }
         void Round(Button b, double x, double y, Color? colour = null, double r = 10.5) => Add(b, new EllipseGeometry(new Point(x, y), r, r), colour);
         static Geometry Bar(double x, double y, double w, double h, double round) => new RectangleGeometry(new Rect(x, y, w, h), round, round);
 
         const double thick = 15, arm = 14.5;
-        Add(Button.Up, Bar(cross.X - thick / 2, cross.Y - thick / 2 - arm, thick, arm, 3), null, "");
-        Add(Button.Down, Bar(cross.X - thick / 2, cross.Y + thick / 2, thick, arm, 3), null, "");
-        Add(Button.Left, Bar(cross.X - thick / 2 - arm, cross.Y - thick / 2, arm, thick, 3), null, "");
-        Add(Button.Right, Bar(cross.X + thick / 2, cross.Y - thick / 2, arm, thick, 3), null, "");
+        Add(Button.Up, Bar(cross.X - thick / 2, cross.Y - thick / 2 - arm, thick, arm, 3));
+        Add(Button.Down, Bar(cross.X - thick / 2, cross.Y + thick / 2, thick, arm, 3));
+        Add(Button.Left, Bar(cross.X - thick / 2 - arm, cross.Y - thick / 2, arm, thick, 3));
+        Add(Button.Right, Bar(cross.X + thick / 2, cross.Y - thick / 2, arm, thick, 3));
 
         var (green, red, blue, yellow) = (Look.Rgb(0x3FC46B), Look.Rgb(0xF0504A), Look.Rgb(0x4F8DF5), Look.Rgb(0xF7C32E));
         var shoulders = true;
@@ -196,8 +297,8 @@ internal static class PadSketch
             Add(Button.L2, Bar(14, y, w, 15, 7)); Add(Button.R2, Bar(162, y, w, 15, 7));
         }
         var small = console.Sticks ? 40.0 : 70.0;
-        if (console.Has(Button.Select)) { Add(Button.Select, Bar(82, small, 19, 9, 4.5), null, ""); Add(Button.Start, Bar(107, small, 19, 9, 4.5), null, ""); }
-        else Add(Button.Start, Bar(94, small, 20, 10, 5), null, "");
+        if (console.Has(Button.Select)) { Add(Button.Select, Bar(82, small, 19, 9, 4.5)); Add(Button.Start, Bar(107, small, 19, 9, 4.5)); }
+        else Add(Button.Start, Bar(94, small, 20, 10, 5));
         if (console.Sticks)
         {
             void Stick(Button b, double x) { var g = new EllipseGeometry(new Point(x, 86), 10, 10); g.Freeze(); all.Add(new(b, g, Plain, Knob: true)); }
@@ -222,9 +323,6 @@ internal static class PadSketch
         return Held[console.Id] = new(Outline(console), Look.Rgb(body), [.. Of(console).OrderByDescending(p => p.Knob).Select(p => new AvatarButton((int)p.Button, p.Shape, p.Colour == Plain && light ? Look.Rgb(0x34363F) : p.Colour, p.Knob, p.Button == Button.R3 && p.Knob, p.Shape.Bounds.Top < 10))]);
     }
 
-    /// <summary>What is printed on it, as far as it has room.</summary>
-    private static string Short(string name) => name switch { "Up" or "Down" or "Left" or "Right" => "", "White" => "Wh", "Black" => "Bl", _ => name.StartsWith('C') && name.Length == 2 ? name[1..] : name.Length > 2 ? name[..2] : name };
-
     /// <summary>The body, by which one tells whose controller it is.</summary>
     private static Geometry Outline(GameSystem console) => console.Id switch
     {
@@ -236,41 +334,4 @@ internal static class PadSketch
         _ => new CombinedGeometry(GeometryCombineMode.Union, new RectangleGeometry(new Rect(46, 20, 116, 72), 14, 14),
             new CombinedGeometry(GeometryCombineMode.Union, new EllipseGeometry(new Point(48, 62), 45, 45), new EllipseGeometry(new Point(160, 62), 45, 45))),
     };
-
-    /// <summary>The whole controller with nothing pressed.</summary>
-    public static void Draw(DrawingContext dc, GameSystem console)
-    {
-        var body = Pieces.Solid(Body);
-        var parts = Of(console);
-        // What lies on the upper edge comes from behind the body.
-        foreach (var p in parts.Where(p => p.Shape.Bounds.Top < 10)) Draw(dc, p, false);
-        var shape = Outline(console);
-        dc.DrawGeometry(body, new Pen(Pieces.Solid(Look.Rgb(0x565B69)), 1.5), shape);
-        foreach (var p in parts.Where(p => p.Knob)) dc.DrawEllipse(Pieces.Solid(Dark), null, new Point(p.Shape.Bounds.X + 10, 86), 18, 18);
-        var up = parts.First(p => p.Button == Button.Up).Shape.Bounds;
-        dc.DrawRoundedRectangle(Pieces.Solid(Dark), null, new Rect(up.X - 3, up.Y - 3, 21, 50), 5, 5);
-        dc.DrawRoundedRectangle(Pieces.Solid(Dark), null, new Rect(up.X - 17.5, up.Y + 11.5, 50, 21), 5, 5);
-        foreach (var p in parts.Where(p => p.Shape.Bounds.Top >= 10 && !p.Knob)) Draw(dc, p, false);
-    }
-
-    /// <summary>One button. Lit it is in its full colour with a ring of light.</summary>
-    public static void Draw(DrawingContext dc, Part p, bool lit)
-    {
-        var plain = p.Colour == Plain;
-        static Color Mix(Color a, Color b, float by) => Color.FromRgb((byte)(a.R + (b.R - a.R) * by), (byte)(a.G + (b.G - a.G) * by), (byte)(a.B + (b.B - a.B) * by));
-        if (p.Knob) { dc.DrawGeometry(Pieces.Solid(lit ? Plain : Mix(Body, Plain, 0.35f)), new Pen(lit ? Brushes.White : Pieces.Solid(Mix(Body, Plain, 0.6f)), lit ? 3 : 1.5), p.Shape); return; }
-        var fill = lit ? p.Colour : Mix(Dark, p.Colour, plain ? 0.16f : 0.32f);
-        if (lit)
-        {
-            dc.DrawGeometry(null, new Pen(Pieces.Solid(Color.FromArgb(0x70, 0xFF, 0xFF, 0xFF)), 7) { LineJoin = PenLineJoin.Round }, p.Shape);
-            dc.DrawGeometry(null, new Pen(Brushes.White, 4) { LineJoin = PenLineJoin.Round }, p.Shape);
-        }
-        else if (p.Shape.Bounds.Height < 11 || plain && p.Label.Length > 0 && p.Shape.Bounds.Top > 15) dc.DrawGeometry(null, new Pen(Pieces.Solid(Dark), 5) { LineJoin = PenLineJoin.Round }, p.Shape); // Or nobody sees them on the body.
-        dc.DrawGeometry(Pieces.Solid(fill), null, p.Shape);
-        if (p.Label.Length == 0) return;
-        var b = p.Shape.Bounds;
-        var ink = lit ? Look.Rgb(0x101116) : Mix(p.Colour, Dark, 0.15f);
-        var text = new FormattedText(p.Label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal), Math.Min(b.Height * 0.62, 13), Pieces.Solid(ink), 1);
-        dc.DrawText(text, new Point(b.X + (b.Width - text.Width) / 2, b.Y + (b.Height - text.Height) / 2));
-    }
 }

@@ -27,6 +27,12 @@ public class StickerTests
         return b;
     }
 
+    /// <summary>Steps until it is so. The time is only for when it never comes: other work on the PC can hold up the threads that paint, which run last.</summary>
+    private static void Until(Func<bool> so, Action step)
+    {
+        for (var clock = System.Diagnostics.Stopwatch.StartNew(); clock.Elapsed.TotalSeconds < 120 && !so(); Thread.Sleep(5)) step();
+    }
+
     private static double Red(byte[] p) => Enumerable.Range(0, p.Length / 4).Count(i => p[i * 4 + 2] > 180 && p[i * 4] < 80) / (p.Length / 4.0);
 
     [Fact]
@@ -85,7 +91,7 @@ public class StickerTests
         using var p = new Pictures(folder, _ => Task.FromResult<BitmapSource?>(blue), () => false, _ => { }, scan) { Pause = 50 };
         var to = new Places();
         p.Around(shelf, shelf.Places[0]);
-        for (var i = 0; i < 1500 && !p.Real; i++) { p.Take(to, 1, 40); Thread.Sleep(5); }
+        Until(() => p.Real, () => p.Take(to, 1, 40));
         p.Take(to, 1, 40);
         var t = new Thing(0, default);
         p.Label(ref t, shelf.Places[0]);
@@ -114,14 +120,13 @@ public class StickerTests
         var t = new Thing(0, default);
         p.Around(shelf, shelf.Places[0]);
         var there = false;
-        for (var i = 0; i < 1500 && !(there && p.Real); i++)
+        Until(() => there && p.Real, () =>
         {
             p.Take(to, 1, 40);
             p.Dress(ref t, shelf.Places[0], false);
             Assert.False(there && t.FrontIn < 1); // It never goes back to a plain box.
             there |= t.FrontIn >= 1;
-            Thread.Sleep(5);
-        }
+        });
         p.Take(to, 1, 40);
         p.Dress(ref t, shelf.Places[0], false);
         Assert.Equal((1, 1), (t.FrontIn, t.SpineIn));
@@ -159,11 +164,11 @@ public class StickerTests
         var folder = Directory.CreateTempSubdirectory("stickers").FullName;
         var scan = Scan(950, 636, 0.254, 0.086, 0.746, 0.912);
         var asked = new System.Collections.Concurrent.ConcurrentBag<string>();
-        using (var p = new Pictures(folder, _ => Task.FromResult<BitmapSource?>(null), () => false, _ => { }, g => { asked.Add(g.Id); return Task.FromResult<BitmapSource?>(scan); }) { Gap = 1, Pause = 50 })
+        using (var p = new Pictures(folder, _ => Task.FromResult<BitmapSource?>(null), () => false, _ => { }, g => { asked.Add(g.Id); return Task.FromResult<BitmapSource?>(scan); }) { Gap = 1, Pause = 50, Reach = 5 })
         {
             p.Around(shelf, shelf.Places[0]);
             var to = new Places();
-            for (var i = 0; i < 20000 && Directory.GetFiles(Path.Combine(folder, "room"), "*.label").Length < 130; i++) { p.Take(to, 1, 40); Thread.Sleep(5); }
+            Until(() => Directory.GetFiles(Path.Combine(folder, "room"), "*.label").Length >= 130, () => p.Take(to, 1, 40));
         }
         Assert.Equal(130, Directory.GetFiles(Path.Combine(folder, "room"), "*.label").Length);
         // Nothing is asked for twice.
@@ -180,7 +185,7 @@ public class StickerTests
         using var p = new Pictures(Directory.CreateTempSubdirectory("stickers").FullName, async _ => { await Task.Delay(1); return Interlocked.Increment(ref asked) < 12 ? throw new IOException("away") : blue; }, () => false, _ => { }) { Gap = -1, Pause = 50 };
         var to = new Places();
         p.Around(shelf, shelf.Places[0]);
-        for (var i = 0; i < 3000 && !(p.Real && asked >= 12); i++) { p.Take(to, 1, 40); Thread.Sleep(5); }
+        Until(() => p.Real && asked >= 12, () => p.Take(to, 1, 40));
         Assert.True(p.Real);
         // From then on it is left alone.
         var then = asked;
@@ -192,13 +197,24 @@ public class StickerTests
     public void TheBoxesOfAllAreFetchedAhead()
     {
         var shelf = new Shelf([.. Facts.Of(GameSystem.Of("n64")!).Games.Keys.Select(k => Game.Example(GameSystem.Of("n64")!, k)).Take(300)], [], []);
-        var (got, away, never) = (new System.Collections.Concurrent.ConcurrentBag<string>(), 5, shelf.Places[4].Game.Id);
-        using var p = new Pictures(Directory.CreateTempSubdirectory("stickers").FullName, _ => Task.FromResult<BitmapSource?>(null), () => false, _ => { })
-            { Gap = 1, Pause = 50, Again = 4000, Box = g => { if (g.Id == never || Interlocked.Decrement(ref away) >= 0) throw new IOException("away"); got.Add(g.Id); return Task.FromResult(true); } };
+        var (got, away, never) = (new System.Collections.Concurrent.ConcurrentDictionary<string, bool>(), 5, shelf.Places[4].Game.Id);
+        // The first two that can't be had are left out until the time for asking again has come.
+        var later = false;
+        using var p = new Pictures(Directory.CreateTempSubdirectory("stickers").FullName, _ => Task.FromResult<BitmapSource?>(null), () => false, _ => { }) { Gap = 1, Pause = 50, Reach = 5 };
+        p.Box = g =>
+        {
+            if (later) p.Again = 1_800_000; // Once is enough.
+            if (g.Id == never || Interlocked.Decrement(ref away) >= 0) throw new IOException("away");
+            return Task.FromResult(got.TryAdd(g.Id, true));
+        };
         p.Around(shelf, shelf.Places[0]);
         var to = new Places();
-        for (var i = 0; i < 20000 && got.Distinct().Count() < 299; i++) { p.Take(to, 1, 40); Thread.Sleep(5); }
-        Assert.Equal(shelf.Places.Select(q => q.Game.Id).Distinct().Where(id => id != never).Order(), got.Distinct().Order());
+        Until(() => got.Count >= 297, () => p.Take(to, 1, 40));
+        Assert.Equal(297, got.Count);
+        later = true;
+        p.Again = 0;
+        Until(() => got.Count >= 299, () => p.Take(to, 1, 40));
+        Assert.Equal(shelf.Places.Select(q => q.Game.Id).Distinct().Where(id => id != never).Order(), got.Keys.Order());
     }
 
     [Fact]
@@ -213,7 +229,7 @@ public class StickerTests
         {
             p.Around(shelf, shelf.Places[0]);
             var to = new Places();
-            for (var i = 0; i < 9000 && (Made("*.front") < shelf.Places.Count || Made("*.spine") < shelf.Places.Count); i++) { p.Take(to, 1, 40); Thread.Sleep(5); }
+            Until(() => Made("*.front") >= shelf.Places.Count && Made("*.spine") >= shelf.Places.Count, () => p.Take(to, 1, 40));
         }
         Assert.Equal((40, 40, 40), (shelf.Places.Count, Made("*.front"), Made("*.spine")));
     }
@@ -230,11 +246,11 @@ public class StickerTests
         var to = new Places();
         var t = new Thing(0, default);
         p.Around(shelf, shelf.Places[0]);
-        for (var i = 0; i < 1500 && t.FrontIn < 1; i++) { p.Take(to, 0.1f, 40); p.Label(ref t, shelf.Places[0]); Thread.Sleep(5); }
+        Until(() => t.FrontIn >= 1, () => { p.Take(to, 0.1f, 40); p.Label(ref t, shelf.Places[0]); });
         Assert.Equal((-1, 1f), (t.Was, t.FrontIn));
         var first = t.Front;
         come.SetResult(scan);
-        for (var i = 0; i < 1500 && t.Was < 0; i++) { p.Take(to, 0.1f, 40); p.Label(ref t, shelf.Places[0]); Thread.Sleep(5); }
+        Until(() => t.Was >= 0, () => { p.Take(to, 0.1f, 40); p.Label(ref t, shelf.Places[0]); });
         Assert.Equal(first, t.Was);
         Assert.NotEqual(first, t.Front);
         Assert.InRange(t.FrontIn, 0.01f, 0.5f);

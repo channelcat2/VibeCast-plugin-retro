@@ -5,7 +5,7 @@ namespace VibeCast.Retro.Room;
 internal static partial class Skins
 {
     /// <summary>A road of light into the sunset of 1986. Table and shelf ride along on it.</summary>
-    private static Skin Drive() => One("Sunset drive", "A grid of light that races into a striped sunset, with mountains of wire and palms that go by.", new()
+    private static Skin Drive() => One("Sunset drive", "A grid of light that races into a striped sunset, with mountains of wire and palms along the way.", new()
     {
         Id = "drive", Systems = [], Wall = None, Floor = new(0, 0x120A20, 0x120A20), Rug = None, Own = "Drive",
         Sun = V(-0.42f, 0.80f, 0.50f), SunColour = V(1.75f, 1.05f, 1.30f), Lamp = V(0.62f, 0.10f, 0.36f), Ceiling = default, Track = V(1.9f, 1.45f, 1.85f), Strip = V(1.15f, 0.42f, 0.98f), Exposure = 1.12f,
@@ -14,19 +14,13 @@ internal static partial class Skins
         Lives = t => { var beat = MathF.Pow(0.5f + 0.5f * MathF.Sin(t * MathF.Tau * 0.9f), 3); return new() { Strip = 0.90f + 0.22f * beat, Lamp = 0.9f + 0.2f * beat }; },
         Floats = f =>
         {
-            // Sparks that hang in the air, and light that flies by.
+            // Sparks that hang in the air.
             for (var i = 0; i < 90; i++)
             {
                 var z = -9 + 12 * Floating.Part(Floating.Chance(i, 1) + f.Time * (0.012f + 0.02f * Floating.Chance(i, 4)));
                 var x = -3 + 9 * Floating.Part(Floating.Chance(i, 2) - f.Slid / 9);
                 var y = 0.1f + 2.4f * Floating.Chance(i, 3) + 0.08f * MathF.Sin(f.Time * 0.6f + i);
                 f.Add(new(x, y, z), 0.004f + 0.007f * Floating.Chance(i, 5), i % 3 == 0 ? new(0.3f, 0.9f, 1.3f) : new(1.4f, 0.35f, 0.7f), 0.5f * (0.5f + 0.5f * MathF.Sin(f.Time * 1.3f + i * 2.4f)));
-            }
-            for (var i = 0; i < 16; i++)
-            {
-                var u = Floating.Part(Floating.Chance(i, 6) + f.Time * (0.16f + 0.12f * Floating.Chance(i, 7)));
-                var x = -5 + 13 * Floating.Part(Floating.Chance(i, 8) - f.Slid / 13);
-                f.Add(new(x, 0.35f + 2.6f * Floating.Chance(i, 9), -30 + 28 * u), 0.012f, i % 2 == 0 ? new(0.3f, 1.0f, 1.4f) : new(1.5f, 0.3f, 1.0f), 0.8f * MathF.Sin(MathF.PI * u), Floating.Streak, 0, 26);
             }
         },
         Finishes = new()
@@ -35,19 +29,18 @@ internal static partial class Skins
             [Matter.Wood] = Shiny(0x1A1230, 0.16f, 0.6f), [Matter.DarkWood] = Shiny(0x120C22, 0.22f, 0.5f), [Matter.LampFoot] = new(0xE9B7FF, 0.15f, 1, 0), [Matter.Sign] = Lit(0xFF3FB4, 1.7f), [Matter.Strip] = new(0xFF6FD0, 0.9f, Kind: 8),
             [Matter.TvShell] = Shiny(0x241640, 0.30f, 0.3f), [Matter.TvFront] = Shiny(0x2A1A4C, 0.24f, 0.5f), [Matter.TvTrim] = Shiny(0x08060F, 0.2f),
         },
-        Rack = new() { Flow = true },
         Build = ink =>
         {
-            var f = new Fittings { Shell = Dome().Put(Ground(y: Road)).Put(Deck()), Table = DriveTable(ink), Tv = DriveTv(ink), Bay = (_, _) => DriveRail(), BayEnd = (_, _) => new() };
+            var f = new Fittings { Shell = Dome().Put(Ground(y: Road)).Put(Deck()), Table = DriveTable(ink), Tv = DriveTv(ink), Bay = DriveBay, BayEnd = DriveEnd };
             f.Props.Add(new(DriveSeat(), At(-0.42f, 0, 1.50f), NoShadow: true));
             f.Lamp = NeonPalm();
-            // Palms at both sides of the road. It is far below the deck, so that they pass under it and never through what stands there.
+            // Palms at both sides of the road. It is far below the deck, so that they are never in front of what stands there.
             var palms = new[] { Palm(3), Palm(8), Palm(5) };
             for (var i = 0; i < 20; i++)
             {
                 var (k, side) = (i / 2, i % 2);
-                f.Props.Add(new(palms[i % 3], At(side == 0 ? -5.6f - 1.4f * Floating.Chance(i, 3) : 5.0f + 1.4f * Floating.Chance(i, 3), Road, 0, 360 * Floating.Chance(i, 1), 1.02f + 0.24f * Floating.Chance(i, 2)), NoShadow: true)
-                    { Every = 24, Travel = (t, _) => { var u = Floating.Part(t * 4.2f / 110 + (k + side * 0.5f) / 10f); return (new(0, 0, -112 + 110 * u), Ease.Soft(u, 0, 0.10f)); } });
+                f.Props.Add(new(palms[i % 3], At(side == 0 ? -5.6f - 1.4f * Floating.Chance(i, 3) : 5.0f + 1.4f * Floating.Chance(i, 3), Road, -3 - 9 * (k + side * 0.5f), 360 * Floating.Chance(i, 1), 1.02f + 0.24f * Floating.Chance(i, 2)), NoShadow: true)
+                    { Every = 24 });
             }
             return f;
         },
@@ -55,7 +48,7 @@ internal static partial class Skins
 
     /// <summary>How far below the deck the road is. The highest palm still fits between them.</summary>
     private const float Road = -6.2f;
-    /// <summary>What desk and shelf stand on: a glossy deck that glides over the road, with light along its edge.</summary>
+    /// <summary>What desk and shelf stand on: a glossy deck over the road, with light along its edge.</summary>
     private static Mesh Deck()
     {
         const float back = -1.95f, front = 5;
