@@ -18,7 +18,7 @@ internal sealed partial class World
     private const float Size = 0.098f;
     private const float Soles = AvatarFigure.Soles * Size;
     /// <summary>How far beside the middle of the picture whoever looks has their own.</summary>
-    private const float OwnSide = 0.425f;
+    private const float OwnSide = 0.375f;
     /// <summary>Right of this they are before the shelf, left of it before the table.</summary>
     private const float Corner = 0.98f;
     /// <summary>Nearer to the wall than this the table is in the way.</summary>
@@ -39,6 +39,7 @@ internal sealed partial class World
     }
     private readonly List<Walker> _people = [];
     private readonly Random _chance = new();
+    private readonly List<float> _taken = []; // Where others are on their way to already, along the shelf.
     private double _alive;
     private float _wasSlid;
 
@@ -59,7 +60,7 @@ internal sealed partial class World
         foreach (var w in _people) w.Leaves = !all.Any(g => g.Key == w.Guest.Key && g.Avatar == w.Guest.Avatar);
         foreach (var g in all)
         {
-            if (_people.Find(p => p.Guest.Key == g.Key && !p.Leaves) is { } old) { if (old.Guest.Game != g.Game) old.Until = 0; old.Guest = g; lock (old.Who) old.Who.Colour = g.Colour; continue; }
+            if (_people.Find(p => p.Guest.Key == g.Key && !p.Leaves) is { } old) { if ((old.Guest.Game, old.Guest.Console) != (g.Game, g.Console)) old.Until = 0; old.Guest = g; lock (old.Who) old.Who.Colour = g.Colour; continue; }
             var w = new Walker(g);
             if (g.Key.Length > 0) w.Who.StandFor(g.Key);
             AvatarPainter.Warm(w.Who.Id);
@@ -91,6 +92,7 @@ internal sealed partial class World
     private void Stroll(float seconds)
     {
         People.Clear();
+        _taken.Clear();
         _alive += seconds;
         // What stands before a straight shelf stays before it while that slides along.
         var slid = _is.Rack.Turns ? _wasSlid : _slid.Now;
@@ -104,7 +106,12 @@ internal sealed partial class World
         }
         foreach (var w in _people)
         {
-            if (w.Sits <= 0) w.At.X -= along;
+            if (w.Sits <= 0)
+            {
+                // Those that the shelf takes past its end, where the table is, come back from the other side. The camera is far from there then.
+                w.At.X -= along;
+                if (w.There && w.At.X <= Corner && w.At.Y < Edge - 0.05f) (w.At.X, w.Speed) = (Stands + Far, Vector2.Zero);
+            }
             if (Plays || w.Sits > 0) Sit(w, seat++, seconds); else { Browse(w, seconds); seat++; }
             if (!w.Figure.Take(w.Who, _alive)) { w.Seen = 0; continue; }
             People.Add(new(w.Figure, Matrix4x4.CreateScale(Size) * Matrix4x4.CreateRotationY(w.Yaw) * Matrix4x4.CreateTranslation(w.At.X, HeightOf(w), w.At.Y), Ease.Soft(w.Seen)));
@@ -118,6 +125,9 @@ internal sealed partial class World
         return w.Sits <= 0 ? stands : Ease.Mix(stands, w.Hips, Ease.Soft(w.Sits)) + 0.07f * MathF.Sin(MathF.PI * w.Sits);
     }
 
+    /// <summary>So far from where somebody looks nothing is in the picture.</summary>
+    private float Far => 0.95f + Lens * Aspect;
+
     private Footing Footing => (_change < 0.5f ? _was : _is).Footing;
     private float GroundAt(Vector2 at) => Footing.Ground?.Invoke(at.X, at.Y) ?? 0;
 
@@ -128,11 +138,11 @@ internal sealed partial class World
         if (w.Guest.Me) { w.Fancies = Focus; w.Left = false; }
         else if ((w.Until -= seconds) <= 0 || w.Fancies is null || !Shelf.Places.Contains(w.Fancies))
         {
-            var known = w.Guest.Game is { } id ? Shelf.Find(id) ?? Shelf.Places.FirstOrDefault(p => !p.Prized && p.Kit.Id == w.Guest.Console) : null;
+            var known = (w.Guest.Game is { } id ? Shelf.Find(id) : null) ?? (w.Guest.Console is { } at ? Shelf.Places.FirstOrDefault(p => !p.Prized && p.Kit.Id == at) : null);
             w.Until = known is not null ? 1e6f : 5 + 6 * _chance.NextSingle();
             // Not known: somewhere near, where there is something to see.
-            if (known is null && _chance.Next(4) > 0 && w.Fancies is not null) known = w.Fancies;
-            known ??= Shelf.Places[Math.Clamp((Focus?.Index ?? 0) + _chance.Next(-24, 25), 0, Shelf.Places.Count - 1)];
+            if (known is null && _chance.Next(4) > 0 && w.Fancies?.Bay == Focus?.Bay) known = w.Fancies;
+            known ??= _chance.GetItems([.. Shelf.Places.Where(p => Focus is null || p.Bay == Focus.Bay)], 1)[0];
             w.Fancies = known;
         }
         var looks = w.Fancies!;
@@ -142,6 +152,7 @@ internal sealed partial class World
         if (w.Guest.Me)
         {
             to = new(Stands + OwnSide, Plan.ShelfFront + Footing.Aisle);
+            _taken.Add(to.X);
             high = _y.Now - 0.255f;
             if (Math.Max(Wide, Whole) > 0.5f) high = Math.Min(high, 0.5f);
         }
@@ -150,7 +161,13 @@ internal sealed partial class World
             // Never where it would be in the way of whoever looks.
             var x = Here(looks.At.X);
             var from = x - Stands;
-            var beside = MathF.Abs(from) < 0.62f ? -0.52f - from : from > 0 ? 0.16f : -0.16f;
+            var (near, side) = (MathF.Abs(from) < 0.62f, from < 0.62f ? -1 : 1);
+            var beside = near ? -0.50f - from : side * 0.16f;
+            // The table stands at the left end of the shelf. There they are on the other side.
+            if (x + beside < Corner + 0.12f) (side, beside) = (1, near ? OwnSide + 0.2f - from : Math.Max(0.16f, Corner + 0.12f - x));
+            // Two who look at the same stand side by side.
+            while (_taken.Exists(t => MathF.Abs(t - x - beside) < 0.17f)) beside += side * 0.18f;
+            _taken.Add(x + beside);
             to = Ground(Stand(new(new(x + beside, 0, Plan.ShelfFront + Footing.Aisle + 0.02f), Quaternion.Identity), looks.Bay).At);
             high = looks.At.Y - 0.33f;
         }
@@ -162,12 +179,11 @@ internal sealed partial class World
         }
         // Whoever jumps along the shelf does not wait for it: it runs into the picture from where that ends.
         var ahead = to.X - w.At.X;
-        var most = 0.95f + Lens * Aspect;
-        if (w.At.X > Corner && MathF.Abs(ahead) > most) w.At.X = to.X - MathF.Sign(ahead) * most;
+        if (w.At.X > Corner && MathF.Abs(ahead) > Far) w.At.X = to.X - MathF.Sign(ahead) * Far is var x && x > Corner ? x : to.X + Far;
         Go(w, to, w.Guest.Me ? 0.55f + 2.4f * MathF.Abs(ahead) : 0.42f + 0.5f * MathF.Abs(ahead), seconds);
         // Up and down only near the place, so that it does not roll along high above the table.
-        var near = w.At.X > Corner - 0.05f;
-        w.High = Approach(w.High, near ? high : 0, (0.25f + 3.5f * MathF.Abs(w.High - high)) * seconds);
+        var there = w.At.X > Corner - 0.05f;
+        w.High = Approach(w.High, there ? high : 0, (0.25f + 3.5f * MathF.Abs(w.High - high)) * seconds);
         lock (w.Who)
         {
             (w.Who.Standing, w.Who.Act) = (true, AvatarAct.Browse);
