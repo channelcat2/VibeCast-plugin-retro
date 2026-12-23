@@ -624,16 +624,18 @@ public sealed class RoomTests
     public void ThereIsAlwaysAWayToShowTheGames()
     {
         var s = new RetroSettings();
-        Assert.Null(Themes.All[Themes.Of(s)].Skin); // The list, until somebody chooses a room.
-        s.View = GamesScreen.Room;
+        Assert.Null(Themes.All[0].Skin); // The list comes first, but at the beginning it is a room.
         Assert.Equal(Skin.All[0], Themes.All[Themes.Of(s)].Skin);
+        s.View = GamesScreen.List;
+        Assert.Equal(0, Themes.Of(s));
+        foreach (var skin in Skin.All) Assert.Equal(skin, Themes.All[Themes.Of(skin)].Skin);
         Assert.Equal(Themes.All.Length, Themes.All.Select(c => c.Name).Distinct().Count());
     }
 
     [Fact]
     public void EveryThemeHasItsPictureAndAllAreSeenAtOnce()
     {
-        foreach (var c in Themes.All) Assert.Equal((512, 288), (Themes.Picture(c).PixelWidth, Themes.Picture(c).PixelHeight));
+        foreach (var c in Themes.All.Where(c => c.Skin is not null)) Assert.Equal((512, 288), (Themes.Picture(c).PixelWidth, Themes.Picture(c).PixelHeight));
         for (var at = 0; at < Themes.All.Length; at++)
         {
             var places = Themes.Places(i => i == at ? 1 : 0);
@@ -641,6 +643,14 @@ public sealed class RoomTests
             var strip = new Themes(at);
             for (var i = 0; i < places.Length; i++) Assert.Equal(i, strip.Hit(places[i].X + places[i].Width / 2, places[i].Y + places[i].Height / 2));
             Assert.Null(strip.Hit(960, 400));
+            // Also on a screen that is less wide, and on one that is wider.
+            foreach (var wide in new[] { 1440.0, 1728, 2560 })
+                for (var i = 0; i < places.Length; i++)
+                {
+                    var (fit, r) = (Themes.Fit(wide), places[i]);
+                    Assert.Equal(i, strip.On(wide / 2 + (r.X + r.Width / 2 - 960) * fit, 1080 + (r.Y + r.Height / 2 - 1080) * fit, wide));
+                    Assert.True(wide / 2 + (r.Left - 960) * fit > 0 && wide / 2 + (r.Right - 960) * fit < wide);
+                }
         }
     }
 
