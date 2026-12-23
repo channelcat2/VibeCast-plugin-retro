@@ -182,7 +182,7 @@ internal sealed class GameCube : Kit
         lid.Put(new Mesh().Turned(Matter.PsxDark, true, false, 30, (0.0130f, 0), (0.0130f, 0.0014f), (0.0110f, 0.0018f)), Matrix4x4.CreateRotationX(MathF.PI / 2) * Move(0, -0.0036f, far));
         yield return new(lid, a => Matrix4x4.CreateRotationX(-1.25f * a.Lid) * Move(0, Roof + 0.0038f, Hinge));
         foreach (var part in Wired(Grips.Cube(ink), -0.24f, new(0.205f, 0.0200f, 0.090f), W / 2, new(-0.0450f, 0.0660f, f + 0.004f))) yield return part;
-        yield return new(new Mesh().Turned(Matter.GbaShell, true, false, 28, (0.0092f, 0), (0.0092f, 0.0130f), (0.0080f, 0.0170f), (0.0044f, 0.0190f), (0.0036f, 0.0240f)), _ => Move(-0.0450f, 0.0660f, f + 0.0024f));
+        yield return new(new Mesh().Turned(Matter.GbaShell, true, false, 28, (0.0092f, 0), (0.0092f, 0.0110f), (0.0080f, 0.0145f), (0.0046f, 0.0160f), (0.0036f, 0.0200f)), _ => Move(-0.0450f, 0.0660f, f + 0.0024f));
     }
 }
 

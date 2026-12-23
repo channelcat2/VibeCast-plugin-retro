@@ -179,7 +179,7 @@ internal sealed class GameGear : Handheld
     protected override float Deep => 0.034f;
     protected override Vector3 SlotAt => new(0, 0.0410f, -0.0100f);
     protected override (Vector3, float, float) Glass => (new(0, 0.0055f, 0.0184f), 0.0324f, 0.0243f);
-    protected override Vector3 Led => new(-0.0480f, 0.0330f, 0.0178f);
+    protected override Vector3 Led => new(-0.0480f, 0.0170f, 0.0178f);
     protected override Vector3 Power => new(-0.0520f, 0.0565f, 0.0040f);
     protected override IEnumerable<(Mesh, Func<Act, Vector3>)> Moving() { yield return (new Mesh().Block(Vector3.Zero, new(0.0110f, 0.0050f, 0.0070f), 0.0010f, Matter.ButtonGrey, 1), a => Power + X * (0.0080f * a.On)); }
 
@@ -198,16 +198,33 @@ internal sealed class GameGear : Handheld
     protected override Mesh Body(Ink ink)
     {
         const float w = 0.209f, h = 0.113f, t = 0.034f;
-        var line = Mesh.Round(w, h, 0.0400f, 12).Select(p => new Vector2(p.X, p.Y * (1 - 0.06f * MathF.Pow(Math.Abs(p.X) / (w / 2), 2)))).ToArray();
-        var m = new Mesh().Plate(line, t, 0.0100f, Matter.GgShell, 6);
-        m.Put(new Mesh().Plate(Mesh.Round(0.1080f, 0.0800f, 0.0080f, 8), 0.0022f, 0.0009f, Matter.GgGlass), 0, 0.0050f, t / 2 - 0.0002f);
-        ink.Write(m, "GAME GEAR", 0xDADCE4, new(0, -0.0275f, t / 2 + 0.0010f), X, Y, 0.0080f, true, "Arial", true);
-        m.Put(new Mesh().Turned(Matter.GgGlass, true, false, 36, (0.0180f, 0), (0.0180f, 0.0010f), (0.0170f, 0.0016f)), -0.0790f, 0.0020f, t / 2 - 0.0008f);
-        m.Put(new Mesh().Plate(CrossLine(0.0240f, 0.0085f, 0.002f), 0.0050f, 0.0014f, Matter.ButtonGrey), -0.0790f, 0.0020f, t / 2 + 0.0022f);
-        foreach (var (x, y, n) in new[] { (0.0700f, -0.0040f, "1"), (0.0860f, 0.0050f, "2") }) { m.Put(Knob(0.0062f, 0.0042f, Matter.ButtonGrey, 0.0006f), x, y, t / 2 - 0.0012f); ink.Write(m, n, 0xDADCE4, new(x, y - 0.0105f, t / 2), X, Y, 0.0050f); }
-        m.Put(new Mesh().Plate(Mesh.Round(0.0130f, 0.0050f, 0.0024f), 0.0030f, 0.0010f, Matter.GbaShell), 0.0720f, 0.0260f, t / 2 + 0.0002f);
-        ink.Write(m, "START", 0xDADCE4, new(0.0720f, 0.0320f, t / 2), X, Y, 0.0040f);
-        for (var i = 0; i < 5; i++) m.Put(new Mesh().Plate(Mesh.Round(0.0200f - Math.Abs(i - 2) * 0.004f, 0.0016f, 0.0008f), 0.0004f, 0, Matter.Hole, 1), -0.0790f, -0.0240f - i * 0.0030f, t / 2);
+        // Broad at the hands, where the palms lie in hollows, and a flat middle for the window.
+        var outline = Clay.Line(Soften([new(w / 2, -h / 2 + 0.0060f), new(w / 2 - 0.0030f, h / 2 - 0.0020f), new(0.0700f, h / 2), new(-0.0700f, h / 2), new(-w / 2 + 0.0030f, h / 2 - 0.0020f), new(-w / 2, -h / 2 + 0.0060f), new(-0.0700f, -h / 2), new(0.0700f, -h / 2)], 0.0160f, 6));
+        float High(Vector2 q) { var x = Math.Abs(q.X); return t / 2 + 0.0002f - 0.0040f * Ease.Soft((x - 0.0660f) / 0.0220f) * (1 - Ease.Soft((-q.Y - 0.0150f) / 0.0300f)); }
+        var form = Clay.Loaf(outline, _ => -t / 2, High, 0.0070f, 0.0090f);
+        var m = Clay.Cast(form, new(-0.1080f, -0.0600f, -0.0200f), new(0.1080f, 0.0600f, 0.0210f), 0.0017f, Matter.GgShell);
+        Matrix4x4 On(float x, float y, float tilt = 0.5f) => Clay.On(form, x, y, 0, tilt);
+        // The window is wide above and narrow below, with a grey frame around the screen.
+        m.Put(new Mesh().Plate(Soften([new(0.0480f, -0.0365f), new(0.0640f, 0.0180f), new(0.0640f, 0.0470f), new(-0.0640f, 0.0470f), new(-0.0640f, 0.0180f), new(-0.0480f, -0.0365f)], 0.0110f, 7), 0.0018f, 0.0006f, Matter.GgGlass), 0, 0, t / 2 - 0.0002f);
+        foreach (var (x, y, wide, tall) in new[] { (0f, 0.0315f, 0.0740f, 0.0036f), (0f, -0.0205f, 0.0740f, 0.0036f), (-0.0352f, 0.0055f, 0.0036f, 0.0556f), (0.0352f, 0.0055f, 0.0036f, 0.0556f) }) m.Block(new(x, y, t / 2 + 0.0008f), new(wide, tall, 0.0018f), 0.0006f, Matter.ButtonGrey, 1);
+        ink.Write(m, "GAME", 0xE4E6EE, new(-0.0490f, 0.0330f, t / 2 + 0.0007f), X, Y, 0.0072f, true, "Arial", true);
+        ink.Write(m, "GEAR", 0xE4E6EE, new(-0.0480f, 0.0265f, t / 2 + 0.0007f), X, Y, 0.0072f, true, "Arial", true);
+        foreach (var (i, c) in new[] { (0, Matter.NesRed), (1, Matter.PadGreen), (2, Matter.GridBlue) }) m.Put(new Mesh().Plate(Mesh.Round(0.0020f, 0.0062f, 0.0010f), 0.0004f, 0.0001f, c, 1), Matrix4x4.CreateRotationZ(-0.6f) * Move(-0.0545f + i * 0.0042f, 0.0410f, t / 2 + 0.0008f));
+        ink.Write(m, "POWER", 0xE4E6EE, new(-0.0480f, 0.0125f, t / 2 + 0.0007f), X, Y, 0.0026f, false);
+        ink.Write(m, "PORTABLE", 0x45B79A, new(0.0480f, 0.0330f, t / 2 + 0.0007f), X, Y, 0.0036f, false);
+        ink.Write(m, "VIDEO GAME", 0x45B79A, new(0.0480f, 0.0290f, t / 2 + 0.0007f), X, Y, 0.0036f, false);
+        ink.Write(m, "SYSTEM", 0x45B79A, new(0.0480f, 0.0250f, t / 2 + 0.0007f), X, Y, 0.0036f, false);
+        // A round pad with the cross on it, two buttons, a blue key to start.
+        m.Put(new Mesh().Turned(Matter.Hole, true, false, 48, (0.0136f, -0.0010f), (0.0136f, 0.0004f)).Turned(Matter.GgGlass, true, false, 48, (0.0128f, 0), (0.0128f, 0.0024f), (0.0118f, 0.0034f), (0.0060f, 0.0028f), (0.0002f, 0.0024f)), On(-0.0850f, 0.0180f));
+        m.Put(new Mesh().Plate(CrossLine(0.0215f, 0.0074f, 0.0014f), 0.0022f, 0.0008f, Matter.GgShell), Move(0, 0, 0.0034f) * On(-0.0850f, 0.0180f));
+        foreach (var (x, y, n) in new[] { (0.0720f, 0.0000f, "1"), (0.0870f, 0.0090f, "2") })
+        {
+            m.Put(Grips.Button(0.0062f, 0.0034f, Matter.GgGlass, 0, 0.0006f), On(x, y));
+            m.Put(Word(ink, n, 0xE4E6EE, 0.0050f), Move(0, 0, 0.0042f) * On(x, y));
+        }
+        m.Put(Grips.Button(0.0048f, 0.0022f, Matter.GridBlue, 0, 0.0004f), On(0.0750f, 0.0300f));
+        m.Put(Word(ink, "START", 0xE4E6EE, 0.0036f), Move(0, 0, 0.0002f) * On(0.0890f, 0.0300f));
+        for (var y = 0; y < 5; y++) for (var x = 0; x < 6; x++) if (y is > 0 and < 4 || x is > 0 and < 5) m.Put(new Mesh().Turned(Matter.Hole, true, false, 12, (0.0010f, 0), (0.0010f, 0.0003f)), On(-0.0920f + x * 0.0030f, -0.0140f - y * 0.0030f, 1));
         return m;
     }
 }

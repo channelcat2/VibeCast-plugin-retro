@@ -292,10 +292,13 @@ internal sealed class GameBoy : Handheld
         ink.Write(m, "BATTERY", 0xC8C8D0, new(-0.0320f, 0.0350f, t / 2 + 0.0007f), X, Y, 0.0024f, false);
         ink.Write(m, "GAME BOY", 0x2B2E7A, new(-0.0165f, -0.0035f, t / 2), X, Y, 0.0075f, true, "Arial", true);
         m.Put(new Mesh().Turned(Matter.DmgGrey, false, false, 30, (0.0135f, 0), (0.0132f, 0.0003f), (0.0126f, 0.0001f)), -0.0265f, -0.0265f, t / 2 - 0.0001f);
-        m.Put(new Mesh().Plate(CrossLine(0.0210f, 0.0072f), 0.0060f, 0.0012f, Matter.Rubber), -0.0265f, -0.0265f, t / 2 + 0.0012f);
+        m.Put(Grips.Key(CrossLine(0.0215f, 0.0072f, 0.0009f), 0.0030f, 0.0010f, Matter.Rubber), -0.0265f, -0.0265f, t / 2);
+        // The seam around it, and ribs for the fingers low at its right side.
+        m.Put(new Mesh().Plate(Inset([.. line], -0.0001f), 0.0008f, 0.0001f, Matter.Hole, 1), 0, 0, -0.0010f);
+        for (var i = 0; i < 9; i++) foreach (var s in new[] { -1, 1 }) m.Block(new(s * w / 2, -0.0080f - i * 0.0036f, -0.0070f), new(0.0014f, 0.0018f, 0.0090f), 0.0005f, Matter.DmgGrey, 1);
         foreach (var (x, y, n) in new[] { (0.0180f, -0.0295f, "B"), (0.0335f, -0.0235f, "A") })
         {
-            m.Put(Knob(0.0053f, 0.0036f, Matter.DmgMagenta), x, y, t / 2 - 0.0002f);
+            m.Put(Grips.Button(0.0053f, 0.0030f, Matter.DmgMagenta, 0.0003f), x, y, t / 2);
             ink.Write(m, n, 0x2B2E7A, new(x + 0.003f, y - 0.0088f, t / 2), X, Y, 0.0036f);
         }
         var slant = Matrix4x4.CreateRotationZ(0.42f);
@@ -304,7 +307,7 @@ internal sealed class GameBoy : Handheld
             m.Put(new Mesh().Plate(Mesh.Round(0.0098f, 0.0030f, 0.0015f), 0.0030f, 0.0010f, Matter.ButtonGrey), slant * Matrix4x4.CreateTranslation(x, -0.0510f, t / 2 + 0.0004f));
             ink.Write(m, n, 0x2B2E7A, new(x + 0.0018f, -0.0553f, t / 2), Vector3.TransformNormal(X, slant), Vector3.TransformNormal(Y, slant), 0.0027f);
         }
-        for (var i = 0; i < 6; i++) m.Put(new Mesh().Plate(Mesh.Round(0.0022f, 0.0190f, 0.0011f), 0.0004f, 0, Matter.Hole, 1), Matrix4x4.CreateRotationZ(-0.50f) * Matrix4x4.CreateTranslation(0.0175f + i * 0.0043f, -0.0600f + i * 0.0023f, t / 2));
+        for (var i = 0; i < 6; i++) m.Put(new Mesh().Plate(Mesh.Round(0.0022f, 0.0190f, 0.0011f), 0.0004f, 0, Matter.Hole, 1), Matrix4x4.CreateRotationZ(0.50f) * Matrix4x4.CreateTranslation(0.0135f + i * 0.0043f, -0.0595f + i * 0.0021f, t / 2));
         return m;
     }
 
@@ -323,26 +326,42 @@ internal sealed class GameBoyColor : Handheld
     protected override float Deep => 0.027f;
     protected override Vector3 SlotAt => new(0, 0.0420f, -0.0075f);
     protected override (Vector3, float, float) Glass => (new(0, 0.0310f, 0.0141f), 0.0220f, 0.0198f);
-    protected override Vector3 Led => new(-0.0300f, 0.0400f, 0.0142f);
+    protected override Vector3 Led => new(-0.0300f, 0.0400f, 0.0141f);
     // At its right side.
-    protected override Vector3 Power => new(0.0383f, 0.0270f, 0.0020f);
+    protected override Vector3 Power => new(0.0393f, 0.0270f, 0.0020f);
     protected override IEnumerable<(Mesh, Func<Act, Vector3>)> Moving() { yield return (new Mesh().Block(Vector3.Zero, new(0.0040f, 0.0085f, 0.0060f), 0.0008f, Matter.ButtonGrey, 1), a => Power + Y * (0.0070f * a.On)); }
     public override Mesh Media(Ink ink) => GameBoy.Pak(Matter.GbcCart);
 
     protected override Mesh Body(Ink ink)
     {
-        const float w = 0.0755f, h = 0.1335f, t = 0.027f;
-        // Its sides bulge a little.
-        var line = Mesh.Round(w, h, 0.0120f, 10).Select(p => new Vector2(p.X * (1 + 0.030f * (1 - MathF.Pow(p.Y / (h / 2), 2))), p.Y)).ToArray();
-        var m = new Mesh().Plate(line, t, 0.0055f, Matter.GbcShell, 5);
-        m.Put(new Mesh().Plate(Mesh.Round(0.0690f, 0.0560f, 0.0060f, 8), 0.0012f, 0.0005f, Matter.GbaGlass), 0, 0.0285f, t / 2 - 0.0001f);
-        ink.Write(m, "GAME BOY", 0xC9CBD4, new(-0.0070f, 0.0055f, t / 2 + 0.0005f), X, Y, 0.0052f, true, "Arial", true);
-        var at = 0.0125f;
-        foreach (var (c, k) in new[] { ("C", 0xE0453Au), ("O", 0x7C5BD0u), ("L", 0x5DBB4Au), ("O", 0xE8B53Au), ("R", 0x3FA0DAu) }) { ink.Write(m, c, k, new(at, 0.0055f, t / 2 + 0.0005f), X, Y, 0.0052f, true, "Arial"); at += 0.0037f; }
-        m.Put(new Mesh().Plate(CrossLine(0.0195f, 0.0068f), 0.0056f, 0.0011f, Matter.Rubber), -0.0220f, -0.0220f, t / 2 + 0.0010f);
-        foreach (var (x, y) in new[] { (0.0145f, -0.0245f), (0.0282f, -0.0190f) }) m.Put(Knob(0.0050f, 0.0034f, Matter.Rubber), x, y, t / 2 - 0.0002f);
-        foreach (var x in new[] { -0.0065f, 0.0065f }) m.Put(new Mesh().Plate(Mesh.Round(0.0075f, 0.0030f, 0.0015f), 0.0026f, 0.0009f, Matter.Rubber), x, -0.0440f, t / 2 + 0.0003f);
-        for (var y = 0; y < 5; y++) for (var x = 0; x < 5; x++) if ((x + y) % 2 == 0 || y is > 0 and < 4) m.Put(new Mesh().Turned(Matter.Hole, true, false, 10, (0.0009f, 0), (0.0009f, 0.0002f)), 0.0200f + x * 0.0030f, -0.0430f - y * 0.0030f, t / 2);
+        const float w = 0.0780f, h = 0.1335f, t = 0.027f, top = t / 2;
+        // Straight sides, and a foot that is a wide bow.
+        var line = new List<Vector2> { new(w / 2, -h / 2 + 0.0110f), new(w / 2, h / 2), new(-w / 2, h / 2), new(-w / 2, -h / 2 + 0.0110f) };
+        for (var i = 1; i < 14; i++) { var u = -1 + i / 7f; line.Add(new(u * w / 2, -h / 2 + 0.0110f * MathF.Pow(Math.Abs(u), 2.6f))); }
+        var m = new Mesh().Plate(Soften([.. line], 0.0065f, 5), t, 0.0050f, Matter.GbcShell, 5);
+        // The seam around it, and the darker window with its bow below.
+        var seam = new Mesh().Plate(Inset(Soften([.. line], 0.0065f, 5), -0.0001f), 0.0008f, 0.0001f, Matter.Hole, 1);
+        m.Put(seam, 0, 0, -0.0010f);
+        var window = new List<Vector2> { new(0.0345f, 0.0050f), new(0.0345f, 0.0605f), new(-0.0345f, 0.0605f), new(-0.0345f, 0.0050f) };
+        for (var i = 1; i < 12; i++) { var u = -1 + i / 6f; window.Add(new(u * 0.0345f, 0.0050f - 0.0070f * (1 - u * u))); }
+        m.Put(new Mesh().Plate(Soften([.. window], 0.0055f, 5), 0.0014f, 0.0005f, Matter.GbaGlass), 0, 0, top - 0.0004f);
+        ink.Write(m, "GAME BOY", 0xC9CBD4, new(-0.0085f, 0.0040f, top + 0.0006f), X, Y, 0.0056f, true, "Arial", true);
+        var at = 0.0110f;
+        foreach (var (c, k) in new[] { ("C", 0xE0453Au), ("O", 0x7C5BD0u), ("L", 0x5DBB4Au), ("O", 0xE8B53Au), ("R", 0x3FA0DAu) }) { ink.Write(m, c, k, new(at, 0.0040f, top + 0.0006f), X, Y, 0.0056f, true, "Arial"); at += 0.0040f; }
+        ink.Write(m, "POWER", 0xC9CBD4, new(-0.0285f, 0.0345f, top + 0.0006f), X, Y, 0.0024f, false);
+        for (var i = 0; i < 3; i++) ink.Write(m, ")", 0xC9CBD4, new(-0.0272f + i * 0.0014f, 0.0400f, top + 0.0006f), X, Y, 0.0030f, false);
+        // The cross in a shallow round, two buttons, two small keys.
+        m.Put(new Mesh().Turned(Matter.GbcShell, false, false, 48, (0.0135f, 0), (0.0131f, 0.0005f), (0.0124f, 0.0001f)), -0.0225f, -0.0215f, top);
+        m.Put(Grips.Key(CrossLine(0.0205f, 0.0068f, 0.0009f), 0.0026f, 0.0010f, Matter.Rubber), -0.0225f, -0.0215f, top);
+        foreach (var (x, y, n) in new[] { (0.0140f, -0.0245f, "B"), (0.0285f, -0.0195f, "A") }) m.Put(Grips.Button(0.0050f, 0.0026f, Matter.Rubber, 0, 0.0003f), x, y, top).Put(Word(ink, n, 0x9A9AA2, 0.0044f), x, y, top + 0.0030f);
+        foreach (var (x, n) in new[] { (-0.0080f, "SELECT"), (0.0065f, "START") })
+        {
+            m.Put(Grips.Key(Mesh.Round(0.0082f, 0.0034f, 0.0017f), 0.0016f, 0.0008f, Matter.Rubber), x, -0.0430f, top);
+            m.Put(Word(ink, n, 0x17474B, 0.0026f), x, -0.0472f, top);
+        }
+        // Rings of holes for the sound.
+        m.Put(new Mesh().Turned(Matter.Hole, true, false, 12, (0.0009f, 0), (0.0009f, 0.0002f)), 0.0255f, -0.0480f, top);
+        foreach (var (r, n) in new[] { (0.0032f, 6), (0.0064f, 12) }) for (var i = 0; i < n; i++) m.Put(new Mesh().Turned(Matter.Hole, true, false, 12, (0.0009f, 0), (0.0009f, 0.0002f)), 0.0255f + r * MathF.Cos(i * MathF.Tau / n), -0.0480f + r * MathF.Sin(i * MathF.Tau / n), top);
         return m;
     }
 }
@@ -358,9 +377,9 @@ internal sealed class GameBoyAdvance : Handheld
     protected override float Deep => 0.0245f;
     protected override Vector3 SlotAt => new(0, 0.0310f, -0.0060f);
     protected override (Vector3, float, float) Glass => (new(0, 0.0030f, 0.0131f), 0.0306f, 0.0204f);
-    protected override Vector3 Led => new(0.0560f, -0.0230f, 0.0121f);
+    protected override Vector3 Led => new(0.0530f, 0.0205f, 0.0122f);
     // At the left of its lower edge.
-    protected override Vector3 Power => new(-0.0610f, -0.0330f, 0.0020f);
+    protected override Vector3 Power => new(-0.0600f, -0.0322f, 0.0020f);
     protected override IEnumerable<(Mesh, Func<Act, Vector3>)> Moving() { yield return (new Mesh().Block(Vector3.Zero, new(0.0080f, 0.0050f, 0.0060f), 0.0008f, Matter.ButtonWhite, 1), a => Power + new Vector3(0.0065f, -0.0020f, 0) * a.On); }
 
     public override Mesh Media(Ink ink)
@@ -376,17 +395,34 @@ internal sealed class GameBoyAdvance : Handheld
 
     protected override Mesh Body(Ink ink)
     {
-        const float w = 0.1445f, h = 0.082f, t = 0.0245f;
-        // Wide, with round ends that are lower outside.
-        var line = Mesh.Round(w, h, 0.0290f, 12).Select(p => new Vector2(p.X, p.Y > 0 ? p.Y : p.Y * (1 - 0.10f * MathF.Pow(Math.Abs(p.X) / (w / 2), 2)))).ToArray();
-        var m = new Mesh().Plate(line, t, 0.0075f, Matter.GbaShell, 6);
-        m.Put(new Mesh().Plate(Mesh.Round(0.0800f, 0.0560f, 0.0070f, 8), 0.0014f, 0.0006f, Matter.GbaGlass), 0, 0.0010f, t / 2 - 0.0002f);
-        ink.Write(m, "GAME BOY ADVANCE", 0xB9BBC8, new(0, -0.0222f, t / 2 + 0.0006f), X, Y, 0.0044f, true, "Arial", true);
-        m.Put(new Mesh().Plate(CrossLine(0.0185f, 0.0064f), 0.0052f, 0.0010f, Matter.ButtonWhite), -0.0555f, 0.0085f, t / 2 + 0.0004f);
-        foreach (var (x, y) in new[] { (0.0490f, 0.0050f), (0.0618f, 0.0105f) }) m.Put(Knob(0.0048f, 0.0032f, Matter.ButtonWhite), x, y, t / 2 - 0.0008f);
-        foreach (var y in new[] { -0.0115f, -0.0195f }) m.Put(Knob(0.0024f, 0.0020f, Matter.ButtonWhite), -0.0470f, y, t / 2 - 0.0004f);
-        for (var i = 0; i < 6; i++) m.Put(new Mesh().Plate(Mesh.Round(0.0110f, 0.0012f, 0.0006f), 0.0004f, 0, Matter.Hole, 1), Matrix4x4.CreateRotationZ(-0.42f) * Matrix4x4.CreateTranslation(0.0520f - i * 0.0012f, -0.0130f - i * 0.0026f, t / 2));
-        foreach (var s in new[] { -1, 1 }) m.Put(new Mesh().Block(Vector3.Zero, new(0.030f, 0.0085f, 0.0110f), 0.0035f, Matter.ButtonWhite, 3), Matrix4x4.CreateRotationZ(-s * 0.16f) * Matrix4x4.CreateTranslation(s * 0.0480f, 0.0375f, -0.0040f));
+        const float t = 0.0245f, top = t / 2;
+        // A wide middle, shoulders that slope down to the hands, and a foot that is a bow.
+        Vector2[] half = [new(0.0300f, -0.0400f), new(0.0560f, -0.0350f), new(0.0690f, -0.0250f), new(0.0722f, 0.0000f), new(0.0700f, 0.0240f), new(0.0560f, 0.0330f), new(0.0400f, 0.0360f), new(0.0330f, 0.0405f)];
+        var line = Soften([.. half, .. half.Reverse().Select(p => new Vector2(-p.X, p.Y))], 0.0130f, 7);
+        var m = new Mesh().Plate(line, t, 0.0060f, Matter.GbaShell, 6);
+        // White edges on both sides, that are the shoulder keys above.
+        foreach (var s in new[] { -1, 1 })
+        {
+            Vector2[] rim = [new(0.0430f, 0.0340f), new(0.0560f, 0.0300f), new(0.0665f, 0.0220f), new(0.0690f, 0.0000f), new(0.0660f, -0.0230f), new(0.0610f, -0.0280f), new(0.0665f, -0.0275f), new(0.0722f, -0.0210f), new(0.0752f, 0.0000f), new(0.0730f, 0.0260f), new(0.0600f, 0.0362f), new(0.0440f, 0.0385f)];
+            var edge = Soften(s > 0 ? rim : [.. rim.Reverse().Select(p => new Vector2(-p.X, p.Y))], 0.0060f, 5);
+            m.Put(new Mesh().Plate(edge, 0.0125f, 0.0024f, Matter.ButtonWhite), 0, 0, -0.0035f);
+        }
+        var window = new List<Vector2> { new(0.0410f, -0.0215f), new(0.0420f, 0.0290f), new(-0.0420f, 0.0290f), new(-0.0410f, -0.0215f) };
+        for (var i = 1; i < 12; i++) { var u = -1 + i / 6f; window.Add(new(u * 0.0410f, -0.0215f - 0.0060f * (1 - u * u))); }
+        m.Put(new Mesh().Plate(Soften([.. window], 0.0070f, 6), 0.0016f, 0.0006f, Matter.GbaGlass), 0, 0, top - 0.0002f);
+        ink.Write(m, "GAME BOY", 0xD8DAE4, new(-0.0125f, -0.0222f, top + 0.0006f), X, Y, 0.0050f, true, "Arial", true);
+        ink.Write(m, "ADVANCE", 0xAEB2C4, new(0.0145f, -0.0222f, top + 0.0006f), X, Y, 0.0050f, false, "Arial", true);
+        m.Put(new Mesh().Turned(Matter.GbaShell, false, false, 48, (0.0128f, 0), (0.0124f, 0.0005f), (0.0118f, 0.0001f)), -0.0560f, 0.0120f, top);
+        m.Put(Grips.Key(CrossLine(0.0190f, 0.0064f, 0.0009f), 0.0026f, 0.0010f, Matter.ButtonWhite), -0.0560f, 0.0120f, top);
+        foreach (var (x, y, n) in new[] { (0.0500f, 0.0020f, "B"), (0.0635f, 0.0065f, "A") }) m.Put(Grips.Button(0.0048f, 0.0024f, Matter.ButtonWhite, 0, 0.0003f), x, y, top).Put(Word(ink, n, 0x8A8A92, 0.0042f), x, y, top + 0.0028f);
+        foreach (var (y, n) in new[] { (-0.0065f, "START"), (-0.0145f, "SELECT") })
+        {
+            m.Put(new Mesh().Plate(Mesh.Round(0.0170f, 0.0062f, 0.0031f), 0.0006f, 0.0003f, Matter.GbaShell), Matrix4x4.CreateRotationZ(-0.35f) * Move(-0.0520f, y, top));
+            m.Put(Grips.Button(0.0023f, 0.0014f, Matter.ButtonWhite, 0, 0.0002f), -0.0470f, y - 0.0018f, top + 0.0002f);
+            m.Put(Word(ink, n, 0xB4B2DC, 0.0024f), Matrix4x4.CreateRotationZ(-0.35f) * Move(-0.0555f, y + 0.0013f, top + 0.0003f));
+        }
+        for (var i = 0; i < 5; i++) m.Put(new Mesh().Plate(Mesh.Round(0.0130f, 0.0012f, 0.0006f), 0.0004f, 0, Matter.Hole, 1), 0.0555f - i * 0.0006f, -0.0125f - i * 0.0030f, top);
+        ink.Write(m, "POWER", 0xB4B2DC, new(0.0610f, 0.0205f, top), X, Y, 0.0024f, false);
         return m;
     }
 }

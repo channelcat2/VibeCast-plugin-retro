@@ -42,7 +42,7 @@ internal sealed class DosPc : Kit
     public override IEnumerable<Part> Console(Ink ink)
     {
         var m = new Mesh();
-        void Fill(float x0, float x1, float y0, float y1, float z0, float z1, Matter c, float r = 0.0014f) => m.Block(new((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), new(x1 - x0, y1 - y0, z1 - z0), r, c, 2);
+        void Fill(float x0, float x1, float y0, float y1, float z0, float z1, Matter c, float r = 0.0014f, int steps = 2) => m.Block(new((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), new(x1 - x0, y1 - y0, z1 - z0), r, c, steps);
         const float left = -W / 2, right = W / 2;
         foreach (var (x, z) in new[] { (-1, -1), (-1, 1), (1, -1), (1, 1) }) m.Block(new(x * (W / 2 - 0.025f), 0.0030f, z * (D / 2 - 0.025f)), new(0.022f, 0.006f, 0.022f), 0.001f, Matter.Rubber, 1);
         // The metal hood, and the front of plastic before it with a small gap.
@@ -58,7 +58,24 @@ internal sealed class DosPc : Kit
         Fill(DriveX - 0.0130f, DriveX + 0.0130f, DriveY - 0.0062f, DriveY + 0.0062f, Front + 0.0004f, Front + 0.0012f, Matter.DmgDark, 0.0004f);
         Fill(DriveX - 0.0465f, DriveX + 0.0465f, DriveY - 0.0021f, DriveY + 0.0021f, Front + 0.0006f, Front + 0.0014f, Matter.Hole, 0);
         // A second place for a drive, closed.
-        Fill(DriveX - 0.0530f, DriveX + 0.0530f, 0.0140f, 0.0400f, Front - 0.0030f, Front + 0.0007f, Matter.Cream, 0.0010f);
+        Fill(DriveX - 0.0530f, DriveX + 0.0530f, 0.0140f, 0.0400f, Front - 0.0030f, Front + 0.0010f, Matter.Cream, 0.0010f);
+        Fill(DriveX - 0.0490f, DriveX + 0.0490f, 0.0245f, 0.0375f, Front, Front + 0.0014f, Matter.Hole, 0.0003f, 1);
+        Fill(DriveX - 0.0485f, DriveX + 0.0485f, 0.0250f, 0.0370f, Front, Front + 0.0020f, Matter.Cream, 0.0006f);
+        ink.Write(m, "COMPACT DISC", 0x7A766A, new(DriveX, 0.0300f, Front + 0.0020f), X, Y, 0.0034f);
+        m.Put(new Mesh().Turned(Matter.Chrome, true, false, 20, (0.0026f, 0), (0.0025f, 0.0008f), (0.0018f, 0.0008f)).Turned(Matter.Hole, true, false, 16, (0.0017f, 0), (0.0017f, 0.0009f)), DriveX - 0.0440f, 0.0192f, Front + 0.0010f);
+        m.Put(new Mesh().Turned(Matter.Rubber, true, false, 24, (0.0032f, 0), (0.0030f, 0.0016f), (0.0026f, 0.0018f)), DriveX - 0.0340f, 0.0192f, Front + 0.0010f);
+        Fill(DriveX + 0.0350f, DriveX + 0.0460f, 0.0172f, 0.0212f, Front, Front + 0.0022f, Matter.ButtonWhite, 0.0008f);
+        Fill(DriveX + 0.0270f, DriveX + 0.0310f, 0.0184f, 0.0200f, Front, Front + 0.0014f, Matter.Orange, 0.0002f, 1);
+        // A lock, a badge, and the bent edges of the hood with its screws.
+        m.Put(new Mesh().Turned(Matter.Chrome, true, false, 28, (0.0048f, 0), (0.0046f, 0.0012f), (0.0036f, 0.0015f)).Turned(Matter.Hole, true, false, 4, (0.0014f, 0.0014f), (0.0014f, 0.0017f)), left + 0.1190f, 0.0660f, Front);
+        Fill(left + 0.0840f, left + 0.1060f, 0.0560f, 0.0730f, Front - 0.0010f, Front + 0.0006f, Matter.Silver, 0.0006f, 1);
+        ink.Write(m, "486", 0x24324E, new(left + 0.0950f, 0.0660f, Front + 0.0007f), X, Y, 0.0100f, true, "Arial", true);
+        ink.Write(m, "DX2", 0x24324E, new(left + 0.0950f, 0.0590f, Front + 0.0007f), X, Y, 0.0040f);
+        foreach (var s in new[] { -1, 1 })
+        {
+            Fill(s * W / 2 - 0.0008f, s * W / 2 + 0.0008f, Foot + 0.0020f, 0.0120f, -D / 2 + 0.0010f, Front - 0.0150f, Matter.Cream, 0.0006f, 1);
+            for (var i = 0; i < 9; i++) Fill(s * W / 2 - 0.0003f, s * W / 2 + 0.0003f, 0.0350f, 0.0620f, 0.0100f + i * 0.0060f, 0.0126f + i * 0.0060f, Matter.Hole, 0);
+        }
         // How fast it is, in green numbers.
         Fill(left + 0.0140f, left + 0.0460f, 0.0185f, 0.0365f, Front - 0.0020f, Front + 0.0006f, Matter.GenGloss, 0.0008f);
         ink.Write(m, "66", 0x46F07A, new(left + 0.0300f, 0.0275f, Front + 0.0008f), X, Y, 0.0150f, true, "Consolas");
@@ -136,10 +153,22 @@ internal sealed class Macintosh : Kit
         // The case, with a foot that stands back, and the front as a frame of its own.
         Fill(left + 0.006f, right - 0.006f, 0, 0.0200f, -D / 2 + 0.006f, Front - 0.0120f, Matter.Cream, 0.0020f);
         Fill(left, right, 0.0180f, H, -D / 2, Front - 0.0100f, Matter.Cream, 0.0050f);
-        Fill(left - 0.0006f, right + 0.0006f, 0.0174f, H + 0.0006f, Front - 0.0110f, Front, Matter.Cream, 0.0050f);
-        // The screen lies behind a sloping edge. It is off: the game is on the television.
-        Fill(left + 0.0190f, right - 0.0190f, 0.1010f, 0.2220f, Front - 0.0050f, Front + 0.0004f, Matter.DmgGrey, 0.0060f);
-        Fill(left + 0.0240f, right - 0.0240f, 0.1060f, 0.2170f, Front - 0.0050f, Front + 0.0008f, Matter.GenGloss, 0.0080f);
+        // Its edge is round, and the screen lies deep behind a sloping frame. It is off: the game is on the television.
+        const float up = (0.0174f + H) / 2, tall = H - 0.0168f, look = 0.1620f;
+        Vector2[] Edge(float inset) => Mesh.Round(W + 0.0012f - 2 * inset, tall - 2 * inset, 0.0085f - inset, 8, 0, up);
+        Vector2[] Opening(float inset, float r) => Mesh.Round(0.1520f - 2 * inset, 0.1200f - 2 * inset, r, 8, 0, look);
+        m.Skin([(Edge(0), Front - 0.0110f), (Edge(0), Front - 0.0030f), (Edge(0.0009f), Front - 0.0009f), (Edge(0.0030f), Front), (Opening(0, 0.0080f), Front), (Opening(0.0008f, 0.0080f), Front - 0.0006f), (Opening(0.0085f, 0.0110f), Front - 0.0095f)], Matter.Cream, false, false, r => r >= 5 ? Matter.DmgGrey : Matter.Cream);
+        // The glass bulges a little.
+        var tube = new List<(Vector2[], float)>();
+        for (var i = 0; i <= 8; i++) { var u = i / 8f; tube.Add((Opening(0.0085f + 0.0500f * u, 0.0110f * (1 - u) + 0.0005f), Front - 0.0095f + 0.0045f * (1 - (1 - u) * (1 - u)))); }
+        m.Skin(tube, Matter.GenGloss, true);
+        // A groove around the foot of the front, and a small badge at the left.
+        Fill(left + 0.0040f, right - 0.0040f, 0.0452f, 0.0460f, Front - 0.0004f, Front + 0.0002f, Matter.DmgDark, 0);
+        Fill(left + 0.0150f, left + 0.0260f, 0.0560f, 0.0670f, Front - 0.0006f, Front + 0.0004f, Matter.DmgGrey, 0.0005f);
+        foreach (var (i, c) in new[] { (0, Matter.PadGreen), (1, Matter.PadYellow), (2, Matter.Orange), (3, Matter.NesRed), (4, Matter.Violet), (5, Matter.PadBlue) }) Fill(left + 0.0165f, left + 0.0245f, 0.0651f - i * 0.0014f - 0.0014f, 0.0651f - i * 0.0014f, Front, Front + 0.0007f, c, 0);
+        // Slits low at both sides, and a hollow to carry it by.
+        foreach (var s in new[] { -1, 1 }) for (var i = 0; i < 16; i++) Fill(s * W / 2 - 0.0004f, s * W / 2 + 0.0004f, 0.0560f, 0.0760f, -0.0800f + i * 0.0056f, -0.0774f + i * 0.0056f, Matter.Hole, 0);
+        Fill(-0.0450f, 0.0450f, H - 0.0004f, H + 0.0003f, 0.0100f, 0.0330f, Matter.DmgDark, 0);
         // The drive, with the hollow for a finger at its right end.
         Fill(DriveX - 0.0480f, DriveX + 0.0480f, DriveY - 0.0023f, DriveY + 0.0023f, Front - 0.0010f, Front + 0.0005f, Matter.Hole, 0);
         Fill(DriveX + 0.0190f, DriveX + 0.0420f, DriveY - 0.0052f, DriveY + 0.0052f, Front - 0.0010f, Front + 0.0004f, Matter.DmgGrey, 0.0004f);

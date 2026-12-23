@@ -13,11 +13,11 @@ internal static class Grips
     private static Matrix4x4 Turn(float a) => Matrix4x4.CreateRotationZ(a);
 
     /// <summary>A button with a soft edge, and a dark gap around it.</summary>
-    private static Mesh Button(float r, float high, Matter m, float hollow = 0, float dome = 0) => new Mesh()
+    internal static Mesh Button(float r, float high, Matter m, float hollow = 0, float dome = 0) => new Mesh()
         .Turned(Matter.Hole, true, false, 32, (r + 0.0006f, -0.0010f), (r + 0.0006f, 0.0003f))
         .Turned(m, true, false, 36, (r, -0.0010f), (r, high * 0.70f), (r * 0.965f, high * 0.88f), (r * 0.88f, high), (r * 0.5f, high - hollow * 0.7f + dome * 0.7f), (r * 0.02f, high - hollow + dome));
 
-    private static Mesh Key(Vector2[] line, float high, float round, Matter m)
+    internal static Mesh Key(Vector2[] line, float high, float round, Matter m)
     {
         var all = new Mesh().Fill(Mesh.Inset(line, -0.0006f), 0.0003f, true, Matter.Hole, line);
         return all.Put(new Mesh().Plate(line, high + 0.004f, round, m, 3), 0, 0, high / 2 - 0.002f);

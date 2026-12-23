@@ -215,6 +215,8 @@ internal abstract class Kit
         return [.. all];
     }
 
+    protected static Vector2[] Inset(Vector2[] line, float by) => Mesh.Inset(line, by);
+
     /// <summary>A round button that stands on a surface facing the front.</summary>
     protected static Mesh Knob(float radius, float high, Matter m, float hollow = 0) =>
         new Mesh().Turned(m, true, false, 28, (radius, 0), (radius, high * 0.75f), (radius * 0.93f, high * 0.95f), (radius * 0.8f, high), (radius * 0.3f, high - hollow));
