@@ -6,6 +6,7 @@
 #include "ENDIANAC.h"
 #include "MYOSGLUE.h"
 #include "STRCONST.h"
+#include "EMCONFIG.h"
 #include <string.h>
 #include "mac.h"
 
@@ -144,6 +145,9 @@ void MacTick(unsigned date)
 	}
 }
 void MacSpeed(int doublings) { SpeedValue = doublings; }
+extern ui3p RAM;
+uint8_t* MacMemory(void) { return RAM; }
+unsigned MacMemorySize(void) { return kRAMa_Size + kRAMb_Size; }
 void MacReset(void) { WantMacReset = trueblnr; }
 int MacOff(void) { return ForceMacOff; }
 

@@ -25,19 +25,7 @@ internal static partial class Mac
     /// <summary>The disk in a file, which can be a copy of nothing but the disk, one made with Disk Copy, or one of a whole hard disk or CD. Null when it is none of a Mac.</summary>
     public static Volume? Look(Stream f)
     {
-        if (f.Length < 2048) return null;
-        var head = Part(0)!;
-        var (from, length) = (0L, f.Length);
-        if (head[0x52] == 1 && head[0x53] == 0 && head[0] < 64 && BinaryPrimitives.ReadUInt32BigEndian(head.AsSpan(0x40)) is >= 2048 and var data && data % 512 == 0 && 84L + data + BinaryPrimitives.ReadUInt32BigEndian(head.AsSpan(0x44)) <= f.Length) (from, length) = (84, data);
-        else
-            for (int i = 1, count = 1; i <= count && i < 64 && Part(i * 512L) is { } part && part.AsSpan().StartsWith("PM\0\0"u8); i++)
-            {
-                count = (int)Math.Min(64, BinaryPrimitives.ReadUInt32BigEndian(part.AsSpan(4)));
-                if (!part.AsSpan(48).StartsWith("Apple_HFS\0"u8)) continue;
-                (from, length) = (BinaryPrimitives.ReadUInt32BigEndian(part.AsSpan(8)) * 512L, BinaryPrimitives.ReadUInt32BigEndian(part.AsSpan(12)) * 512L);
-                break;
-            }
-        if (Part(from) is not { } boot || Part(from + 1024) is not { } about) return null;
+        if (Place(f) is not var (from, length) || Part(f, from) is not { } boot || Part(f, from + 1024) is not { } about) return null;
         var first = about[0] == 0xD2 && about[1] == 0xD7;
         if (!first && !(about[0] == 'B' && about[1] == 'D') || about[36] is 0 or > 27) return null;
         // The later kind of disk, which none of these can read, says so in here.
@@ -45,9 +33,22 @@ internal static partial class Mac
         // The number of the folder with the system, where disks have folders.
         var starts = boot[0] == 'L' && boot[1] == 'K' && (first || BinaryPrimitives.ReadUInt32BigEndian(about.AsSpan(0x5C)) != 0);
         return new(Encoding.Latin1.GetString(about, 37, about[36]), starts, first, length);
-
-        byte[]? Part(long at) { var b = new byte[512]; if (at < 0 || at + 512 > f.Length) return null; f.Position = at; return f.ReadAtLeast(b, 512, false) == 512 ? b : null; }
     }
+    /// <summary>Where the disk itself begins in a file.</summary>
+    internal static long? Begin(Stream f) => Place(f)?.From;
+    private static (long From, long Length)? Place(Stream f)
+    {
+        if (f.Length < 2048) return null;
+        var head = Part(f, 0)!;
+        if (head[0x52] == 1 && head[0x53] == 0 && head[0] < 64 && BinaryPrimitives.ReadUInt32BigEndian(head.AsSpan(0x40)) is >= 2048 and var data && data % 512 == 0 && 84L + data + BinaryPrimitives.ReadUInt32BigEndian(head.AsSpan(0x44)) <= f.Length) return (84, data);
+        for (int i = 1, count = 1; i <= count && i < 64 && Part(f, i * 512L) is { } part && part.AsSpan().StartsWith("PM\0\0"u8); i++)
+        {
+            count = (int)Math.Min(64, BinaryPrimitives.ReadUInt32BigEndian(part.AsSpan(4)));
+            if (part.AsSpan(48).StartsWith("Apple_HFS\0"u8)) return (BinaryPrimitives.ReadUInt32BigEndian(part.AsSpan(8)) * 512L, BinaryPrimitives.ReadUInt32BigEndian(part.AsSpan(12)) * 512L);
+        }
+        return (0, f.Length);
+    }
+    private static byte[]? Part(Stream f, long at) { var b = new byte[512]; if (at < 0 || at + 512 > f.Length) return null; f.Position = at; return f.ReadAtLeast(b, 512, false) == 512 ? b : null; }
     public static Volume? Look(string path)
     {
         try { using var f = DiscFile.Open(path); return Look(f); }
@@ -171,6 +172,9 @@ internal static partial class Mac
     };
     /// <summary>The same and where its ROM is.</summary>
     public static Dictionary<string, string> Options(Game g, GameSettings s, string data, bool second) => new(Options(g, s)) { ["mac_rom"] = RomFile(data, second) };
+
+    /// <summary>How many bits a point has for a game that can't start with the colours the Mac comes with. 0 leaves them.</summary>
+    internal static int Colours(string kind) => 0;
 
     // ---- A remote control ----
 
