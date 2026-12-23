@@ -410,6 +410,7 @@ internal sealed class RoomScreen : Screen
     private async void Glance(Browse bar)
     {
         var look = ++_look;
+        _scene?.Ahead(bar.Goal);
         await Task.Delay(220);
         if (look == _look && !_closed && _bar == bar && _play is null) To(bar.Goal);
     }
