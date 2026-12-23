@@ -18,12 +18,12 @@ internal sealed class Copy(Parcel what)
 }
 
 /// <summary>
-/// Copies games to the server while people do other things. It goes slowly while something plays, goes on by itself when the server comes back or
+/// Copies games to the server while people do other things. While something plays it gives way as soon as the line is full. It goes on by itself when the server comes back or
 /// VibeCast is started again, and keeps what became of each game until the next ones come. All on the interface thread.
 /// </summary>
 internal sealed class Copying : IDisposable
 {
-    private const int TickMs = 500, WindowMs = 30_000, SaveMs = 5000;
+    private const int TickMs = 500, AskMs = 500, WindowMs = 30_000, SaveMs = 5000;
 
     /// <summary>What is kept for the next start.</summary>
     private sealed record Kept(string Server, bool Paused, List<KeptParcel> Parcels);
@@ -41,6 +41,7 @@ internal sealed class Copying : IDisposable
     private long _before, _part, _sent, _ticked, _saved, _awake, _worked, _began;
     private double _best, _next;
     private bool _gentle, _gone, _foreign;
+    private volatile Manners? _manners;
 
     /// <summary>Something plays, which it should not disturb.</summary>
     public Func<bool>? Playing { get; set; }
@@ -187,7 +188,7 @@ internal sealed class Copying : IDisposable
         if (_gone) return;
         // Told as it really was, for the next time somebody asks how long it takes.
         if (!_gentle && Speed is { } s) { _settings.CopySpeed = s; _settings.Save(); }
-        Speed = null;
+        (Speed, _gentle, _manners) = (null, false, null);
         Save(true);
         if (came) await _arrived();
         Changed?.Invoke();
@@ -202,7 +203,13 @@ internal sealed class Copying : IDisposable
         if (now - _ticked < TickMs - 50) return;
         _ticked = now;
         var gentle = Playing?.Invoke() == true;
-        if (gentle != _gentle) { _gentle = gentle; _last.Clear(); }
+        if (gentle != _gentle)
+        {
+            _gentle = gentle;
+            _last.Clear();
+            _manners = gentle ? new(Start) : null;
+            if (_manners is { } m && _stop is { } stop) { var ct = stop.Token; _ = Task.Run(() => Listen(m, ct), CancellationToken.None); }
+        }
         if (Away) _last.Clear();
         _last.Enqueue((now, Interlocked.Read(ref _sent)));
         while (_last.Count > 2 && now - _last.Peek().At > WindowMs) _last.Dequeue();
@@ -251,7 +258,7 @@ internal sealed class Copying : IDisposable
                 Away = false;
                 if (!replace && part.There is { } there) { if (there == size) return size; throw new Skipped($"The server already has a different file named {Path.GetFileName(to)}."); }
                 var had = part.Have;
-                await using (open = new Told(from, async (n, stop) => { Interlocked.Add(ref _sent, n - had); had = n; tell(n); since = Environment.TickCount64; await Breathe(stop); }) { Position = part.Have })
+                await using (open = new Told(from, async (n, stop) => { var before = had; Interlocked.Add(ref _sent, n - had); had = n; tell(n); since = Environment.TickCount64; await Breathe((int)(n - before), stop); }, () => _manners?.Piece ?? Told.Piece) { Position = part.Have })
                     await _server.Write($"v1/games/file?{about}&at={part.Have}{(replace ? "&replace=true" : "")}", open, ct);
                 return size;
             }
@@ -267,27 +274,48 @@ internal sealed class Copying : IDisposable
         }
     }
 
-    /// <summary>While something plays it takes a quarter of what it could, so that the film or game has the rest.</summary>
-    private async Task Breathe(CancellationToken ct)
+    private async Task Breathe(int sent, CancellationToken ct)
     {
-        if (!_gentle && Slow is null) { _next = 0; return; }
-        var now = Environment.TickCount64;
-        _next = Math.Max(_next, now) + Told.Piece * 1000.0 / (Slow ?? Most);
-        if (_next - now > 15) await Task.Delay((int)Math.Min(5000, _next - now), ct).ConfigureAwait(false);
+        var wait = _manners?.After(sent) ?? 0;
+        if (Slow is { } slow)
+        {
+            var now = Environment.TickCount64;
+            _next = Math.Max(_next, now) + sent * 1000.0 / slow;
+            wait = Math.Max(wait, (int)Math.Min(5000, _next - now));
+        }
+        if (wait > 15) await Task.Delay(wait, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Asks the server something small again and again, over a connection of its own, to notice when the line is full.</summary>
+    private async Task Listen(Manners m, CancellationToken ct)
+    {
+        while (_manners == m && !ct.IsCancellationRequested)
+        {
+            var began = System.Diagnostics.Stopwatch.StartNew();
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            wait.CancelAfter(AskMs * 6);
+            try { await _server.Ask<JsonElement>(HttpMethod.Get, "v1/hello", null, wait.Token).ConfigureAwait(false); m.Heard((int)began.ElapsedMilliseconds); }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { m.Heard((int)began.ElapsedMilliseconds); }
+            catch (Exception) { } // It is away, which the file notices too.
+            try { await Task.Delay((int)Math.Max(50, (m.Unsure ? 0 : AskMs) - began.ElapsedMilliseconds), ct).ConfigureAwait(false); }
+            catch (OperationCanceledException) { return; }
+        }
     }
     /// <summary>For looking at the page with small files: so many KB a second.</summary>
     private static readonly double? Slow = int.TryParse(Environment.GetEnvironmentVariable("VIBECAST_RETRO_SLOW"), out var kb) ? kb << 10 : null;
-    private double Most => Math.Clamp((_best > 0 ? _best : _settings.CopySpeed ?? 16 << 20) / 4, 512 << 10, 10 << 20);
+    /// <summary>What it begins with when something starts to play.</summary>
+    private double Start => Math.Clamp((_best > 0 ? _best : _settings.CopySpeed ?? 16 << 20) / 4, 512 << 10, 10 << 20);
 
     /// <summary>A file that says how far it was read, and whether it was its own fault when something breaks.</summary>
-    private sealed class Told(string path, Func<long, CancellationToken, Task> tell) : FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 17, true)
+    private sealed class Told(string path, Func<long, CancellationToken, Task> tell, Func<int> piece) : FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 17, true)
     {
         public const int Piece = 1 << 17;
         public bool Broken { get; private set; }
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
         {
             int n;
-            try { n = await base.ReadAsync(buffer.Length > Piece ? buffer[..Piece] : buffer, ct).ConfigureAwait(false); }
+            var most = piece();
+            try { n = await base.ReadAsync(buffer.Length > most ? buffer[..most] : buffer, ct).ConfigureAwait(false); }
             catch (IOException) { Broken = true; throw; }
             await tell(Position, ct).ConfigureAwait(false);
             return n;

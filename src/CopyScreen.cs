@@ -101,7 +101,7 @@ internal sealed class CopyScreen : ListPage
         var waiting = c.All.Where(i => i.Waits).ToList();
         if (c.Running)
         {
-            yield return new("Pause", c.Pause, Then.Stay) { Icon = MenuIcons.Pause, Help = c.Gentle ? "Copying is slower while something is playing." : "You can leave this page. Copying continues in the background, and resumes if you close VibeCast." };
+            yield return new("Pause", c.Pause, Then.Stay) { Icon = MenuIcons.Pause, Help = c.Gentle ? "Something is playing, so copying slows down when the connection is busy." : "You can leave this page. Copying continues in the background, and resumes if you close VibeCast." };
             yield return new("Stop", Stop, Then.Stay) { Icon = MenuIcons.Stop, Help = "Cancels the remaining games. Games already copied stay on the server." };
         }
         else if (waiting.Count > 0)
