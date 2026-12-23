@@ -124,11 +124,12 @@ internal unsafe class Core
         _thread = _me();
         // It is counted in looks, not by the clock, which goes on while the PC sleeps.
         var (last, looks) = (0, 0);
+        var unwanted = Unwanted;
         _watcher = new(_ =>
         {
             var now = Volatile.Read(ref _busy);
             (last, looks) = (now, now != 0 && now == last ? looks + 1 : 0);
-            if (looks >= Longest) _free(_thread);
+            if (looks >= (unwanted?.Invoke() == true ? 2 : Longest)) _free(_thread);
         }, null, 1000, 1000);
     }
 

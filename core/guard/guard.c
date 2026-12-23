@@ -7,6 +7,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <intrin.h>
+#include <malloc.h>
 #include <stdint.h>
 
 #define EXPORT __declspec(dllexport)
@@ -203,7 +204,10 @@ EXPORT void guard_leave(HMODULE m)
 EXPORT unsigned guard_call(Function f, intptr_t a, intptr_t b, intptr_t c, intptr_t d, intptr_t *result, uintptr_t *where)
 {
     Place p;
+    ULONG room = 0;
     p.before = now;
+    /* What fault needs when the stack is full. */
+    if (!p.before && SetThreadStackGuarantee(&room) && room < 0x8000) { room = 0x8000; SetThreadStackGuarantee(&room); }
     p.why = 0;
     p.stuck = 0;
     p.base = base_now();
@@ -216,6 +220,7 @@ EXPORT unsigned guard_call(Function f, intptr_t a, intptr_t b, intptr_t c, intpt
         work.in = &p;
         *result = f(a, b, c, d);
     }
+    if (p.why == EXCEPTION_STACK_OVERFLOW) _resetstkoflw(); /* Else the next one would end the program. */
     now = p.before;
     work.in = now;
     *where = p.where;

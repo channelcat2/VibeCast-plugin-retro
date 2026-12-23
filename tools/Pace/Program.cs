@@ -18,7 +18,7 @@ using VibeCast.Retro;
 //   again=5         saves after 5 seconds, or first= seconds, and goes back there every 5 seconds from then on. With write=file that place is kept.
 //   cores=8         only so many threads of the processor
 //   collect=1       memory is cleaned up a thousand times a second, which finds emulators that can not take it
-//   shots=6         pictures of the run
+//   shots=6         pictures of the run, and with whole=1 in their full size
 //
 // For each game one line with how long a picture took, how much sound came, and what the sound buffer of VibeCast would have done with it.
 unsafe
@@ -29,6 +29,7 @@ unsafe
     var given = args.Skip(1).Except(games).Select(a => a.Split('=', 2)).ToDictionary(a => a[0], a => a[1]);
     var seconds = double.Parse(given.GetValueOrDefault("seconds", "60"));
     var real = given.GetValueOrDefault("real") == "1";
+    var whole = given.GetValueOrDefault("whole") == "1";
     var shots = int.Parse(given.GetValueOrDefault("shots", "6"));
     if (given.TryGetValue("cores", out var some)) Process.GetCurrentProcess().ProcessorAffinity = (nint)((1L << int.Parse(some)) - 1);
     if (given.GetValueOrDefault("collect") == "1") new Thread(() => { while (true) { GC.KeepAlive(new byte[2000]); GC.Collect(0); Thread.Sleep(1); } }) { IsBackground = true }.Start();
@@ -127,7 +128,7 @@ unsafe
             core.Run();
             took[i] = Stopwatch.GetElapsedTime(from).TotalMilliseconds;
             heard[i] = got;
-            if (shots > 0 && w > 0 && (i + 1) % (runs / shots) == 0) Shot(Path.Combine(folder, $"{name}-{(i + 1) / 60:000}.jpg"), picture, w, h);
+            if (shots > 0 && w > 0 && (i + 1) % (runs / shots) == 0) Shot(Path.Combine(folder, $"{name}-{(i + 1) / 60:000}.{(whole ? "png" : "jpg")}"), picture, w, h);
         }
         var n = i;
         if (n == 0) return;
@@ -225,6 +226,14 @@ unsafe
     static void Shot(string file, byte[] picture, int w, int h)
     {
         var b = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, picture, w * 4);
+        if (file.EndsWith(".png"))
+        {
+            var png = new PngBitmapEncoder();
+            png.Frames.Add(BitmapFrame.Create(b));
+            using var all = File.Create(file);
+            png.Save(all);
+            return;
+        }
         var jpg = new JpegBitmapEncoder { QualityLevel = 80 };
         jpg.Frames.Add(BitmapFrame.Create(new TransformedBitmap(b, new ScaleTransform(320.0 / w, 240.0 / h))));
         using var f = File.Create(file);
