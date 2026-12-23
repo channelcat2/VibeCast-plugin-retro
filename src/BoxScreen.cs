@@ -167,6 +167,7 @@ internal sealed class BoxScreen : Screen
                 Matter.Label => _label,
                 Matter.Decal => new DiffuseMaterial(Whole(Frozen(ink.Finish(), sheet))),
                 Matter.DiscBack or Matter.DiscSilver => new DiffuseMaterial(Whole(Frozen(Rainbow(f.Colour), 256))),
+                Matter.CartWhite => new DiffuseMaterial(Ink.Solid(0xC9CAC6)),
                 Matter.CartSilver => new DiffuseMaterial(Ink.Solid(0x9A9CA2)),
                 Matter.Cart or Matter.CartGloss => new DiffuseMaterial(Ink.Solid(shell.Colour)),
                 Matter.CartClear => new DiffuseMaterial(Ink.Solid(shell.Colour, 0.55)),

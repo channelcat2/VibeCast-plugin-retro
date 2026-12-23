@@ -17,7 +17,7 @@ namespace VibeCast.Retro.Room;
 internal static class Stickers
 {
     /// <summary>Goes up when something is cut out differently, so that what was kept is made anew.</summary>
-    public const int Version = 3;
+    public const int Version = 4;
 
     private sealed class Scans
     {
@@ -62,6 +62,10 @@ internal static class Stickers
         // The last one is long, for the battery of what makes it shake.
         ["gbc"] = [new(0.9155, 0.9255, 0.133, 0.307, 0.873, 0.871), .. Photographs(0.310, 0.885), new(0.66, 0.70, 0.045, 0.040, 0.935, 0.264)],
         ["gba"] = [new(1.64, 1.72, 0.144, 0.234, 0.858, 0.858), new(1.72, 1.80, 0.135, 0.230, 0.865, 0.874)],
+        ["gba.sun"] = [new(1.36, 1.43, 0.090, 0.390, 0.920, 0.880, true), new(1.306, 1.34, 0.092, 0.424, 0.908, 0.902, true), new(1.28, 1.306, 0.094, 0.395, 0.908, 0.862, true), new(1.64, 1.72, 0.144, 0.234, 0.858, 0.858)],
+        ["gba.tilt"] = [new(1.29, 1.39, 0.084, 0.415, 0.916, 0.905, true), new(1.29, 1.39, 0.082, 0.455, 0.933, 0.926, true)],
+        ["gba.rumble"] = [new(1.24, 1.31, 0.074, 0.429, 0.919, 0.914, true), new(1.24, 1.31, 0.087, 0.432, 0.908, 0.910, true)],
+        ["gba.gyro"] = [new(1.05, 1.13, 0.084, 0.518, 0.916, 0.922, true), new(0.97, 1.05, 0.070, 0.530, 0.945, 0.910, true)],
         ["gg"] = [new(0.95, 1.01, 0.113, 0.192, 0.911, 0.769)],
         ["arcade"] = [new(1.60, 7.00, 0, 0, 1, 1)], // The sign above the machine, all of it.
         ["sms"] = [new(1.50, 1.62, 0.010, 0.010, 0.990, 0.215)],
