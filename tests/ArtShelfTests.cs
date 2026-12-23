@@ -65,6 +65,41 @@ public sealed class ArtShelfTests : IDisposable
 
     private static Game Zelda => Facts.Of(GameSystem.Of("snes")!).Games.Keys.Select(k => Game.Example(GameSystem.Of("snes")!, k)).First(g => g.Title.Contains("Link to the Past") && ArtShelf.Of(g).Count == 5 && Papers.Scanned(g) is { File: not null });
 
+    private sealed class Sites(HttpStatusCode first, HttpStatusCode second) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage m, CancellationToken ct) => Task.FromResult(new HttpResponseMessage(m.RequestUri!.Host.StartsWith("images.") ? first : second) { Content = new ByteArrayContent([1]) });
+    }
+
+    [Theory]
+    [InlineData(200, 404, "one")]
+    [InlineData(404, 200, "one")]
+    [InlineData(503, 200, "one")]
+    [InlineData(404, 404, "none")]
+    [InlineData(503, 404, "later")]
+    [InlineData(404, 503, "later")]
+    [InlineData(503, 503, "later")]
+    public async Task AScanIsOnlyMissingWhenBothAddressesSaySo(int first, int second, string expected)
+    {
+        var sites = new ArtSites(_ => { }, new HttpClient(new Sites((HttpStatusCode)first, (HttpStatusCode)second)));
+        string got;
+        try { got = await sites.Fetch("https://images.launchbox-app.com/x.png") is null ? "none" : "one"; }
+        catch (IOException) { got = "later"; }
+        Assert.Equal(expected, got);
+    }
+
+    [Fact]
+    public void TheListAsksTheSecondPlaceAndAsksAgain()
+    {
+        var game = Facts.Of(GameSystem.Of("snes")!).Games.Keys.Select(k => Game.Example(GameSystem.Of("snes")!, k)).First(g => Art.Boxes(g).Count == 2);
+        var tries = 0;
+        using var shelf = Shelf(new Wall(), "list", a => a == Art.Boxes(game)[0] ? Task.FromResult<byte[]?>(null) : Interlocked.Increment(ref tries) < 3 ? Task.FromException<byte[]?>(new HttpRequestException("away")) : Task.FromResult<byte[]?>(Picture(9)));
+        using var boxes = new Boxes(_folder, new RetroSettings(), shelf, () => false, _ => { }) { Pause = 50 };
+        boxes.Want([game], 300);
+        for (var i = 0; i < 1000 && boxes.Get(game) is null; i++) Thread.Sleep(10);
+        Assert.NotNull(boxes.Get(game));
+        Assert.Equal(3, tries);
+    }
+
     [Fact]
     public async Task ItComesOverTheInternetOnlyOnceForAllPcs()
     {

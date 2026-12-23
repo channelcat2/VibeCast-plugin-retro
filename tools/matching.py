@@ -23,10 +23,20 @@ def title(name):
     return turned(re.sub(r'\s*[\(\[].*', '', name))
 
 
+# Prototypes that go by another name elsewhere.
+ALSO = {'NFL Football Game (USA) (Proto)': 'NFL Football (Proto)', "Dragon's Lair (USA) (Proto)": "Dragon's Lair: The Adventure Continues"}
+
+# Versions that are in no list of libretro, by the checksum of their file.
+EXTRA = {
+    'snes': {'240442EA': 'Mick & Mack as the Global Gladiators (USA) (Proto)', '7BC95444': 'SNES Burn-in Test Cartridge (USA) (Rev D)'},
+    'genesis': {'5DF93F11': 'Sega Channel (USA) (General Instrument)', 'BC79B6ED': 'Sega Channel (USA) (Scientific Atlanta)', '2ABAE889': 'Sega Channel (USA) (Demo)'},
+}
+
+
 def tries(name):
     """How a game may be called elsewhere, the likeliest first."""
     t = title(name)
-    return [plain(t)] + ([plain(t.split(' - ')[0] + t.split(' - ')[-1])] if t.count(' - ') > 1 else [])
+    return [plain(t)] + ([plain(t.split(' - ')[0] + t.split(' - ')[-1])] if t.count(' - ') > 1 else []) + ([plain(ALSO[name])] if name in ALSO else [])
 
 
 # How the regions are called, by ours. The nearest come first. No region means the first one that somebody had, mostly the American.

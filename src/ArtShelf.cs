@@ -64,6 +64,11 @@ internal sealed class ArtShelf : IDisposable
     /// <summary>The box of a game, the label of its cartridge or the print of its disc, and all sides of its box.</summary>
     public static List<string> Of(Game g) => [.. new[] { Papers.Cover(g), Room.Stickers.Address(g), Papers.Side(g, BoxSide.Front), Papers.Side(g, BoxSide.Back), Papers.Side(g, BoxSide.Spine) }.OfType<string>().Distinct()];
 
+    /// <summary>It lies here, so nothing has to be done for it.</summary>
+    public bool Here(string address) => File.Exists(Place(Key(address)));
+    /// <summary>It need not come over the internet, and nobody has to be spared.</summary>
+    public bool Close(string address) => Here(address) || _knows && _server.Online && There(Key(address));
+
     private void OnServer()
     {
         var was = _online;
@@ -339,9 +344,10 @@ internal sealed class ArtShelf : IDisposable
 }
 
 /// <summary>Where pictures come from on the internet: the collection of libretro, and the LaunchBox Games Database with its two addresses.</summary>
-internal sealed class ArtSites(Action<string> log)
+internal sealed class ArtSites(Action<string> log, HttpClient? client = null)
 {
-    private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = 40 << 20 };
+    private readonly HttpClient Client = client ?? Usual;
+    private static readonly HttpClient Usual = new() { Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = 40 << 20 };
     private readonly SemaphoreSlim _three = new(3), _six = new(6);
     private long _rest;
     private int _refused, _came;
@@ -361,6 +367,8 @@ internal sealed class ArtSites(Action<string> log)
         finally { _six.Release(); }
     }
 
+    private static bool Gone(Exception e) => e is HttpRequestException { StatusCode: HttpStatusCode.NotFound or HttpStatusCode.Gone };
+
     private async Task<byte[]?> Scan(string url)
     {
         await _three.WaitAsync().ConfigureAwait(false);
@@ -376,7 +384,10 @@ internal sealed class ArtSites(Action<string> log)
                 try { bytes = await Client.GetByteArrayAsync(first).ConfigureAwait(false); }
                 catch (Exception e) when (e is HttpRequestException or OperationCanceledException)
                 {
-                    bytes = await Client.GetByteArrayAsync(second).ConfigureAwait(false);
+                    try { bytes = await Client.GetByteArrayAsync(second).ConfigureAwait(false); }
+                    // One of them does not have it and the other does not answer, so it may still be there. All the others can go on.
+                    catch (HttpRequestException x) when (x.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone && !Gone(e)) { throw new IOException($"{new Uri(second).Host} does not have it, and {new Uri(first).Host} does not answer", e); }
+                    catch (Exception x) when (x is HttpRequestException or OperationCanceledException && Gone(e) && !Gone(x)) { throw new IOException($"{new Uri(first).Host} does not have it, and {new Uri(second).Host} does not answer", x); }
                     if (e is not HttpRequestException { StatusCode: HttpStatusCode.NotFound }) { var other = second != url; if (other != _second) log($"scans now come from {new Uri(second).Host}: {e.Message}"); Volatile.Write(ref _second, other); }
                 }
             }

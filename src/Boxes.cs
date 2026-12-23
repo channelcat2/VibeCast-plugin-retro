@@ -93,7 +93,7 @@ internal sealed class Boxes : IDisposable
                 if (s.Own is { } own && !File.Exists(s.File)) Keep(File.ReadAllBytes(own), s.File);
                 var file = new FileInfo(s.File);
                 // An empty file says that there is no such picture. It may come one day.
-                if (file is { Exists: true, Length: 0 } && file.LastWriteTimeUtc > DateTime.UtcNow.AddDays(-30)) { lock (_lock) _none.Add(g.Id); continue; }
+                if (file is not { Exists: true, Length: > 0 } && new FileInfo(s.None) is { Exists: true } none && none.LastWriteTimeUtc > DateTime.UtcNow.AddDays(-30)) { lock (_lock) _none.Add(g.Id); continue; }
                 if (file is not { Exists: true, Length: > 0 }) { lock (_lock) _fetching.Add(g.Id); Queue(g, true); continue; }
                 BitmapSource picture;
                 using (var f = file.OpenRead()) picture = Open(f, width == W ? 0 : width, 0);
@@ -128,12 +128,13 @@ internal sealed class Boxes : IDisposable
     private static long Size(BitmapSource b) => (long)b.PixelWidth * b.PixelHeight * 4;
 
     /// <summary>Where the box of a game comes from, and the file it is kept in. Null when it has none.</summary>
-    private (string? Own, string? Url, string File)? Source(Game g)
+    private (string? Own, List<string> Urls, string File, string None)? Source(Game g)
     {
         string Name(string from) => Path.Combine(_folder, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(from)), 0, 12) + ".jpg");
         foreach (var e in Art.Endings)
-            if (new FileInfo(Path.ChangeExtension(g.Path, e)) is { Exists: true } f) return (f.FullName, null, Name($"{f.FullName}|{f.Length}|{f.LastWriteTimeUtc.Ticks}"));
-        return _settings.Covers && Papers.Cover(g) is { } url ? (null, url, Name(url)) : null;
+            if (new FileInfo(Path.ChangeExtension(g.Path, e)) is { Exists: true } f) return (f.FullName, [], Name($"{f.FullName}|{f.Length}|{f.LastWriteTimeUtc.Ticks}"), "");
+        // Which places were asked in vain is written down with them, so that a new one is asked as well.
+        return _settings.Covers && Art.Boxes(g) is { Count: > 0 } urls ? (null, urls, Name(urls[0]), Name("none|" + string.Join('|', urls))) : null;
     }
 
     /// <summary>Covers were turned on or off.</summary>
@@ -168,14 +169,20 @@ internal sealed class Boxes : IDisposable
             try
             {
                 while (_wait()) await Task.Delay(1000, _end.Token);
-                if (Source(g) is { Url: { } url } s)
+                if (Source(g) is { Own: null } s)
                 {
-                    if (await _shelf.Get(url).WaitAsync(_end.Token) is { } picture)
-                    {
-                        Keep(picture, s.File);
-                        there = true;
-                    }
-                    else await File.WriteAllBytesAsync(s.File, []);
+                    Exception? away = null;
+                    foreach (var url in s.Urls)
+                        try
+                        {
+                            if (await _shelf.Get(url).WaitAsync(_end.Token) is not { } picture) continue;
+                            Keep(picture, s.File);
+                            there = true;
+                            break;
+                        }
+                        catch (Exception e) when (!_end.IsCancellationRequested && e is HttpRequestException or IOException or OperationCanceledException or NotSupportedException or FileFormatException) { away = e; }
+                    if (!there && away is not null) throw away;
+                    if (!there) await File.WriteAllBytesAsync(s.None, []);
                     _failed = 0;
                 }
             }
@@ -184,12 +191,29 @@ internal sealed class Boxes : IDisposable
             {
                 // Without a connection there is no use in trying hundreds, nor in writing each one down.
                 if (Interlocked.Increment(ref _failed) == 1) _log($"the box of {g.Title} can't be fetched: {e.Message}");
-                if (_failed > 12) lock (_lock) { foreach (var m in _missing) _fetching.Remove(m.Id); _missing.Clear(); _queued.Clear(); }
+                if (_failed > 12) lock (_lock) { foreach (var m in _missing) { _fetching.Remove(m.Id); _none.Add(m.Id); } _missing.Clear(); _queued.Clear(); }
+                Later();
             }
-            // One that could not be fetched is tried again the next time the list opens.
+            // One that could not be fetched is tried again in a while.
             lock (_lock) { _fetching.Remove(g.Id); _queued.Remove(g.Id); if (!there) _none.Add(g.Id); Monitor.PulseAll(_lock); }
         }
     }
+
+    /// <summary>What is near and could not be had is asked for again after a pause.</summary>
+    private void Later()
+    {
+        if (Interlocked.Exchange(ref _later, 1) == 1) return;
+        _ = Task.Run(async () =>
+        {
+            try { await Task.Delay(Pause, _end.Token); }
+            catch (OperationCanceledException) { return; }
+            Volatile.Write(ref _later, 0);
+            Opened();
+            lock (_lock) Monitor.PulseAll(_lock);
+        });
+    }
+    private int _later;
+    internal int Pause { get; set; } = 30_000;
 
     /// <summary>The list was opened: what failed before may work now.</summary>
     public void Opened() { lock (_lock) _none.Clear(); _failed = 0; }
