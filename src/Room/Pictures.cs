@@ -345,7 +345,9 @@ internal sealed class Pictures : ICovers, IDisposable
     }
 
     /// <summary>Where the scan of this side is, or null when the box does without it: a picture that somebody put beside the game goes before all others.</summary>
-    private string? Scan(Game g, BoxSide side) => _side is null || side == BoxSide.Front && Art.Own(g) is not null ? null : Papers.Side(g, side);
+    private string? Scan(Game g, BoxSide side) => _side is null || side == BoxSide.Front && Art.Own(g) is not null ? null : Papers.Part(g, side)?.Key;
+    /// <summary>The spine is a part of a large scan of the Internet Archive that is not here yet. That is not asked for a whole wall at once.</summary>
+    private bool Slow(Game g) => Papers.Part(g, BoxSide.Spine) is { Slow: true } && Close?.Invoke(g, BoxSide.Spine) != true;
     private string SideFile(string address, Kit kit, What what) => Kept($"{Version}|side|{address}|{kit.Cut}", what == What.Spine ? ".spine" : ".front");
 
     /// <summary>
@@ -511,14 +513,15 @@ internal sealed class Pictures : ICovers, IDisposable
                 continue;
             }
             if (boxes > 0) { _log($"{boxes} boxes were fetched ahead"); boxes = 0; }
-            for (var far = 0; far < all.Count && next is null && !_end; far++)
+            // Those that come slowly are the last.
+            for (var (far, slowly) = (0, false); far < all.Count && next is null && !_end; (far, slowly) = !slowly && far == all.Count - 1 ? (0, true) : (far + 1, slowly))
                 foreach (var i in far == 0 ? [at] : new[] { at + far, at - far })
                 {
                     if (i < 0 || i >= all.Count || seen.Contains(all[i].Game.Id)) continue;
                     var (g, kit) = (all[i].Game, all[i].Kit);
                     if (Stickers.Address(g) is { } label && Lacks(What.Label, LabelFile(label, kit)) || Scan(g, BoxSide.Front) is { } front && Lacks(What.Front, SideFile(front, kit, What.Front))
-                        || Scan(g, BoxSide.Spine) is { } spine && Lacks(What.Spine, SideFile(spine, kit, What.Spine))) { next = all[i]; break; }
-                    seen.Add(g.Id);
+                        || Scan(g, BoxSide.Spine) is { } spine && Lacks(What.Spine, SideFile(spine, kit, What.Spine)) && (slowly || !Slow(g))) { next = all[i]; break; }
+                    if (slowly || Papers.Part(g, BoxSide.Spine) is not { Slow: true }) seen.Add(g.Id);
                     bool Lacks(What kind, string to) { if (seen.Contains($"{kind} {g.Id}") || File.Exists(to)) return false; (what, file) = (kind, to); return true; }
                 }
             if (next is null)
@@ -534,12 +537,13 @@ internal sealed class Pictures : ICovers, IDisposable
                 if (new DriveInfo(Path.GetPathRoot(_folder)!).AvailableFreeSpace < Room) { _log("no more labels and boxes are fetched ahead: the disk is almost full"); return; }
                 BoxSide? side = what == What.Label ? null : what == What.Front ? BoxSide.Front : BoxSide.Spine;
                 var close = Close?.Invoke(next.Game, side) == true;
+                var slow = what == What.Spine && Slow(next.Game);
                 var scan = what == What.Label ? _scan(next.Game) : _side!(next.Game, side!.Value);
                 if (!scan.Wait(60000)) throw new IOException("it takes too long");
                 if (scan.Result is { } s && (what == What.Label ? Made(s, next.Game, next.Kit, file!) is not null : what == What.Spine ? RealSpine(s, next.Game, next.Kit, file!) is not null
                     : Front(new(next.Game.Id, What.Front, next.Game, next.Kit, next.Game.Title), s, file, false) is not null)) fetched++;
                 away = 0;
-                Rest(close ? Math.Min(Gap, 100) : Gap);
+                Rest(close ? Math.Min(Gap, 100) : slow ? Gap * 7 : Gap);
             }
             catch (Exception e) when ((e as AggregateException)?.InnerException is IOException || e is IOException)
             {
@@ -592,7 +596,7 @@ internal sealed class Pictures : ICovers, IDisposable
         if (new FileInfo(file) is { Exists: true, Length: 0 }) return Painted(t, again); // The scan shows something else.
         var which = (t.Key, t.What);
         if (!again) lock (_lock) _plain.Add(which);
-        else if (Fetched(t, () => _side!(t.Game!, BoxSide.Spine), out _) is { } scan && RealSpine(scan, t.Game!, t.Kit, file) is { } sizes) return new(t.Key, What.Spine, sizes, default, true);
+        else if (Fetched(t, () => Slow(t.Game!) ? Task.FromException<BitmapSource?>(new IOException("It is fetched after all others.")) : _side!(t.Game!, BoxSide.Spine), out _) is { } scan && RealSpine(scan, t.Game!, t.Kit, file) is { } sizes) return new(t.Key, What.Spine, sizes, default, true);
         if (again) lock (_lock) if (_stood.Contains(which)) return null;
         var made = Painted(t, again);
         // With the colours of the cover it is as good as it gets without a scan.

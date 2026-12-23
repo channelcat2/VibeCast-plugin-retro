@@ -36,7 +36,9 @@ internal sealed class Sheets : ISheets, IDisposable
     // What is wanted. The turn says whether what was painted is still meant.
     private int _box, _book, _leaf;
     private (Game Game, Kit Kit)? _held;
-    private Task<BitmapSource?>[] _sides = [];
+    private Task<Scans>[] _sides = [];
+    /// <summary>What one picture is painted of, and whether there is a scan that did not come.</summary>
+    private sealed record Scans(BitmapSource? One, BitmapSource? Two = null, bool Away = false);
     private bool[] _sideDone = new bool[Faces];
     private Booklet? _pages;
     private readonly int[] _painted = new int[Places];
@@ -68,15 +70,22 @@ internal sealed class Sheets : ISheets, IDisposable
         {
             _box++;
             _held = game is not null && kit is not null ? (game, kit) : null;
-            _sides = game is null ? [] : [.. Enum.GetValues<BoxSide>().Select(s => Task.Run(() => _scan(game, s)))];
-            // Its top and its bottom wait for nothing: nobody has scans of them.
-            if (game is not null) _sides = [.. _sides, Task.FromResult<BitmapSource?>(null), Task.Run(() => _label(game))];
+            // Both narrow sides share a picture, and so do its top and its bottom.
+            _sides = game is null ? [] : [All(() => _scan(game, BoxSide.Front)), All(() => _scan(game, BoxSide.Back)), All(() => _scan(game, BoxSide.Spine), () => _scan(game, BoxSide.Other)),
+                All(() => _scan(game, BoxSide.Top), () => _scan(game, BoxSide.Bottom)), All(() => _label(game))];
             foreach (var t in _sides) t.ContinueWith(_ => Wake(), TaskScheduler.Default);
             _sideDone = new bool[Faces];
             if (_held is null) Take(null);
             _busy = true;
             Monitor.PulseAll(_lock);
         }
+    }
+
+    private static async Task<Scans> All(params Func<Task<BitmapSource?>>[] from)
+    {
+        var away = false;
+        var all = await Task.WhenAll(from.Select(f => Task.Run(async () => { try { return await f().ConfigureAwait(false); } catch (IOException) { away = true; return null; } }))).ConfigureAwait(false);
+        return new(all[0], all.Length > 1 ? all[1] : null, away);
     }
 
     public void Read(Booklet? book) { lock (_lock) Take(book); }
@@ -178,7 +187,7 @@ internal sealed class Sheets : ISheets, IDisposable
                     {
                         _sideDone[side] = true;
                         var (turn, scan) = (_box, _sides[side]);
-                        job = () => Paint(turn, (BoxSide)side, scan, h.Game, h.Kit);
+                        job = () => Paint(turn, side, scan, h.Game, h.Kit);
                     }
                     else if (Missing() is { } n)
                     {
@@ -224,17 +233,33 @@ internal sealed class Sheets : ISheets, IDisposable
 
     private BitmapSource? Cover(Game g) { try { return _cover(g).GetAwaiter().GetResult(); } catch (IOException) { return null; } }
 
-    private Job? Paint(int turn, BoxSide side, Task<BitmapSource?> task, Game g, Kit kit)
+    private Job? Paint(int turn, int side, Task<Scans> task, Game g, Kit kit)
     {
-        BitmapSource? scan = null;
-        var away = false;
-        try { scan = task.GetAwaiter().GetResult(); } catch (IOException) { away = true; }
+        var (scan, second, away) = task.GetAwaiter().GetResult();
         var (w, h) = SizeOf(kit.Printed.X / kit.Printed.Y);
-        if ((int)side == Rest) return kit.Kind != BoxKind.Carton ? null : new(turn, false, 0, Rest, Pixels(PaintRest(g, kit, Cover(g), w, h), w, h), w, h);
+        if (side == Rest) return kit.Kind != BoxKind.Carton ? null : new(turn, false, 0, Rest, Pixels(PaintRest(g, kit, Cover(g), w, h, scan, second), w, h), w, h);
         BitmapSource? Try(Func<Game, Task<BitmapSource?>> from) { try { return from(g).GetAwaiter().GetResult(); } catch (IOException) { return null; } }
         // Until a scan that did not come is here, the small one is as good.
-        if ((int)side == Label) return away ? null : new(turn, false, 0, Label, Pixels(Stickers.Large(scan, () => Try(_cover), g, kit, w, h), w, h), w, h);
-        return Face(side, scan, away, g, kit, () => Try(_cover), () => Try(_scene), w, h) is { } v ? new(turn, false, 0, (int)side, Pixels(v, w, h), w, h) : null;
+        if (side == Label) return away ? null : new(turn, false, 0, Label, Pixels(Stickers.Large(scan, () => Try(_cover), g, kit, w, h), w, h), w, h);
+        DrawingVisual? One(BoxSide which, BitmapSource? of) => Face(which, of, away, g, kit, () => Try(_cover), () => Try(_scene), w, h);
+        // A box of which only one of its narrow sides was scanned has it on both, as most real ones do.
+        var v = side == (int)BoxSide.Spine ? Beside(One(BoxSide.Spine, scan ?? second)!, second is null || scan is null ? null : One(BoxSide.Spine, second), w, h) : One((BoxSide)side, scan);
+        return v is null ? null : new(turn, false, 0, side, Pixels(v, w, h), w, h);
+    }
+
+    /// <summary>Two pictures next to each other, each half as wide, or the same one twice.</summary>
+    private static DrawingVisual Beside(DrawingVisual left, DrawingVisual? right, int w, int h)
+    {
+        var v = new DrawingVisual();
+        RenderOptions.SetBitmapScalingMode(v, BitmapScalingMode.HighQuality);
+        using var d = v.RenderOpen();
+        for (var i = 0; i < 2; i++)
+        {
+            d.PushTransform(new MatrixTransform(0.5, 0, 0, 1, i * w / 2.0, 0));
+            d.DrawDrawing((i == 0 ? left : right ?? left).Drawing);
+            d.Pop();
+        }
+        return v;
     }
 
     /// <summary>A side of a box, painted where there is no scan of it. Null for a front without one, for which there is the cover.</summary>
@@ -275,19 +300,24 @@ internal sealed class Sheets : ISheets, IDisposable
         var v = new DrawingVisual();
         RenderOptions.SetBitmapScalingMode(v, BitmapScalingMode.HighQuality);
         using var d = v.RenderOpen();
-        var own = (double)scan.PixelWidth / scan.PixelHeight;
-        if (own / shape is > 0.82 and < 1.22 || w * 1.0 / h > shape * 2) { d.DrawImage(scan, new Rect(0, 0, w, h)); return v; }
-        d.DrawRectangle(new SolidColorBrush(Pictures.Shown(Pictures.Main(scan).Colour, 0.8f)), null, new Rect(0, 0, w, h));
-        var (iw, ih) = own > shape ? ((double)w, h * shape / own) : (w * own / shape, (double)h);
-        d.DrawImage(scan, new Rect((w - iw) / 2, (h - ih) / 2, iw, ih));
+        Lay(d, scan, w, h, shape);
         return v;
     }
 
+    private static void Lay(DrawingContext d, BitmapSource scan, double w, double h, double shape)
+    {
+        var own = (double)scan.PixelWidth / scan.PixelHeight;
+        if (own / shape is > 0.82 and < 1.22 || w / h > shape * 2) { d.DrawImage(scan, new Rect(0, 0, w, h)); return; }
+        d.DrawRectangle(new SolidColorBrush(Pictures.Shown(Pictures.Main(scan).Colour, 0.8f)), null, new Rect(0, 0, w, h));
+        var (iw, ih) = own > shape ? (w, h * shape / own) : (w * own / shape, h);
+        d.DrawImage(scan, new Rect((w - iw) / 2, (h - ih) / 2, iw, ih));
+    }
+
     /// <summary>
-    /// The top of a cardboard box and below it its bottom. The colours of the cover go on around the edge, as they do on most, with the name of the
+    /// The top of a cardboard box and below it its bottom, as they were scanned. Where nobody did, the colours of the cover go on around the edge, as they do on most, with the name of the
     /// game on them.
     /// </summary>
-    internal static DrawingVisual PaintRest(Game g, Kit kit, BitmapSource? cover, int w, int h)
+    internal static DrawingVisual PaintRest(Game g, Kit kit, BitmapSource? cover, int w, int h, BitmapSource? top = null, BitmapSource? bottom = null)
     {
         var v = new DrawingVisual();
         RenderOptions.SetBitmapScalingMode(v, BitmapScalingMode.HighQuality);
@@ -299,6 +329,13 @@ internal sealed class Sheets : ISheets, IDisposable
         {
             d.PushClip(new RectangleGeometry(new Rect(0, side * h / 2.0, w, h / 2.0)));
             d.PushTransform(new MatrixTransform(w / 1000.0, 0, 0, h / 2.0 / high, 0, side * h / 2.0));
+            if ((side == 0 ? top : bottom) is { } real)
+            {
+                Lay(d, real, 1000, high, 1000 / high);
+                d.Pop();
+                d.Pop();
+                continue;
+            }
             d.DrawRectangle(new SolidColorBrush(Pictures.Shown(colour, 0.8f)), null, new Rect(0, 0, 1000, high));
             var bright = System.Numerics.Vector3.Dot(colour, new(0.3f, 0.59f, 0.11f));
             if (cover is not null)

@@ -61,7 +61,7 @@ public sealed class ArtShelfTests : IDisposable
     }
 
     private ArtShelf Shelf(Wall wall, string pc, Func<string, Task<byte[]?>> web, params Game[] games) =>
-        new(wall, Path.Combine(_folder, pc), () => true, () => false, _ => { }, web) { Gap = 0, Games = () => games };
+        new(wall, Path.Combine(_folder, pc), () => true, () => false, _ => { }, web) { Gap = 0, Space = 0, Games = () => games };
 
     private static Game Zelda => Facts.Of(GameSystem.Of("snes")!).Games.Keys.Select(k => Game.Example(GameSystem.Of("snes")!, k)).First(g => g.Title.Contains("Link to the Past") && ArtShelf.Of(g).Count == 5 && Papers.Scanned(g) is { File: not null });
 
@@ -125,12 +125,12 @@ public sealed class ArtShelfTests : IDisposable
     public async Task GamesOfTheServerGetTheirBoxAndLabelAndAllSides()
     {
         var wall = new Wall();
-        Assert.All(Enum.GetValues<BoxSide>(), s => Assert.Contains(Papers.Side(Zelda, s), ArtShelf.Of(Zelda)));
+        Assert.All(Enum.GetValues<BoxSide>(), s => Assert.Contains(Papers.Side(Zelda, s), ArtShelf.Of(Zelda).Concat(ArtShelf.Slow(Zelda))));
         using var shelf = Shelf(wall, "one", _ => Task.FromResult<byte[]?>(Picture(2)), Zelda);
         shelf.Bring(["https://a/just copied.png"]);
         await shelf.Fill();
-        Assert.Equal(ArtShelf.Of(Zelda).Append("https://a/just copied.png").Select(ArtShelf.Key).Order(), wall.Art.Keys.Order());
-        Assert.Equal((5, 5), shelf.Count());
+        Assert.Equal(ArtShelf.Of(Zelda).Concat(ArtShelf.Slow(Zelda)).Append("https://a/just copied.png").Select(ArtShelf.Key).Order(), wall.Art.Keys.Order());
+        Assert.Equal((7, 7), shelf.Count());
     }
 
     [Fact]
@@ -146,10 +146,10 @@ public sealed class ArtShelfTests : IDisposable
             one.Manual = (_, _) => ++asked == 1 ? throw new IOException("Later") : Task.FromResult<(byte[], bool)?>((manual, true));
             await one.Fill();
             Assert.DoesNotContain(key, wall.Art.Keys);
-            Assert.Equal((5, 6), one.Count());
+            Assert.Equal((7, 8), one.Count());
             await one.Fill();
             Assert.Equal(manual, wall.Art[key]);
-            Assert.Equal((6, 6), one.Count());
+            Assert.Equal((8, 8), one.Count());
             await one.Fill();
             Assert.Equal(2, asked);
         }
@@ -183,7 +183,57 @@ public sealed class ArtShelfTests : IDisposable
         using var four = Shelf(older, "four", _ => Task.FromResult<byte[]?>(Picture(1)), Zelda);
         four.Manual = (_, _) => throw new InvalidOperationException("Nobody asks for it");
         await four.Fill();
-        Assert.Equal((5, 5), four.Count());
+        Assert.Equal((7, 7), four.Count());
+    }
+
+    /// <summary>The scans of unfolded boxes are large and many, so all pictures and manuals go before them, and one that does not come holds up nothing.</summary>
+    [Fact]
+    public async Task ManualsGoOutWhileUnfoldedBoxesAreMissing()
+    {
+        var (wall, order, away) = (new Wall { Manuals = true }, new List<string>(), true);
+        byte[] manual = [.. "%PDF-1.4 "u8, .. new byte[1000]];
+        using var one = Shelf(wall, "one", a =>
+        {
+            order.Add(a.StartsWith(Archive.Host) ? "unfolded" : "picture");
+            return away && a.StartsWith(Archive.Host) ? throw new IOException("Later") : Task.FromResult<byte[]?>(Picture(2));
+        }, Zelda);
+        one.Pause = 0;
+        one.Manual = (_, _) => { order.Add("manual"); return Task.FromResult<(byte[], bool)?>((manual, true)); };
+        var (quick, slow) = (ArtShelf.Of(Zelda).Count, ArtShelf.Slow(Zelda).Count);
+        Assert.Equal(2, slow);
+        await one.Fill();
+        Assert.Equal([.. Enumerable.Repeat("picture", quick), "manual", "unfolded"], order); // It is left alone after the first.
+        Assert.Equal((quick + 1, quick + 1 + slow), one.Count());
+        away = false;
+        await one.Fill();
+        Assert.Equal((quick + 1 + slow, quick + 1 + slow), one.Count());
+    }
+
+    /// <summary>Manuals and boxes take turns at the archive, and when it does not answer both leave it alone.</summary>
+    [Fact]
+    public async Task TheArchiveIsAskedForOneThingAtATime()
+    {
+        var (now, most, fails) = (0, 0, false);
+        var archive = new Archive(new HttpClient(new Slow_(async () =>
+        {
+            most = Math.Max(most, Interlocked.Increment(ref now));
+            await Task.Delay(20);
+            Interlocked.Decrement(ref now);
+            return fails ? new(HttpStatusCode.TooManyRequests) : new(HttpStatusCode.OK) { Content = new ByteArrayContent(Picture(1)) };
+        })));
+        var sites = new ArtSites(_ => { }, null, archive);
+        await Task.WhenAll(Enumerable.Range(0, 5).Select(i => sites.Fetch($"{Archive.Host}download/{i}.jpg")));
+        Assert.Equal(1, most);
+        fails = true;
+        await Assert.ThrowsAsync<IOException>(() => sites.Fetch(Archive.Host + "download/x.jpg"));
+        Assert.True(archive.Rests);
+        var papers = new Papers(Path.Combine(_folder, "p"), RetroSettings.Load(Path.Combine(_folder, "p"), _ => { }), Shelf(new Wall { Old = true }, "p", _ => Task.FromResult<byte[]?>(null)), _ => { }, archive);
+        await Assert.ThrowsAsync<IOException>(() => papers.ForServer(Zelda, default));
+    }
+
+    private sealed class Slow_(Func<Task<HttpResponseMessage>> answer) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage m, CancellationToken ct) => answer();
     }
 
     [Fact]
@@ -204,7 +254,7 @@ public sealed class ArtShelfTests : IDisposable
             wall.Online_ = true;
             wall.Tell();
             await old.Fill();
-            Assert.Equal(6, wall.Art.Count); // The one above, and the box, the label and the three sides of the game.
+            Assert.Equal(8, wall.Art.Count); // The one above, and the box, the label and the sides of the game in their scans.
         }
         var guests = new Wall { May = false };
         using (var guest = Shelf(guests, "guest", Web, Zelda)) { await guest.Get("https://a/1"); await guest.Fill(); }

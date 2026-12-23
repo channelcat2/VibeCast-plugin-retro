@@ -185,7 +185,8 @@ internal static class Shots
         var some = games.Where(g => g.Crc % 7 == 0).OrderBy(g => g.Crc * 2654435761u).ToList();
         var shelf = new Shelf(games, some, some.Skip(5).Take(20), Skin.Of(Environment.GetEnvironmentVariable("ROOM_SKIN")).Line);
         using var pictures = new Pictures(folder, g => Environment.GetEnvironmentVariable("ROOM_PLAIN") is null ? Fetch(g, kept) : Task.FromResult<BitmapSource?>(null), () => false, Console.WriteLine, g => Environment.GetEnvironmentVariable("ROOM_NOSCAN") is null && Stickers.Address(g) is { } scan ? Fetch(scan, Path.Combine(kept, scan[(scan.LastIndexOf('/') + 1)..]), 0) : Task.FromResult<BitmapSource?>(null), Side) { Now = 2000, Gap = -1 };
-        Task<BitmapSource?> Side(Game g, BoxSide side) => Papers.Side(g, side) is { } url && Environment.GetEnvironmentVariable("ROOM_NOSCAN") is null ? Fetch(url, Path.Combine(kept, url[(url.LastIndexOf('/') + 1)..]), 0) : Task.FromResult<BitmapSource?>(null);
+        Task<BitmapSource?> Side(Game g, BoxSide side) => Papers.Part(g, side, true) is { } part && Environment.GetEnvironmentVariable("ROOM_NOSCAN") is null ? Taken(part) : Task.FromResult<BitmapSource?>(null);
+        Task<BitmapSource?> Taken(Cut part) => Task.Run(() => Fetch(part.Address, Path.Combine(kept, part.Slow ? ArtShelf.Key(part.Address) + ".jpg" : part.Address[(part.Address.LastIndexOf('/') + 1)..]), 0).Result is { } scan ? Art.Taken(scan, part) : null);
         var world = new World(models, shelf, pictures) { Aspect = (float)w / h, Wide = 0 };
         using var target = new Sheet(device!, w, h, Format.B8G8R8A8_UNorm);
         using var read = device!.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm, (uint)w, (uint)h, 1, 1, BindFlags.None, ResourceUsage.Staging, CpuAccessFlags.Read));

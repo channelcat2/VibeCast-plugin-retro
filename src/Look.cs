@@ -24,9 +24,11 @@ internal sealed record Retro(IPluginHost Host, RetroSettings Settings, Library L
     /// <summary>Games of whoever hosts the party, for as long as it lasts.</summary>
     public Far.Borrowed Borrowed => field ??= new(Host.Server, Host.Data, Unpacked.Forget, Host.Log);
     /// <summary>The pictures of games as they came, also those that the server keeps.</summary>
-    public ArtShelf Shelf { get; } = new(Host.Server, Host.Data, () => Settings.Covers, () => Pads.Taken || Host.Playing, Host.Log, new ArtSites(Host.Log).Fetch);
-    public Art Art => field ??= new(Host, Settings, Shelf);
-    public Papers Papers => field ??= new(Host.Data, Settings, Shelf, Host.Log);
+    public ArtShelf Shelf { get; } = new(Host.Server, Host.Data, () => Settings.Covers, () => Pads.Taken || Host.Playing, Host.Log, new ArtSites(Host.Log, null, Archive).Fetch);
+    /// <summary>The Internet Archive, where everything from here takes turns.</summary>
+    private static readonly Archive Archive = new();
+    public Art Art => field ??= new(Host, Settings, Shelf, Archive);
+    public Papers Papers => field ??= new(Host.Data, Settings, Shelf, Host.Log, Archive);
     public SaveSync Saves { get; } = new(Host.Server, Settings, Library, Host.Data, Host.Log, Host.Later);
     /// <summary>The boxes of the list. While a game runs, nothing is fetched.</summary>
     public Boxes Boxes => field ??= new(Host.Data, Settings, Shelf, () => Pads.Taken, Host.Log);
@@ -54,7 +56,7 @@ internal sealed record Retro(IPluginHost Host, RetroSettings Settings, Library L
 }
 
 /// <summary>The boxes of games and pictures out of them. From a picture that lies beside the game, or from the collection of libretro.</summary>
-internal sealed class Art(IPluginHost host, RetroSettings settings, ArtShelf shelf)
+internal sealed class Art(IPluginHost host, RetroSettings settings, ArtShelf shelf, Archive? archive = null)
 {
     public static readonly string[] Endings = [".png", ".jpg", ".jpeg"];
     public static string? Address(GameSystem of, string folder, int? number) => number is { } n && Facts.Of(of).Pictures is var all && n < all.Length
@@ -106,13 +108,38 @@ internal sealed class Art(IPluginHost host, RetroSettings settings, ArtShelf she
     /// <summary>A scan of its cartridge or its disc, as large as it is. Null when there is none. An <see cref="IOException"/> says that it may be there later.</summary>
     public Task<BitmapSource?> Scan(Game g) => Scan(g, Room.Stickers.Address(g));
 
-    /// <summary>A scan of the front, the back or the spine of its box, as large as it is or this wide. It is kept, so that it is asked for only once. No front when somebody put a picture of their own beside the game.</summary>
-    public async Task<BitmapSource?> Side(Game g, BoxSide side, int width = 0)
+    /// <summary>A scan of a side of its box, as large as it is or this wide. It is kept, so that it is asked for only once. No front when somebody put a picture of their own beside the game.</summary>
+    public async Task<BitmapSource?> Side(Game g, BoxSide side, int width = 0, bool held = false)
     {
         if (side == BoxSide.Front && await Task.Run(() => Own(g)).ConfigureAwait(false) is not null) return null;
-        if (Papers.Side(g, side) is not { } url) return null;
+        if (Papers.Part(g, side, held) is not { } part) return null;
+        var url = part.Address;
         shelf.Adopt(url, System.IO.Path.Combine(host.Data, "scans", Uri.UnescapeDataString(url[(url.LastIndexOf('/') + 1)..])));
-        return await Scan(g, url, width).ConfigureAwait(false);
+        return await Scan(g, url, part.Whole ? width : 0).ConfigureAwait(false) is { } scan ? Taken(scan, part) : null;
+    }
+
+    /// <summary>The same for somebody who holds the box and waits for it. Null as well when it takes too long, and then it is there the next time.</summary>
+    public async Task<BitmapSource?> Held(Game g, BoxSide side)
+    {
+        if (Papers.Part(g, side, true) is not { Slow: true } part || shelf.Close(part.Address)) return await Side(g, side, 0, true).ConfigureAwait(false);
+        archive?.Hurry();
+        try { return await Side(g, side, 0, true).WaitAsync(TimeSpan.FromSeconds(12)).ConfigureAwait(false); }
+        catch (Exception e) when (e is TimeoutException || e is IOException && Papers.Part(g, side) is { Slow: false })
+        {
+            // Of the spine there may be a small picture, too.
+            return Papers.Part(g, side) is { Slow: false } ? await Side(g, side).ConfigureAwait(false) : null;
+        }
+    }
+
+    /// <summary>A side out of the scan that shows it.</summary>
+    internal static BitmapSource Taken(BitmapSource scan, Cut part)
+    {
+        if (part.Whole) return scan;
+        int w = scan.PixelWidth, h = scan.PixelHeight, x = Math.Clamp((int)Math.Round(part.X * w), 0, w - 1), y = Math.Clamp((int)Math.Round(part.Y * h), 0, h - 1);
+        BitmapSource cut = new CroppedBitmap(scan, new Int32Rect(x, y, Math.Clamp((int)Math.Round(part.W * w), 1, w - x), Math.Clamp((int)Math.Round(part.H * h), 1, h - y)));
+        if (part.Turn != 0) cut = new TransformedBitmap(cut, new RotateTransform(90 * part.Turn));
+        cut.Freeze();
+        return cut;
     }
 
     private async Task<BitmapSource?> Scan(Game g, string? url, int width = 0)
