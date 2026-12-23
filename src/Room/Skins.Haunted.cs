@@ -9,7 +9,7 @@ internal static partial class Skins
     {
         Id = "haunted", Systems = [], Wall = None, Floor = new(0, 0x23261A, 0x23261A), Rug = None, Own = "Haunted",
         Sun = Vector3.Normalize(new(-0.40f, 0.72f, 0.50f)), SunColour = V(1.05f, 1.25f, 1.15f), Lamp = V(0.95f, 0.36f, 0.05f), Ceiling = default, Track = V(1.05f, 1.18f, 1.05f), Strip = V(1.05f, 0.48f, 0.10f), Exposure = 1.12f,
-        Fog = V(0.034f, 0.062f, 0.050f), Thick = 0.080f, Comes = V(0.7f, 1.7f, 0.5f), Back = 0.24f, Whole = (V(0.50f, 1.05f, 3.00f), V(0.42f, 1.02f, -0.4f)),
+        Fog = V(0.034f, 0.062f, 0.050f), Thick = 0.080f, Comes = V(0.7f, 1.7f, 0.5f), Back = 0.24f, Whole = (V(1.30f, 1.60f, 3.70f), V(0.36f, 0.72f, 0.0f)),
         Small = [(V(-1.35f, 0.25f, -1.1f), V(0.7f, 0.22f, 0.03f))],
         Far = d => d.Y < 0 ? V(0.045f, 0.055f, 0.035f) : Vector3.Lerp(V(0.13f, 0.18f, 0.13f), V(0.05f, 0.05f, 0.10f), Ease.Clamp(d.Y * 2)) + V(0.5f, 0.55f, 0.34f) * MathF.Pow(Math.Max(0, Vector3.Dot(d, Vector3.Normalize(new(-0.02f, 0.3f, -1)))), 12),
         Lives = t =>
@@ -36,11 +36,20 @@ internal static partial class Skins
         Finishes = new()
         {
             [Matter.Wood] = new(0x57483C, 0.65f, Kind: 2), [Matter.DarkWood] = new(0x3A2F28, 0.70f, Kind: 2), [Matter.LampFoot] = new(0x57504A, 0.5f, 0.8f, 0), [Matter.Sign] = new(0x9A8458, 0.45f, 1), [Matter.Strip] = new(0xFFA040, 0.9f, Kind: 8),
+            [Matter.TvShell] = new(0x4A4C48, 0.85f, 0, 0), [Matter.TvFront] = new(0x6A6D66, 0.80f, 0, 0), [Matter.TvTrim] = new(0x23241F, 0.7f, 0, 0), [Matter.Cloth] = new(0x4A1F3A, 0.85f, 0, 0), [Matter.ClothB] = new(0x6E5A2C, 0.9f, 0, 0),
         },
-        Build = _ =>
+        Rack = new()
+        {
+            Hangs = 0,
+            // None of them stands straight, and all of them creak.
+            Sways = (i, t) => new(0, 0, 0, 0, 2.4f * MathF.Sin(i * 2.4f + 1), 1.5f * MathF.Sin(i * 1.9f + 0.6f) + 0.22f * MathF.Sin(t * 0.7f + i)),
+            Hovers = (i, t) => new(0, 0.006f + 0.004f * MathF.Sin(t * 1.3f + i * 1.9f), 0, 0, 0, 1.4f * MathF.Sin(t * 0.8f + i * 2.7f)),
+        },
+        Build = ink =>
         {
             const float every = 13f;
-            var f = new Fittings { Shell = Dome().Put(Ground()), Table = Furniture.Table(), Bay = Furniture.OpenBay };
+            var f = new Fittings { Shell = Dome().Put(Ground()), Table = HauntedTable(), Tv = HauntedTv(ink), Bay = HauntedBay, BayEnd = (_, _) => new() };
+            f.Props.Add(new(HauntedSeat(), At(-0.42f, 0, 1.50f), NoShadow: true));
             var chance = new Random(9);
             float Any(float a, float b) => a + (b - a) * (float)chance.NextDouble();
             void Many(Mesh m, float x, float y, float z, float yaw = 0, float size = 1, float lean = 0, Vector3 tint = default) => f.Props.Add(new(m, Matrix4x4.CreateRotationZ(lean) * At(x, y, z, yaw, size), NoShadow: true) { Every = every, Tint = tint });

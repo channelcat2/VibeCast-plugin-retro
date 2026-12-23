@@ -9,6 +9,7 @@ internal sealed class Snes : Kit
 {
     public override string Id => "snes";
     public override Vector3 Box => new(0.178f, 0.127f, 0.030f);
+    public override BoxStyle Style => BoxStyle.End;
     public override uint Band => 0x3A2E78;
     public override Vector3 MediaSize => new(0.136f, 0.087f, 0.020f);
     public override float Sticker => 0.0838f / 0.0370f;

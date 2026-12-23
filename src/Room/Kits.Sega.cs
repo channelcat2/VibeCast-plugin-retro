@@ -7,7 +7,10 @@ internal sealed class Genesis : Kit
 {
     public override string Id => "genesis";
     public override Vector3 Box => new(0.127f, 0.178f, 0.026f);
-    public override BoxKind Kind => BoxKind.Case;
+    public override BoxStyle Style => BoxStyle.Clam;
+    public override bool Tab => true;
+    public override bool Sideways => true;
+    public override string? Molded => "SEGA ENTERPRISES, LTD.";
     public override Matter Shell => Matter.CaseBlack;
     public override uint Band => 0x101012;
     public override Vector3 MediaSize => new(0.103f, 0.076f, 0.0170f);
@@ -91,7 +94,10 @@ internal sealed class MasterSystem : Kit
 {
     public override string Id => "sms";
     public override Vector3 Box => new(0.127f, 0.178f, 0.026f);
-    public override BoxKind Kind => BoxKind.Case;
+    public override BoxStyle Style => BoxStyle.Clam;
+    public override bool Tab => true;
+    public override bool Sideways => true;
+    public override string? Molded => "SEGA ENTERPRISES, LTD.";
     public override Matter Shell => Matter.CaseBlack;
     public override uint Band => 0xB5211B;
     public override Vector3 MediaSize => new(0.108f, 0.070f, 0.0165f);

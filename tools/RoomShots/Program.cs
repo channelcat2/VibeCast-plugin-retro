@@ -1,6 +1,6 @@
 // Draws the game room into pictures, without a window: for looking at a model or a moment while working on it.
 //   dotnet run --project tools/RoomShots -- <a folder for the pictures> <1920x1080> <shot> <shot> ...
-// With "bar" instead of a shot: the bar with the consoles, as it is on a 4K screen, for each part of it.
+// "bar=low,seconds" as a part of a shot is the bar above the shelves with its console chosen, 1 for its letters, that long after it was opened.
 // "stickers <folder>" shows what is cut out of the scans in it.
 // "instead" shows what stands in for the labels of games without a scan, for each console.
 // "missing <games.json of a server> <a list of the pictures it has>" says which of its games have no box, label or print.
@@ -10,9 +10,11 @@
 using System.IO;
 using System.Net.Http;
 using System.Numerics;
+using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using VibeCast.Retro;
+using VibeCast;
 using VibeCast.Retro.Room;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
@@ -154,29 +156,8 @@ internal static class Shots
                 catch (AggregateException e) { Console.WriteLine($"{Path.GetFileName(f)}: {e.InnerException!.Message} {e.InnerException.InnerException?.Message}"); }
             return;
         }
-        if (args.Length > 2 && args[2] == "bar")
-        {
-            var all = new Browse(new Shelf(games, games.Take(3), games.Take(5)), new Shelf(games).Places[0]).Tabs;
-            Console.WriteLine($"{all.All.Count} choices, {all.Wide} wide");
-            for (var part = 0; part * 1920 < all.Wide; part++)
-            {
-                var v = new DrawingVisual();
-                using (var d = v.RenderOpen())
-                {
-                    d.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x2A, 0x20, 0x1A)), null, new(0, 0, 3840, 216));
-                    d.PushTransform(new TranslateTransform(-part * 3840, 0));
-                    foreach (var c in all.All.Where((_, i) => i % 2 == 1)) { d.PushTransform(new TranslateTransform(c.X * 2, 0)); d.DrawDrawing(((DrawingVisual)Browse.Mark(c.Wide, Browse.TabsHigh, true, 2)).Drawing); d.Pop(); }
-                    d.DrawDrawing(((DrawingVisual)Browse.Paint(all, Browse.TabsHigh, true, 2)).Drawing);
-                }
-                using var f = File.Create(Path.Combine(folder, $"bar{part}.png"));
-                var png = new PngBitmapEncoder();
-                png.Frames.Add(BitmapFrame.Create(BitmapSource.Create(3840, 216, 96, 96, PixelFormats.Pbgra32, null, Ink.Pixels(v, 3840, 216), 3840 * 4)));
-                png.Save(f);
-            }
-            return;
-        }
         var some = games.Where(g => g.Crc % 7 == 0).OrderBy(g => g.Crc * 2654435761u).ToList();
-        var shelf = new Shelf(games, some, some.Skip(5).Take(20));
+        var shelf = new Shelf(games, some, some.Skip(5).Take(20), Skin.Of(Environment.GetEnvironmentVariable("ROOM_SKIN")).Line);
         using var pictures = new Pictures(folder, g => Environment.GetEnvironmentVariable("ROOM_PLAIN") is null ? Fetch(g, kept) : Task.FromResult<BitmapSource?>(null), () => false, Console.WriteLine, g => Environment.GetEnvironmentVariable("ROOM_NOSCAN") is null && Stickers.Address(g) is { } scan ? Fetch(scan, Path.Combine(kept, scan[(scan.LastIndexOf('/') + 1)..]), 0) : Task.FromResult<BitmapSource?>(null), Side) { Now = 2000, Gap = -1 };
         Task<BitmapSource?> Side(Game g, BoxSide side) => Papers.Side(g, side) is { } url && Environment.GetEnvironmentVariable("ROOM_NOSCAN") is null ? Fetch(url, Path.Combine(kept, url[(url.LastIndexOf('/') + 1)..]), 0) : Task.FromResult<BitmapSource?>(null);
         var world = new World(models, shelf, pictures) { Aspect = (float)w / h, Wide = 0 };
@@ -192,7 +173,8 @@ internal static class Shots
             var hand = shot.Split(':').FirstOrDefault(q => q.StartsWith("hand=") || q.StartsWith("book="));
             var (skin, time) = (shot.Split(':').FirstOrDefault(q => q.StartsWith("skin=")), shot.Split(':').FirstOrDefault(q => q.StartsWith("time=")));
             var taped = shot.Split(':').FirstOrDefault(q => q.StartsWith("tape="))?[5..].Split(',').Select(float.Parse).ToArray();
-            var p = shot.Split(':').Where(q => q != hand && q != skin && q != time && !q.StartsWith("tape=")).ToArray();
+            var bar = shot.Split(':').FirstOrDefault(q => q.StartsWith("bar="))?[4..].Split(',').Select(float.Parse).ToArray();
+            var p = shot.Split(':').Where(q => !q.StartsWith("bar=") && q != hand && q != skin && q != time && !q.StartsWith("tape=")).ToArray();
             var kit = p[0];
             var place = shelf.Places.Where(q => kit is "lately" ? q.Section == Section.Lately : kit is "favourites" ? q.Section == Section.Favourites : !q.Prized && q.Kit.Id == kit).Take(1 + int.Parse(p.ElementAtOrDefault(4) ?? "33")).Last();
             // ROOM_TITLE names the game.
@@ -270,6 +252,23 @@ internal static class Shots
             var baking = System.Diagnostics.Stopwatch.StartNew();
             Baker.For(world.Room.To, world.Room.End).Wait();
             if (baking.ElapsedMilliseconds > 2) Console.WriteLine($"  the light took {baking.ElapsedMilliseconds} ms");
+            panels.Clear();
+            if (bar is not null)
+            {
+                var unit = h / 1080f;
+                var all = new Browse(shelf, place);
+                if (bar[0] == 0) all.Go(Nav.Up, out _);
+                Bar.Sheet Paint(string key, Size size, Visual v) { var (sw, sh) = ((int)Math.Ceiling(size.Width * unit), (int)Math.Ceiling(size.Height * unit)); return new(r.Words(Ink.Pixels(v, sw, sh), sw, sh), key); }
+                var time2 = System.Diagnostics.Stopwatch.StartNew();
+                var (icons, tabs) = (Paint(all.Tabs.Key, Browse.IconsSize(all.Tabs), Browse.Icons(all.Tabs, unit)), Paint(all.Tabs.Key, new(all.Tabs.Wide, Browse.TabsHigh), Browse.Paint(all.Tabs, Browse.TabsHigh, true, unit)));
+                Console.WriteLine($"  {all.Tabs.All.Count} choices, {all.Tabs.Wide} wide, painted in {time2.ElapsedMilliseconds} ms");
+                var letters = all.Letters is { } l ? Paint(l.Key, new(l.Wide, Browse.LettersHigh), Browse.Paint(l, Browse.LettersHigh, false, unit)) : default;
+                var moves = new Bar();
+                moves.Show(all.Tabs, all.Tabs.At, all.Tabs.Start, all.Letters, all.Letters?.At ?? 0, all.Letters?.Start ?? 0, all.Low);
+                var page = Math.Min(w, h * 16f / 9);
+                for (var t = 0f; t < bar[1]; t += 1 / 120f) { panels.Clear(); moves.Step(1 / 120f, Bar.Light(world.Room.To)); moves.Draw(panels, icons, tabs, letters, (w - page) / 2, unit, 1, w, h); }
+                if (bar[1] > 3 && !moves.Rests) Console.WriteLine("  the bar never rests");
+            }
             r.Draw(target.Target, w, h, 1, eye, world.Screen(), world.Dark, things, motes, panels, glass, false, 80, world.Time, world.Room, 1, world.Dim);
             var (every, none) = (new List<Thing>(), new List<Mote>());
             while (r.Curious(world.Room)) { world.Show(every, none, true); r.Reflect(every, world.Room); }

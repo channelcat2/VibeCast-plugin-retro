@@ -6,65 +6,130 @@ namespace VibeCast.Retro.Room;
 internal sealed class Models
 {
     private readonly List<Mesh> _all = [];
-    private readonly byte[] _writing;
-    internal sealed record Set(Kit Kit, int Closed, int Body, int Door, int Media, (Part Part, int Shape)[] Console);
+    private byte[] _writing;
+    internal sealed record Set(Kit Kit, int Closed, int Body, (int Shape, Func<float, Matrix4x4> Moves)[] Doors, int Media, (Part Part, int Shape)[] Console);
     public readonly Dictionary<string, Set> Kits = [];
     public readonly int Shell, Table, Tv, TvGlass, TvLed, Lamp, Side, Sign, Star, Leaf;
     public readonly int[] Fillers;
     /// <summary>What belongs to each room: the numbers of its shapes, -1 for what it does not have.</summary>
-    internal sealed record Plot(int Shell, int Side, int Table, int Lamp, Dictionary<int, (int Bay, int End)> Bays, (Prop Prop, int Shape)[] Props);
+    internal sealed record Plot(int Shell, int Side, int Table, int Lamp, int Tv, int Board, int Claw, Dictionary<int, (int Bay, int End)> Bays, (Prop Prop, int Shape)[] Props);
+    /// <summary>The rooms that are there by now, see <see cref="Merge"/>.</summary>
     public readonly Dictionary<Era, Plot> Rooms = [];
     /// <summary>For each shape, what draws the part of it that only its room can draw.</summary>
     private readonly Dictionary<int, string> _own = [];
 
-    /// <summary>Made once, on a thread of its own, when somebody first asks. They are the same for every visit.</summary>
-    public static Task<Models> Ready => Made.Value;
-    private static readonly Lazy<Task<Models>> Made = new(() =>
+    /// <summary>Made once, on a thread of its own, when somebody first asks. They are the same for every visit. The look that is asked for first comes first, and all others after it.</summary>
+    public static Task<Models> Ready(Skin first)
     {
-        var done = new TaskCompletionSource<Models>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var t = new Thread(() => { try { done.SetResult(new Models()); } catch (Exception e) { done.SetException(e); } }) { IsBackground = true, Name = "Room models" };
-        t.SetApartmentState(ApartmentState.STA); // For painting the words on things.
-        t.Start();
-        return done.Task;
-    });
+        lock (Door)
+        {
+            if (_made is not null) return _made;
+            var done = new TaskCompletionSource<Models>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var t = new Thread(() =>
+            {
+                Models m;
+                try { m = new Models(first); } catch (Exception e) { done.SetException(e); return; }
+                done.SetResult(m);
+                m.Others();
+            }) { IsBackground = true, Name = "Room models" };
+            t.SetApartmentState(ApartmentState.STA); // For painting the words on things.
+            t.Start();
+            return _made = done.Task;
+        }
+    }
+    private static readonly Lock Door = new();
+    private static Task<Models>? _made;
+
+    private readonly Ink _ink = new();
+    private readonly Dictionary<int, (int, int)> _bays;
 
     /// <summary>Takes a moment, so not on the interface thread. Needs a thread that WPF can draw on.</summary>
-    public Models()
+    /// <param name="first">Only this look, see <see cref="Others"/>. Null for all.</param>
+    public Models(Skin? first = null)
     {
-        var ink = new Ink();
         int Take(Mesh m) { _all.Add(m); return _all.Count - 1; }
         (Shell, Table, Lamp, Side, Sign) = (Take(Furniture.Shell()), Take(Furniture.Table()), Take(Furniture.Lamp()), Take(Furniture.Side()), Take(Furniture.Sign()));
-        Tv = Take(Furniture.Television(ink));
+        Tv = Take(Furniture.Television(_ink));
         TvGlass = Take(Furniture.Pane(Plan.TvHalfW, Plan.TvHalfH, 1.05f, 24));
         TvLed = Take(Furniture.Light(0.0024f));
         (Star, Leaf) = (Take(Furniture.Star()), Take(Mesh.Paper()));
-        Fillers = [.. Dressing.Fillers(ink).Select(Take)];
-        Dictionary<int, (int, int)> Bays(Func<int, float, Mesh> bay, Func<int, float, Mesh> end) => Enumerable.Range(3, 6).ToDictionary(n => n, n => (Take(bay(n, (Plan.ShelfHigh - Plan.ShelfLow) / n)), Take(end(n, (Plan.ShelfHigh - Plan.ShelfLow) / n))));
-        var bays = Bays(Furniture.Bay, Furniture.BayEnd);
-        foreach (var e in Era.All)
-        {
-            var from = _all.Count;
-            if (e.Build is not { } build) Rooms[e] = new(Shell, Side, Table, Lamp, bays, [.. Dressing.Of(e, ink).Select(p => (p, Take(p.Shape)))]);
-            else
-            {
-                var f = build(ink);
-                int One(Mesh? m) => m is null ? -1 : Take(m);
-                // The same shape in several places is there only once.
-                var shapes = new Dictionary<Mesh, int>();
-                Rooms[e] = new(One(f.Shell), One(f.Side), One(f.Table), One(f.Lamp), Bays(f.Bay, f.BayEnd), [.. f.Props.Select(p => (p, shapes.TryGetValue(p.Shape, out var s) ? s : shapes[p.Shape] = Take(p.Shape)))]);
-            }
-            if (e.Own is { } own) for (var i = from; i < _all.Count; i++) _own[i] = own;
-        }
+        Fillers = [.. Dressing.Fillers(_ink).Select(Take)];
+        _bays = Bays(Furniture.Bay, Furniture.BayEnd, Take);
+        foreach (var e in first?.Rooms ?? Era.All) Rooms[e] = Build(e, _all, 0, _own);
         foreach (var k in Kit.All.Values)
         {
-            var (body, door) = k.Open();
-            Kits[k.Id] = new(k, Take(k.Closed()), Take(body), Take(door), Take(k.Media(ink)), [.. k.Console(ink).Select(p => (p, Take(p.Shape)))]);
+            var (body, doors) = Boxmaker.Open(k, _ink);
+            Kits[k.Id] = new(k, Take(Boxmaker.Closed(k)), Take(body), [.. doors.Select(d => (Take(d.Shape), d.Moves))], Take(k.Media(_ink)), [.. k.Console(_ink).Select(p => (p, Take(p.Shape)))]);
         }
-        _writing = ink.Finish();
+        _writing = _ink.Finish();
     }
 
-    /// <summary>Onto the graphics card, in the same order, so that the numbers are right.</summary>
-    public void Give(Renderer r) { for (var i = 0; i < _all.Count; i++) r.Add(_all[i], _own.GetValueOrDefault(i)); r.Writing(_writing); }
+    // Only those with as many boards as a console asks for. One long line is the same for all.
+    private static readonly int[] Rows = [.. Kit.All.Values.Select(Shelf.RowsFor).Append(Shelf.RowsLately).Append(1).Distinct()];
+    private static Dictionary<int, (int, int)> Bays(Func<int, float, Mesh> bay, Func<int, float, Mesh> end, Func<Mesh, int> take) =>
+        Rows.ToDictionary(n => n, n => (take(bay(n, (Plan.ShelfHigh - Plan.ShelfLow) / n)), take(end(n, (Plan.ShelfHigh - Plan.ShelfLow) / n))));
+
+    /// <summary>One room.</summary>
+    /// <param name="to">Where its shapes go, and how many others there are before these.</param>
+    private Plot Build(Era e, List<Mesh> to, int before, Dictionary<int, string> own)
+    {
+        int Take(Mesh m) { to.Add(m); return before + to.Count - 1; }
+        int One(Mesh? m) => m is null ? -1 : Take(m);
+        var from = before + to.Count;
+        Plot plot;
+        if (e.Build is not { } build) plot = new(Shell, Side, Table, Lamp, Tv, -1, -1, _bays, [.. Dressing.Of(e, _ink).Select(p => (p, Take(p.Shape)))]);
+        else
+        {
+            var f = build(_ink);
+            // The same shape in several places is there only once.
+            var shapes = new Dictionary<Mesh, int>();
+            plot = new(One(f.Shell), One(f.Side), One(f.Table), One(f.Lamp), f.Tv is null ? Tv : One(f.Tv), One(f.Board), One(f.Claw), Bays(f.Bay, f.BayEnd, Take), [.. f.Props.Select(p => (p, shapes.TryGetValue(p.Shape, out var s) ? s : shapes[p.Shape] = Take(p.Shape)))]);
+        }
+        if (e.Own is { } name) for (var i = from; i < before + to.Count; i++) own[i] = name;
+        return plot;
+    }
+
+    // ---- The looks that nobody asked for first ----
+
+    private sealed record Rest(List<Mesh> Shapes, Dictionary<Era, Plot> Rooms, Dictionary<int, string> Own, byte[] Writing);
+    private readonly TaskCompletionSource<Rest> _rest = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private void Others()
+    {
+        try
+        {
+            var (shapes, rooms, own) = (new List<Mesh>(), new Dictionary<Era, Plot>(), new Dictionary<int, string>());
+            foreach (var e in Era.All) if (!Rooms.ContainsKey(e)) rooms[e] = Build(e, shapes, _all.Count, own);
+            _rest.SetResult(new(shapes, rooms, own, _ink.Finish()));
+        }
+        catch (Exception e) { _rest.SetException(e); }
+    }
+    public bool Has(Skin s) => s.Rooms.All(Rooms.ContainsKey);
+    /// <summary>All others are made, and wait for <see cref="Merge"/>.</summary>
+    public bool More => !_merged && _rest.Task.IsCompletedSuccessfully;
+    private bool _merged;
+    /// <summary>They come to those that are in use. By whoever draws, and only while that uses none of this.</summary>
+    /// <param name="wait">Until they are made.</param>
+    public void Merge(bool wait = false)
+    {
+        if (_merged || !wait && !More) return;
+        var rest = _rest.Task.GetAwaiter().GetResult();
+        _merged = true;
+        _all.AddRange(rest.Shapes);
+        foreach (var (e, p) in rest.Rooms) Rooms[e] = p;
+        foreach (var (i, o) in rest.Own) _own[i] = o;
+        _writing = rest.Writing;
+    }
+
+    /// <summary>All others onto the graphics card before they are in use, see <see cref="Merge"/>. On any thread, once there are <see cref="More"/>.</summary>
+    public Renderer.Load Prepare(Renderer r)
+    {
+        var rest = _rest.Task.Result;
+        return r.Prepare(rest.Shapes.Select((m, i) => (m, rest.Own.GetValueOrDefault(_all.Count + i))), rest.Writing);
+    }
+
+    public int Count => _all.Count;
+    /// <summary>What is not there yet, onto the graphics card, in the same order, so that the numbers are right.</summary>
+    public void Give(Renderer r) { for (var i = r.Shapes; i < _all.Count; i++) r.Add(_all[i], _own.GetValueOrDefault(i)); r.Writing(_writing); }
 }
 
 /// <summary>What is known about the pictures of a game right now, for drawing it.</summary>
@@ -139,7 +204,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
         }
     }
     /// <summary>How much farther away whoever looks stands in this room. Never so far that the ends of the bookcase could be seen while it slides.</summary>
-    private float Behind => Math.Clamp(Ease.Mix(_was.Back, _is.Back, Ease.Soft(_change)), 0, Math.Max(0, ((Slots(Aspect) * Plan.BayStep - 0.96f) / 2 - 0.03f) / (Lens * Aspect) - 1.22f));
+    private float Behind => Math.Clamp(Ease.Mix(_was.Back, _is.Back, Ease.Soft(_change)), -0.40f, Math.Max(0, ((Slots(Aspect) * Plan.BayStep - 0.96f) / 2 - 0.03f) / (Lens * Aspect) - 1.22f));
     private bool Unseen => Middle is var m && _x.Now >= m.From - 0.02f && _x.Now <= m.To + 0.02f;
     /// <summary>Where a place in the row of all games is in the room now.</summary>
     private float Here(float x) => x - _slid.Now;
@@ -253,7 +318,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
     /// <summary>The box and what is beside it are in the middle together.</summary>
     private static float Side(Place p) => p.At.X + p.Kit.MediaSize.X * 0.38f;
     /// <summary>At the beginning of the shelf there is more to see to the right.</summary>
-    private float WantX => Math.Max(Side(Focus!), Plan.ShelfX + 0.36f) - SlideFor(Focus!);
+    private float WantX => (_is.Rack.Flow ? Side(Focus!) : Math.Max(Side(Focus!), Plan.ShelfX + 0.36f)) - SlideFor(Focus!);
     /// <summary>The camera follows down to the lowest line, so that no box is behind the words. Only at the top it stops sooner.</summary>
     private static float High(Place p) => Math.Min(p.At.Y, 1.18f) - 0.075f;
     private float WantY => High(Focus!);
@@ -325,7 +390,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
     private float Ends => EndOf(Shelf, Aspect);
     /// <summary>Where the bookcase ends, which says how long the room is.</summary>
     public static float EndOf(Shelf shelf, float aspect) => Plan.ShelfX + Math.Min(shelf.Bays.Count, Slots(aspect)) * Plan.BayStep + Plan.BayPost;
-    public Look Room => new(_was, _is, _change, Ends, Now, Crossing);
+    public Look Room => new(_was, _is, _change, Ends, Now, Crossing, Curl, Hub);
     /// <summary>What the lights do at this moment.</summary>
     private Live Now
     {
@@ -343,13 +408,85 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
         if (_change < 1) { _change = Math.Min(1, _change + seconds / (Crossing ? 1.9f : 0.7f)); return; }
         if (want == _is) { _asked = 0; _was = _is; return; }
         _asked += seconds;
-        if (T <= 0 && _asked < 0.30f && !Showing || !Renderer.Known(new(_is, want, 0, Ends, new()))) return;
+        if (T <= 0 && _asked < 0.30f && !Showing || models?.Rooms.ContainsKey(want) == false || !Renderer.Known(new(_is, want, 0, Ends, new()))) return;
         (_was, _is, _change, _asked) = (_is, want, 0, 0);
     }
     private int _shape;
 
     /// <summary>Nothing moves by itself just now.</summary>
     public bool Still => Focus is null || Rests && _from.Count == 0 && _lift == 0 && Station == Focus.Kit && _change >= 1 && Skin.For(Focus.Kit) == _is && (Whole == 0 && !Showing) && _x.Rests(WantX) && _slid.Now == SlideFor(Focus) && _y.Rests(WantY) && _out.All(o => o.Value.Rests(o.Key == Focus ? 1 : 0));
+
+    // ---- How the games stand ----
+
+    /// <summary>From how it is in the one look to how it is in the other, while they change.</summary>
+    private float Blend(Func<Rack, float> of) => _change >= 1 ? of(_is.Rack) : Ease.Mix(of(_was.Rack), of(_is.Rack), Ease.Soft(_change));
+    private Rack Rack => _change < 0.5f ? _was.Rack : _is.Rack;
+    private float Curl => Blend(static r => r.Curl);
+    private float Flows => Blend(static r => r.Flow ? 1 : 0);
+    private float Rolls => Blend(static r => r.Roll > 0 ? 1 : 0);
+    /// <summary>Whoever looks at all of the room sees the shelf from its beginning.</summary>
+    private float Hub => Ease.Mix(_x.Now, Plan.ShelfX + 0.50f, Ease.Soft(Math.Max(Wide, Whole)));
+    /// <summary>At this height is the line of a wheel that is seen from the front.</summary>
+    private const float Level = 0.875f;
+    /// <summary>What moves by itself does less of it while the looks change.</summary>
+    private Pose Moving(Func<int, float, Pose>? how, int which) => how is null ? Still0 : _change >= 1 ? how(which, Time) : Pose.Between(Still0, how(which, Time), MathF.Abs(1 - 2 * Ease.Soft(_change)));
+    private static readonly Pose Still0 = new(Vector3.Zero, Quaternion.Identity);
+
+    /// <summary>Where something of a part of the bookcase really is. It comes as if all of it was straight.</summary>
+    /// <param name="line">The height of the middle of its line, for a wheel. Null for what does not turn with it.</param>
+    /// <param name="aside">How far to the right of it is what should be seen in the middle.</param>
+    private Pose Stand(Pose q, int bay, float? line, float aside = 0)
+    {
+        var rack = Rack;
+        var left = Here(Shelf.Bays[bay].X);
+        if (rack.Sways is not null)
+        {
+            var about = new Vector3(left + Plan.BayStep / 2, rack.Hangs, Plan.ShelfFront);
+            q = (q with { At = q.At - about }).In(Moving(rack.Sways, bay) is var s ? s with { At = s.At + about } : default);
+        }
+        if (line is { } y && Rolls is > 0 and var rolls)
+        {
+            var k = Math.Max(_was.Rack.Roll, _is.Rack.Roll);
+            var (sin, cos) = MathF.SinCos(k * (y - _y.Now - 0.075f));
+            var turned = (q with { At = new(0, q.At.Y - y, q.At.Z - Plan.ShelfFront) }).In(new(new(q.At.X, Level + sin / k, Plan.ShelfFront - (1 - cos) / k), Quaternion.CreateFromAxisAngle(Vector3.UnitX, -k * (y - _y.Now - 0.075f))));
+            q = rolls >= 1 ? turned : Pose.Between(q, turned, rolls);
+        }
+        if (Flows is > 0 and var flows)
+        {
+            var laid = Rack.Laid((q.At.X + aside - Hub) / Rack.Step, Hub);
+            var open = new Pose(new(laid.At.X - aside, q.At.Y, q.At.Z + laid.At.Z), Quaternion.Normalize(laid.Turn * q.Turn));
+            q = flows >= 1 ? open : Pose.Between(q, open, flows);
+        }
+        if (Curl is not 0 and var curl)
+        {
+            var x = rack.Sided ? left + Plan.BayStep / 2 : q.At.X;
+            q = (q with { At = q.At - new Vector3(x, 0, Plan.ShelfFront) }).In(Rack.Bent(x, Hub, curl));
+        }
+        return q;
+    }
+    /// <summary>The same for a shape that is a whole part of the bookcase, or lies along it. It is bent already.</summary>
+    private Matrix4x4 Along(int bay)
+    {
+        var (rack, left) = (Rack, Here(Shelf.Bays[bay].X));
+        var m = Matrix4x4.Identity;
+        if (rack.Sways is not null)
+        {
+            var about = new Vector3(Plan.BayStep / 2, rack.Hangs, Plan.ShelfFront);
+            m = Matrix4x4.CreateTranslation(-about) * Moving(rack.Sways, bay).Matrix * Matrix4x4.CreateTranslation(about);
+        }
+        var mid = rack.Sided ? Plan.BayStep / 2 : 0;
+        return m * Matrix4x4.CreateTranslation(-mid, 0, -Plan.ShelfFront) * Rack.Bent(left + mid, Hub, Curl).Matrix;
+    }
+    /// <summary>A game on its shelf, where nobody touches it.</summary>
+    private Pose Kept(Place p, float aside = 0)
+    {
+        var home = p.Home;
+        home = home with { At = Here(home.At) + Moved(p) + new Vector3(aside * (1 - Flows), 0, 0) };
+        if (Rack.Hovers is { } hovers && Moving(hovers, p.Index) is var h) home = new(home.At + h.At, Quaternion.Normalize(home.Turn * h.Turn));
+        return Stand(home, p.Bay, p.At.Y, p.Kit.MediaSize.X * 0.38f);
+    }
+    /// <summary>So far along that it is behind the tower, or behind whoever looks.</summary>
+    private bool Gone(float x) => Flows > 0.5f ? MathF.Abs(x - Hub) > 13 * Rack.Step : MathF.Abs(Curl * (x - Hub)) > 2.4f;
 
     // ---- The box ----
 
@@ -359,8 +496,10 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
         var (lift, turn) = (Ease.Soft(s, 0, 0.6f), Ease.Soft(s, 0.1f, 1));
         var sway = turn * Life;
         var home = p.At + Moved(p);
-        return new(new(Here(home.X), home.Y + 0.016f * lift + 0.0022f * sway * MathF.Sin(Clock * 1.1f), Ease.Mix(home.Z, Plan.ShelfFront + 0.215f, turn)),
-            Pose.Turned(Ease.Mix(-Place.Lean, -2, turn) + 0.8f * sway * MathF.Sin(Clock * 0.83f), turn * 9 + 2.4f * sway * MathF.Sin(Clock * 0.61f)));
+        var y = Rolls is > 0 and var rolls ? Ease.Mix(home.Y, Level + home.Y - _y.Now - 0.075f, rolls) : home.Y;
+        var before = new Pose(new(Here(home.X), y + 0.0022f * sway * MathF.Sin(Clock * 1.1f), Plan.ShelfFront + 0.215f), Pose.Turned(-2 + 0.8f * sway * MathF.Sin(Clock * 0.83f), 9 + 2.4f * sway * MathF.Sin(Clock * 0.61f)));
+        var at = Pose.Between(Kept(p), before, turn);
+        return at with { At = at.At + new Vector3(0, 0.016f * lift, 0) };
     }
 
     /// <summary>Its cartridge or disc, seen from the box: it comes out from behind it, and is back there when the box is taken away.</summary>
@@ -467,7 +606,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
 
     private Eye Browsing()
     {
-        var (x, y) = (_x.Now, _y.Now);
+        var (x, y) = (_x.Now, Ease.Mix(_y.Now, Level - 0.075f, Rolls));
         var at = new Vector3(x + 0.02f, y + 0.10f, Plan.ShelfFront + 1.10f + Behind + 0.10f * _quick.Now);
         var to = new Vector3(x + 0.02f, y - 0.005f, Plan.ShelfFront);
         // From the whole room at the beginning.
@@ -619,7 +758,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
         {
             Both(was.Table, now.Table, new(0, one));
             var tv = At(Plan.TvScreen.X, Plan.TvScreen.Y, Plan.TvZ);
-            things.Add(new(models.Tv, tv));
+            Both(was.Tv, now.Tv, new(0, tv));
             var own = Station?.Own is not null && !Taped;
             things.Add(new(models.TvGlass, At(Plan.TvScreen.X, Plan.TvScreen.Y, Plan.TvScreen.Z)) { Screen = !own });
             things.Add(new(models.TvLed, Matrix4x4.CreateTranslation(Furniture.TvLed) * tv) { Led = own ? 0 : Math.Max(Ease.Soft(Tape * 4) * (1 - Fold), Station?.Own is null ? Ease.Soft(T, Switch + 0.05f, On) : 0) });
@@ -639,35 +778,49 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
         // When nothing slides, only those are there that are in the bookcase.
         var first = (int)MathF.Round(Slid / Plan.BayStep);
         var sliding = Math.Abs(Slid - first * Plan.BayStep) > 0.02f || !_settled;
+        var bends = Curl != 0 || Flows > 0;
+        // On a wheel and in an open row there is no board with a light above a game.
+        float pitch(Bay b) => Flows + Rolls > 0 ? 0 : b.Pitch;
         for (var i = 0; i < Shelf.Bays.Count; i++)
         {
             var bay = Shelf.Bays[i];
-            if (Here(bay.X) + Plan.BayStep < left || Here(bay.X) > right || !sliding && (i < first || i >= first + Parts)) continue;
-            Both(was.Bays[bay.Rows].Bay, now.Bays[bay.Rows].Bay, new(0, At(Here(bay.X), 0, 0)) { Slide = Slid, Pitch = bay.Pitch, Lit = 1, Bulb = Now.Strip });
-            if (i == first + Parts - 1) Both(was.Bays[bay.Rows].End, now.Bays[bay.Rows].End, new(0, At(Here(bay.X) + Plan.BayStep, 0, 0)) { Slide = Slid });
-            var sign = new Thing(models.Sign, At(Here(bay.X) + Plan.BayStep / 2, Plan.ShelfHigh + 0.032f, Plan.ShelfFront + 0.0215f)) { Tint = Renderer.Linear(0xB08A48) };
+            // One that is bent or lies open is there as far as it can be seen, for no wall is at its end.
+            if (bends) { if (i < first && Math.Max(Wide, Whole) > 0 || Gone(Here(bay.X)) && Gone(Here(bay.X) + Plan.BayStep)) continue; }
+            else if (Here(bay.X) + Plan.BayStep < left || Here(bay.X) > right || !sliding && (i < first || i >= first + Parts)) continue;
+            var part = Along(i);
+            Both(was.Bays[bay.Rows].Bay, now.Bays[bay.Rows].Bay, new(0, part) { Slide = Slid, Pitch = pitch(bay), Lit = 1, Bulb = Now.Strip });
+            if (i == (bends ? Shelf.Bays.Count : first + Parts) - 1) Both(was.Bays[bay.Rows].End, now.Bays[bay.Rows].End, new(0, bends && !Rack.Sided ? At(0, 0, -Plan.ShelfFront) * Rack.Bent(Here(bay.X) + Plan.BayStep, Hub, Curl).Matrix : At(Plan.BayStep, 0, 0) * part) { Slide = Slid });
+            if (Math.Max(was.Board, now.Board) >= 0)
+                for (var r = -8; r < bay.Rows + 8; r++)
+                {
+                    // Around the whole wheel, also where no games are.
+                    var y = r >= 0 && r < bay.Rows && bay.Lines[r].Count > 0 ? bay.Lines[r][0].At.Y : bay.Floor(r) + 0.09f;
+                    if (MathF.Abs(y - _y.Now - 0.075f) * Math.Max(_was.Rack.Roll, _is.Rack.Roll) > 3.0f) continue;
+                    Both(was.Board, now.Board, new(0, Stand(new(new(Here(bay.X), bay.Floor(r), Plan.ShelfFront), Quaternion.Identity), i, y).Matrix) { Bulb = Now.Strip });
+                }
+            var sign = new Thing(models.Sign, Stand(new(new(Here(bay.X) + Plan.BayStep / 2, Plan.ShelfHigh + 0.032f, Plan.ShelfFront + 0.0215f), Quaternion.Identity), i, null).Matrix) { Tint = Renderer.Linear(0xB08A48) };
             covers.Dress(ref sign, bay);
-            things.Add(sign);
+            if (Flows == 0) things.Add(sign);
             // Boards without games have some other things on them, always the same ones at the same place.
             for (var row = 0; row < bay.Rows; row++)
             {
-                if (row < bay.Lines.Length && bay.Lines[row].Count > 0) continue;
+                if (row < bay.Lines.Length && bay.Lines[row].Count > 0 || Flows + Rolls > 0 || Rack.Hovers is not null) continue;
                 for (var k = 0; k < 2; k++)
                 {
                     var pick = (i * 7 + row * 5 + k * 4 + i * row) % (models.Fillers.Length + 3);
                     if (pick >= models.Fillers.Length) continue;
-                    things.Add(new(models.Fillers[pick], At(Here(bay.X) + Plan.BayPost + Plan.BayWide * (0.24f + k * 0.48f + 0.03f * ((i + row) % 3)), bay.Floor(row), Plan.ShelfFront - 0.060f)) { Pitch = bay.Pitch, Lit = 1 });
+                    things.Add(new(models.Fillers[pick], Stand(new(new(Here(bay.X) + Plan.BayPost + Plan.BayWide * (0.24f + k * 0.48f + 0.03f * ((i + row) % 3)), bay.Floor(row), Plan.ShelfFront - 0.060f), Quaternion.Identity), i, null).Matrix) { Pitch = bay.Pitch, Lit = 1 });
                 }
             }
             foreach (var line in bay.Lines)
                 foreach (var p in line)
                 {
-                    if (Here(p.At.X) < left || Here(p.At.X) > right) continue;
-                    if (p.Starred) things.Add(new(models.Star, At(Here(p.At.X), bay.Floor(p.Row) - Plan.Board / 2, Plan.ShelfFront + 0.0135f)) { NoShadow = true });
+                    if (bends ? Gone(Here(p.At.X)) : Here(p.At.X) < left || Here(p.At.X) > right) continue;
+                    var pose = Kept(p, Aside(p, 0));
+                    if (bends && (pose.At.X < left || pose.At.X > right)) continue;
+                    if (p.Starred) things.Add(new(models.Star, Stand(new(new(Here(p.At.X), bay.Floor(p.Row) - Plan.Board / 2, Plan.ShelfFront + 0.0135f), Quaternion.Identity), i, p.At.Y, p.Kit.MediaSize.X * 0.38f).Matrix) { NoShadow = true });
                     if (_out.ContainsKey(p)) continue;
-                    var pose = p.Home;
-                    pose = pose with { At = Here(pose.At) + Moved(p) + new Vector3(Aside(p, 0), 0, 0) };
-                    var box = new Thing(models.Kits[p.Kit.Id].Closed, pose.Matrix) { Pitch = bay.Pitch, Lit = 1, Leaf = Edges(p.Kit) };
+                    var box = new Thing(models.Kits[p.Kit.Id].Closed, pose.Matrix) { Pitch = pitch(bay), Lit = 1, Leaf = Made(p.Kit, false) };
                     covers.Dress(ref box, p, false);
                     things.Add(box);
                     if (p.Beside > 0)
@@ -684,12 +837,12 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
             var held = p == Focus && !active && H > 0;
             var pose = active ? BoxWay(p)[T] : held ? Grip(p, eye) : Leaned(p, Math.Min(1, s.Now));
             var open = active ? Lid(T) : held ? LidOf(M) : 0;
-            if (!active && !held) pose = pose with { At = pose.At + new Vector3(Aside(p, Math.Min(1, s.Now)), 0, 0) };
-            var body = new Thing(open > 0 ? set.Body : set.Closed, pose.Matrix) { Pitch = Shelf.Bays[p.Bay].Pitch, Lit = active ? 1 - Ease.Soft(T, 0, 0.35f) : 1, Picked = active ? 1 - Ease.Soft(T, Out, OverSlot) : Math.Clamp(s.Now, 0, 1), Leaf = Edges(p.Kit) };
-            if (held) (body.Lit, body.Held) = (1 - Ease.Soft(H), new(Sheets?.Side(0) ?? 0, Sheets?.Side(1) ?? 0, Sheets?.Side(2) ?? 0, p.Kit.Kind == BoxKind.Case ? 2 : 1));
+            if (!active && !held) pose = pose with { At = pose.At + new Vector3(Aside(p, Math.Min(1, s.Now)) * (1 - Flows), 0, 0) };
+            var body = new Thing(set.Body, pose.Matrix) { Pitch = pitch(Shelf.Bays[p.Bay]), Lit = active ? 1 - Ease.Soft(T, 0, 0.35f) : 1, Picked = active ? 1 - Ease.Soft(T, Out, OverSlot) : Math.Clamp(s.Now, 0, 1), Leaf = Made(p.Kit, true) };
+            if (held) (body.Lit, body.Held) = (1 - Ease.Soft(H), new(Sheets?.Side(0) ?? 0, Sheets?.Side(1) ?? 0, Sheets?.Side(2) ?? 0, p.Kit.Kind == BoxKind.Case ? 2 : 1 + 0.49f * (Sheets?.Side(3) ?? 0)));
             covers.Dress(ref body, p, true);
             things.Add(body);
-            if (open > 0) things.Add(body with { Shape = set.Door, At = p.Kit.Door(open) * pose.Matrix });
+            foreach (var (shape, moves) in set.Doors) things.Add(body with { Shape = shape, At = moves(open) * pose.Matrix });
             covers.Label(ref body, p);
             // Behind the box it would be seen from the other side.
             if (held ? H < 0.4f : !active || T <= OpenBox) things.Add(body with { Shape = set.Media, At = Beside(p, Math.Min(1, s.Now)).In(pose).Matrix });
@@ -697,10 +850,17 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
             if (active) Dust(motes, MediaAt(p, T), p.Kit);
         }
         if (Focus is { } mine) ShowBook(things, mine, eye);
+        // What brings the games hangs over the one in focus, and goes up when that is taken.
+        if (Focus is { } held_ && Math.Max(was.Claw, now.Claw) >= 0)
+        {
+            var (s, up) = (_out.TryGetValue(held_, out var o) ? Ease.Clamp(o.Now) : 0, Ease.Soft(Math.Max(T, H) / 0.5f));
+            var top = new Vector3(_x.Now - held_.Kit.MediaSize.X * 0.38f, _y.Now + 0.075f + 0.016f + held_.Kit.Box.Y / 2 + 0.10f * (1 - Ease.Soft(s)) + 0.8f * up, Plan.ShelfFront + 0.215f - 0.09f * (1 - Ease.Soft(s)));
+            if (up < 1) Both(was.Claw, now.Claw, new(0, Matrix4x4.CreateRotationZ(0.05f * Life * MathF.Sin(Time * 1.9f)) * Matrix4x4.CreateTranslation(top)) { NoShadow = true });
+        }
     }
 
-    /// <summary>A box of cardboard has its spine on both sides.</summary>
-    private static Vector4 Edges(Kit kit) => new(kit.Kind == BoxKind.Carton ? 1 : 0, 0, 0, 0);
+    /// <summary>What a box is made of, for its shine and its worn edges: 1 cardboard, 2 paper under film, 3 a jewel case, 4 one whose lid is really there. And its size.</summary>
+    private static Vector4 Made(Kit kit, bool near) => new(kit.Kind == BoxKind.Carton ? 1 : kit.Style != BoxStyle.Jewel ? 2 : near ? 4 : 3, kit.Box.X, kit.Box.Y, kit.Box.Z);
 
     /// <summary>It is what goes down when a game is started again.</summary>
     internal static bool IsButton(Part part, Func<float, Act> pressed) => part is { Led: false, Moves: { } moves } && moves(pressed(0)) != moves(pressed(1));
@@ -735,12 +895,18 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
         var z = Vector3.Normalize(eye.To - eye.At);
         var right = Vector3.Normalize(Vector3.Cross(z, Vector3.UnitY));
         var ray = z + right * (x * Lens * Aspect) + Vector3.Cross(right, z) * (y * Lens);
-        Vector3 On(float depth) => eye.At + ray * ((depth - eye.At.Z) / ray.Z);
+        // How far away the front of a box is hit, however it stands.
+        float? Hit(Place p, Pose at)
+        {
+            var back = Quaternion.Inverse(at.Turn);
+            var (from, along) = (Vector3.Transform(eye.At - at.At, back), Vector3.Transform(ray, back));
+            if (along.Z >= -1e-4f) return null;
+            var far = -from.Z / along.Z;
+            var hit = from + along * far;
+            return far > 0 && Math.Abs(hit.X) < p.Kit.Box.X / 2 && Math.Abs(hit.Y) < p.Kit.Box.Y / 2 ? far : null;
+        }
         // The one that is out is in front of the others.
-        var shown = Leaned(Focus, 1);
-        var hit = On(shown.At.Z) - shown.At;
-        if (Math.Abs(hit.X) < Focus.Kit.Box.X / 2 && Math.Abs(hit.Y) < Focus.Kit.Box.Y / 2) return Focus;
-        var at = On(Plan.ShelfFront);
-        return Shelf.Places.FirstOrDefault(p => Math.Abs(Here(p.At.X) - at.X) < p.Kit.Box.X / 2 && Math.Abs(p.At.Y - at.Y) < p.Kit.Box.Y / 2);
+        if (Hit(Focus, Leaned(Focus, 1)) is not null) return Focus;
+        return Shelf.Places.Where(p => !Gone(Here(p.At.X)) && Math.Abs(Here(p.At.X) - Hub) < 5).Select(p => (Place: p, Far: Hit(p, Kept(p)))).Where(h => h.Far is not null).MinBy(h => h.Far).Place;
     }
 }

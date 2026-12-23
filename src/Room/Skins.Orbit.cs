@@ -4,12 +4,14 @@ namespace VibeCast.Retro.Room;
 
 internal static partial class Skins
 {
+    /// <summary>The radius of the ring on which the games go around.</summary>
+    private const float Station = 1.15f;
     /// <summary>The last level of every shooter: a station in space.</summary>
     private static Skin Orbit() => One("Orbit", "The deck of a space station, over a planet with rings. Rocks tumble by, and small ships race past.", new()
     {
         Id = "orbit", Systems = [], Wall = None, Floor = new(0, 0x3A3F4A, 0x3A3F4A), Rug = None, Own = "Orbit",
         Sun = Vector3.Normalize(new(0.42f, 0.66f, 0.52f)), SunColour = V(2.0f, 1.72f, 1.50f), Lamp = V(0.10f, 0.34f, 0.52f), Ceiling = default, Track = V(1.10f, 1.25f, 1.55f), Strip = V(0.40f, 0.95f, 1.30f), Exposure = 1.10f,
-        Comes = V(0.35f, 1.0f, 1.9f), Back = 0.24f, Whole = (V(0.50f, 1.05f, 3.00f), V(0.42f, 1.02f, -0.4f)),
+        Comes = V(0.35f, 1.0f, 1.9f), Back = 0.24f, Whole = (V(1.30f, 1.60f, 3.70f), V(0.36f, 0.72f, 0.0f)),
         Far = d => V(0.035f, 0.045f, 0.075f) + V(0.55f, 0.34f, 0.20f) * MathF.Pow(Math.Max(0, Vector3.Dot(d, Vector3.Normalize(new(-6.5f, 11, -46)))), 5) + V(0.30f, 0.34f, 0.42f) * MathF.Pow(Math.Max(0, d.Y), 2),
         Lives = t => new() { Lamp = 0.9f + 0.1f * MathF.Sin(t * 17), Strip = 0.95f + 0.05f * MathF.Sin(t * 1.4f) },
         Floats = f =>
@@ -26,12 +28,14 @@ internal static partial class Skins
         },
         Finishes = new()
         {
-            [Matter.Wood] = Shiny(0xC9CED8, 0.26f, 0.4f), [Matter.DarkWood] = Shiny(0x59616F, 0.32f, 0.4f), [Matter.LampFoot] = new(0x9AA2B0, 0.25f, 1, 0), [Matter.Sign] = Lit(0x49D4FF, 1.2f), [Matter.Strip] = new(0x9FEAFF, 0.9f, Kind: 8),
+            [Matter.Chrome] = new(0xC8CED8, 0.20f, 0.5f, 0), [Matter.Cloth] = new(0xE0662A, 0.75f, 0, 0),
+            [Matter.Wood] = Shiny(0xA0A7B4, 0.26f, 0.4f), [Matter.DarkWood] = Shiny(0x59616F, 0.32f, 0.4f), [Matter.LampFoot] = new(0x9AA2B0, 0.25f, 1, 0), [Matter.Sign] = Lit(0x49D4FF, 1.2f), [Matter.Strip] = new(0x9FEAFF, 0.9f, Kind: 8),
             [Matter.TvShell] = Shiny(0xD5D8DF, 0.30f, 0.4f), [Matter.TvFront] = Shiny(0xE2E4EA, 0.24f, 0.5f), [Matter.TvTrim] = Shiny(0x23262D, 0.25f),
         },
-        Build = _ =>
+        Rack = new() { Curl = -1 / Station, Hovers = (i, t) => new(0, 0.007f + 0.0045f * MathF.Sin(t * 0.9f + i * 1.7f), 0, 0, 1.6f * MathF.Sin(t * 0.6f + i * 2.3f)) },
+        Build = ink =>
         {
-            var f = new Fittings { Shell = Dome(), Table = Furniture.Table(), Bay = Furniture.OpenBay };
+            var f = new Fittings { Shell = Dome(), Table = OrbitTable(), Tv = OrbitTv(ink), Bay = (r, p) => Rack.Along(OrbitBay(r, p), -1 / Station), BayEnd = OrbitEnd };
             const float edge = -2.42f, front = 4.5f, every = 2.766f;
             f.Shell.Quad(new(0, 0, (edge + front) / 2), X * 160, -Z * (front - edge), Matter.OwnB).Quad(new(0, -0.09f, edge), -X * 160, Y * 0.18f, Matter.OwnC);
             // Ribs that bend over the deck, with a light along each.
@@ -76,8 +80,7 @@ internal static partial class Skins
                 beam.Indices.AddRange([n, n + 1, n + 2, n, n + 2, n + 3]);
             }
             f.Props.Add(new(beam, At(-0.80f, Top, -0.47f), NoShadow: true) { Tint = V(1, 1, 1) });
-            const float l = -1.062f, r2 = 0.762f, rim = Plan.TableFront + 0.002f;
-            f.Props.Add(new(Straight(Matter.OwnD, 0.004f, new(l + 0.03f, 0.082f, Plan.WallZ + 0.04f), new(l + 0.03f, 0.082f, rim - 0.03f), new(r2 - 0.03f, 0.082f, rim - 0.03f), new(r2 - 0.03f, 0.082f, Plan.WallZ + 0.04f)), Matrix4x4.Identity, NoShadow: true));
+            f.Props.Add(new(OrbitSeat(), At(-0.42f, 0, 1.50f), NoShadow: true));
             return f;
         },
     });

@@ -8,9 +8,11 @@ internal sealed class Dreamcast : Kit
     public override string Id => "dc";
     // The case of a CD, as in America. Those in Europe were blue.
     public override Vector3 Box => new(0.142f, 0.125f, 0.0104f);
-    public override BoxKind Kind => BoxKind.Case;
-    public override Matter Shell => Matter.Jewel;
-    protected override Matter Lining => Matter.CaseWhite;
+    public override BoxStyle Style => BoxStyle.Jewel;
+    public override Matter Shell => Matter.ClearCase;
+    public override Matter Lining => Matter.ClearCase;
+    public override Matter Under => Matter.TrayCard;
+    public override string? Molded => "Dreamcast";
     public override uint Band => 0xE8E6E0;
     public override Vector3 MediaSize => new(0.120f, 0.120f, 0.0014f);
     public override bool Blown => false;
@@ -27,7 +29,7 @@ internal sealed class Dreamcast : Kit
     public override bool HasReset => false;
 
     public override Mesh Media(Ink ink) => new Mesh().Disc(0.0600f, 0.0075f, 0.0012f);
-    protected override void Tray(Mesh body) => PlayStation.Holder(body, 0.0600f, Box.Z, Matter.Jewel);
+    internal override void Tray(Mesh body, float floor) => PlayStation.Holder(body, 0.0600f, floor, Hub, Lining);
 
     public override IEnumerable<Part> Console(Ink ink)
     {

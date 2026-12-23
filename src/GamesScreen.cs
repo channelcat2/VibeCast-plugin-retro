@@ -142,14 +142,16 @@ internal sealed class GamesScreen : Screen
         _retro.Settings.Save();
         _retro.Host.Later(Pick);
     }
-    /// <summary>The same as a line of a menu.</summary>
-    public MenuItem SwapItem => new(_view == Room ? "Show as a list" : "Go to the game room", Swap) { Icon = Other.Icon, Value = () => SwapKey ?? "", Help = Other.Help };
+    /// <summary>What the button does: in the room it goes through its looks and then to the list, and from the list to the room.</summary>
+    private void Turn() { if (_inner is not Room.RoomScreen room) Swap(); else room.Restyle(); }
+    /// <summary>The way from the list to the room as a line of a menu.</summary>
+    public MenuItem SwapItem => new("Go to the game room", Swap) { Icon = Other.Icon, Value = () => SwapKey ?? "", Help = Other.Help };
 
     // ---- Everything goes on to the one that is there ----
 
     public override bool OnNav(Nav key)
     {
-        if (key == Nav.PlayPause && !Busy && !Holds && _retro.Games.Count > 0) { Swap(); return true; }
+        if (key == Nav.PlayPause && !Busy && !Holds && _retro.Games.Count > 0) { Turn(); return true; }
         return _inner?.OnNav(key) ?? key != Nav.Back;
     }
     public override void OnShown()
@@ -171,7 +173,7 @@ internal sealed class GamesScreen : Screen
         if (key == Key.F4 && Keyboard.Modifiers == ModifierKeys.None) { if (!repeat) OnNav(Nav.Forward); return true; }
         if (key != Key.Tab || Keyboard.Modifiers != ModifierKeys.None) return false;
         if (Holds) { if (!repeat) OnNav(Nav.PlayPause); }
-        else if (!repeat) Swap();
+        else if (!repeat) Turn();
         return true;
     }
     public override bool OnEscape() => _inner?.OnEscape() ?? false;

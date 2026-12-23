@@ -39,10 +39,29 @@ internal abstract class Kit
 
     /// <summary>Width, height and thickness of a box, standing with its cover to the front.</summary>
     public abstract Vector3 Box { get; }
-    public virtual BoxKind Kind => BoxKind.Carton;
+    public virtual BoxStyle Style => BoxStyle.Top;
+    public BoxKind Kind => Style is BoxStyle.Top or BoxStyle.End ? BoxKind.Carton : BoxKind.Case;
     public virtual Matter Shell => Matter.Cardboard;
-    /// <summary>The inside of the lid of a case.</summary>
-    protected virtual Matter Lining => Shell;
+    /// <summary>The inside of the lid of a case. In a jewel case, the tray.</summary>
+    public virtual Matter Lining => Shell;
+    /// <summary>What is seen between the paper and the frame of a case, under the film.</summary>
+    public virtual Matter Under => Matter.CaseFilm;
+    /// <summary>What the plastic leaves free around the paper on the front. Nothing for cardboard, which is printed all over.</summary>
+    public virtual Frame Frame => Style switch { BoxStyle.Clam => new(0.0042f, 0.0034f, 0.0034f, 0.0034f), BoxStyle.Keep => new(0.0036f, 0.0032f, 0.0032f, 0.0032f), BoxStyle.Jewel => new(0.0160f, 0.0030f, 0.0025f, 0.0025f), _ => default };
+    /// <summary>The size of the printed front, and the shape of the printed spine.</summary>
+    public Vector2 Printed => new(Box.X - Frame.Hinge - Frame.Edge, Box.Y - Frame.Top - Frame.Bottom);
+    internal const float SpineEdge = 0.0014f;
+    public float SpineShape => Style switch { BoxStyle.Top or BoxStyle.End => Box.Z / Box.Y, BoxStyle.Jewel => (Box.Z - 0.0040f) / (Box.Y - 0.0060f), _ => (Box.Z - 2 * SpineEdge) / Printed.Y };
+    /// <summary>For the names of kept pictures: they are made anew when the shape of a front changes.</summary>
+    public string Cut => Kind == BoxKind.Carton ? Id : $"{Id}|{Printed.X * 1e4f:0}x{Printed.Y * 1e4f:0}x{SpineShape * 1e4f:0}";
+    /// <summary>It has a piece on top to hang on a hook in the shop.</summary>
+    public virtual bool Tab => false;
+    /// <summary>The cartridge lies on its side in its box.</summary>
+    public virtual bool Sideways => false;
+    /// <summary>What stands in the plastic of its box.</summary>
+    public virtual string? Molded => null;
+    /// <summary>The middle of a disc in its box.</summary>
+    protected virtual Vector2 Hub => Style == BoxStyle.Jewel ? new(0.0055f, 0) : default;
     /// <summary>The colour of the band at the top of a spine.</summary>
     public abstract uint Band { get; }
 
@@ -58,7 +77,8 @@ internal abstract class Kit
     /// <summary>Somebody blows on it when it is dusty. Nobody does that with a disc.</summary>
     public virtual bool Blown => true;
     /// <summary>What holds the game in its open box.</summary>
-    protected virtual void Tray(Mesh body) { }
+    /// <param name="floor">How deep its bottom is.</param>
+    internal virtual void Tray(Mesh body, float floor) { }
 
     // ---- The console ----
 
@@ -96,54 +116,15 @@ internal abstract class Kit
 
     // ---- Boxes ----
 
-    public Mesh Closed() => new Mesh().Block(Vector3.Zero, Box, Kind == BoxKind.Case ? 0.0022f : 0.0009f, Matter.BoxSide, 2, [Matter.BoxEdge, Matter.Spine, Matter.BoxSide, Matter.BoxSide, Matter.Cover, Matter.BoxBack]);
-
-    /// <summary>The same box, but it can be opened: what stays, and what moves.</summary>
-    public (Mesh Body, Mesh Door) Open()
-    {
-        var (w, h, t) = (Box.X, Box.Y, Box.Z);
-        var (body, door) = (new Mesh(), new Mesh());
-        if (Kind == BoxKind.Carton)
-        {
-            const float p = 0.0011f;
-            Matter[] Faces(int which, Matter m) { var f = Enumerable.Repeat(Matter.Cardboard, 6).ToArray(); f[which] = m; return f; }
-            body.Block(new(0, 0, t / 2 - p / 2), new(w, h, p), 0.0004f, Matter.Cardboard, 1, Faces(4, Matter.Cover));
-            body.Block(new(0, 0, -t / 2 + p / 2), new(w, h, p), 0.0004f, Matter.Cardboard, 1, Faces(5, Matter.BoxBack));
-            body.Block(new(-w / 2 + p / 2, 0, 0), new(p, h, t - 0.0004f), 0.0003f, Matter.Cardboard, 1, Faces(1, Matter.Spine));
-            body.Block(new(w / 2 - p / 2, 0, 0), new(p, h, t - 0.0004f), 0.0003f, Matter.Cardboard, 1, Faces(0, Matter.BoxEdge));
-            body.Block(new(0, -h / 2 + p / 2, 0), new(w - 0.0004f, p, t - 0.0004f), 0.0003f, Matter.Cardboard, 1, Faces(3, Matter.BoxSide));
-            // The flap hangs on the back edge, and has a tongue that goes into the box. Its hinge is at 0.
-            door.Block(new(0, 0, t / 2), new(w - 0.0006f, p, t), 0.0003f, Matter.Cardboard, 1, Faces(2, Matter.BoxSide));
-            door.Block(new(0, -0.007f, t - 0.0022f), new(w - 0.012f, 0.014f, p * 0.8f), 0.0003f, Matter.Cardboard, 1);
-        }
-        else
-        {
-            const float p = 0.0022f;
-            var half = t / 2;
-            // The tray, and the lid that turns about the spine.
-            foreach (var (m, front) in new[] { (body, false), (door, true) })
-            {
-                var (dx, z) = (front ? w / 2 : 0, front ? half / 2 : -half / 2);
-                var plate = front ? half - p / 2 : -half + p / 2;
-                m.Block(new(dx, 0, plate), new(w, h, p), 0.0008f, Shell, 2, [Shell, Shell, Shell, Shell, front ? Matter.Cover : Shell, front ? Lining : Matter.BoxBack]);
-                m.Block(new(dx, h / 2 - p / 2, z), new(w, p, half), 0.0006f, Shell, 1);
-                m.Block(new(dx, -h / 2 + p / 2, z), new(w, p, half), 0.0006f, Shell, 1);
-                m.Block(new(dx + w / 2 - p / 2, 0, z), new(p, h, half), 0.0006f, Shell, 1);
-                if (!front) m.Block(new(dx - w / 2 + p / 2, 0, 0), new(p, h, t * 0.97f), 0.0006f, Shell, 1, [Shell, Matter.Spine, Shell, Shell, Shell, Shell]);
-            }
-            Tray(body);
-        }
-        return (body, door);
-    }
-
-    /// <summary>Where the moving part of the box is, for how far it is open.</summary>
-    public Matrix4x4 Door(float open) => Kind == BoxKind.Carton
-        ? Matrix4x4.CreateRotationX(-open * 1.95f) * Matrix4x4.CreateTranslation(0, Box.Y / 2 - 0.0005f, -Box.Z / 2)
-        : Matrix4x4.CreateRotationY(-open * 2.35f) * Matrix4x4.CreateTranslation(-Box.X / 2, 0, 0);
-
     /// <summary>The game in its box, and where it is when it has just left it.</summary>
-    public Pose Kept => new(0, Kind == BoxKind.Carton ? Math.Min(0, -Box.Y / 2 + MediaSize.Y / 2 + 0.004f) : 0, Kind == BoxKind.Carton ? 0 : -Box.Z * 0.12f);
-    public Pose Taken => Kind == BoxKind.Carton ? new(0, Box.Y / 2 + MediaSize.Y / 2 + 0.02f, 0) : new(0.0f, 0.0f, 0.075f);
+    public Pose Kept => Style switch
+    {
+        BoxStyle.Top => new(0, Math.Min(0, -Box.Y / 2 + MediaSize.Y / 2 + 0.004f), 0),
+        BoxStyle.End => new(Box.X / 2 - MediaSize.X / 2 - 0.012f, 0, 0),
+        BoxStyle.Clam => new(0, 0, -Box.Z / 2 + Boxmaker.Wall(Style) + MediaSize.Z / 2 + 0.0006f, 0, 0, Sideways ? 90 : 0),
+        _ => new(Hub.X, Hub.Y, -Box.Z / 2 + (Style == BoxStyle.Jewel ? 0.0021f : Boxmaker.Wall(Style)) + 0.0020f),
+    };
+    public Pose Taken => Style switch { BoxStyle.Top => new(0, Box.Y / 2 + MediaSize.Y / 2 + 0.02f, 0), BoxStyle.End => new(Box.X / 2 + MediaSize.X / 2 + 0.02f, 0, 0), _ => new(0.0f, 0.0f, 0.075f) };
 
     /// <summary>The game while its box is on the wall, seen from the box: hidden behind it, a part of it beside it, or all of it for whoever looks.</summary>
     public Pose Behind => new(0, -Box.Y / 2 + MediaSize.Y / 2 + 0.003f, -(Box.Z + MediaSize.Z) / 2 - 0.003f);

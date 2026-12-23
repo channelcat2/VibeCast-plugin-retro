@@ -9,7 +9,7 @@ internal static partial class Skins
     {
         Id = "drive", Systems = [], Wall = None, Floor = new(0, 0x120A20, 0x120A20), Rug = None, Own = "Drive",
         Sun = V(-0.42f, 0.80f, 0.50f), SunColour = V(1.75f, 1.05f, 1.30f), Lamp = V(0.62f, 0.10f, 0.36f), Ceiling = default, Track = V(1.9f, 1.45f, 1.85f), Strip = V(1.15f, 0.42f, 0.98f), Exposure = 1.12f,
-        Comes = V(1.6f, 0.15f, 1.0f), Back = 0.24f, Whole = (V(0.52f, 0.92f, 3.00f), V(0.42f, 0.955f, -0.4f)),
+        Comes = V(1.6f, 0.15f, 1.0f), Back = 0.24f, Whole = (V(1.20f, 1.42f, 3.80f), V(0.40f, 1.02f, 0.0f)),
         Far = d => d.Y < 0 ? V(0.10f, 0.02f, 0.10f) : Vector3.Lerp(V(0.95f, 0.18f, 0.32f), V(0.12f, 0.03f, 0.22f), Ease.Clamp(d.Y * 2.4f)) + V(2.6f, 1.0f, 0.5f) * MathF.Pow(Math.Max(0, Vector3.Dot(d, Vector3.Normalize(new(-0.15f, 0.15f, -1)))), 24),
         Lives = t => { var beat = MathF.Pow(0.5f + 0.5f * MathF.Sin(t * MathF.Tau * 0.9f), 3); return new() { Strip = 0.90f + 0.22f * beat, Lamp = 0.9f + 0.2f * beat }; },
         Floats = f =>
@@ -31,30 +31,37 @@ internal static partial class Skins
         },
         Finishes = new()
         {
+            [Matter.Chrome] = new(0xD8DCEC, 0.18f, 0.55f, 0), [Matter.Cloth] = Shiny(0xE9E2F2, 0.42f, 0.3f), [Matter.ClothB] = Shiny(0xE0409A, 0.42f, 0.3f),
             [Matter.Wood] = Shiny(0x1A1230, 0.16f, 0.6f), [Matter.DarkWood] = Shiny(0x120C22, 0.22f, 0.5f), [Matter.LampFoot] = new(0xE9B7FF, 0.15f, 1, 0), [Matter.Sign] = Lit(0xFF3FB4, 1.7f), [Matter.Strip] = new(0xFF6FD0, 0.9f, Kind: 8),
             [Matter.TvShell] = Shiny(0x241640, 0.30f, 0.3f), [Matter.TvFront] = Shiny(0x2A1A4C, 0.24f, 0.5f), [Matter.TvTrim] = Shiny(0x08060F, 0.2f),
         },
-        Build = _ =>
+        Rack = new() { Flow = true },
+        Build = ink =>
         {
-            var f = new Fittings { Shell = Dome().Put(Ground()), Table = Furniture.Table(), Bay = Furniture.OpenBay };
-            // Edges of light around the table, and under it.
-            const float l = -1.062f, r = 0.762f, front = Plan.TableFront + 0.002f, back = Plan.WallZ + 0.018f;
-            f.Props.Add(new(Straight(Matter.OwnD, 0.0045f, new(l, Top - 0.016f, back), new(l, Top - 0.016f, front), new(r, Top - 0.016f, front), new(r, Top - 0.016f, back)), Matrix4x4.Identity, NoShadow: true));
-            f.Props.Add(new(Straight(Matter.OwnE, 0.0045f, new(l + 0.03f, 0.082f, back + 0.02f), new(l + 0.03f, 0.082f, front - 0.03f), new(r - 0.03f, 0.082f, front - 0.03f), new(r - 0.03f, 0.082f, back + 0.02f)), Matrix4x4.Identity, NoShadow: true));
-            // Along the top of the bookcase too, one piece for each part of it.
-            f.Props.Add(new(Straight(Matter.OwnE, 0.005f, new(0, 0, 0), new(Plan.BayStep, 0, 0)), At(Plan.ShelfX, Plan.ShelfHigh + 0.071f, Plan.ShelfFront + 0.012f), NoShadow: true) { InBays = true });
+            var f = new Fittings { Shell = Dome().Put(Ground(y: Road)).Put(Deck()), Table = DriveTable(ink), Tv = DriveTv(ink), Bay = (_, _) => DriveRail(), BayEnd = (_, _) => new() };
+            f.Props.Add(new(DriveSeat(), At(-0.42f, 0, 1.50f), NoShadow: true));
             f.Lamp = NeonPalm();
-            // Palms at both sides of the road.
+            // Palms at both sides of the road. It is far below the deck, so that they pass under it and never through what stands there.
             var palms = new[] { Palm(3), Palm(8), Palm(5) };
-            for (var i = 0; i < 16; i++)
+            for (var i = 0; i < 20; i++)
             {
-                var (k, side) = (i, i % 2);
-                f.Props.Add(new(palms[i % 3], At(-3.3f - 0.8f * Floating.Chance(i, 3), 0, 0, 360 * Floating.Chance(i, 1), 0.85f + 0.4f * Floating.Chance(i, 2)), NoShadow: true)
-                    { Every = 10.5f, Travel = (t, _) => { var u = Floating.Part(t * 1.3f / 56 + (k / 2 + side * 0.5f) / 8f); return (new(0, 0, -52 + 56 * u), Ease.Soft(u, 0, 0.10f)); } });
+                var (k, side) = (i / 2, i % 2);
+                f.Props.Add(new(palms[i % 3], At(side == 0 ? -5.6f - 1.4f * Floating.Chance(i, 3) : 5.0f + 1.4f * Floating.Chance(i, 3), Road, 0, 360 * Floating.Chance(i, 1), 1.02f + 0.24f * Floating.Chance(i, 2)), NoShadow: true)
+                    { Every = 24, Travel = (t, _) => { var u = Floating.Part(t * 4.2f / 110 + (k + side * 0.5f) / 10f); return (new(0, 0, -112 + 110 * u), Ease.Soft(u, 0, 0.10f)); } });
             }
             return f;
         },
     });
+
+    /// <summary>How far below the deck the road is. The highest palm still fits between them.</summary>
+    private const float Road = -6.2f;
+    /// <summary>What desk and shelf stand on: a glossy deck that glides over the road, with light along its edge.</summary>
+    private static Mesh Deck()
+    {
+        const float back = -1.95f, front = 5;
+        var m = new Mesh().Quad(new(0, 0, (back + front) / 2), X * 170, -Z * (front - back), Matter.OwnG).Quad(new(0, -0.09f, back), -X * 170, Y * 0.18f, Matter.OwnG).Quad(new(0, -0.18f, (back + front) / 2), X * 170, Z * (front - back), Matter.OwnG);
+        return m.Cord([new(-85, 0.004f, back), new(85, 0.004f, back)], 0.016f, Matter.OwnE, 8).Cord([new(-85, -0.17f, back - 0.01f), new(85, -0.17f, back - 0.01f)], 0.012f, Matter.OwnD, 8);
+    }
 
     /// <summary>A small palm made of light tubes, in the place of a lamp.</summary>
     private static Mesh NeonPalm()

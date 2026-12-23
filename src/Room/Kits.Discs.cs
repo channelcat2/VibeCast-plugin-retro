@@ -7,7 +7,7 @@ internal sealed class PlayStation2 : Kit
 {
     public override string Id => "ps2";
     public override Vector3 Box => new(0.130f, 0.184f, 0.0145f);
-    public override BoxKind Kind => BoxKind.Case;
+    public override BoxStyle Style => BoxStyle.Keep;
     public override Matter Shell => Matter.CaseBlack;
     public override uint Band => 0x16203F;
     public override Vector3 MediaSize => new(0.120f, 0.120f, 0.0014f);
@@ -25,7 +25,7 @@ internal sealed class PlayStation2 : Kit
     public override (Vector3 At, Vector3 To) Again => (At.At + Button + new Vector3(0.02f, 0.085f, 0.235f), At.At + Button + new Vector3(-0.035f, 0.004f, 0));
 
     public override Mesh Media(Ink ink) => new Mesh().Disc(0.0600f, 0.0075f, 0.0012f);
-    protected override void Tray(Mesh body) => PlayStation.Holder(body, 0.0600f, Box.Z, Matter.CaseBlack);
+    internal override void Tray(Mesh body, float floor) => PlayStation.Holder(body, 0.0600f, floor, Hub, Lining);
 
     public override IEnumerable<Part> Console(Ink ink)
     {
@@ -105,7 +105,7 @@ internal sealed class GameCube : Kit
 {
     public override string Id => "gc";
     public override Vector3 Box => new(0.130f, 0.184f, 0.0145f);
-    public override BoxKind Kind => BoxKind.Case;
+    public override BoxStyle Style => BoxStyle.Keep;
     public override Matter Shell => Matter.CaseBlack;
     public override uint Band => 0x3A3378;
     public override Vector3 MediaSize => new(0.080f, 0.080f, 0.0014f);
@@ -121,7 +121,7 @@ internal sealed class GameCube : Kit
     public override Vector3 Button => new(-0.0590f, Roof, 0.0620f);
 
     public override Mesh Media(Ink ink) => new Mesh().Disc(0.0400f, 0.0075f, 0.0012f);
-    protected override void Tray(Mesh body) => PlayStation.Holder(body, 0.0400f, Box.Z, Matter.CaseBlack);
+    internal override void Tray(Mesh body, float floor) => PlayStation.Holder(body, 0.0400f, floor, Hub, Lining);
 
     public override IEnumerable<Part> Console(Ink ink)
     {
@@ -191,8 +191,9 @@ internal sealed class Xbox : Kit
 {
     public override string Id => "xbox";
     public override Vector3 Box => new(0.130f, 0.184f, 0.0145f);
-    public override BoxKind Kind => BoxKind.Case;
-    public override Matter Shell => Matter.PadGreen;
+    public override BoxStyle Style => BoxStyle.Keep;
+    public override Matter Shell => Matter.XboxCase;
+    public override Matter Under => Matter.XboxCase;
     public override uint Band => 0x2C7A2E;
     public override Vector3 MediaSize => new(0.120f, 0.120f, 0.0014f);
     public override bool Blown => false;
@@ -210,7 +211,7 @@ internal sealed class Xbox : Kit
     public override Vector3 Button => new(0.0120f, 0.0565f, f);
 
     public override Mesh Media(Ink ink) => new Mesh().Disc(0.0600f, 0.0075f, 0.0012f);
-    protected override void Tray(Mesh body) => PlayStation.Holder(body, 0.0600f, Box.Z, Matter.PadGreen);
+    internal override void Tray(Mesh body, float floor) => PlayStation.Holder(body, 0.0600f, floor, Hub, Lining);
 
     public override IEnumerable<Part> Console(Ink ink)
     {
@@ -274,8 +275,11 @@ internal sealed class PlayStation3 : Kit
 {
     public override string Id => "ps3";
     public override Vector3 Box => new(0.135f, 0.171f, 0.0145f);
-    public override BoxKind Kind => BoxKind.Case;
-    public override Matter Shell => Matter.Jewel;
+    public override BoxStyle Style => BoxStyle.Keep;
+    public override Matter Shell => Matter.ClearCase;
+    public override Matter Under => Matter.ClearCase;
+    /// <summary>Above the paper is a wide edge of clear plastic.</summary>
+    public override Frame Frame => new(0.0036f, 0.0032f, 0.0165f, 0.0050f);
     public override uint Band => 0x101012;
     public override Vector3 MediaSize => new(0.120f, 0.120f, 0.0014f);
     public override bool Blown => false;
@@ -290,7 +294,7 @@ internal sealed class PlayStation3 : Kit
     public override Vector3 Button => new(0.1230f, 0.0700f, f);
 
     public override Mesh Media(Ink ink) => new Mesh().Disc(0.0600f, 0.0075f, 0.0012f);
-    protected override void Tray(Mesh body) => PlayStation.Holder(body, 0.0600f, Box.Z, Matter.Jewel);
+    internal override void Tray(Mesh body, float floor) => PlayStation.Holder(body, 0.0600f, floor, Hub, Lining);
 
     /// <summary>How high the roof is.</summary>
     private static float Arched(float x) => Side - 0.0005f + (Roof - Side) * MathF.Sqrt(Math.Max(0, 1 - x * x / (W * W / 4) * 0.96f));

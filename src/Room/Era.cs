@@ -44,6 +44,8 @@ internal sealed class Era
     public string? Own;
     /// <summary>What it is built of. Null for the furniture of every room and what <see cref="Dressing"/> has for it.</summary>
     public Func<Ink, Fittings>? Build;
+    /// <summary>How its games stand.</summary>
+    public Rack Rack = Rack.Plain;
     /// <summary>Its lights at a time, in seconds.</summary>
     public Func<float, Live>? Lives;
     /// <summary>Small things that shine and float in it at a time, around whoever looks.</summary>

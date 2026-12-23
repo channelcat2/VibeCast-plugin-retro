@@ -54,7 +54,12 @@ internal sealed class Shelf
     /// <summary>How many games are among those that were played lately.</summary>
     public const int Recent = 9;
 
-    public Shelf(IEnumerable<Game> games, IEnumerable<Game>? lately = null, IEnumerable<Game>? favourites = null)
+    /// <summary>How many boards a part has for this console, and for what was played lately.</summary>
+    public static int RowsFor(Kit kit) => (int)((Plan.ShelfHigh - Plan.ShelfLow) / (kit.Box.Y + Air));
+    public const int RowsLately = 5;
+
+    /// <param name="line">All of them in one long line.</param>
+    public Shelf(IEnumerable<Game> games, IEnumerable<Game>? lately = null, IEnumerable<Game>? favourites = null, bool line = false)
     {
         var (places, bays) = (new List<Place>(), new List<Bay>());
         var x = Plan.ShelfX;
@@ -65,7 +70,8 @@ internal sealed class Shelf
         void Fill(Section section, string name, List<Game> all, int columns, int rows)
         {
             // All parts are about as high as each other.
-            var pitch = (Plan.ShelfHigh - Plan.ShelfLow) / rows;
+            if (line) (columns, rows) = (Rack.Many, 1);
+            var pitch = line ? 0.46f : (Plan.ShelfHigh - Plan.ShelfLow) / rows;
             var step = (Plan.BayWide - 0.012f) / columns;
             for (var from = 0; from < all.Count; from += rows * columns)
             {
@@ -79,7 +85,7 @@ internal sealed class Shelf
                 {
                     var (row, column) = (top + i / columns, i % columns);
                     var kit = Kit.All[here[i].Console.Id];
-                    var beside = section == Section.Console ? 0 : Math.Min(kit.MediaSize.X, step - kit.Box.X - 0.016f);
+                    var beside = line || section == Section.Console ? 0 : Math.Min(kit.MediaSize.X, step - kit.Box.X - 0.016f);
                     var lean = Place.Lean * MathF.PI / 180;
                     var p = new Place(here[i], kit, places.Count, section)
                     {
@@ -95,12 +101,12 @@ internal sealed class Shelf
             }
         }
 
-        Fill(Section.Lately, "Played lately", [.. (lately ?? []).Where(g => Kit.All.ContainsKey(g.Console.Id)).Take(Recent)], 3, 5);
-        Fill(Section.Favourites, "Favourites", stars, 3, 5);
+        Fill(Section.Lately, "Recently played", [.. (lately ?? []).Where(g => Kit.All.ContainsKey(g.Console.Id)).Take(Recent)], 3, RowsLately);
+        Fill(Section.Favourites, "Favourites", stars, 3, RowsLately);
         foreach (var system in games.Where(g => Kit.All.ContainsKey(g.Console.Id)).GroupBy(g => g.Console).OrderBy(g => GameSystem.All.ToList().IndexOf(g.Key)))
         {
             var kit = Kit.All[system.Key.Id];
-            Fill(Section.Console, system.Key.Name, system.ToList(), (int)((Plan.BayWide - 0.012f) / (kit.Box.X + Gap)), (int)((Plan.ShelfHigh - Plan.ShelfLow) / (kit.Box.Y + Air)));
+            Fill(Section.Console, system.Key.Name, system.ToList(), (int)((Plan.BayWide - 0.012f) / (kit.Box.X + Gap)), RowsFor(kit));
         }
         (Places, Bays) = (places, bays);
     }
@@ -137,6 +143,8 @@ internal sealed class Shelf
                 if (next < 0 || next >= Bays.Count) return from;
                 var near = Bays[next].Lines.Where(l => l.Count > 0).MinBy(l => Math.Abs(l[0].At.Y - from.At.Y))!;
                 return way == Nav.Left ? near[^1] : near[0];
+            // One long line has nothing below it, so this goes on faster.
+            case Nav.Down when bay.Rows == 1: return Next(from, Nav.PageDown);
             case Nav.Up or Nav.Down:
                 for (var r = from.Row + (way == Nav.Up ? -1 : 1); r >= 0 && r < bay.Rows; r += way == Nav.Up ? -1 : 1)
                     if (bay.Lines[r].Count > 0) return bay.Lines[r].MinBy(p => Math.Abs(p.At.X - from.At.X))!;

@@ -28,6 +28,48 @@ public sealed class RoomTests
         Assert.Equal(shelf.Places.Count, seen.Count);
     }
 
+    /// <summary>Where the games stand in one long line, every one is reached with Left and Right alone, and is found again on the shelf of another look.</summary>
+    [Fact]
+    public void InOneLineEveryGameIsReachedToo()
+    {
+        var games = Games(20);
+        var (line, wall) = (new Shelf(games, line: true), new Shelf(games));
+        Assert.Equal(line.Places.Count, line.Places.Select(p => (p.Bay, p.Row, p.Column)).Distinct().Count());
+        Assert.All(line.Places, p => Assert.Equal(0, p.Row));
+        var (at, seen) = (line.Places[0], new HashSet<Place> { line.Places[0] });
+        while (line.Next(at, Nav.Right) is var next && seen.Add(next)) at = next;
+        Assert.Equal(line.Places.Count, seen.Count);
+        while (line.Next(at, Nav.Left) is var before && before != at) { Assert.True(before.At.X < at.At.X); at = before; }
+        Assert.Same(line.Places[0], at);
+        Assert.All(line.Places, p => Assert.Equal(p.Game.Id, wall.Again(p)?.Game.Id));
+        Assert.All(wall.Places, p => Assert.Equal(p.Game.Id, line.Again(p)?.Game.Id));
+    }
+
+    /// <summary>The look that is used is made first, and all others come to it. Then every room has what it needs.</summary>
+    [Fact]
+    public void TheOtherLooksComeLater()
+    {
+        var t = new Thread(() => Look()) { IsBackground = true };
+        Exception? wrong = null;
+        void Look()
+        {
+            try
+            {
+                var models = Models.Ready(Skin.Of("sea")).GetAwaiter().GetResult();
+                Assert.True(models.Has(Skin.Of("sea")) && models.Kits.Count == Kit.All.Count);
+                models.Merge(true);
+                Assert.All(Skin.All, s => Assert.True(models.Has(s)));
+                Assert.All(models.Rooms.Values, r => Assert.True(r.Table >= 0 && r.Tv >= 0 && r.Bays.Count > 0));
+                Assert.False(models.More);
+            }
+            catch (Exception e) { wrong = e; }
+        }
+        t.SetApartmentState(ApartmentState.STA);
+        t.Start();
+        t.Join();
+        Assert.Null(wrong);
+    }
+
     [Fact]
     public void TheRoomAndTheGameTakeTurns()
     {
@@ -321,9 +363,11 @@ public sealed class RoomTests
             bar.Go(Nav.Right, out _);
         }
         Assert.Equal(Kit.All.Count, kits.Count);
-        // Each with a drawing of its own, and the line still fits into one picture on a 4K screen.
+        // Each with a picture of its own, and the line still fits into one picture on a 4K screen.
         Assert.Equal(bar.Tabs.All.Count, bar.Tabs.All.Select(t => t.Badge).OfType<Badge>().Distinct().Count());
         Assert.InRange(bar.Tabs.Wide * 2, 1, 16384);
+        Assert.InRange(Browse.IconsSize(bar.Tabs).Width * 2, 1, 16384);
+        Assert.All(bar.Tabs.All, t => { Assert.True(t.Badge!.Wide <= Browse.CellWide && t.Badge.High * Browse.Grown < 2 * Browse.IconRow); Assert.InRange(t.IconAt - t.IconWide * Browse.Grown / 2, 5, t.Wide); });
     }
 
     [Theory]
@@ -483,6 +527,39 @@ public sealed class RoomTests
                 Assert.True(end <= bay.X + Plan.BayStep, $"{bay.Name} is too narrow");
             }
     }
+
+    /// <summary>The one on the shelf, and the one that opens, are the same box from outside. The game fits into it.</summary>
+    [Fact]
+    public void EveryBoxIsWholeAndOpens() => Assert.All(Kit.All.Values, k =>
+    {
+        (Vector3 Low, Vector3 High) Around(IEnumerable<Vector3> all) => all.Aggregate((new Vector3(9), new Vector3(-9)), (a, v) => (Vector3.Min(a.Item1, v), Vector3.Max(a.Item2, v)));
+        IEnumerable<Vector3> Of(Mesh m, Matrix4x4 at) => m.Vertices.Select(v => Vector3.Transform(v.At, at));
+        var (body, doors) = Boxmaker.Open(k, new Ink());
+        var closed = Boxmaker.Closed(k);
+        var (shelf, hand) = (Around(Of(closed, Matrix4x4.Identity)), Around(Of(body, Matrix4x4.Identity).Concat(doors.SelectMany(d => Of(d.Shape, d.Moves(0))))));
+        var half = k.Box / 2;
+        foreach (var (low, high) in new[] { shelf, hand })
+        {
+            Assert.True(Vector3.Distance(low, -half) < 0.0012f, $"{k.Id}: {low} is not {-half}");
+            Assert.True(Vector3.Distance(high, half + new Vector3(0, k.Tab ? 0.013f : 0, 0)) < 0.0012f, $"{k.Id}: {high} is not {half}");
+        }
+        // All that is printed is there, on both.
+        foreach (var m in new[] { Matter.Cover, Matter.Spine, Matter.BoxBack })
+        {
+            Assert.Contains(closed.Vertices, v => (int)v.Matter == (int)m);
+            Assert.Contains(body.Vertices.Concat(doors.SelectMany(d => d.Shape.Vertices)), v => (int)v.Matter == (int)m);
+        }
+        Assert.All(closed.Vertices.Concat(body.Vertices).Concat(doors.SelectMany(d => d.Shape.Vertices)), v => Assert.True(float.IsFinite(v.Normal.X + v.At.X) && v.Normal.Length() is > 0.98f and < 1.02f));
+        // The game lies inside.
+        var size = k.MediaSize / 2;
+        foreach (var x in new[] { -1, 1 }) foreach (var y in new[] { -1, 1 }) foreach (var z in new[] { -1, 1 })
+        {
+            var p = Vector3.Abs(Vector3.Transform(size * new Vector3(x, y, z), k.Kept.Matrix));
+            Assert.True(p.X < half.X && p.Y < half.Y && p.Z < half.Z, $"{k.Id}: the game sticks out of its box, {p} of {half}");
+        }
+        Assert.All(doors, d => Assert.NotEqual(d.Moves(0), d.Moves(1)));
+        Assert.True(closed.Indices.Count / 3 < 900, $"{k.Id}: {closed.Indices.Count / 3} triangles are too many for hundreds of them");
+    });
 
     [Fact]
     public void AGameIsFoundAgainWhereItWas()

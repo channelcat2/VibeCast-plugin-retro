@@ -145,9 +145,9 @@ internal sealed class RoomScreen : Screen
     public static void Prepare(Retro retro)
     {
         var (games, lately, favourites) = Wall(retro);
-        var shelf = new Shelf(games, lately, favourites);
+        var shelf = new Shelf(games, lately, favourites, Skin.Of(retro.Settings.RoomSkin).Line);
         if (shelf.Places.Count == 0) return;
-        _ = Models.Ready;
+        _ = Models.Ready(Skin.Of(retro.Settings.RoomSkin));
         // The first picture of the loading screen takes ten times as long as the second, and it comes just when the card on the home page starts to grow.
         Loader.Warm();
         _ = Baker.For(Skin.Of(retro.Settings.RoomSkin).For(shelf.Places[0].Kit), World.EndOf(shelf, WideOf(retro)), true);
@@ -159,10 +159,10 @@ internal sealed class RoomScreen : Screen
         if (_closed || _scene is not { } scene || _play is not null != playing || _held is not null || _letting) return;
         if (_retro.Games.Count == 0) return; // The page around this one shows the list then.
         var (games, lately, favourites) = Wall(_retro);
-        var filled = $"{_retro.Settings.Covers}|{_retro.Theirs.Shown}|{string.Join(',', games.Select(g => g.Id))}|{string.Join(',', lately.Select(g => g.Id))}|{string.Join(',', favourites.Select(g => g.Id))}";
+        var filled = $"{scene.Skin.Line}|{_retro.Settings.Covers}|{_retro.Theirs.Shown}|{string.Join(',', games.Select(g => g.Id))}|{string.Join(',', lately.Select(g => g.Id))}|{string.Join(',', favourites.Select(g => g.Id))}";
         if (filled != _filled)
         {
-            var shelf = new Shelf(games, lately, favourites);
+            var shelf = new Shelf(games, lately, favourites, scene.Skin.Line);
             if (playing && (_focus is null || shelf.Find(_focus.Game.Id) is null)) return;
             (_filled, _shelf) = (filled, shelf);
             if (_shelf.Places.Count == 0) { _broken(); return; }
@@ -197,9 +197,9 @@ internal sealed class RoomScreen : Screen
         scene.Say("hint", hint ? "hint" : null, new Size(Browse.HintWide, Browse.HintHigh), Browse.Hint);
         var play = g.Theirs ? "Suggest" : resumes ? "Continue" : "Play";
         // Without a button for the list, the menu has it.
-        (Nav Does, string? Key, string Says)[] keys = _bar is not null ? InHand.With == Hand.Mouse ? [] : [(Nav.Select, InHand.Name(Nav.Select), "To the shelf"), (Nav.Back, InHand.Name(Nav.Back), "Return")]
+        (Nav Does, string? Key, string Says)[] keys = _bar is not null ? InHand.With == Hand.Mouse ? [] : [(Nav.Select, InHand.Name(Nav.Select), "Select"), (Nav.Back, InHand.Name(Nav.Back), "Cancel")]
             : InHand.With == Hand.Mouse ? [(Nav.Select, "Click", play), (Nav.Forward, "Look at the box", ""), (Nav.Menu, "Right-click", "More")]
-            : [(Nav.Select, InHand.Name(Nav.Select), play), (Nav.Forward, GamesScreen.LookKey, "Look at the box"), (Nav.PlayPause, _around.SwapKey, "List"), (Nav.Menu, InHand.Name(Nav.Menu), "More")];
+            : [(Nav.Select, InHand.Name(Nav.Select), play), (Nav.Forward, GamesScreen.LookKey, "Look at the box"), (Nav.PlayPause, _around.SwapKey, "Theme"), (Nav.Menu, InHand.Name(Nav.Menu), "More")];
         PadStyle? pad = InHand.With == Hand.Controller ? InHand.Pad : null;
         keys = [.. keys.Where(k => k.Key is not null)];
         var (places, wide) = Along(pad, keys);
@@ -483,19 +483,56 @@ internal sealed class RoomScreen : Screen
     private IEnumerable<MenuItem> Items()
     {
         if (_focus is not { } at || _shelf is not { } shelf) yield break;
-        foreach (var i in GameMenu.For(_retro, at.Game, () => Fill(), Play, _around.SwapItem, Take)) yield return i;
+        foreach (var i in GameMenu.For(_retro, at.Game, () => Fill(), Play, null, Take)) yield return i;
         yield return MenuItem.Heading("The room");
-        yield return new("Go to a letter", () => { }) { Icon = MenuIcons.Rows, Sub = () => shelf.Places.Where(p => !p.Prized && p.Kit == at.Kit).GroupBy(p => p.Game.Letter).Select(l => new MenuItem(l.Key.ToString(), () => To(l.First()), Current: l.Key == at.Game.Letter) { Value = () => l.Count().ToString() }) };
-        if (shelf.Places.Select(p => p.Kit).Distinct().Count() > 1)
-            yield return new("Go to a console", () => { }) { Icon = MenuIcons.Pad, Value = () => at.Game.Console.Name, Sub = () => shelf.Places.Where(p => !p.Prized).GroupBy(p => p.Kit).Select(k => new MenuItem(k.First().Game.Console.Name, () => { var l = shelf.Letters(k.First()); To(l[Shelf.Middle(l)].First()); }, Current: k.Key == at.Kit) { Icon = MenuIcons.Pad, Value = () => k.Count().ToString() }) };
-        if (at.Section != Section.Lately && shelf.Places.FirstOrDefault(p => p.Section == Section.Lately) is { } recent) yield return new("Go to those played lately", () => To(recent)) { Icon = MenuIcons.Clock };
-        if (at.Section != Section.Favourites && shelf.Places.FirstOrDefault(p => p.Section == Section.Favourites) is { } liked) yield return new("Go to the favourites", () => To(liked)) { Icon = GameMenu.Star };
-        yield return new("Change the look of the room", Looks) { Icon = MenuIcons.Screen, Value = () => _scene?.Skin.Name ?? "", Help = "Goes through all looks of the room, from a neon road to the bottom of the sea." };
+        yield return new("Jump to", () => { }) { Icon = MenuIcons.Rows, Value = () => at.Section == Section.Console ? at.Game.Console.Name : shelf.Bays[at.Bay].Name, Help = "A console, a letter, your favourites or recent games.", Sub = () => Places(shelf, at) };
+        yield return new("Room theme", () => { }) { Icon = MenuIcons.Screen, Value = () => _scene?.Skin.Name ?? "", Help = _around.SwapKey is { } key ? $"Shortcut: {key}" : "Changes how the game room looks, or switches to a list.", Sub = AllLooks };
         yield return new("Controllers", () => _retro.Host.Open(new PadsScreen(_retro)), Then.Leave) { Icon = MenuIcons.Pad };
         yield return new("Settings", () => _retro.Host.ShowSettings(_retro.Host.Manifest.Name), Then.Leave) { Icon = MenuIcons.Settings };
     }
 
+    /// <summary>All places to go to at once.</summary>
+    private IEnumerable<MenuItem> Places(Shelf shelf, Place at)
+    {
+        foreach (var (section, name, icon) in new[] { (Section.Lately, "Recently played", MenuIcons.Clock), (Section.Favourites, "Favourites", GameMenu.Star) })
+            if (shelf.Places.FirstOrDefault(p => p.Section == section) is { } first) yield return new(name, () => To(first), Current: at.Section == section) { Icon = icon };
+        var kinds = shelf.Places.Where(p => !p.Prized).GroupBy(p => p.Kit).ToList();
+        if (shelf.Letters(at) is { Count: > 1 } letters)
+            yield return new("Jump to letter", () => { }) { Icon = MenuIcons.Rows, Value = () => at.Game.Letter.ToString(), Sub = () => letters.Select(l => new MenuItem(l.Key.ToString(), () => To(l.First()), Current: l.Key == at.Game.Letter) { Value = () => l.Count().ToString() }) };
+        if (kinds.Count > 1) yield return MenuItem.Heading("Consoles");
+        if (kinds.Count > 1)
+            foreach (var k in kinds)
+                yield return new(k.First().Game.Console.Name, () => { var l = shelf.Letters(k.First()); To(l[Shelf.Middle(l)].First()); }, Current: !at.Prized && k.Key == at.Kit) { Value = () => k.Count().ToString() };
+    }
+
     // ---- The look of the room ----
+
+    /// <summary>All looks by their names, and the list as one of them.</summary>
+    private IEnumerable<MenuItem> AllLooks()
+    {
+        yield return new("Live preview", Looks) { Icon = MenuIcons.Screen, Help = "Browse the themes in the room itself." };
+        foreach (var s in Skin.All) yield return new(s.Name, () => Wear(s), Current: _scene?.Skin == s) { Radio = true, Help = s.About };
+        yield return new("List view", _around.Swap) { Radio = true, Help = "Covers in rows, without the 3D room." };
+    }
+
+    private void Wear(Skin s)
+    {
+        if (_scene is not { } scene || scene.Skin == s) return;
+        scene.Skin = s;
+        _retro.Settings.RoomSkin = s.Id;
+        _retro.Settings.Save();
+        Fill();
+    }
+
+    /// <summary>The button for the looks: it begins to go through them. Pressed again, it goes on to the list. False when it is for something else just now.</summary>
+    public bool Restyle()
+    {
+        if (_looks is null) { Looks(); return _looks is not null; }
+        (_retro.Settings.RoomSkin, _looks) = (_scene!.Skin.Id, null);
+        _retro.Settings.Save();
+        _around.Swap();
+        return true;
+    }
 
     /// <summary>What it was before somebody began to choose another. Null while nobody does.</summary>
     private Skin? _looks;
@@ -518,10 +555,10 @@ internal sealed class RoomScreen : Screen
         {
             case Nav.Left or Nav.Up or Nav.PageUp: Go(scene.Skin.Next(-1)); break;
             case Nav.Right or Nav.Down or Nav.PageDown: Go(scene.Skin.Next(1)); break;
-            case Nav.Select or Nav.Play or Nav.PlayPause: (_retro.Settings.RoomSkin, _looks) = (scene.Skin.Id, null); _retro.Settings.Save(); Sounds.Play(Cue.Select); Done(); break;
-            case Nav.Back or Nav.Stop or Nav.Menu: _looks = null; if (scene.Skin != was) scene.Skin = was; Sounds.Play(Cue.Move); Done(); break;
+            case Nav.Select or Nav.Play: (_retro.Settings.RoomSkin, _looks) = (scene.Skin.Id, null); _retro.Settings.Save(); Sounds.Play(Cue.Select); Done(); break;
+            case Nav.Back or Nav.Stop or Nav.Menu: _looks = null; if (scene.Skin != was) { scene.Skin = was; Fill(); } Sounds.Play(Cue.Move); Done(); break;
         }
-        void Go(Skin to) { scene.Skin = to; Sounds.Play(Cue.Move); Say(); }
+        void Go(Skin to) { scene.Skin = to; Fill(); Sounds.Play(Cue.Move); Say(); }
         void Done() { scene.Whole = false; scene.Say("held", null); if (_want is not null) Wanted(); }
     }
 
@@ -559,7 +596,7 @@ internal sealed class RoomScreen : Screen
     {
         if (_looks is not null && _scene is { } room)
         {
-            var look = Caption.Of(room.Skin);
+            var look = Caption.Of(room.Skin, _around.SwapKey);
             room.Say("held", look.Key, look.Size, look.Draw);
             return;
         }
@@ -802,7 +839,7 @@ internal sealed class RoomScreen : Screen
         _retro.Host.Later(Settle);
         if (_held is not null || _letting || _asks) { _scene?.Touch(); return; }
         if (_play is { } play && _arrived) { play.OnShown(); return; }
-        if (_scene is { } s) { s.Hdr = _retro.Host.Hdr.On; s.Touch(); if (_looks is null && s.Skin.Id != _retro.Settings.RoomSkin) s.Skin = Skin.Of(_retro.Settings.RoomSkin); }
+        if (_scene is { } s) { s.Hdr = _retro.Host.Hdr.On; s.Touch(); if (_looks is null && s.Skin.Id != _retro.Settings.RoomSkin) { s.Skin = Skin.Of(_retro.Settings.RoomSkin); _filled = ""; } }
         if (_next is { There: true } next) { _next = default; Play(next.Slot); return; }
         Fill();
         Wanted();

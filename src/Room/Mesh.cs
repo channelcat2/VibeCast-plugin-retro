@@ -312,6 +312,36 @@ internal sealed class Mesh
     public Mesh Put(Mesh other) => Put(other, Matrix4x4.Identity);
     public Mesh Put(Mesh other, float x, float y, float z) => Put(other, Matrix4x4.CreateTranslation(x, y, z));
 
+    /// <summary>Cuts triangles until none of them is wider than this along x, so that they can be bent.</summary>
+    public Mesh Cut(float most)
+    {
+        var left = new Stack<(int, int, int)>();
+        for (var i = 0; i < Indices.Count; i += 3) left.Push((Indices[i], Indices[i + 1], Indices[i + 2]));
+        Indices.Clear();
+        var halves = new Dictionary<(int, int), int>();
+        int Half(int a, int b)
+        {
+            var key = a < b ? (a, b) : (b, a);
+            if (halves.TryGetValue(key, out var h)) return h;
+            var (p, q) = (Vertices[a], Vertices[b]);
+            var n = p.Normal + q.Normal;
+            return halves[key] = Add((p.At + q.At) / 2, n.LengthSquared() < 1e-8f ? p.Normal : Vector3.Normalize(n), (p.Uv + q.Uv) / 2, (Matter)(int)p.Matter);
+        }
+        float Wide(int a, int b) => MathF.Abs(Vertices[a].At.X - Vertices[b].At.X);
+        while (left.Count > 0)
+        {
+            var (a, b, c) = left.Pop();
+            var (ab, bc, ca) = (Wide(a, b), Wide(b, c), Wide(c, a));
+            if (MathF.Max(ab, MathF.Max(bc, ca)) <= most) { Tri(a, b, c); continue; }
+            // Always the widest side, so that whoever shares it cuts it at the same point.
+            if (bc >= ab && bc >= ca) (a, b, c) = (b, c, a); else if (ca >= ab) (a, b, c) = (c, a, b);
+            var h = Half(a, b);
+            left.Push((a, h, c));
+            left.Push((h, b, c));
+        }
+        return this;
+    }
+
     /// <summary>Bends everything. The normals follow.</summary>
     public Mesh Bend(Func<Vector3, Vector3> how)
     {
@@ -342,10 +372,12 @@ internal enum Matter
     // Drawn by the room they are in, see skins.hlsl. The last ones are seen through.
     Own, OwnB, OwnC, OwnD, OwnE, OwnF, OwnG, OwnH, OwnI, OwnSeen, OwnSeenB,
     PsxKey, PadBlack, MattBlack, Piano, Smoke, GridBlue, SteelGrey, Beige, Gem, Mint,
+    // Boxes: raw card, black plastic under film, the bar in a jewel case, clear plastic that is seen through, and that of a whole case.
+    BoxInner, CaseFilm, Ribbed, Clear, ClearCase, XboxCase, TrayCard,
     Count,
 }
 
-/// <param name="Kind">0 plain, 1 grained plastic, 2 wood, 3 plaster, 4 cloth, 5 cover, 6 spine, 7 picture tube, 8 light, 9 writing, 10 label, 11 side of a box, 12 floor boards, 16 page, 17 and 18 what a room draws itself.</param>
+/// <param name="Kind">0 plain, 1 grained plastic, 2 wood, 3 plaster, 4 cloth, 5 cover, 6 spine, 7 picture tube, 8 light, 9 writing, 10 label, 11 side of a box, 12 floor boards, 16 page, 17 and 18 what a room draws itself, 19 ribs, 20 clear plastic.</param>
 /// <param name="Grain">How rough the surface is to the eye, as small bumps.</param>
 internal readonly record struct Finish(uint Colour, float Rough, float Metal = 0, int Kind = 1, float Grain = 0.25f, float Coat = 0);
 
@@ -369,7 +401,7 @@ internal static class Matters
         Is(Matter.SnesLight, new(0xA19FA6, 0.50f)); Is(Matter.SnesDark, new(0x6F6D76, 0.52f)); Is(Matter.SnesPurple, new(0x5B4B9B, 0.40f)); Is(Matter.SnesPale, new(0x9E97C6, 0.40f)); Is(Matter.CartGrey, new(0x858489, 0.55f));
         Is(Matter.NesLight, new(0xA8A6A1, 0.52f)); Is(Matter.NesDark, new(0x4A4949, 0.52f)); Is(Matter.NesRed, new(0xA9211C, 0.4f)); Is(Matter.NesBlack, new(0x1B1B1C, 0.42f));
         Is(Matter.GenBlack, new(0x19191B, 0.50f, Grain: 0.5f)); Is(Matter.GenGloss, new(0x0D0D0F, 0.14f, Grain: 0)); Is(Matter.GenRed, new(0xB01C1C, 0.4f)); Is(Matter.SmsBlack, new(0x1C1C1E, 0.42f)); Is(Matter.SmsRed, new(0xB5211B, 0.35f));
-        Is(Matter.CaseBlack, new(0x141416, 0.32f, Grain: 0.35f)); Is(Matter.CaseWhite, new(0xDADADA, 0.35f)); Is(Matter.DmgGrey, new(0xA3A097, 0.48f)); Is(Matter.DmgDark, new(0x5C5B66, 0.34f)); Is(Matter.DmgMagenta, new(0x8E1F56, 0.32f));
+        Is(Matter.CaseBlack, new(0x1A1A1D, 0.34f, Grain: 0.35f)); Is(Matter.CaseWhite, new(0xDADADA, 0.35f)); Is(Matter.DmgGrey, new(0xA3A097, 0.48f)); Is(Matter.DmgDark, new(0x5C5B66, 0.34f)); Is(Matter.DmgMagenta, new(0x8E1F56, 0.32f));
         Is(Matter.DmgGlass, new(0x5A5966, 0.12f, Grain: 0)); Is(Matter.GbcShell, new(0x3B9FA6, 0.28f, Coat: 0.4f)); Is(Matter.GbaShell, new(0x4B449C, 0.30f, Coat: 0.4f)); Is(Matter.GbaGlass, new(0x111116, 0.08f, Grain: 0));
         Is(Matter.GgShell, new(0x1C1D21, 0.45f)); Is(Matter.GgGlass, new(0x0C0C10, 0.08f, Grain: 0)); Is(Matter.GbCart, new(0x7A7978, 0.5f)); Is(Matter.GbcCart, new(0x34343A, 0.35f)); Is(Matter.ButtonGrey, new(0x4C4C52, 0.45f)); Is(Matter.ButtonWhite, new(0xCFCFD2, 0.4f));
         Is(Matter.Decal, new(0xFFFFFF, 0.5f, Kind: 9)); Is(Matter.LampShade, new(0xFFD9A0, 0.9f, Kind: 8)); Is(Matter.LampBulb, new(0xFFE2B4, 0.9f, Kind: 8)); Is(Matter.LampFoot, new(0xA98A58, 0.42f, 1)); Is(Matter.Cable, new(0x121214, 0.55f)); Is(Matter.Sign, new(0xC9A25A, 0.3f, 1));
@@ -385,6 +417,8 @@ internal static class Matters
         for (var m = Matter.Own; m <= Matter.OwnSeenB; m++) Is(m, new(0xFFFFFF, 0.6f, Kind: m >= Matter.OwnSeen ? 18 : 17));
         Is(Matter.PsxKey, new(0x35363B, 0.42f)); Is(Matter.PadBlack, new(0x28282C, 0.36f, Grain: 0.4f)); Is(Matter.MattBlack, new(0x28282B, 0.48f, Grain: 0.5f)); Is(Matter.Piano, new(0x08080A, 0.10f, Kind: 0, Coat: 0.5f)); Is(Matter.Smoke, new(0x2C2D33, 0.10f, Kind: 0, Coat: 0.6f));
         Is(Matter.GridBlue, new(0x2A62C8, 0.30f)); Is(Matter.SteelGrey, new(0xAEB0B6, 0.45f)); Is(Matter.Beige, new(0xB9B3A0, 0.55f)); Is(Matter.Gem, new(0x2C9A2E, 0.14f, Coat: 0.7f)); Is(Matter.Mint, new(0x8FA9A2, 0.45f));
+        Is(Matter.BoxInner, new(0xB7AFA0, 0.92f, Kind: 0)); Is(Matter.CaseFilm, new(0x0E0E10, 0.40f, Kind: 21, Coat: 1)); Is(Matter.Ribbed, new(0x121214, 0.34f, Kind: 19, Coat: 0.8f)); Is(Matter.Clear, new(0xE4EAEE, 0.06f, Kind: 20, Coat: 1));
+        Is(Matter.ClearCase, new(0x767E84, 0.10f, Kind: 21, Coat: 1)); Is(Matter.XboxCase, new(0x246E1A, 0.16f, Kind: 21, Coat: 0.9f)); Is(Matter.TrayCard, new(0xE2E0DA, 0.45f, Kind: 21, Coat: 0.8f));
         return all;
     }
 }

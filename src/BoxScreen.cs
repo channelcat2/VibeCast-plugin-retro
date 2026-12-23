@@ -85,14 +85,25 @@ internal sealed class BoxScreen : Screen
         var all = new Model3DGroup();
         void Face(Point3D a, Point3D b, Point3D c, Point3D d, BoxSide? side)
         {
-            var paint = new DiffuseMaterial(Ink.Solid(0x2A2B30));
+            var paint = new DiffuseMaterial(Ink.Solid(kit.Kind == BoxKind.Case ? 0x18181Bu : 0x2A2B30u));
             if (side is { } s) { if (!_sides.TryGetValue(s, out var l)) _sides[s] = l = []; l.Add(paint); }
             // From the left above, round to the left below.
             all.Children.Add(new GeometryModel3D(new MeshGeometry3D { Positions = [a, b, c, d], TextureCoordinates = [new(0, 0), new(1, 0), new(1, 1), new(0, 1)], TriangleIndices = [0, 2, 1, 0, 3, 2] }, paint));
         }
-        Face(new(-x, y, z), new(x, y, z), new(x, -y, z), new(-x, -y, z), BoxSide.Front);
-        Face(new(x, y, -z), new(-x, y, -z), new(-x, -y, -z), new(x, -y, -z), BoxSide.Back);
-        Face(new(-x, y, -z), new(-x, y, z), new(-x, -y, z), new(-x, -y, -z), BoxSide.Spine);
+        if (kit.Kind == BoxKind.Case)
+        {
+            // Plastic all around, and the paper on it, a little smaller.
+            Face(new(-x, y, z), new(x, y, z), new(x, -y, z), new(-x, -y, z), null);
+            Face(new(x, y, -z), new(-x, y, -z), new(-x, -y, -z), new(x, -y, -z), null);
+            Face(new(-x, y, -z), new(-x, y, z), new(-x, -y, z), new(-x, -y, -z), null);
+        }
+        var (f, e) = (kit.Frame, kit.Kind == BoxKind.Case ? 0.0002 : 0);
+        double left = -x + f.Hinge, right = x - f.Edge, top = y - f.Top, low = -y + f.Bottom, in_ = kit.Kind == BoxKind.Case ? z - Kit.SpineEdge : z;
+        Face(new(left, top, z + e), new(right, top, z + e), new(right, low, z + e), new(left, low, z + e), BoxSide.Front);
+        // The paper behind a jewel case is as wide as the case.
+        if (kit.Style == BoxStyle.Jewel) left = -x + f.Edge;
+        Face(new(right, top, -z - e), new(left, top, -z - e), new(left, low, -z - e), new(right, low, -z - e), BoxSide.Back);
+        Face(new(-x - e, top, -in_), new(-x - e, top, in_), new(-x - e, low, in_), new(-x - e, low, -in_), BoxSide.Spine);
         // A box of cardboard has the same on both of its narrow sides.
         Face(new(x, y, z), new(x, y, -z), new(x, -y, -z), new(x, -y, z), kit.Kind == BoxKind.Case ? null : BoxSide.Spine);
         Face(new(-x, y, -z), new(x, y, -z), new(x, y, z), new(-x, y, z), null);
@@ -104,7 +115,7 @@ internal sealed class BoxScreen : Screen
     /// <summary>Each side as soon as it is there. They are painted on a thread of their own, for they are large.</summary>
     private void Dress(Kit kit)
     {
-        var (w, h) = Sheets.SizeOf(kit.Box.X / kit.Box.Y);
+        var (w, h) = Sheets.SizeOf(kit.Printed.X / kit.Printed.Y);
         var work = new Thread(() =>
         {
             BitmapSource? Try(Task<BitmapSource?> t) { try { return t.GetAwaiter().GetResult(); } catch (Exception e) when (e is IOException or OperationCanceledException) { return null; } }
@@ -126,7 +137,7 @@ internal sealed class BoxScreen : Screen
             try
             {
                 // The cover is there already, and the sharper scan follows.
-                Put(BoxSide.Front, Cover() is { } c ? Sheets.Whole(c, w, h, kit.Box.X / kit.Box.Y) : Sheets.PaintBack(_game, kit, w, h, null, Pictures.Plain(_game.Crc), false, ""));
+                Put(BoxSide.Front, Cover() is { } c ? Sheets.Whole(c, w, h, kit.Printed.X / kit.Printed.Y) : Sheets.PaintBack(_game, kit, w, h, null, Pictures.Plain(_game.Crc), false, ""));
                 foreach (var side in new[] { BoxSide.Front, BoxSide.Spine, BoxSide.Back })
                 {
                     if (_closed) return;

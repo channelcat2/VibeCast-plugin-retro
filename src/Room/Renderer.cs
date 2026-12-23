@@ -51,8 +51,30 @@ internal struct Thing(int shape, Matrix4x4 at)
 
 internal struct Mote { public Vector3 At; public float Size; public Vector3 Colour; public float Strength; /* One of those in Floating, how far it is turned, and how long it is against its width. */ public float Shape, Turn, Along, _; }
 
-/// <summary>Something drawn flat over the picture: words, or a dark veil.</summary>
-internal readonly record struct Panel(ID3D11ShaderResourceView? Picture, Vector4 Where, float Seen, bool Veil = false);
+internal enum PanelKind
+{
+    Picture,
+    /// <summary>Dark from below.</summary>
+    Veil,
+    /// <summary>The room out of focus and dark, clear at the lower edge.</summary>
+    Frost,
+    /// <summary>A pane with round corners and light around it. The colour is in <see cref="Panel.Tint"/>, and how strongly it is lit.</summary>
+    Glass,
+}
+
+/// <summary>Something drawn flat over the picture: words, a dark veil, or a pane of light.</summary>
+internal readonly record struct Panel(ID3D11ShaderResourceView? Picture, Vector4 Where, float Seen)
+{
+    public PanelKind Kind { get; init; } = PanelKind.Picture;
+    /// <summary>The part of the picture: left, top, right, bottom.</summary>
+    public Vector4 From { get; init; } = new(0, 0, 1, 1);
+    public Vector4 Tint { get; init; } = Vector4.One;
+    /// <summary>How much it fades out at the left and the right edge of the screen.</summary>
+    public float Left { get; init; }
+    public float Right { get; init; }
+    /// <summary>How round the corners of a pane are, on a screen that is 1080 high.</summary>
+    public float Round { get; init; }
+}
 
 internal struct Eye
 {
@@ -83,13 +105,14 @@ internal struct FrameValues
 [StructLayout(LayoutKind.Sequential)]
 internal struct RoomValues
 {
-    public Vector4 VolMin, VolInv, BoxMin, BoxMax, BoxAt, WinAt, WinX, WinY, WinZ, Cone, WallA, WallA2, WallB, WallB2, FloorA, FloorA2, FloorB, FloorB2, RugA, RugA2, RugB, RugB2, Track, Mix, Wave, WaveColour, Moving, MovingColour, Strip, Air, Fog;
+    public Vector4 VolMin, VolInv, BoxMin, BoxMax, BoxAt, WinAt, WinX, WinY, WinZ, Cone, WallA, WallA2, WallB, WallB2, FloorA, FloorA2, FloorB, FloorB2, RugA, RugA2, RugB, RugB2, Track, Mix, Wave, WaveColour, Moving, MovingColour, Strip, Air, Fog, Shelf;
 }
 
 /// <summary>Which room it is, or how far it has changed from one to the other.</summary>
 /// <param name="End">Where the bookcase ends: the room is as long as it has to be.</param>
 /// <param name="Crossing">The one goes over into the other behind a wave of light.</param>
-internal readonly record struct Look(Era From, Era To, float Mix, float End, Live Lights, bool Crossing = false);
+/// <param name="Curl">How the bookcase is bent, see <see cref="Rack.Curl"/>, and before which x whoever looks stands.</param>
+internal readonly record struct Look(Era From, Era To, float Mix, float End, Live Lights, bool Crossing = false, float Curl = 0, float Hub = 0);
 
 [StructLayout(LayoutKind.Sequential)]
 internal struct ObjectValues { public Vector4 X, Y, Z, Tint, Slots, More, Front, Extra, Held, Leaf; }
@@ -179,8 +202,8 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
     private readonly Sheet _shadow, _shadowWay;
     private ID3D11ShaderResourceView? _writing;
     private ID3D11Buffer? _points, _corners;
-    private readonly List<Vertex> _allPoints = [];
-    private readonly List<int> _allCorners = [];
+    private List<Vertex> _allPoints = [];
+    private List<int> _allCorners = [];
     private readonly List<(string? Own, (int First, int Count)[] Parts)> _shapes = []; // See Part.
     private bool _changed;
 
@@ -188,7 +211,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
     private Sheet? _scene, _flatScene, _near, _dark, _darkWay;
     private ID3D11Texture2D? _depth, _nearDepth;
     private ID3D11DepthStencilView? _depthView, _nearDepthView;
-    private readonly List<Sheet> _shine = [];
+    private readonly List<Sheet> _shine = [], _frost = [];
     private readonly ObjectValues[] _values = new ObjectValues[MostThings];
     private FrameValues _f;
     private long _number;
@@ -215,7 +238,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
             new InputElementDescription("POSITION", 0, Format.R32G32B32_Float, 0, 0), new InputElementDescription("NORMAL", 0, Format.R32G32B32_Float, 12, 0),
             new InputElementDescription("TEXCOORD", 0, Format.R32G32_Float, 24, 0), new InputElementDescription("TEXCOORD", 1, Format.R32_Float, 32, 0)], code);
         ID3D11Buffer Constants(int size) => device.CreateBuffer(new BufferDescription((uint)(size + 15 & ~15), BindFlags.ConstantBuffer, ResourceUsage.Dynamic, CpuAccessFlags.Write));
-        (_frame, _draw, _finishes, _panel) = (Constants(sizeof(FrameValues)), Constants(16), Constants(Matters.Room * 2 * 16), Constants(32));
+        (_frame, _draw, _finishes, _panel) = (Constants(sizeof(FrameValues)), Constants(16), Constants(Matters.Room * 2 * 16), Constants(80));
         _rooms = Constants(sizeof(RoomValues));
         _things = device.CreateBuffer(new BufferDescription((uint)(MostThings * sizeof(ObjectValues)), BindFlags.ShaderResource, ResourceUsage.Dynamic, CpuAccessFlags.Write, ResourceOptionFlags.BufferStructured, (uint)sizeof(ObjectValues)));
         _thingsView = device.CreateShaderResourceView(_things);
@@ -384,6 +407,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         _r.Track = new(Vector3.Lerp(a.Track, b.Track, mix) * live.Track, 0);
         (_r.Wave, _r.WaveColour) = (new(Plan.TvScreen, look.Crossing ? 9.2f * MathF.Pow(Ease.Clamp(look.Mix), 1.35f) - 0.1f : -1), new(b.Comes, 0));
         (_r.Moving, _r.MovingColour) = (new(live.Moving, 0), new(live.MovingColour, live.MovingColour == Vector3.Zero ? 0 : 1));
+        _r.Shelf = new(look.Curl, look.Hub, 0, 0);
         _r.Strip = new(Vector3.Lerp(a.Strip, b.Strip, mix) * live.Strip, 0);
         var gobo = mix < 0.5f ? a.Gobo : b.Gobo;
         _r.Air = new(gobo.Kind, gobo.Much * MathF.Abs(1 - 2 * mix), M(a.Thick, b.Thick), 0);
@@ -449,20 +473,48 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
     /// <param name="own">What draws the parts of it that belong to one room only.</param>
     public int Add(Mesh m, string? own = null)
     {
-        var points = _allPoints.Count;
-        _allPoints.AddRange(m.Vertices);
-        Part Of(int i) => Matters.All[(int)m.Vertices[i].Matter].Kind switch { 9 => Part.Seen, 17 => Part.Own, 18 => Part.OwnSeen, _ => Part.Solid };
+        _shapes.Add((own, Into(m, _allPoints, _allCorners)));
+        _changed = true;
+        return _shapes.Count - 1;
+    }
+    private static (int First, int Count)[] Into(Mesh m, List<Vertex> allPoints, List<int> allCorners)
+    {
+        var points = allPoints.Count;
+        allPoints.AddRange(m.Vertices);
+        Part Of(int i) => Matters.All[(int)m.Vertices[i].Matter].Kind switch { 9 or 20 => Part.Seen, 17 => Part.Own, 18 => Part.OwnSeen, _ => Part.Solid };
         var parts = new (int, int)[4];
         for (var part = Part.Solid; part <= Part.OwnSeen; part++)
         {
-            var first = _allCorners.Count;
+            var first = allCorners.Count;
             for (var i = 0; i < m.Indices.Count; i += 3)
-                if (Of(m.Indices[i]) == part) for (var k = 0; k < 3; k++) _allCorners.Add(points + m.Indices[i + k]);
-            parts[(int)part] = (first, _allCorners.Count - first);
+                if (Of(m.Indices[i]) == part) for (var k = 0; k < 3; k++) allCorners.Add(points + m.Indices[i + k]);
+            parts[(int)part] = (first, allCorners.Count - first);
         }
-        _shapes.Add((own, parts));
-        _changed = true;
-        return _shapes.Count - 1;
+        return parts;
+    }
+    public int Shapes => _shapes.Count;
+
+    /// <summary>More shapes and a new sheet of writing that are on the graphics card already, but not in use yet.</summary>
+    internal sealed record Load(Renderer Of, List<Vertex> Points, List<int> Corners, List<(string? Own, (int First, int Count)[] Parts)> Shapes, ID3D11Buffer PointsThere, ID3D11Buffer CornersThere, ID3D11Texture2D Writing);
+
+    /// <summary>Brings more shapes to the graphics card. On any thread, while this goes on drawing, as long as nothing else is added meanwhile.</summary>
+    public Load Prepare(IEnumerable<(Mesh Shape, string? Own)> more, byte[] writing)
+    {
+        var (points, corners) = (new List<Vertex>(_allPoints), new List<int>(_allCorners));
+        List<(string?, (int, int)[])> shapes = [.. more.Select(m => (m.Own, Into(m.Shape, points, corners)))];
+        fixed (byte* p = writing)
+            return new(this, points, corners, shapes, _device.CreateBuffer<Vertex>(CollectionsMarshal.AsSpan(points), BindFlags.VertexBuffer, ResourceUsage.Immutable), _device.CreateBuffer<int>(CollectionsMarshal.AsSpan(corners), BindFlags.IndexBuffer, ResourceUsage.Immutable),
+                _device.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm_SRgb, WritingSize, WritingSize, 1, 1, BindFlags.ShaderResource, ResourceUsage.Immutable), new SubresourceData((nint)p, WritingSize * 4)));
+    }
+
+    /// <summary>Uses what was prepared. Takes no time to speak of.</summary>
+    public void Take(Load l)
+    {
+        _points?.Dispose();
+        _corners?.Dispose();
+        (_allPoints, _allCorners, _points, _corners, _changed) = (l.Points, l.Corners, l.PointsThere, l.CornersThere, false);
+        _shapes.AddRange(l.Shapes);
+        using (l.Writing) Writing(t => _context.CopySubresourceRegion(t, 0, 0, 0, 0, l.Writing, 0));
     }
 
     /// <summary>What of a shape is drawn in one step: most of it, what is seen through, such as writing, and both of what only its room can draw.</summary>
@@ -479,11 +531,12 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
     public int Triangles => _allCorners.Count / 3;
 
     /// <summary>All small writing in the room, on one sheet. Premultiplied.</summary>
-    public void Writing(byte[] pixels)
+    public void Writing(byte[] pixels) => Writing(t => { fixed (byte* p = pixels) _context.UpdateSubresource(t, 0, null, (nint)p, WritingSize * 4, 0); });
+    private void Writing(Action<ID3D11Texture2D> fill)
     {
         _writing?.Dispose();
         using var t = _device.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm_SRgb, WritingSize, WritingSize, 1, 0, BindFlags.ShaderResource | BindFlags.RenderTarget, miscFlags: ResourceOptionFlags.GenerateMips));
-        fixed (byte* p = pixels) _context.UpdateSubresource(t, 0, null, (nint)p, WritingSize * 4, 0);
+        fill(t);
         _writing = _device.CreateShaderResourceView(t);
         _context.GenerateMips(_writing);
     }
@@ -547,8 +600,9 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
     public void Let()
     {
         foreach (var s in new IDisposable?[] { _scene, _flatScene, _near, _dark, _darkWay, _depthView, _depth, _nearDepthView, _nearDepth }) s?.Dispose();
-        foreach (var s in _shine) s.Dispose();
+        foreach (var s in _shine.Concat(_frost)) s.Dispose();
         _shine.Clear();
+        _frost.Clear();
         _size = default;
     }
 
@@ -647,6 +701,15 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         for (var i = _shine.Count - 1; i > 0; i--) Step("Up", _shine[i - 1], _shine[i].View!, null, new(1f / _shine[i].Width, 1f / _shine[i].Height, 0, 0), true);
         _context.OMSetBlendState(null);
 
+        // The room out of focus, only while something needs it.
+        var frosted = false;
+        foreach (var p in panels) frosted |= p.Kind == PanelKind.Frost && p.Seen > 0.002f;
+        if (frosted)
+        {
+            if (_frost.Count == 0) for (int i = 0, bw = _size.W / 2, bh = _size.H / 2; i < 4 && Math.Min(bw, bh) >= 8; i++, bw /= 2, bh /= 2) _frost.Add(new(_device, bw, bh, Format.R16G16B16A16_Float));
+            for (var i = 0; i < _frost.Count; i++) { var from = i == 0 ? _flatScene : _frost[i - 1]; Step("Down", _frost[i], from.View!, null, new(0.5f / from.Width, 0.5f / from.Height, 0, 0)); }
+        }
+
         _f.Size = new(width, height, 1f / width, 1f / height);
         // The graphics card may have to wait here until the screen lets go of an earlier picture. What is sent off before that does not wait with it.
         if (!clock.Asked) { _context.End(clock.To); _context.Flush(); _context.End(clock.Again); }
@@ -654,13 +717,13 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         _context.OMSetBlendState(_panelOver);
         _context.VSSetShader(_panelPlace);
         _context.PSSetShader(_pixel["PanelShow"]);
-        var place = stackalloc Vector4[2];
+        var place = stackalloc Vector4[5];
         foreach (var p in panels)
         {
-            if (p.Seen <= 0.002f || p.Picture is null && !p.Veil) continue;
-            (place[0], place[1]) = (p.Where, new(p.Seen, p.Veil ? 1 : 0, 0, 0));
-            Write(_panel, place, 32);
-            _context.PSSetShaderResource(7, p.Picture!);
+            if (p.Seen <= 0.002f || p.Picture is null && p.Kind == PanelKind.Picture || p.Kind == PanelKind.Frost && _frost.Count == 0) continue;
+            (place[0], place[1], place[2], place[3], place[4]) = (p.Where, new(p.Seen, (int)p.Kind, p.Left, p.Right), p.From, p.Tint, new(p.Round, 0, 0, 0));
+            Write(_panel, place, 80);
+            _context.PSSetShaderResource(7, p.Kind == PanelKind.Frost ? _frost[^1].View! : p.Picture!);
             _context.Draw(6, 0);
         }
         _context.ClearState();

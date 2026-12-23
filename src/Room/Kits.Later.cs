@@ -7,6 +7,7 @@ internal sealed class Nintendo64 : Kit
 {
     public override string Id => "n64";
     public override Vector3 Box => new(0.178f, 0.127f, 0.030f);
+    public override BoxStyle Style => BoxStyle.End;
     public override uint Band => 0xA8201F;
     public override Vector3 MediaSize => new(0.116f, 0.075f, 0.0190f);
     public override float Sticker => 0.0560f / 0.0616f;
@@ -98,9 +99,10 @@ internal sealed class PlayStation : Kit
 {
     public override string Id => "psx";
     public override Vector3 Box => new(0.142f, 0.125f, 0.0105f);
-    public override BoxKind Kind => BoxKind.Case;
+    public override BoxStyle Style => BoxStyle.Jewel;
     public override Matter Shell => Matter.Jewel;
-    protected override Matter Lining => Matter.White;
+    public override Matter Under => Matter.Ribbed;
+    public override Matter Lining => Matter.CaseBlack;
     public override uint Band => 0x101012;
     public override Vector3 MediaSize => new(0.120f, 0.120f, 0.0014f);
     public override bool Blown => false;
@@ -117,12 +119,12 @@ internal sealed class PlayStation : Kit
 
     public override Mesh Media(Ink ink) => new Mesh().Disc(0.0600f, 0.0075f, 0.0012f);
 
-    protected override void Tray(Mesh body) => Holder(body, 0.0600f, Box.Z, Matter.Jewel);
+    internal override void Tray(Mesh body, float floor) => Holder(body, 0.0600f, floor, Hub, Lining);
     /// <summary>What holds a disc in its case.</summary>
-    internal static void Holder(Mesh body, float radius, float deep, Matter m)
+    internal static void Holder(Mesh body, float radius, float floor, Vector2 at, Matter m)
     {
-        body.Put(new Mesh().Turned(m, true, false, 48, (radius + 0.0015f, 0), (radius + 0.0015f, 0.0006f), (radius, 0.0006f), (radius - 0.0002f, 0.0002f)), 0, 0, -deep / 2 + 0.0022f);
-        body.Put(Knob(0.0070f, 0.0040f, m, 0.0006f), 0, 0, -deep / 2 + 0.0022f);
+        body.Put(new Mesh().Turned(m, true, false, 48, (radius + 0.0015f, 0), (radius + 0.0015f, 0.0006f), (radius, 0.0006f), (radius - 0.0002f, 0.0002f)), at.X, at.Y, floor);
+        body.Put(Knob(0.0070f, 0.0040f, m, 0.0006f), at.X, at.Y, floor);
     }
 
     public override IEnumerable<Part> Console(Ink ink)

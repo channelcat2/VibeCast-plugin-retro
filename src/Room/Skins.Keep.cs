@@ -4,12 +4,14 @@ namespace VibeCast.Retro.Room;
 
 internal static partial class Skins
 {
+    /// <summary>The radius of the round library.</summary>
+    private const float Library = 1.60f;
     /// <summary>The hall before the last door. Nobody has to fight today.</summary>
     private static Skin Keep() => One("Dragon's keep", "A castle hall by torchlight, with banners in the draught, the moon over the mountains, and a dragon that circles outside.", new()
     {
         Id = "keep", Systems = [], Wall = None, Floor = new(0, 0x3A3632, 0x3A3632), Rug = None, Own = "Keep",
         Sun = Vector3.Normalize(new(-0.46f, 0.66f, 0.58f)), SunColour = V(1.75f, 1.12f, 0.62f), Lamp = V(0.72f, 0.33f, 0.09f), Ceiling = default, Track = V(1.40f, 0.92f, 0.52f), Strip = V(1.15f, 0.62f, 0.22f), Exposure = 1.10f,
-        Comes = V(1.9f, 0.65f, 0.12f), Back = 0.24f, Whole = (V(0.50f, 1.15f, 3.00f), V(0.42f, 1.06f, -0.4f)),
+        Comes = V(1.9f, 0.65f, 0.12f), Back = 0.24f, Whole = (V(1.30f, 1.60f, 3.70f), V(0.36f, 0.72f, 0.0f)),
         Small = [(V(0.40f, 1.6f, -1.3f), V(0.9f, 0.32f, 0.07f)), (V(-2.3f, 1.6f, -1.3f), V(0.9f, 0.32f, 0.07f))],
         Far = d => d.Y < 0 ? V(0.08f, 0.05f, 0.03f) : d.Z < 0 ? V(0.07f, 0.09f, 0.15f) + V(0.18f, 0.07f, 0.02f) : V(0.10f, 0.055f, 0.025f),
         Lives = t => new() { Sun = Flicker(t, 1, 0.16f), Lamp = Flicker(t, 5, 0.30f), Track = Flicker(t, 9, 0.12f), Strip = Flicker(t, 12, 0.18f) },
@@ -27,13 +29,17 @@ internal static partial class Skins
         },
         Finishes = new()
         {
+            [Matter.Gold] = new(0xE0AC48, 0.28f, 0.45f, 0),
             [Matter.Wood] = new(0x6A4528, 0.55f, Kind: 2), [Matter.DarkWood] = new(0x482D1A, 0.60f, Kind: 2), [Matter.LampFoot] = new(0x4A4642, 0.45f, 0.85f, 0), [Matter.Sign] = new(0xC99A48, 0.35f, 1), [Matter.Strip] = new(0xFFB760, 0.9f, Kind: 8),
+            [Matter.TvShell] = new(0x7A5A20, 0.42f, 0.4f, 0), [Matter.TvFront] = new(0xCC983A, 0.30f, 0.4f, 0), [Matter.TvTrim] = new(0x3A2A12, 0.4f, 0.9f, 0), [Matter.ClothB] = new(0x700E1A, 0.88f, 0, 0), [Matter.Cream] = new(0xB9A78C, 0.9f, 0, 0),
         },
-        Build = _ =>
+        Rack = new() { Curl = 1 / Library },
+        Build = ink =>
         {
             const float wall = -1.62f, every = 2.766f, first = 0.40f;
-            var f = new Fittings { Shell = Dome().Put(Ground()), Table = Furniture.Table(), Bay = Furniture.OpenBay };
+            var f = new Fittings { Shell = Dome().Put(Ground()), Table = KeepTable(), Tv = KeepTv(ink), Bay = (r, p) => Rack.Along(KeepBay(r, p), 1 / Library), BayEnd = KeepEnd };
             f.Props.Add(new(Arch(every, 0.36f, 1.55f, 3.3f, 0.34f), At(first, 0, wall), NoShadow: true) { Every = every });
+            f.Props.Add(new(KeepSeat(), At(-0.42f, 0, 1.50f), NoShadow: true));
             // A low wall in the arches, so that nobody falls out.
             f.Props.Add(new(Box(Matter.OwnC, every / 2, 0.20f, -0.10f, every, 0.40f, 0.20f, 0.01f).Put(Box(Matter.OwnC, every / 2, 0.42f, -0.10f, every, 0.05f, 0.27f, 0.008f)), At(first, 0, wall), NoShadow: true) { Every = every });
             var torch = new Mesh().Put(new Mesh().Turned(Matter.OwnF, true, true, 20, (0.012f, -0.30f), (0.016f, -0.05f), (0.034f, 0), (0.048f, 0.055f), (0.040f, 0.055f), (0.020f, 0.02f)), Upright);

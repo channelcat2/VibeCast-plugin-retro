@@ -1,7 +1,7 @@
 // A road into a sunset that never ends: a grid of light, mountains of wire, and palms that go by.
 #include "skin.hlsli"
 
-static const float Speed = 1.3;
+static const float Speed = 4.2;
 static const float3 SunAt = normalize(float3(-0.150, 0.150, -1));
 
 float Ridge(float a, float k) { return Noise(float3(a * 5, k, 3)) * 0.6 + Noise(float3(a * 11, k, 9)) * 0.28 + Noise(float3(a * 27, k, 5)) * 0.12; }
@@ -67,12 +67,12 @@ float4 Drive(V v) : SV_Target
     {
         // The ground comes towards whoever looks.
         float2 p = float2(v.At.x + o.Extra.x, v.At.z - t * Speed);
-        float2 q = p / 0.62;
+        float2 q = p / 2.4;
         float far = length(v.At.xz - Eye.xz);
         Surface s = Plain(v, float3(0.030, 0.012, 0.060), 0.22 + 0.12 * Noise(float3(p * 3, 1)));
         s.Coat = 0.5;
         c = Shade(v.At, s, s.Normal, Corner(v), 0, 0);
-        float x = Strokes(q.x, 0.012), z = Strokes(q.y, 0.012);
+        float x = Strokes(q.x, 0.010), z = Strokes(q.y, 0.010);
         float soft = Bell((abs(frac(q.x - 0.5) - 0.5)) / 0.10) + Bell((abs(frac(q.y - 0.5) - 0.5)) / 0.10);
         float3 pink = float3(1.7, 0.10, 1.05), blue = float3(0.10, 0.95, 1.6);
         float3 line_ = lerp(pink, blue, 0.5 + 0.5 * sin(far * 0.55 - t * 0.7));
@@ -84,7 +84,7 @@ float4 Drive(V v) : SV_Target
         float3 r = reflect(d, float3(0, 1, 0));
         float side = (r.x - SunAt.x / -SunAt.z * -r.z) / 0.16;
         c += float3(1.9, 0.42, 0.30) * Bell(side) * (0.10 + 0.55 * smoothstep(1, 22, far)) * (0.7 + 0.3 * Noise(float3(p.x * 0.7, p.y * 6, 2)));
-        c = lerp(c, float3(0.95, 0.10, 0.22), 1 - exp(-max(far - 3, 0) * 0.030));
+        c = lerp(c, float3(0.95, 0.10, 0.22), 1 - exp(-max(far - 12, 0) * 0.020));
     }
     else if (part == 2)
     {
@@ -94,6 +94,22 @@ float4 Drive(V v) : SV_Target
         float far = length(v.At.xz - Eye.xz);
         c = float3(0.020, 0.010, 0.045) + rim * lerp(float3(0.95, 0.10, 0.60), float3(0.12, 0.65, 1.1), saturate(0.5 + 0.5 * n.x)) * 0.55 + saturate(-n.y) * float3(0.5, 0.04, 0.35) * 0.35;
         c = lerp(c, float3(0.55, 0.030, 0.20), 1 - exp(-max(far - 6, 0) * 0.022));
+    }
+    else if (part == 6)
+    {
+        // The deck: dark and polished, with thin lines of light let into it. The sun lies on it.
+        float2 p = float2(v.At.x + o.Extra.x, v.At.z);
+        float far = length(v.At.xz - Eye.xz);
+        Surface s = Plain(v, float3(0.030, 0.016, 0.060), 0.10 + 0.06 * Noise(float3(p * 2.2, 4)));
+        s.Coat = 0.7;
+        c = Shade(v.At, s, s.Normal, Corner(v), 0, 0);
+        if (v.Normal.y > 0.5)
+        {
+            float3 r = reflect(d, float3(0, 1, 0));
+            c += Heaven(normalize(float3(r.x, max(r.y, 0.001), r.z)), t) * (0.05 + 0.45 * Pow(1 - saturate(-d.y), 4));
+            float seam = max(Strokes(p.x / 1.844, 0.0022), Strokes((p.y + 1.95) / 1.39, 0.0028));
+            c += lerp(float3(1.5, 0.12, 0.95), float3(0.10, 0.85, 1.4), 0.5 + 0.5 * sin(p.x * 0.8 + t * 0.6)) * seam * (0.35 + 0.65 * pow(0.5 + 0.5 * sin(p.x * 1.7 + p.y * 2.2 - t * 1.8), 4)) * exp(-far * 0.10);
+        }
     }
     else
     {

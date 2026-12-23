@@ -346,7 +346,7 @@ internal sealed class Pictures : ICovers, IDisposable
 
     /// <summary>Where the scan of this side is, or null when the box does without it: a picture that somebody put beside the game goes before all others.</summary>
     private string? Scan(Game g, BoxSide side) => _side is null || side == BoxSide.Front && Art.Own(g) is not null ? null : Papers.Side(g, side);
-    private string SideFile(string address, Kit kit, What what) => Kept($"{Version}|side|{address}|{kit.Id}", what == What.Spine ? ".spine" : ".front");
+    private string SideFile(string address, Kit kit, What what) => Kept($"{Version}|side|{address}|{kit.Cut}", what == What.Spine ? ".spine" : ".front");
 
     /// <summary>
     /// A scan that may take its time. When it can't be had now, it is noted for later, and <paramref name="late"/> says so.
@@ -605,7 +605,7 @@ internal sealed class Pictures : ICovers, IDisposable
     {
         if (Sheets.SpineIn(scan, kit) is { } spine)
         {
-            var sizes = Sizes(Ink.Pixels(Sheets.Whole(spine, Renderer.SpineW, Renderer.SpineH, kit.Box.Z / kit.Box.Y), Renderer.SpineW, Renderer.SpineH), Renderer.SpineW, Renderer.SpineH);
+            var sizes = Sizes(Ink.Pixels(Sheets.Whole(spine, Renderer.SpineW, Renderer.SpineH, kit.SpineShape), Renderer.SpineW, Renderer.SpineH), Renderer.SpineW, Renderer.SpineH);
             Keep(file, default, sizes);
             return sizes;
         }
@@ -616,7 +616,7 @@ internal sealed class Pictures : ICovers, IDisposable
 
     private Ready? Painted(Task_ t, bool again)
     {
-        var file = Kept($"{Version}|{t.Key}|{t.Kit.Id}|{t.Name}", ".spine");
+        var file = Kept($"{Version}|{t.Key}|{t.Kit.Cut}|{t.Name}", ".spine");
         if (File.Exists(file) && Read(file, Renderer.SpineW, Renderer.SpineH) is { } kept) return new(t.Key, What.Spine, kept.Sizes, kept.Colour);
         var cover = Cover(t, again);
         // Until it is here there is a plain one, with the same words.
@@ -690,7 +690,7 @@ internal sealed class Pictures : ICovers, IDisposable
     internal static byte[] PaintSpine(Game g, Kit kit, BitmapSource? cover, Vector3 colour, bool light, int sharp = 1)
     {
         // Laid out in the true shape of the spine, 512 high, and then drawn as wide as the texture is.
-        double wide = Renderer.SpineH * kit.Box.Z / kit.Box.Y, band = wide * 0.52, art = wide * 0.95;
+        double wide = Renderer.SpineH * kit.SpineShape, band = wide * 0.52, art = wide * 0.95;
         var v = new DrawingVisual();
         RenderOptions.SetBitmapScalingMode(v, BitmapScalingMode.HighQuality);
         using (var d = v.RenderOpen())
@@ -757,7 +757,7 @@ internal sealed class Pictures : ICovers, IDisposable
     private static byte[] PaintPlain(Game g, Kit kit)
     {
         const int n = Renderer.CoverSize;
-        double wide = n * kit.Box.X / kit.Box.Y;
+        double wide = n * kit.Printed.X / kit.Printed.Y;
         var v = new DrawingVisual();
         using (var d = v.RenderOpen())
         {
@@ -821,7 +821,7 @@ internal sealed class Pictures : ICovers, IDisposable
     internal static byte[] Fitted(BitmapSource cover, Kit kit)
     {
         const int n = Renderer.CoverSize;
-        double shape = cover.Width / cover.Height, box = kit.Box.X / kit.Box.Y;
+        double shape = cover.Width / cover.Height, box = kit.Printed.X / kit.Printed.Y;
         var v = new DrawingVisual();
         RenderOptions.SetBitmapScalingMode(v, BitmapScalingMode.HighQuality);
         using (var d = v.RenderOpen())
