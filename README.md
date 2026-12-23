@@ -1,6 +1,6 @@
 # Retro games for VibeCast
 
-A plugin for [VibeCast](https://github.com/channelcat2/VibeCast) that plays your old console games from the couch: NES, Super Nintendo, Game Boy, Game Boy Color, Game Boy Advance, Nintendo 64, Genesis, Master System, Game Gear, PlayStation, PlayStation 2, Dreamcast, GameCube, Xbox, PlayStation 3 and arcade machines. It plays games for DOS and for the first Macintosh computers too.
+A plugin for [VibeCast](https://github.com/channelcat2/VibeCast) that plays your old console games from the couch: NES, Super Nintendo, Game Boy, Game Boy Color, Game Boy Advance, Nintendo 64, Genesis, Master System, Game Gear, PlayStation, PlayStation 2, Dreamcast, GameCube, Xbox, PlayStation 3, Wii U and arcade machines. It plays games for DOS and for the first Macintosh computers too.
 
 ![A cartridge on its way into the console](https://channelcat2.github.io/VibeCast/pictures/room.webp)
 
@@ -22,6 +22,7 @@ Add it under **Settings > Plugins**, which also adds the [video filters](https:/
 | GameCube | `.iso` `.gcm` `.rvz` `.gcz` `.ciso` `.dol` `.m3u`, not inside `.zip` | Dolphin |
 | Xbox | `.iso` `.xiso`, not inside `.zip` | xemu |
 | PlayStation 3 | `.iso`, or a folder with `PS3_DISC.SFB` or `PARAM.SFO` in it, not inside `.zip` | RPCS3 |
+| Wii U | `.wua` `.wux` `.wud` `.rpx` `.wuhb`, or a folder with `title.tmd` or `code`, `content` and `meta` in it, not inside `.zip` | Cemu |
 | Arcade | A `.zip` for each game, as MAME names them, such as `pacman.zip` | MAME |
 | DOS PC | A folder for each game, or a `.zip` or `.dosz` for each | DOSBox Pure |
 | Macintosh | Disk images: `.dsk` `.img` `.image` `.dc42` `.hfv` `.hda` `.toast` `.cdr` `.iso` | Mini vMac |
@@ -34,6 +35,8 @@ The Xbox needs two, which belong to Microsoft. One is the starting program in it
 
 The PlayStation 3 needs its system software, a file called `PS3UPDAT.PUP`, which Sony gives away on its website. Put it into the folder with the games. The first start of the console unpacks it, and the first start of each game makes all of it ready for your computer, which can take many minutes. A copy of a disc that is still locked needs its key beside it, with the same name and ending with `.dkey`.
 
+The Wii U needs no file from the console, but a copy of a whole disc (`.wud` or `.wux`) is locked with a key of its own. Put that key beside the game, with the same name and ending with `.key`, or into a file called `keys.txt` in the folder with the games. A `.wua` file and a folder with `code`, `content` and `meta` need none. While a game is new, it can stutter for a moment when something is seen for the first time.
+
 The Dreamcast needs no file from the console. Games save on a memory card of their own, one for each game.
 
 ### Arcade games
@@ -45,7 +48,7 @@ Files of arcade games are known by their names, so keep names like `mslug.zip` a
 - **Coins**: Select (Back, View or Create) puts one in, then Start begins. It costs nothing.
 - **Buttons**: 1, 2, 3 and 4 are the lower, right, left and upper button, 5 and 6 the shoulders. The triggers are gas and brake. Trackballs, wheels and guns are moved with the left stick.
 
-What an `.iso` is for is read from the disc, not from its name. The PlayStation 2 and the GameCube need a graphics card that knows Direct3D 11, the Xbox one that knows OpenGL 4, the PlayStation 3 one that knows Vulkan, and all four a fast processor.
+What an `.iso` is for is read from the disc, not from its name. The PlayStation 2 and the GameCube need a graphics card that knows Direct3D 11, the Xbox and the Wii U one that knows OpenGL 4.5, the PlayStation 3 one that knows Vulkan, and all of them a fast processor.
 
 A game on several discs is one game in the list, when the files are named “… (Disc 1)”, “… (Disc 2)” or an `.m3u` names them. **Change disc** is in the menu while you play. An emulator that can't go on with a game ends only that game, and says so.
 
@@ -146,11 +149,12 @@ The games are shown as a list or in the game room. The room is what one sees at 
 | GameCube | A is the lower button, B the left one, X the right one, Y the upper one, Z the right shoulder, right stick the C stick | |
 | Xbox | Each button in its place. White is the left shoulder, Black the right one | |
 | PlayStation 3 | Each button in its place | |
+| Wii U | Each button in its place. The first controller is the GamePad, the others are Pro Controllers | |
 | Start, Select | Start, Back | Enter, Space |
 | Menu | Hold Back (View, Create, Share or −), or Start and Select together, or the Home button | Esc |
 | Fast forward | Hold the right stick in, or the right trigger, on consoles that have no button there themselves. The page of the controllers can give it any other button | |
 
-- **Saves**: Save and Load in the menu keep up to 8 moments of a game. It also saves by itself, so that it goes on where you left it. What the game itself saves is kept as well, as a `.srm` file that other emulators read. The PlayStation 3 can't keep moments, so there only the saves of the games themselves count.
+- **Saves**: Save and Load in the menu keep up to 8 moments of a game. It also saves by itself, so that it goes on where you left it. What the game itself saves is kept as well, as a `.srm` file that other emulators read. The PlayStation 3 and the Wii U can't keep moments, so there only the saves of the games themselves count.
 - **Play together**: in a party on a VibeCast server, the others see and hear the game you open and play along from their homes. You choose who is which controller, and whoever has none looks on. It works with every console. Everybody is small in the lower corners as their character, who holds the controller of the console and presses what they press. **Show players**, in the menu, turns that off for your screen.
 - **Netplay**: the host of a party chooses whether games are streamed, as they are by default, or whether everybody's PC runs the game and only the buttons are sent, as in RetroArch. The picture is then as sharp as at home. The choice is under **Play together** in the menu of a game, in the settings, and in the menu **More** on the page of the party. Whoever doesn't have the game gets the game itself while they watch the stream, and changes over by itself once it is there. It comes from the VibeCast server if it has the game, and otherwise from the host, also when the server can't deliver it. A copy from the host goes only to people in the party, is not among their own games, and is removed when the party is over. It needs the same version of the emulator on each PC. Whoever has another one, or a PC that is too slow, gets the stream, and the menu says why. The host decides what counts, and whoever joins begins in the middle of the game with the host's state; their own saves are left alone. It works for the NES, Super Nintendo, Genesis, Master System, Game Gear, Game Boy, Game Boy Advance, Nintendo 64 and PlayStation; the later consoles are always streamed, as is a game with a mouse or a Super Scope. How it works is in `src/Far/Netplay.cs`.
 - **The host's games**: while you are in somebody's party, the list and the game room show what the host has. When they open a game, you see in your game room how it goes into its console, and how it comes back out when they are done. Choosing one suggests it to them. **Show my games**, in the menu of a game, brings yours back, and so does leaving the party.
@@ -159,7 +163,8 @@ The games are shown as a list or in the game room. The room is what one sees at 
 - **Filters**: games for the television start on a vivid picture tube, those for a handheld on its small screen, and each can have another filter. In a game, “Use this filter for” gives it to that game, to all games of its console, or to all consoles with the same kind of screen: picture tubes, handhelds or computers. A game’s own choice comes first, then that of its console. Plain shows its pixels as they are. “Try them while you play” goes through the filters and their presets while the game goes on.
 - **Sound**: one menu for the filter and the mode. The filters are a television, an arcade cabinet, a tape and more. Off at first. “Match picture filter” chooses the one that belongs to the picture filter.
   The modes, Game, Cinema, Big hall and others, fill surround speakers with the stereo or mono sound of a game. Off at first. They add about 12 ms of delay, or 16 with some consoles.
-- **Game settings**: shape, volume and less delay, and what its console has besides: edges, which are hidden as a television hid them, finer tilted ground, a faster console, less flicker, the colours of a handheld, how fine the figures of a Nintendo 64, PlayStation, PlayStation 2, Dreamcast, GameCube, Xbox or PlayStation 3 are drawn, and what is plugged in. Games made for the mouse or the Super Scope get those by themselves.
+- **Screen layout**: the Wii U has a second screen, in its GamePad. The settings of a game show the TV, the GamePad, or both. While you play, Back (View, Create or −) and the right stick pressed in together switch to the GamePad and back. When the GamePad is seen, press the right stick in to touch its screen: the stick moves a pointer and A touches. Press it again to give the stick back to the game. A mouse touches too.
+- **Game settings**: shape, volume and less delay, and what its console has besides: edges, which are hidden as a television hid them, finer tilted ground, a faster console, less flicker, the colours of a handheld, how fine the figures of a Nintendo 64, PlayStation, PlayStation 2, Dreamcast, GameCube, Xbox, PlayStation 3 or Wii U are drawn, and what is plugged in. Games made for the mouse or the Super Scope get those by themselves.
 
 ## Working on it
 
@@ -172,7 +177,7 @@ dotnet build src -c Release
 ```
 
 - `core/build.sh` builds the emulators in `core` from their source, each at a fixed version. `core/build.sh mesen` builds one.
-- `core/build-heavy.ps1` builds the emulators of the PlayStation 2, the GameCube, DOS and the Macintosh, and `retro_player.exe`, with Visual Studio. All but the one for DOS, and those of the Xbox and the PlayStation 3, run in that program of their own (`core/player`, and `src/Apart.cs` on this side), since they want a whole process for themselves. Pictures, sound and buttons go through shared memory. `RETRO_PLAYER_LOG=1` writes down all that they say.
+- `core/build-heavy.ps1` builds the emulators of the PlayStation 2, the GameCube, the Wii U, DOS and the Macintosh, and `retro_player.exe`, with Visual Studio. All but the one for DOS, and those of the Xbox and the PlayStation 3, run in that program of their own (`core/player`, and `src/Apart.cs` on this side), since they want a whole process for themselves. Pictures, sound and buttons go through shared memory. `RETRO_PLAYER_LOG=1` writes down all that they say.
 - Arcade games: `core/arcade.txt` lists the source files of MAME that are built in, and `tools/arcade.py` reads from the same files what is known about each game. The library is larger than a file may be on GitHub, so it lies in `core/mame_libretro.zip` and the build unpacks it.
 - `core/build-xemu.sh` builds the emulator of the Xbox, inside the image that xemu is built in for Windows.
 - `core/build-rpcs3.sh` builds the emulator of the PlayStation 3, with MSYS2.
