@@ -267,8 +267,14 @@ internal sealed class GuestLine : IDisposable
     {
         if (m[0] == Msg.Whole) _parts = true;
         else if (m[0] == Msg.Part && !_parts) return; // One before it went another way.
+        _all++;
+        if (_now is { In: true, Link: { } link }) (_near, _last) = (_near + 1, link.Way);
         _take(m);
     }
+    private long _all, _near;
+    private double _last;
+    /// <summary>Which way it all came, for the log at the end.</summary>
+    public string Ways { get { lock (_comes) return _near == 0 ? "everything over the server" : $"{100.0 * _near / _all:0} % directly, at last {_last:0.0} ms there and back"; } }
 
     private void Agree(byte what, byte turn, ReadOnlySpan<byte> more)
     {
@@ -340,7 +346,7 @@ internal sealed class GuestLine : IDisposable
                 if (!link.Good || link.Ended || Way.Wish != "always" && !(link.Way + 1 < usual))
                 {
                     // An older version at the other end doesn't answer at all.
-                    if (link.Good) _log($"the shared game: stays with the server, {usual:0.0} ms there and back, and {link.Way:0.0} ms directly");
+                    _log("the shared game: stays with the server, " + (link.Good ? $"{usual:0.0} ms there and back, and {link.Way:0.0} ms directly" : $"for there is no direct way: {_refused ?? "the host doesn't answer"}"));
                     lock (_gate) { link.Dispose(); if (_line == line) _wire.Send(Way.ToHost(Way.Stop, a.Turn)); }
                     return;
                 }
