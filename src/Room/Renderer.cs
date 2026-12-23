@@ -180,8 +180,8 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
     private readonly Sheet _shadow, _shadowWay;
     private ID3D11ShaderResourceView? _writing;
     private ID3D11Buffer? _points, _corners;
-    private readonly List<Vertex> _allPoints = [];
-    private readonly List<int> _allCorners = [];
+    private List<Vertex> _allPoints = [];
+    private List<int> _allCorners = [];
     private readonly List<(string? Own, (int First, int Count)[] Parts)> _shapes = []; // See Part.
     private bool _changed;
 
@@ -451,22 +451,49 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
     /// <param name="own">What draws the parts of it that belong to one room only.</param>
     public int Add(Mesh m, string? own = null)
     {
-        var points = _allPoints.Count;
-        _allPoints.AddRange(m.Vertices);
+        _shapes.Add((own, Into(m, _allPoints, _allCorners)));
+        _changed = true;
+        return _shapes.Count - 1;
+    }
+    private static (int First, int Count)[] Into(Mesh m, List<Vertex> allPoints, List<int> allCorners)
+    {
+        var points = allPoints.Count;
+        allPoints.AddRange(m.Vertices);
         Part Of(int i) => Matters.All[(int)m.Vertices[i].Matter].Kind switch { 9 => Part.Seen, 17 => Part.Own, 18 => Part.OwnSeen, _ => Part.Solid };
         var parts = new (int, int)[4];
         for (var part = Part.Solid; part <= Part.OwnSeen; part++)
         {
-            var first = _allCorners.Count;
+            var first = allCorners.Count;
             for (var i = 0; i < m.Indices.Count; i += 3)
-                if (Of(m.Indices[i]) == part) for (var k = 0; k < 3; k++) _allCorners.Add(points + m.Indices[i + k]);
-            parts[(int)part] = (first, _allCorners.Count - first);
+                if (Of(m.Indices[i]) == part) for (var k = 0; k < 3; k++) allCorners.Add(points + m.Indices[i + k]);
+            parts[(int)part] = (first, allCorners.Count - first);
         }
-        _shapes.Add((own, parts));
-        _changed = true;
-        return _shapes.Count - 1;
+        return parts;
     }
     public int Shapes => _shapes.Count;
+
+    /// <summary>More shapes and a new sheet of writing that are on the graphics card already, but not in use yet.</summary>
+    internal sealed record Load(Renderer Of, List<Vertex> Points, List<int> Corners, List<(string? Own, (int First, int Count)[] Parts)> Shapes, ID3D11Buffer PointsThere, ID3D11Buffer CornersThere, ID3D11Texture2D Writing);
+
+    /// <summary>Brings more shapes to the graphics card. On any thread, while this goes on drawing, as long as nothing else is added meanwhile.</summary>
+    public Load Prepare(IEnumerable<(Mesh Shape, string? Own)> more, byte[] writing)
+    {
+        var (points, corners) = (new List<Vertex>(_allPoints), new List<int>(_allCorners));
+        List<(string?, (int, int)[])> shapes = [.. more.Select(m => (m.Own, Into(m.Shape, points, corners)))];
+        fixed (byte* p = writing)
+            return new(this, points, corners, shapes, _device.CreateBuffer<Vertex>(CollectionsMarshal.AsSpan(points), BindFlags.VertexBuffer, ResourceUsage.Immutable), _device.CreateBuffer<int>(CollectionsMarshal.AsSpan(corners), BindFlags.IndexBuffer, ResourceUsage.Immutable),
+                _device.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm_SRgb, WritingSize, WritingSize, 1, 1, BindFlags.ShaderResource, ResourceUsage.Immutable), new SubresourceData((nint)p, WritingSize * 4)));
+    }
+
+    /// <summary>Uses what was prepared. Takes no time to speak of.</summary>
+    public void Take(Load l)
+    {
+        _points?.Dispose();
+        _corners?.Dispose();
+        (_allPoints, _allCorners, _points, _corners, _changed) = (l.Points, l.Corners, l.PointsThere, l.CornersThere, false);
+        _shapes.AddRange(l.Shapes);
+        using (l.Writing) Writing(t => _context.CopySubresourceRegion(t, 0, 0, 0, 0, l.Writing, 0));
+    }
 
     /// <summary>What of a shape is drawn in one step: most of it, what is seen through, such as writing, and both of what only its room can draw.</summary>
     private enum Part { Solid, Seen, Own, OwnSeen }
@@ -482,11 +509,12 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
     public int Triangles => _allCorners.Count / 3;
 
     /// <summary>All small writing in the room, on one sheet. Premultiplied.</summary>
-    public void Writing(byte[] pixels)
+    public void Writing(byte[] pixels) => Writing(t => { fixed (byte* p = pixels) _context.UpdateSubresource(t, 0, null, (nint)p, WritingSize * 4, 0); });
+    private void Writing(Action<ID3D11Texture2D> fill)
     {
         _writing?.Dispose();
         using var t = _device.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm_SRgb, WritingSize, WritingSize, 1, 0, BindFlags.ShaderResource | BindFlags.RenderTarget, miscFlags: ResourceOptionFlags.GenerateMips));
-        fixed (byte* p = pixels) _context.UpdateSubresource(t, 0, null, (nint)p, WritingSize * 4, 0);
+        fill(t);
         _writing = _device.CreateShaderResourceView(t);
         _context.GenerateMips(_writing);
     }

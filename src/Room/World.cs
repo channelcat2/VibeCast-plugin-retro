@@ -120,6 +120,14 @@ internal sealed class Models
         _writing = rest.Writing;
     }
 
+    /// <summary>All others onto the graphics card before they are in use, see <see cref="Merge"/>. On any thread, once there are <see cref="More"/>.</summary>
+    public Renderer.Load Prepare(Renderer r)
+    {
+        var rest = _rest.Task.Result;
+        return r.Prepare(rest.Shapes.Select((m, i) => (m, rest.Own.GetValueOrDefault(_all.Count + i))), rest.Writing);
+    }
+
+    public int Count => _all.Count;
     /// <summary>What is not there yet, onto the graphics card, in the same order, so that the numbers are right.</summary>
     public void Give(Renderer r) { for (var i = r.Shapes; i < _all.Count; i++) r.Add(_all[i], _own.GetValueOrDefault(i)); r.Writing(_writing); }
 }
