@@ -113,6 +113,9 @@ internal sealed class Facts
         var bare = Regex.Replace(Regex.Replace(plain, "^disney ?s ", ""), "(?<=[a-z]) 1$", "");
         if (bare != plain) yield return bare.Replace(" ", "");
         yield return "~" + string.Join(' ', bare.Split(' ').Order(StringComparer.Ordinal));
+        // Programs from the net have their version in the name, and no "&", as in "DiamondsMore2.0.4".
+        var loose = string.Concat(Dos.Plain(Regex.Replace(title, @"\s*v?\d+(\.\d+)+\s*$", "")).Split(' ').Where(w => w != "and"));
+        if (loose.Length > 5) yield return "+" + loose;
     }
 
     private static string[] Regions(string tags) => [.. tags.Split(',', StringSplitOptions.TrimEntries).SelectMany<string, string>(t => t switch

@@ -26,7 +26,7 @@ Add it under **Settings > Plugins**, which also adds the [video filters](https:/
 | Arcade | A `.zip` for each game, as MAME names them, such as `pacman.zip` | MAME |
 | DOS PC | A folder for each game, or a `.zip` or `.dosz` for each | DOSBox Pure |
 | Myst | Its folder, with `MYST.DAT` in it, or a `.zip` of it | ScummVM |
-| Macintosh | Disk images: `.dsk` `.img` `.image` `.dc42` `.hfv` `.hda` `.toast` `.cdr` `.iso` | Mini vMac |
+| Macintosh | Disk images: `.dsk` `.img` `.image` `.dc42` `.hfv` `.hda` `.toast` `.cdr` `.iso`, and StuffIt `.sit` | Mini vMac |
 
 Games of the PlayStation can stay in their `.zip` and `.7z` files. Which of the two it is, its first bytes tell, not its name. They are listed without being unpacked. The first start of a game unpacks it, with a screen that says how far it is, and from then on it starts at once. Unpacked discs may take 20 GB, or what you choose under **Storage for unpacked discs**: those not played for the longest time go first. Several discs can be in one archive or in one each. Saves go by the game, so they are the same for a packed and an unpacked copy.
 
@@ -75,12 +75,14 @@ See `src/Myst.cs`.
 
 ### Games for the Macintosh
 
-Each game is an image of its disk: `.dsk`, `.img`, `.image`, `.dc42`, `.hfv`, `.hda`, `.toast`, `.cdr` or `.iso`, on its own or in a `.zip` file. What is in it tells that it is for a Macintosh, not its name. Several disks of a game are one game in the list, when their files are named “… Disk 1” and “… Disk 2”. Files packed with StuffIt (`.sit`) have to be unpacked onto a disk image on a Mac first.
+Each game is an image of its disk: `.dsk`, `.img`, `.image`, `.dc42`, `.hfv`, `.hda`, `.toast`, `.cdr` or `.iso`, on its own or in a `.zip` file. What is in it tells that it is for a Macintosh, not its name. Several disks of a game are one game in the list, when their files are named “… Disk 1” and “… Disk 2”. Files packed for the Mac work as they are too: StuffIt archives (`.sit`), also inside `.bin` or `.hqx`, and compressed disk images. They are unpacked the first time.
+
+A game that comes only as an installer is installed by itself the first time, in a Mac you don't see. A few games ask for the name and the serial number from their box when they first start. Type them with a keyboard. They are kept with your saves of the game. When a game brings a newer Sound Manager than the startup disk has, it goes onto a copy of that disk. Before System 7.1 it also needs QuickTime, which is taken from any other Mac disk in your games folder.
 
 Two things belong to Apple, so they do not come with VibeCast. Put both into the folder with the games, under any name:
 
 - **The ROM of a Mac.** The one of a Macintosh Plus, 128 KB large, plays the games in black and white. The one of a Macintosh II, 256 KB large, plays those in colour. With both, each game gets the one that fits its year, and **Mac model**, in the settings of a game, chooses the other.
-- **An image of a startup disk**, such as System 6 or System 7. It goes into the Mac before every game that has no system on its own disk. One on the VibeCast server serves every PC: it is downloaded with the first game that needs it. The system must already be installed on the disk, so neither its installer disks nor a StuffIt archive (.sit) will do. With several, **Startup disk** chooses one for a game.
+- **An image of a startup disk**, such as System 6 or System 7. It goes into the Mac before every game that has no system on its own disk. One on the VibeCast server serves every PC: it is downloaded with the first game that needs it. The system must already be installed on the disk, so its installer disks will not do. With several, **Startup disk** chooses one for a game.
 
 When one of them is missing, the game says so. Otherwise the game opens by itself, without the startup of the Mac and its desktop, and when you quit the game you are back in VibeCast. **Startup program**, in the settings of a game, chooses another program on its disks, or **Mac desktop**, where you open the disk and then the game yourself, as it was back then. A disk with many programs shows the desktop by itself. Save with **Save** in the menu, and next time you continue from that moment. An update of the emulated Mac makes a new start of such saved places, so save in the game too where it can. What is written on a disk is kept apart, so your files stay as they are.
 
@@ -226,5 +228,6 @@ GNU General Public License, version 3 or any later version. See [LICENSE](LICENS
 - `core/player/player.cpp`, the program that runs LRPS2, Dolphin, xemu, RPCS3 and Mini vMac, may also be used under version 2 of the GNU General Public License, which the last three want.
 - The files in `src/data` are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Names, makers, years, genres and players are from [libretro-database](https://github.com/libretro/libretro-database). The descriptions are the shortened beginnings of articles on [Wikipedia](https://en.wikipedia.org), by its authors. Each game's page names its article. For the Macintosh, makers, years and genres are from [Wikidata](https://www.wikidata.org) (CC0).
 - SDL (Zlib), SDL3-CS and Vortice.Windows (MIT), and [SharpCompress](https://github.com/adamhathcock/sharpcompress) by Adam Hathcock (MIT), which reads the archives.
+- How StuffIt archives are read, in `src/StuffIt.cs`, is known from [XADMaster](https://github.com/MacPaw/XADMaster) by Dag Ågren and MacPaw, LGPL-2.1-or-later.
 
 The names of the consoles are trademarks of Nintendo, Sega, Sony, Microsoft and Apple, who have nothing to do with this.

@@ -168,8 +168,25 @@ internal sealed class PlayScreen : Room.Running
                 var open = await _retro.Unpacked.Open(packed, null, _gone.Token);
                 mac = mac with { Disks = [open[Math.Max(0, at)], .. mac.Disks.Skip(1)] };
             }
+            if (mac is { From: not null } or { Disks.Count: > 1 }) mac = mac with { Disks = [await Task.Run(() => MacExtras.Start(mac.Disks[0], mac.Disks.Skip(1), Mac.Others(_retro, _game, _gone.Token), _retro.Host.Data, _retro.Host.Log)), .. mac.Disks.Skip(1)] };
             if (mac is not null) rom = Mac.List(saves, mac.Disks);
             var opens = mac is null ? null : await Task.Run(() => mac.Opens(_game, settings));
+            if (mac is { From: not null } && opens is not null && settings.Program is null && MacApps.Installs(opens))
+            {
+                var library2 = Path.Combine(_retro.Host.Folder, mac.Library);
+                var installing = Task.Run(() => MacInstall.Installed(mac.Disks[0], saves, _game.Title) is not null || state is null && MacInstall.Run(library2, mac.Disks, saves, _retro.Host.Data,
+                    Mac.Options(_game, new GameSettings { Speed = "4" }, _retro.Host.Data, mac.Second, opens), _game.Title, _retro.Host.Log, _gone.Token));
+                for (var wait = 500; await Task.WhenAny(installing, Task.Delay(wait)) != installing; wait = 500)
+                {
+                    (_doing, _brief) = (($"Installing {_game.Title} (first time only)", null), "Installing (first time only)");
+                    Waiting?.Invoke();
+                }
+                try { if (await installing) opens = await Task.Run(() => MacInstall.Installed(mac.Disks[0], saves, _game.Title)); }
+                catch (OperationCanceledException) { Finish(); return; }
+                // The person sees the installer then, and answers it.
+                catch (Exception e) { _retro.Host.Log($"{_game.Title} was not installed: {e.Message}"); }
+                (_doing, _brief) = (("Preparing game", null), null);
+            }
             if (mac is not null) _retro.Host.Log($"{_game.Title}: {(opens is null ? "the Mac desktop" : "opens " + opens.Path)}");
             if (_closed) return;
             if (_lent is null)
