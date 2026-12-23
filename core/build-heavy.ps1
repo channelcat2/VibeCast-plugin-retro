@@ -1,5 +1,5 @@
 # Builds the emulators that run in a program of their own, and that program: .\core\build-heavy.ps1 [dolphin] [pcsx2] [player] [dosbox] [mac] [guard] [cemu]
-# They need Visual Studio with C++ (the newest for dolphin, 2022 for the others), CMake and Ninja, which come with it.
+# They need Visual Studio with C++ (the newest for dolphin and cemu, 2022 for the others), CMake and Ninja, which come with it.
 # The sources go into core\build, each at a fixed version. All that is changed in them is in core\patches.
 param([string[]]$Which = @('dolphin', 'pcsx2', 'player', 'dosbox', 'mac', 'guard', 'cemu'))
 $ErrorActionPreference = 'Stop'
@@ -85,7 +85,8 @@ if ($Which -contains 'mac') { # Macintosh. GPL 2 only, so it runs in the program
 
 if ($Which -contains 'cemu') { # Wii U. MPL 2. vcpkg, which comes with it, gets and builds the libraries it needs. That takes long the first time.
     $from = Get-Source 'cemu' 'https://github.com/WizzardSK/cemu-libretro.git' 'a2c8664dd7710431222534cde3fb83cc348ee844'
-    Invoke-Compiler '[17.0,18.0)' @(
+    # By the newest, as vcpkg takes that one for the libraries, and the linker wants all from the same.
+    Invoke-Compiler '[18.0,19.0)' @(
         "if not exist `"$from\dependencies\vcpkg\vcpkg.exe`" call `"$from\dependencies\vcpkg\bootstrap-vcpkg.bat`" -disableMetrics",
         "cmake -S `"$from`" -B `"$from\out`" -G Ninja -DCMAKE_BUILD_TYPE=Release -DENABLE_LIBRETRO=ON -DENABLE_WXWIDGETS=OFF -DENABLE_DISCORD_RPC=OFF -DENABLE_CUBEB=OFF `"-DVCPKG_INSTALL_OPTIONS=--clean-after-build`"",
         "cmake --build `"$from\out`" --target cemu_libretro")
