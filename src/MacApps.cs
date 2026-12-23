@@ -41,7 +41,9 @@ internal static partial class MacApps
     }
     internal static List<App> On(Stream f)
     {
-        var disk = new MacVolume(f);
+        MacVolume disk;
+        try { disk = new MacVolume(f); }
+        catch (Exception e) when (e is InvalidDataException or EndOfStreamException) { return []; }
         var folders = disk.Folders.DistinctBy(d => d.Id).ToDictionary(d => d.Id);
         string Above(uint folder)
         {

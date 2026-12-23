@@ -140,7 +140,7 @@ internal static partial class Mac
     public const string NoRom = "A Macintosh ROM file is required. Use the ROM of a Macintosh Plus (128 KB) for black-and-white games, of a Macintosh II (256 KB) for colour games, or both. "
         + "It belongs to Apple, so it isn't included with VibeCast. Copy the ROM from your Mac to your games folder under any name, then start the game again.";
     public const string NoSystem = "This game needs a Macintosh startup disk. Copy a disk image with an installed System 6 or System 7, such as a .dsk, .img or .hda file, to your games folder. "
-        + "It is used automatically for every game without its own system. StuffIt archives (.sit) and the installer disks of System 7 don't work.";
+        + "It is used automatically for every game without its own system. The installer disks of System 7 don't work.";
 
     // ---- Which Mac, and which disks ----
 

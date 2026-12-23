@@ -237,6 +237,7 @@ public sealed class MacTests(ITestOutputHelper say) : IDisposable
                 var d = node + r + (all[node + r] + 2 & ~1);
                 if (kind is null) { all[d] = 1; Long(d + 6, id); r = d - node + 70; }
                 else { all[d] = 2; Encoding.ASCII.GetBytes(kind).CopyTo(all, d + 4); Long(d + 36, id); r = d - node + 102; }
+                Short(node + 508 - i * 2, r);
             }
         }
         return all;

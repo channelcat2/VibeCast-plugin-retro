@@ -19,6 +19,8 @@ internal sealed class MacVolume : IDisposable
     /// <summary>What a Mac reads first when it starts.</summary>
     public byte[] Boot { get; }
     public List<Folder> Folders { get; } = [];
+    /// <summary>Some of what is on it could not be read. Then it is not copied file by file.</summary>
+    public bool Damaged { get; private set; }
     public List<File> Files { get; } = [];
     public byte[] Name => About[37..(37 + Math.Min((int)About[36], 27))];
     /// <summary>The folder with the system, or 0.</summary>
@@ -62,19 +64,29 @@ internal sealed class MacVolume : IDisposable
 
     private void Leaves(Fork tree, Action<byte[], byte[]> each)
     {
+        // Its length is that of its pieces, whatever else is said.
+        tree = tree with { Length = tree.Pieces.Sum(p => (long)p.Count) * _unit };
         if (tree.Length < 512) return;
         using var s = Open(tree);
         var node = new byte[512];
-        byte[] Node(uint n) { s.Position = n * 512L; s.ReadExactly(node); return node; }
-        var next = StuffIt.Long(Node(0), 24);
+        bool Node(uint n)
+        {
+            s.Position = n * 512L;
+            try { if (s.Position < s.Length && s.ReadAtLeast(node, 512, false) == 512) return true; }
+            catch (Exception e) when (e is EndOfStreamException or InvalidDataException or ArgumentException) { }
+            Damaged = true;
+            return false;
+        }
+        if (!Node(0)) return;
+        var next = StuffIt.Long(node, 24);
         for (var seen = 0; next != 0 && seen < tree.Length / 512; seen++)
         {
-            Node(next);
+            if (!Node(next)) return;
             next = StuffIt.Long(node, 0);
             for (int i = 0, count = Math.Min((int)StuffIt.Short(node, 10), 250); i < count; i++)
             {
                 int at = StuffIt.Short(node, 510 - 2 * i), end = StuffIt.Short(node, 508 - 2 * i), data = at + (node[Math.Min(at, 511)] + 2 & ~1);
-                if (at < 14 || end > 512 || data > end) throw new InvalidDataException("The disk is damaged.");
+                if (at < 14 || end > 512 || data > end) { Damaged = true; continue; }
                 each(node[(at + 1)..data], node[data..end]);
             }
         }
@@ -140,7 +152,7 @@ internal static class MacExtras
                 if (Sound(from) is not { } sound) continue;
                 using var to = new MacVolume(start);
                 // It is part of the system from 7.5 on.
-                if (to.System == 0 || Version(to) is not (>= 0x0700 and < 0x0750 and var version) || In(to, to.System, "Extensions") is not { } extensions) return start;
+                if (to.Damaged || to.System == 0 || Version(to) is not (>= 0x0700 and < 0x0750 and var version) || In(to, to.System, "Extensions") is not { } extensions) return start;
                 if (Sound(to) is not null) return start;
                 var extras = new List<(MacVolume, MacVolume.Folder, MacVolume.File)> { (from, extensions, sound) };
                 if (from.Files.Find(f => f.In == sound.In && f.Type == Panel && f.Creator == Sign("soun")) is { } panel && In(to, to.System, "Control Panels") is { } panels) extras.Add((from, panels, panel));
