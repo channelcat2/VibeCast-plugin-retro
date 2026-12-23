@@ -491,7 +491,8 @@ internal sealed class FarScreen : Room.Running
         yield return new("Assign buttons", () => _retro.Host.Open(new PadsScreen(_retro, _game.Console)), Then.Leave) { Icon = MenuIcons.Settings };
         if (_runner is not null) yield return new("Netplay", () => { }, Then.Stay) { Icon = MenuIcons.About, Value = () => "On", Help = $"The game runs on both PCs. Only button presses are sent." };
         else if (_net is not null && _why is { } why) yield return new("Netplay", () => { }, Then.Stay) { Icon = MenuIcons.About, Value = () => _part < 0 ? "Streamed" : $"Downloading, {Math.Floor(_part * 100):0} %", Help = _part < 0 ? $"The game is streamed from {Host} because {why}." : _served ? $"The game is downloading from the VibeCast server. You see {Host}'s stream until it's ready." : $"The game is downloading from {Host}. You see {Host}'s stream until it's ready. The download is deleted when the party ends." };
-        if (_runner is null && _far is { Delay: > 0 } d) yield return new("Input lag", () => { }, Then.Stay) { Icon = MenuIcons.About, Value = () => $"{d.Delay} ms", Help = "The time between a button press and seeing it on screen. Under 80 ms feels responsive. A wired connection helps." };
+        if (Runs) yield return new("Game runs on", () => { }, Then.Stay) { Icon = MenuIcons.About, Value = () => "Your PC", Help = "Your buttons work without any delay from the connection." };
+        else if (_runner is null && _far is { Delay: > 0 } d) yield return new("Input lag", () => { }, Then.Stay) { Icon = MenuIcons.About, Value = () => $"{d.Delay} ms", Help = "The time between a button press and seeing it on screen. Under 80 ms feels responsive. A wired connection helps." };
     }
 
     private static string Mine(Joining f) => string.Join(", ", f.Mine.Select(s => s.Player < 0 ? "Watching" : $"Player {s.Player + 1}").Distinct()) is { Length: > 0 } s ? s : "Watching";
