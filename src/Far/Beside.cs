@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -125,13 +124,13 @@ internal sealed class Crowd(Retro retro)
     private static readonly Brush Ground = Pieces.Solid(Color.FromArgb(0x90, 0x14, 0x16, 0x1C));
 }
 
-/// <summary>A small drawing of the controller of a console, 208 wide and 112 high, whose buttons can be lit.</summary>
+/// <summary>The shape of the controller of a console, 208 wide and 112 high, from which the one in the hands of a character is made.</summary>
 internal static class PadSketch
 {
     /// <param name="Knob">The top of a stick, which moves. It is the button that is pressed with that stick.</param>
-    public sealed record Part(Button Button, Geometry Shape, Color Colour, string Label = "", bool Knob = false);
+    public sealed record Part(Button Button, Geometry Shape, Color Colour, bool Knob = false);
 
-    private static readonly Color Plain = Look.Rgb(0xE8EAF0), Body = Look.Rgb(0x3A3E49), Dark = Look.Rgb(0x1D1F26);
+    private static readonly Color Plain = Look.Rgb(0xE8EAF0);
     private static readonly Dictionary<string, List<Part>> Made = [];
 
     public static IReadOnlyList<Part> Of(GameSystem console)
@@ -140,15 +139,15 @@ internal static class PadSketch
         var all = new List<Part>();
         var cross = console.Sticks ? new Point(44, 50) : new Point(46, 62);
         var face = console.Sticks ? new Point(164, 50) : new Point(162, 62);
-        void Add(Button b, Geometry shape, Color? colour = null, string? label = null) { if (console.Has(b)) { shape.Freeze(); all.Add(new(b, shape, colour ?? Plain, label ?? Short(console.Buttons[b]))); } }
+        void Add(Button b, Geometry shape, Color? colour = null) { if (console.Has(b)) { shape.Freeze(); all.Add(new(b, shape, colour ?? Plain)); } }
         void Round(Button b, double x, double y, Color? colour = null, double r = 10.5) => Add(b, new EllipseGeometry(new Point(x, y), r, r), colour);
         static Geometry Bar(double x, double y, double w, double h, double round) => new RectangleGeometry(new Rect(x, y, w, h), round, round);
 
         const double thick = 15, arm = 14.5;
-        Add(Button.Up, Bar(cross.X - thick / 2, cross.Y - thick / 2 - arm, thick, arm, 3), null, "");
-        Add(Button.Down, Bar(cross.X - thick / 2, cross.Y + thick / 2, thick, arm, 3), null, "");
-        Add(Button.Left, Bar(cross.X - thick / 2 - arm, cross.Y - thick / 2, arm, thick, 3), null, "");
-        Add(Button.Right, Bar(cross.X + thick / 2, cross.Y - thick / 2, arm, thick, 3), null, "");
+        Add(Button.Up, Bar(cross.X - thick / 2, cross.Y - thick / 2 - arm, thick, arm, 3));
+        Add(Button.Down, Bar(cross.X - thick / 2, cross.Y + thick / 2, thick, arm, 3));
+        Add(Button.Left, Bar(cross.X - thick / 2 - arm, cross.Y - thick / 2, arm, thick, 3));
+        Add(Button.Right, Bar(cross.X + thick / 2, cross.Y - thick / 2, arm, thick, 3));
 
         var (green, red, blue, yellow) = (Look.Rgb(0x3FC46B), Look.Rgb(0xF0504A), Look.Rgb(0x4F8DF5), Look.Rgb(0xF7C32E));
         var shoulders = true;
@@ -196,8 +195,8 @@ internal static class PadSketch
             Add(Button.L2, Bar(14, y, w, 15, 7)); Add(Button.R2, Bar(162, y, w, 15, 7));
         }
         var small = console.Sticks ? 40.0 : 70.0;
-        if (console.Has(Button.Select)) { Add(Button.Select, Bar(82, small, 19, 9, 4.5), null, ""); Add(Button.Start, Bar(107, small, 19, 9, 4.5), null, ""); }
-        else Add(Button.Start, Bar(94, small, 20, 10, 5), null, "");
+        if (console.Has(Button.Select)) { Add(Button.Select, Bar(82, small, 19, 9, 4.5)); Add(Button.Start, Bar(107, small, 19, 9, 4.5)); }
+        else Add(Button.Start, Bar(94, small, 20, 10, 5));
         if (console.Sticks)
         {
             void Stick(Button b, double x) { var g = new EllipseGeometry(new Point(x, 86), 10, 10); g.Freeze(); all.Add(new(b, g, Plain, Knob: true)); }
@@ -222,9 +221,6 @@ internal static class PadSketch
         return Held[console.Id] = new(Outline(console), Look.Rgb(body), [.. Of(console).OrderByDescending(p => p.Knob).Select(p => new AvatarButton((int)p.Button, p.Shape, p.Colour == Plain && light ? Look.Rgb(0x34363F) : p.Colour, p.Knob, p.Button == Button.R3 && p.Knob, p.Shape.Bounds.Top < 10))]);
     }
 
-    /// <summary>What is printed on it, as far as it has room.</summary>
-    private static string Short(string name) => name switch { "Up" or "Down" or "Left" or "Right" => "", "White" => "Wh", "Black" => "Bl", _ => name.StartsWith('C') && name.Length == 2 ? name[1..] : name.Length > 2 ? name[..2] : name };
-
     /// <summary>The body, by which one tells whose controller it is.</summary>
     private static Geometry Outline(GameSystem console) => console.Id switch
     {
@@ -236,41 +232,4 @@ internal static class PadSketch
         _ => new CombinedGeometry(GeometryCombineMode.Union, new RectangleGeometry(new Rect(46, 20, 116, 72), 14, 14),
             new CombinedGeometry(GeometryCombineMode.Union, new EllipseGeometry(new Point(48, 62), 45, 45), new EllipseGeometry(new Point(160, 62), 45, 45))),
     };
-
-    /// <summary>The whole controller with nothing pressed.</summary>
-    public static void Draw(DrawingContext dc, GameSystem console)
-    {
-        var body = Pieces.Solid(Body);
-        var parts = Of(console);
-        // What lies on the upper edge comes from behind the body.
-        foreach (var p in parts.Where(p => p.Shape.Bounds.Top < 10)) Draw(dc, p, false);
-        var shape = Outline(console);
-        dc.DrawGeometry(body, new Pen(Pieces.Solid(Look.Rgb(0x565B69)), 1.5), shape);
-        foreach (var p in parts.Where(p => p.Knob)) dc.DrawEllipse(Pieces.Solid(Dark), null, new Point(p.Shape.Bounds.X + 10, 86), 18, 18);
-        var up = parts.First(p => p.Button == Button.Up).Shape.Bounds;
-        dc.DrawRoundedRectangle(Pieces.Solid(Dark), null, new Rect(up.X - 3, up.Y - 3, 21, 50), 5, 5);
-        dc.DrawRoundedRectangle(Pieces.Solid(Dark), null, new Rect(up.X - 17.5, up.Y + 11.5, 50, 21), 5, 5);
-        foreach (var p in parts.Where(p => p.Shape.Bounds.Top >= 10 && !p.Knob)) Draw(dc, p, false);
-    }
-
-    /// <summary>One button. Lit it is in its full colour with a ring of light.</summary>
-    public static void Draw(DrawingContext dc, Part p, bool lit)
-    {
-        var plain = p.Colour == Plain;
-        static Color Mix(Color a, Color b, float by) => Color.FromRgb((byte)(a.R + (b.R - a.R) * by), (byte)(a.G + (b.G - a.G) * by), (byte)(a.B + (b.B - a.B) * by));
-        if (p.Knob) { dc.DrawGeometry(Pieces.Solid(lit ? Plain : Mix(Body, Plain, 0.35f)), new Pen(lit ? Brushes.White : Pieces.Solid(Mix(Body, Plain, 0.6f)), lit ? 3 : 1.5), p.Shape); return; }
-        var fill = lit ? p.Colour : Mix(Dark, p.Colour, plain ? 0.16f : 0.32f);
-        if (lit)
-        {
-            dc.DrawGeometry(null, new Pen(Pieces.Solid(Color.FromArgb(0x70, 0xFF, 0xFF, 0xFF)), 7) { LineJoin = PenLineJoin.Round }, p.Shape);
-            dc.DrawGeometry(null, new Pen(Brushes.White, 4) { LineJoin = PenLineJoin.Round }, p.Shape);
-        }
-        else if (p.Shape.Bounds.Height < 11 || plain && p.Label.Length > 0 && p.Shape.Bounds.Top > 15) dc.DrawGeometry(null, new Pen(Pieces.Solid(Dark), 5) { LineJoin = PenLineJoin.Round }, p.Shape); // Or nobody sees them on the body.
-        dc.DrawGeometry(Pieces.Solid(fill), null, p.Shape);
-        if (p.Label.Length == 0) return;
-        var b = p.Shape.Bounds;
-        var ink = lit ? Look.Rgb(0x101116) : Mix(p.Colour, Dark, 0.15f);
-        var text = new FormattedText(p.Label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal), Math.Min(b.Height * 0.62, 13), Pieces.Solid(ink), 1);
-        dc.DrawText(text, new Point(b.X + (b.Width - text.Width) / 2, b.Y + (b.Height - text.Height) / 2));
-    }
 }
