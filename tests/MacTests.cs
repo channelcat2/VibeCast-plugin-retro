@@ -289,6 +289,15 @@ public sealed class MacTests(ITestOutputHelper say) : IDisposable
         Assert.InRange(most, 1, 400);
     }
 
+    /// <summary>Of many games only the name and the box are known, and then the file may say the year.</summary>
+    [Theory, InlineData("MacWars (1994).dsk", "2", true), InlineData("MacWars (1986).dsk", "0", false), InlineData("Solarian II.dsk", "0", true)]
+    public void TheFileMaySayTheYearOfAKnownGame(string file, string speed, bool later)
+    {
+        var g = Game.Of(file, null, 1, 2000 << 10, null, null, GameSystem.Of(Mac.Id));
+        Assert.NotNull(g.Fact);
+        Assert.Equal((speed, later), (Mac.Options(g, new())["mac_speed"], Mac.Later(g, null)));
+    }
+
     // ---- With the emulators ----
 
     /// <summary>A disk whose system can't be told to open a game starts as it is.</summary>

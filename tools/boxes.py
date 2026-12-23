@@ -11,8 +11,10 @@ from matching import near, names, plain, tries, turned, write
 PLATFORMS = {
     'snes': 'Super Nintendo Entertainment System', 'nes': 'Nintendo Entertainment System', 'gb': 'Nintendo Game Boy', 'gbc': 'Nintendo Game Boy Color', 'gba': 'Nintendo Game Boy Advance',
     'genesis': 'Sega Genesis', 'sms': 'Sega Master System', 'gg': 'Sega Game Gear', 'n64': 'Nintendo 64', 'psx': 'Sony Playstation', 'ps2': 'Sony Playstation 2', 'gc': 'Nintendo GameCube',
-    'xbox': 'Microsoft Xbox', 'ps3': 'Sony Playstation 3', 'dos': 'MS-DOS', 'dc': 'Sega Dreamcast',
+    'xbox': 'Microsoft Xbox', 'ps3': 'Sony Playstation 3', 'dos': 'MS-DOS', 'dc': 'Sega Dreamcast', 'mac': 'Apple Mac OS',
 }
+# Pictures that are called a box there and are none, but one of the screen or one that somebody painted.
+NONE = {'567db34f', 'b3b9099c', 'cec3fef1', '603b821d', '7fe69a8e', 'd24bc2c1'}
 # Scans of a real box first, then those that somebody mended, then those that somebody drew anew.
 KINDS = {'Box - Front': 'f0', 'Box - Front - Reconstructed': 'f1', 'Fanart - Box - Front': 'f2', 'Box - Back': 'b0', 'Box - Back - Reconstructed': 'b1', 'Fanart - Box - Back': 'b2', 'Box - Spine': 's0'}
 
@@ -37,7 +39,7 @@ def load(source, cache):
     for i, n in others:
         if i in games: games[i]['names'].append(n)
     for i, *p in pictures:
-        if i in games: games[i]['pictures'].append(p)
+        if i in games and p[1][:8] not in NONE: games[i]['pictures'].append(p)
     out = [g for g in games.values() if g['pictures']]
     os.makedirs(cache, exist_ok=True)
     json.dump(out, open(kept, 'w', encoding='utf8'))

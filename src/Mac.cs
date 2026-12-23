@@ -113,7 +113,9 @@ internal static partial class Mac
     // ---- Which Mac, and which disks ----
 
     /// <summary>Whether a game fits the Macintosh II, with its colours. The very first games were written for one screen only, and those on floppy disks with a system of their own for one that the later Mac doesn't know.</summary>
-    internal static bool Later(Game g, Volume? disk) => (g.Fact?.Year ?? Year(g.Title + " " + g.Tags)) is { } year ? year >= 1988 : disk is not { First: true } and not { Starts: true, Size: <= 800 << 10 };
+    internal static bool Later(Game g, Volume? disk) => Year(g) is { } year ? year >= 1988 : disk is not { First: true } and not { Starts: true, Size: <= 800 << 10 };
+    /// <summary>Of a game whose year is not known, the name of its file may say it.</summary>
+    private static int? Year(Game g) => g.Fact?.Year ?? Year(g.Title + " " + g.Tags) ?? Year(g.File);
     private static int? Year(string name) => Years().Match(name) is { Success: true } m ? int.Parse(m.Value) : null;
     [GeneratedRegex(@"\b(19[89]\d)\b")] private static partial Regex Years();
     [GeneratedRegex(@"system|start ?up|mac ?os|boot|finder", RegexOptions.IgnoreCase)] private static partial Regex Startup();
@@ -169,7 +171,7 @@ internal static partial class Mac
     }
 
     /// <summary>How often the speed of the first Macs is doubled for a game, by its year. Games with music or in 3D need the faster Macs of their time, and older ones may run too fast on those.</summary>
-    internal static string Speed(Game g) => (g.Fact?.Year ?? Year(g.Title + " " + g.Tags)) switch { null => g.Size <= 801 << 10 ? "0" : "1", < 1990 => "0", < 1993 => "1", < 1995 => "2", _ => "3" };
+    internal static string Speed(Game g) => Year(g) switch { null => g.Size <= 801 << 10 ? "0" : "1", < 1990 => "0", < 1993 => "1", < 1995 => "2", _ => "3" };
 
     public static Dictionary<string, string> Options(Game g, GameSettings s) => new()
     {

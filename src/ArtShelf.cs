@@ -64,14 +64,14 @@ internal sealed class ArtShelf : IDisposable
     private string Place(string key) => Path.Combine(_folder, key);
 
     /// <summary>The box of a game, the label of its cartridge or the print of its disc, and all sides of its box but those of <see cref="Slow"/>.</summary>
-    public static List<string> Of(Game g) => [.. new[] { Papers.Cover(g), Room.Stickers.Address(g) }.OfType<string>().Concat(Parts(g).Where(p => !p.Slow).Select(p => p.Address)).Distinct()];
+    public static List<string> Of(Game g) => [.. new[] { Papers.Cover(g), Room.Stickers.Address(g) }.OfType<string>().Concat(Parts(g).Where(p => !p.Slow).Select(p => p.Address)).Where(a => !Papers.IsMade(a)).Distinct()];
 
     /// <summary>The scans of unfolded boxes with its narrow sides. They are large and come from the Internet Archive, so they wait until everything else is there.</summary>
     public static List<string> Slow(Game g) => [.. Parts(g).Where(p => p.Slow).Select(p => p.Address).Distinct()];
     private static IEnumerable<Cut> Parts(Game g) => Enum.GetValues<BoxSide>().Select(s => Papers.Part(g, s)).OfType<Cut>();
 
     /// <summary>It lies here, so nothing has to be done for it.</summary>
-    public bool Here(string address) => File.Exists(Place(Key(address)));
+    public bool Here(string address) => Papers.IsMade(address) || File.Exists(Place(Key(address)));
     /// <summary>It need not come over the internet, and nobody has to be spared.</summary>
     public bool Close(string address) => Here(address) || _knows && _server.Online && There(Key(address));
 
@@ -101,6 +101,7 @@ internal sealed class ArtShelf : IDisposable
 
     private async Task<byte[]?> Find(string address)
     {
+        if (Papers.IsMade(address)) return Papers.ReadMade(address);
         var key = Key(address);
         if (Papers.Used(Place(key)))
             try { return await File.ReadAllBytesAsync(Place(key)).ConfigureAwait(false); }

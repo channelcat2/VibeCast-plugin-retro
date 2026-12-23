@@ -79,7 +79,9 @@ When one of them is missing, the game says so. The Mac shows its desktop, as it 
 - **Type text**, in the menu, sends words to the Mac without a keyboard, and **Quit Mac program** ends the program that runs.
 - **CPU speed**, in the settings of a game, makes it faster than it was.
 
-See `src/Mac.cs`, and `core/mac` for how Mini vMac became a library. `tools/facts_mac.py` makes the list of known games.
+Most early games for the Mac were shareware and never came in a box. The best known of them have a cover that was made for VibeCast from the screens of the game, and says so at the bottom. A picture with the same name beside the game takes its place.
+
+See `src/Mac.cs`, and `core/mac` for how Mini vMac became a library. `tools/facts_mac.py` makes the list of known games. `tools/mac_covers.py` makes the covers, from the pictures in `tools/mac-screens`.
 
 ## Browsing
 
