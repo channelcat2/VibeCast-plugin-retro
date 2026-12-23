@@ -1,3 +1,43 @@
+diff --git a/src/Cafe/HW/Latte/Core/LatteTiming.cpp b/src/Cafe/HW/Latte/Core/LatteTiming.cpp
+index 0f67057..6baa248 100644
+--- a/src/Cafe/HW/Latte/Core/LatteTiming.cpp
++++ b/src/Cafe/HW/Latte/Core/LatteTiming.cpp
+@@ -172,9 +172,25 @@ void LatteTiming_NotifyHostVSync()
+ 	LatteTiming_signalVsync();
+ }
+ 
++// VibeCast: the vsync keeps its own rate, but drifts to where the frontend asks for a frame.
++// Without it the title waited for a vsync that came anywhere from 0 to 16 ms after that, and
++// at times twice or not at all within one frame.
++static std::atomic<sint64> s_vsyncNudge{0};
++void LatteTiming_FollowFrontend()
++{
++	const sint64 period = (sint64)LatteTime_CalculateTimeBetweenVSync();
++	if (period <= 0 || !LatteGPUState.gx2InitCalled)
++		return;
++	sint64 off = ((sint64)HighResolutionTimer::now().getTick() - (sint64)LatteGPUState.timer_nextVSync - period / 10) % period; // A little before, so that it is always there already.
++	if (off > period / 2) off -= period;
++	else if (off < -period / 2) off += period;
++	s_vsyncNudge = off / 8;
++}
++
+ // handle timed vsync event
+ void LatteTiming_HandleTimedVsync()
+ {
++	LatteGPUState.timer_nextVSync += s_vsyncNudge.exchange(0);
+ 	// simulate VSync
+ 	uint64 currentTimer = HighResolutionTimer::now().getTick();
+ 	if( currentTimer >= LatteGPUState.timer_nextVSync )
+diff --git a/src/Cafe/HW/Latte/Core/LatteTiming.h b/src/Cafe/HW/Latte/Core/LatteTiming.h
+index 25fa14b..ac15b92 100644
+--- a/src/Cafe/HW/Latte/Core/LatteTiming.h
++++ b/src/Cafe/HW/Latte/Core/LatteTiming.h
+@@ -8,4 +8,5 @@ void LatteTiming_EnableHostDrivenVSync();
+ 
+ void LatteTiming_EnableLibretroVSync();
+ void LatteTiming_TriggerVSync();
++void LatteTiming_FollowFrontend();
+ bool LatteTiming_IsUsingLibretroVSync();
 diff --git a/src/libretro/CemuLibretro.cpp b/src/libretro/CemuLibretro.cpp
 index 9cdf661..373f55f 100644
 --- a/src/libretro/CemuLibretro.cpp
