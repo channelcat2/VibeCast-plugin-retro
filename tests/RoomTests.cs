@@ -290,7 +290,7 @@ public sealed class RoomTests
     {
         var games = Games(80);
         var shelf = new Shelf(games, games.Take(3), games.Skip(5).Take(4));
-        var from = shelf.Places.Where(p => !p.Prized && p.Kit.Id != "dos").ElementAt(130); // The first ones for DOS all begin with a number.
+        var from = shelf.Places.Where(p => !p.Prized && p.Kit.Id is not ("dos" or "arcade")).ElementAt(130); // The first ones there all begin with a number.
         var bar = new Browse(shelf, from);
         // Where they came from is chosen, and going down at once leads there.
         Assert.True(bar.Low);

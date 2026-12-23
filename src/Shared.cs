@@ -158,7 +158,11 @@ internal sealed partial class Shared : IDisposable
         {
             if (listed.Contains(path) || IsFolder(path) || f.Path.StartsWith(SystemFolder + "/", StringComparison.OrdinalIgnoreCase)) continue;
             Library.Known? k = null;
-            if (GameSystem.OfFile(path)?.Discs == true)
+            if (Arcade.IsDisk(path) || path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) && Arcade.Is(path, [.. (f.Roms ?? []).Select(r => Path.GetFileName(r.Name ?? ""))]))
+            {
+                if (Packed.Is(path)) k = Arcade.Kept(path, f.Size);
+            }
+            else if (GameSystem.OfFile(path)?.Discs == true)
             {
                 if (known.TryGetValue(path, out var was) && was.Size == f.Size && was.Time == f.Time) k = was;
                 else if (f.Size <= GameSystem.Room(path))
@@ -198,16 +202,24 @@ internal sealed partial class Shared : IDisposable
         void Add(string path)
         {
             if (!files.TryGetValue(path, out var f) || !all.TryAdd(path, f)) return;
-            if (path.EndsWith(".cue", StringComparison.OrdinalIgnoreCase)) foreach (var t in DiscFile.Tracks(path)) Add(t);
+            if (DiscFile.IsSheet(path)) foreach (var t in DiscFile.Tracks(path)) Add(t);
             else if (IsList(path)) foreach (var d in DiscFile.Listed(path)) Add(d);
         }
         if (g.Discs.Count > 1) foreach (var d in g.Discs) Add(Packed.File(d)); else Add(g.Path);
         return [.. all.Select(p => (p.Key, p.Value))];
     }
 
+    /// <summary>What several games of the arcade share, and one of them needs. It is not taken away with a game.</summary>
+    private IEnumerable<(string Path, SharedFile File)> Common(Game g)
+    {
+        if (g.Console.Id != Arcade.Id) return [];
+        var files = _files;
+        return Arcade.Beside(g, files.Keys).Select(p => (p, files[p]));
+    }
+
     public bool Owns(Game g) => _files.ContainsKey(g.Path);
     /// <summary>It can be played without the server.</summary>
-    public bool Here(Game g) => Parts(g).All(p => Has(p.Path, p.File));
+    public bool Here(Game g) => Parts(g).Concat(Common(g)).All(p => Has(p.Path, p.File));
     public long Size(Game g) => Parts(g).Sum(p => p.File.Size);
 
     /// <summary>The games of the server, and those of them that are on this PC.</summary>
@@ -262,7 +274,7 @@ internal sealed partial class Shared : IDisposable
     /// <param name="gentle">Holds it back while something else on the line must not wait.</param>
     public async Task Fetch(Game g, Action<double>? progress, CancellationToken ct, Gentle? gentle = null)
     {
-        var parts = await Task.Run(() => Parts(g).Where(p => !Has(p.Path, p.File)).ToList(), ct);
+        var parts = await Task.Run(() => Parts(g).Concat(Common(g)).Where(p => !Has(p.Path, p.File)).ToList(), ct);
         if (parts.Count == 0) return;
         long total = parts.Sum(p => p.File.Size), done = 0;
         foreach (var (path, file) in parts)

@@ -1,6 +1,6 @@
 # Retro games for VibeCast
 
-A plugin for [VibeCast](https://github.com/channelcat2/VibeCast) that plays your old console games from the couch: NES, Super Nintendo, Game Boy, Game Boy Color, Game Boy Advance, Nintendo 64, Genesis, Master System, Game Gear, PlayStation, PlayStation 2, GameCube, Xbox and PlayStation 3. It plays games for DOS and for the first Macintosh computers too.
+A plugin for [VibeCast](https://github.com/channelcat2/VibeCast) that plays your old console games from the couch: NES, Super Nintendo, Game Boy, Game Boy Color, Game Boy Advance, Nintendo 64, Genesis, Master System, Game Gear, PlayStation, PlayStation 2, Dreamcast, GameCube, Xbox, PlayStation 3 and arcade machines. It plays games for DOS and for the first Macintosh computers too.
 
 ![A cartridge on its way into the console](https://channelcat2.github.io/VibeCast/pictures/room.webp)
 
@@ -18,9 +18,11 @@ Add it under **Settings > Plugins**, which also adds the [video filters](https:/
 | Master System, Game Gear | `.sms` `.gg` | Gearsystem |
 | PlayStation | `.cue` with its `.bin`, `.chd`, `.pbp`, `.m3u`, also inside `.zip` and `.7z` | PCSX ReARMed |
 | PlayStation 2 | `.iso` `.chd` `.cso` `.zso` `.cue` `.m3u`, not inside `.zip` | LRPS2, made from PCSX2 |
+| Dreamcast | `.chd` `.cdi`, `.gdi` or `.cue` with its tracks, `.m3u`, not inside `.zip` | Flycast |
 | GameCube | `.iso` `.gcm` `.rvz` `.gcz` `.ciso` `.dol` `.m3u`, not inside `.zip` | Dolphin |
 | Xbox | `.iso` `.xiso`, not inside `.zip` | xemu |
 | PlayStation 3 | `.iso`, or a folder with `PS3_DISC.SFB` or `PARAM.SFO` in it, not inside `.zip` | RPCS3 |
+| Arcade | A `.zip` for each game, as MAME names them, such as `pacman.zip` | MAME |
 | DOS PC | A folder for each game, or a `.zip` or `.dosz` for each | DOSBox Pure |
 | Macintosh | Disk images: `.dsk` `.img` `.image` `.dc42` `.hfv` `.hda` `.toast` `.cdr` `.iso` | Mini vMac |
 
@@ -31,6 +33,17 @@ The PlayStation 2 needs a file from the console itself: the program it starts wi
 The Xbox needs two, which belong to Microsoft. One is the starting program in its chip, 512 bytes large, mostly called `mcpx_1.0.bin`. The other is its BIOS, 256 KB or 1 MB large, in the changed version that emulators need, mostly called `Complex_4627.bin`. Put both into the folder with the games. The first is known by what is in it. The second is found by its name, which has to have “Complex”, “4627” or “Xbox” in it and end with `.bin`.
 
 The PlayStation 3 needs its system software, a file called `PS3UPDAT.PUP`, which Sony gives away on its website. Put it into the folder with the games. The first start of the console unpacks it, and the first start of each game makes all of it ready for your computer, which can take many minutes. A copy of a disc that is still locked needs its key beside it, with the same name and ending with `.dkey`.
+
+The Dreamcast needs no file from the console. Games save on a memory card of their own, one for each game.
+
+### Arcade games
+
+Files of arcade games are known by their names, so keep names like `mslug.zip` as they are. About 7,600 versions of games are known, by the list of MAME, version 0.289. A set from another version mostly works, and a game says so when files are missing in it.
+
+- **Boards**: many games need the files of the board they ran on, such as `neogeo.zip` for Metal Slug. Put them beside the games. They don't show up as games, and a game says which one it lacks.
+- **Disks**: a few games, such as Killer Instinct, had a hard disk or a CD inside. That is a `.chd` file, in a folder with the name of the game: `kinst.zip` beside `kinst/kinst.chd`.
+- **Coins**: Select (Back, View or Create) puts one in, then Start begins. It costs nothing.
+- **Buttons**: 1, 2, 3 and 4 are the lower, right, left and upper button, 5 and 6 the shoulders. The triggers are gas and brake. Trackballs, wheels and guns are moved with the left stick.
 
 What an `.iso` is for is read from the disc, not from its name. The PlayStation 2 and the GameCube need a graphics card that knows Direct3D 11, the Xbox one that knows OpenGL 4, the PlayStation 3 one that knows Vulkan, and all four a fast processor.
 
@@ -115,6 +128,8 @@ The games are shown as a list or in the game room. One button goes from the one 
 | L, R | Shoulders | Q, W |
 | Nintendo 64 | Left stick is the stick, right stick the four C buttons. A is the lower button, B the left one, Z the left trigger, L the left shoulder, R the right shoulder and the right trigger. The right and the upper button are C down and C up as well | Arrows are the stick |
 | PlayStation, PlayStation 2 | Each button in its place, with both sticks in games that know them | |
+| Dreamcast | Each button in its place, L and R are the triggers | |
+| Arcade | 1, 2, 3 and 4 are the lower, right, left and upper button, 5 and 6 the shoulders, the triggers gas and brake. Select is a coin | |
 | GameCube | A is the lower button, B the left one, X the right one, Y the upper one, Z the right shoulder, right stick the C stick | |
 | Xbox | Each button in its place. White is the left shoulder, Black the right one | |
 | PlayStation 3 | Each button in its place | |
@@ -131,7 +146,7 @@ The games are shown as a list or in the game room. One button goes from the one 
 - **Filters**: games for the television start on a vivid picture tube, those for a handheld on its small screen, and each can have another filter. In a game, “Use this filter for” gives it to that game, to all games of its console, or to all consoles with the same kind of screen: picture tubes, handhelds or computers. A game’s own choice comes first, then that of its console. Plain shows its pixels as they are. “Try them while you play” goes through the filters and their presets while the game goes on.
 - **Sound filters**: a television, an arcade cabinet, a tape and more. Off at first. “Match the picture” chooses the one that belongs to the picture filter.
 - **Sound modes**: Game, Cinema, Big hall and others fill surround speakers with the stereo or mono sound of a game. Off at first. They add about 12 ms of delay, or 16 with some consoles.
-- **Settings of a game**: shape, volume and less delay, and what its console has besides: edges, which are hidden as a television hid them, finer tilted ground, a faster console, less flicker, the colours of a handheld, how fine the figures of a Nintendo 64, PlayStation, PlayStation 2, GameCube, Xbox or PlayStation 3 are drawn, and what is plugged in. Games made for the mouse or the Super Scope get those by themselves.
+- **Settings of a game**: shape, volume and less delay, and what its console has besides: edges, which are hidden as a television hid them, finer tilted ground, a faster console, less flicker, the colours of a handheld, how fine the figures of a Nintendo 64, PlayStation, PlayStation 2, Dreamcast, GameCube, Xbox or PlayStation 3 are drawn, and what is plugged in. Games made for the mouse or the Super Scope get those by themselves.
 
 ## Working on it
 
@@ -145,6 +160,7 @@ dotnet build src -c Release
 
 - `core/build.sh` builds the emulators in `core` from their source, each at a fixed version. `core/build.sh mesen` builds one.
 - `core/build-heavy.ps1` builds the emulators of the PlayStation 2, the GameCube, DOS and the Macintosh, and `retro_player.exe`, with Visual Studio. All but the one for DOS, and those of the Xbox and the PlayStation 3, run in that program of their own (`core/player`, and `src/Apart.cs` on this side), since they want a whole process for themselves. Pictures, sound and buttons go through shared memory. `RETRO_PLAYER_LOG=1` writes down all that they say.
+- Arcade games: `core/arcade.txt` lists the source files of MAME that are built in, and `tools/arcade.py` reads from the same files what is known about each game. The library is larger than a file may be on GitHub, so it lies in `core/mame_libretro.zip` and the build unpacks it.
 - `core/build-xemu.sh` builds the emulator of the Xbox, inside the image that xemu is built in for Windows.
 - `core/build-rpcs3.sh` builds the emulator of the PlayStation 3, with MSYS2.
 - `src/Packed.cs` looks into archives, `src/Unpacked.cs` keeps what was unpacked. SharpCompress stays at 0.50: its version 1.0.0 starts from the beginning for every file of a `.7z`, which takes minutes for a disc with many tracks. `tools/archives.py` makes the archives for the tests.

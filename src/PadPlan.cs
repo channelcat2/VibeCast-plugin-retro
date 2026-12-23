@@ -43,7 +43,7 @@ internal sealed class PadPlan
             Frame = c.Id switch
             {
                 "gb" => new(-6, -4, 312, 500), "gbc" => new(-6, -4, 312, 520), "nes" => new(0, 0, 760, 344), "sms" => new(0, 6, 760, 344), "snes" => new(0, -22, 760, 366), "genesis" => new(0, -4, 760, 428),
-                "gba" => new(0, 4, 760, 446), "gg" => new(0, 0, 760, 418), "n64" => new(20, 0, 720, 610), "xbox" => new(20, -36, 720, 574), "gc" => new(10, -56, 740, 604), _ => new(8, -42, 744, 518),
+                "gba" => new(0, 4, 760, 446), "gg" => new(0, 0, 760, 418), "n64" => new(20, 0, 720, 610), "xbox" => new(20, -36, 720, 574), "gc" => new(10, -56, 740, 604), "dc" => new(60, -8, 640, 636), "arcade" => new(8, -38, 744, 484), _ => new(8, -42, 744, 518),
             },
         };
         switch (c.Id)
@@ -61,6 +61,8 @@ internal sealed class PadPlan
             case "n64": p.N64(); break;
             case "xbox": p.Xbox(); break;
             case "gc": p.Cube(); break;
+            case "dc": p.Dream(); break;
+            case "arcade": p.Panel(); break;
             case "dos": case Mac.Id: p.Computer(); break;
             default: p.Snes(); break;
         }
@@ -505,6 +507,51 @@ internal sealed class PadPlan
             Well(Disc(x, y, 20), well);
             Put(b, Disc(x, y, 16), c, Look.Rgb(0xB9BBC6), 13, new(x, y + 30));
         }
+    }
+
+    private void Panel()
+    {
+        var (shell, ground, chrome) = (Look.Rgb(0x26272C), Look.Rgb(0x34306A), Look.Rgb(0xB9BBC6));
+        foreach (var (b, x) in new[] { (Button.L2, 150.0), (Button.R2, 610.0) }) Put(b, Cut(16, (x - 74, -30), (x + 74, -30), (x + 84, 60), (x - 84, 60)), Look.Rgb(0x4A4B53), White, 22, new(x, -8), true);
+        Shell(Bar(16, 14, 728, 416, 30), shell);
+        Fill(Bar(40, 38, 680, 368, 16), ground, Mix(ground, Black, 0.35), Dark(0.6), 3);
+        Trace("M44 372L250 404M44 344L430 404M44 316L610 404", Color.FromArgb(120, 0xFF, 0x30, 0x60), 7);
+        foreach (var (x, y) in new[] { (58.0, 56.0), (702, 56), (58, 388), (702, 388) }) Fill(Disc(x, y, 6), White, Mix(chrome, Black, 0.5), Dark(0.5));
+        Well(Disc(186, 226, 96), Look.Rgb(0x1B1C21));
+        Cross(186, 226, 50, 44, Look.Rgb(0x3A3C45));
+        Stick(false, 186, 226, 30, Red, Look.Rgb(0x15161A));
+        foreach (var (b, x, y, c) in new[] { (Button.Y, 398.0, 198.0, Red), (Button.X, 502, 172, Yellow), (Button.L, 606, 172, Blue), (Button.B, 398, 306, Red), (Button.A, 502, 280, Yellow), (Button.R, 606, 280, Blue) })
+        {
+            Well(Disc(x, y, 43), Mix(c, Black, 0.35));
+            Put(b, Disc(x, y, 34), c, c == Yellow ? Black : White, 30);
+        }
+        foreach (var (b, x) in new[] { (Button.Select, 334.0), (Button.Start, 428.0) })
+        {
+            Well(Disc(x, 84, 20), Look.Rgb(0x1B1C21));
+            Word(b, Disc(x, 84, 15), White, White, x, 118, 15);
+        }
+    }
+
+    private void Dream()
+    {
+        var (shell, part, well) = (Look.Rgb(0xE6E5E1), Look.Rgb(0xC9C8C5), Look.Rgb(0xB4B3B0));
+        foreach (var (b, x, a) in new[] { (Button.L2, 164.0, -10.0), (Button.R2, 596.0, 10.0) }) Put(b, Turned(Cut(18, (x - 46, 62), (x + 46, 62), (x + 52, 150), (x - 52, 150)), a, x, 106), part, Night, 22, new(x, 82), true);
+        Shell(Sides(Disc(162, 198, 62), Geometry.Parse("M382 4C300 4 238 42 206 100L152 106C136 108 130 116 126 130C104 200 90 268 92 324C94 424 128 540 166 602C178 620 204 616 210 598C214 562 222 528 242 512C284 500 330 498 382 498Z")), shell);
+        // The seam of the round middle, which ends at the button to start.
+        Trace("M163 268C176 360 260 442 356 446", Dark(0.3), 3, both: true);
+        Trace("M206 100C190 118 180 134 176 146", Dark(0.22), 3, both: true);
+        Fill(Geometry.Parse("M280 34C340 12 420 12 480 34V222C480 282 436 322 380 322S280 282 280 222Z"), Mix(part, White, 0.25), part, Dark(0.45), 3);
+        Fill(Bar(300, 98, 160, 142, 20), Mix(part, White, 0.4), Mix(part, Black, 0.12));
+        Glass(316, 112, 128, 112, Look.Rgb(0x6E9A86));
+        Stick(false, 162, 198, 38, part, Mix(shell, Black, 0.14), rings: true);
+        Cross(207, 329, 32, 32, Mix(shell, Black, 0.04), well, arrows: false);
+        foreach (var (b, x, y, c) in new[] { (Button.X, 576.0, 205.0, Look.Rgb(0x3FAE62)), (Button.A, 632, 255, Look.Rgb(0x3178C8)), (Button.B, 576, 305, Look.Rgb(0xDB4248)), (Button.Y, 520, 255, Look.Rgb(0xF2C21C)) })
+        {
+            Well(Disc(x, y, 29), part);
+            Put(b, Disc(x, y, 25), c, b == Button.Y ? Black : White, 27);
+        }
+        Well(Cut(12, (380, 402), (418, 468), (342, 468)), well);
+        Word(Button.Start, Cut(9, (380, 412), (408, 462), (352, 462)), part, Night, 380, 482, 14);
     }
 
     private void Cube()

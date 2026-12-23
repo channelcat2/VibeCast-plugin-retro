@@ -1,0 +1,19 @@
+diff --git a/src/osd/libretro/retromain.cpp b/src/osd/libretro/retromain.cpp
+index dafb2fa9..f97ddbfc 100644
+--- a/src/osd/libretro/retromain.cpp
++++ b/src/osd/libretro/retromain.cpp
+@@ -410,12 +410,12 @@ void retro_osd_interface::customize_input_type_list(std::vector<input_type_entry
+ 
+ 			// Select + X
+ 			case IPT_UI_MENU:
+-				entry.defseq(SEQ_TYPE_STANDARD).set(KEYCODE_TAB, input_seq::or_code, JOYCODE_SELECT, JOYCODE_BUTTON3);
++				entry.defseq(SEQ_TYPE_STANDARD).set(KEYCODE_TAB);
+ 				break;
+ 
+ 			// Select + Start
+ 			case IPT_UI_CANCEL:
+-				entry.defseq(SEQ_TYPE_STANDARD).set(KEYCODE_ESC, input_seq::or_code, JOYCODE_SELECT, JOYCODE_START);
++				entry.defseq(SEQ_TYPE_STANDARD).set(KEYCODE_ESC);
+ 				break;
+ 
+ 			// leave everything else alone
