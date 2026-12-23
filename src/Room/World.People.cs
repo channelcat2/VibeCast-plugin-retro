@@ -50,6 +50,9 @@ internal sealed partial class World
     /// <summary>Nobody is on the way to anywhere, or all of them have stopped with the room.</summary>
     private bool Settled => Life <= 0 || _people.TrueForAll(static w => !w.Walks && w.Seen is 0 or 1);
 
+    /// <summary>Where each of them is on the floor, and how far it sits. For tests.</summary>
+    internal IReadOnlyList<(Vector2 At, float Sits)> Seats => [.. _people.Select(w => (w.At, w.Sits))];
+
     /// <summary>These are here now. Whoever was here before goes on where they are.</summary>
     public void Invite(IReadOnlyList<Guest> all)
     {

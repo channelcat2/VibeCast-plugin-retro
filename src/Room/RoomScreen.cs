@@ -40,10 +40,11 @@ internal sealed class RoomScreen : Screen
         InHand.Changed += Say;
         Background = Brushes.Black;
         _window.Visibility = Visibility.Hidden;
-        _window.Clicked += (x, y) => { if (_themes is not null) _retro.Host.Later(() => Point(x, y)); else if (_asks) _retro.Host.Later(Press); else if (_held is not null) _retro.Host.Later(() => { if (_held is { } h) Handle(h.Click(x, y)); }); else if (!_letting && _play is null && !Above(x, y) && !Pressed(x, y)) _scene?.Pick(x, y, p => _retro.Host.Later(() => Click(p))); };
-        _window.RightClicked += () => { if (_held is not null || _asks || _themes is not null) _retro.Host.Later(() => OnNav(Nav.Back)); else if (!_letting && _play is null) _retro.Host.Later(() => { if (_play is null && !_closed) OnNav(Nav.Menu); }); };
-        _window.MiddleClicked += () => { if (_held is not null) _retro.Host.Later(() => { if (_held is { } h) Handle(h.Press(Nav.Forward)); }); };
-        _window.Wheel += by => { if (_held is { Reading: false } h) { if (by < 0) Handle(h.Press(Nav.PlayPause)); else if (_retro.Papers.HasManual(_focus!.Game)) Handle(h.Press(Nav.Menu)); } else if (_held is not null || _play is null) OnNav(by > 0 ? Nav.Left : Nav.Right); };
+        // VibeCast has the buttons, as while a guest follows the host. It can't keep the mouse from this window itself.
+        _window.Clicked += (x, y) => { if (_retro.Host.ButtonsTaken) return; if (_themes is not null) _retro.Host.Later(() => Point(x, y)); else if (_asks) _retro.Host.Later(Press); else if (_held is not null) _retro.Host.Later(() => { if (_held is { } h) Handle(h.Click(x, y)); }); else if (!_letting && _play is null && !Above(x, y) && !Pressed(x, y)) _scene?.Pick(x, y, p => _retro.Host.Later(() => Click(p))); };
+        _window.RightClicked += () => { if (_retro.Host.ButtonsTaken) return; if (_held is not null || _asks || _themes is not null) _retro.Host.Later(() => OnNav(Nav.Back)); else if (!_letting && _play is null) _retro.Host.Later(() => { if (_play is null && !_closed) OnNav(Nav.Menu); }); };
+        _window.MiddleClicked += () => { if (_retro.Host.ButtonsTaken) return; if (_held is not null) _retro.Host.Later(() => { if (_held is { } h) Handle(h.Press(Nav.Forward)); }); };
+        _window.Wheel += by => { if (_retro.Host.ButtonsTaken) return; if (_held is { Reading: false } h) { if (by < 0) Handle(h.Press(Nav.PlayPause)); else if (_retro.Papers.HasManual(_focus!.Game)) Handle(h.Press(Nav.Menu)); } else if (_held is not null || _play is null) OnNav(by > 0 ? Nav.Left : Nav.Right); };
         Children.Add(_window);
         _retro.Library.Changed += OnLibrary;
         _retro.Theirs.Changed += OnLibrary;

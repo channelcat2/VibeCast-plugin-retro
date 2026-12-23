@@ -1,0 +1,116 @@
+using System.IO;
+using System.Numerics;
+using VibeCast.Retro.Room;
+using Xunit;
+
+namespace VibeCast.Retro.Tests;
+
+/// <summary>The characters in the game room.</summary>
+public class WalkerTests
+{
+    private static List<Game> Games(int each) => RoomTests.Games(each);
+    private static readonly Guest[] Party = [new("", "fox", 1, true), new("p1", "cat", 2, false), new("p2", "frog", 3, false), new("p3", "panda", 4, false)];
+
+    private static World Of(Shelf shelf, Skin skin, string kit, IReadOnlyList<Guest> guests)
+    {
+        foreach (var g in guests) AvatarPainter.Warm(g.Avatar).Wait();
+        var world = new World(null!, shelf, null!) { Skin = skin, Wide = 0 };
+        world.Look(shelf.Places.Where(p => !p.Prized && p.Kit.Id == kit).ElementAt(8));
+        world.Invite(guests);
+        Wait(world, 8);
+        return world;
+    }
+    private static void Wait(World world, float seconds) { for (var t = 0f; t < seconds; t += 1 / 60f) world.Step(1 / 60f); }
+
+    /// <summary>Their faces are drawn by a copy of what VibeCast draws them with.</summary>
+    [Fact]
+    public void FacesAreAsElsewhere()
+    {
+        static string Plain(string s) => s.Replace("\r", "").Trim();
+        var all = Plain(AvatarFigure.Source);
+        var face = all[all.IndexOf("float ellipse(", StringComparison.Ordinal)..all.IndexOf("float4 Show(", StringComparison.Ordinal)];
+        using var r = new StreamReader(typeof(World).Assembly.GetManifestResourceStream("Room.face.hlsli")!);
+        var ours = Plain(r.ReadToEnd());
+        Assert.Equal(Plain(face), ours[ours.IndexOf("float ellipse(", StringComparison.Ordinal)..]);
+    }
+
+    /// <summary>With them everything goes on as without: the camera and the boxes don't know about them.</summary>
+    [Fact]
+    public void NothingWaitsForThem()
+    {
+        var shelf = new Shelf(Games(30));
+        foreach (var skin in Skin.All)
+        {
+            var (with, without) = (Of(shelf, skin, "snes", Party), Of(shelf, skin, "snes", []));
+            for (var i = 0; i < 40; i++)
+            {
+                if (i == 10) foreach (var w in new[] { with, without }) w.Look(shelf.Places[w.Focus!.Index + 5]);
+                if (i > 20) foreach (var w in new[] { with, without }) w.T += 0.1f;
+                Wait(with, 0.1f);
+                Wait(without, 0.1f);
+                Assert.Equal(without.Camera(), with.Camera());
+                Assert.Equal(without.Box(without.Focus!), with.Box(with.Focus!));
+            }
+        }
+    }
+
+    /// <summary>In every look, before every console: they are before the shelf, sit when the game is there, and are back at the shelf afterwards.</summary>
+    [Fact]
+    public void EverybodySitsInTime()
+    {
+        var shelf = new Shelf(Games(30));
+        foreach (var skin in Skin.All)
+            foreach (var kit in Kit.All.Keys)
+            {
+                var world = Of(shelf, skin, kit, Party[..1]);
+                Assert.InRange(world.Seats[0].At.X, world.LooksAt + 0.3f, world.LooksAt + 0.55f);
+                Assert.Equal(0, world.Seats[0].Sits);
+                while (world.T < world.End) { world.T = Math.Min(world.End, world.T + 1 / 60f); world.Step(1 / 60f); }
+                Assert.True(world.Seats[0].Sits > 0, $"{skin.Id} {kit}: still on the way at {world.Seats[0].At}");
+                Wait(world, 0.5f);
+                Assert.Equal(1, world.Seats[0].Sits);
+                world.Back = true;
+                while (world.T > 0) { world.T = Math.Max(0, world.T - 1.5f / 60); world.Step(1 / 60f); }
+                world.Back = false;
+                Wait(world, 6);
+                Assert.Equal(0, world.Seats[0].Sits);
+                Assert.InRange(world.Seats[0].At.X, world.LooksAt + 0.3f, world.LooksAt + 0.55f);
+            }
+    }
+
+    /// <summary>Nobody stands before the game that is chosen, wherever the others look.</summary>
+    [Fact]
+    public void TheChosenGameIsSeen()
+    {
+        var shelf = new Shelf(Games(30));
+        foreach (var skin in Skin.All)
+            foreach (var kit in new[] { "snes", "gb", "ps2", "dos" })
+            {
+                var world = Of(shelf, skin, kit, [Party[0], .. Party[1..].Select((g, i) => g with { Game = shelf.Places.Where(p => !p.Prized && p.Kit.Id == kit).ElementAt(7 + i).Game.Id })]);
+                var eye = world.Camera();
+                var box = world.Box(world.Focus!).At;
+                foreach (var one in world.People)
+                {
+                    var at = one.At.Translation;
+                    // Where it is seen at the distance of the box.
+                    var x = eye.At.X + (at.X - eye.At.X) * (eye.At.Z - box.Z) / (eye.At.Z - at.Z);
+                    Assert.True(MathF.Abs(x - box.X) > 0.10f + world.Focus!.Kit.Box.X / 2, $"{skin.Id} {kit}: {x - box.X}");
+                }
+            }
+    }
+
+    [Fact]
+    public void WhoeverLeavesIsGone()
+    {
+        var shelf = new Shelf(Games(30));
+        var world = Of(shelf, Skin.All[0], "snes", Party);
+        Assert.Equal(4, world.People.Count);
+        world.Invite(Party[..2]);
+        Wait(world, 1);
+        Assert.Equal(2, world.People.Count);
+        world.Invite([]);
+        Wait(world, 1);
+        Assert.Empty(world.People);
+        Assert.False(world.Lively);
+    }
+}

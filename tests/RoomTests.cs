@@ -7,7 +7,7 @@ namespace VibeCast.Retro.Tests;
 
 public sealed class RoomTests
 {
-    private static List<Game> Games(int each) =>
+    internal static List<Game> Games(int each) =>
         [.. GameSystem.All.Where(s => Kit.All.ContainsKey(s.Id)).SelectMany(s => Facts.Of(s).Games.Keys.Take(each).Select(crc => Game.Example(s, crc)))];
 
     [Theory]

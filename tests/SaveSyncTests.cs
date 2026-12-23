@@ -21,6 +21,9 @@ public sealed class SaveSyncTests : IDisposable
     /// <summary>One VibeCast that is connected to it.</summary>
     private sealed class Desk(Attic attic, string who) : IServer
     {
+        public void Browses(Browsing? now) { }
+        public Browsing? BrowsingOf(string person) => null;
+        public event Action<string>? BrowsingChanged { add { } remove { } }
         public bool Joined => true;
         public bool Online { get; set; } = true;
         public bool Old { get; set; }

@@ -44,6 +44,7 @@
     <Shader Include="FigureNear;FigureShow" Kind="ps_5_0" From="figure" />
     <!-- What only one look of the game room has. -->
     <Shader Include="Drive;Arcade;Sea;Orbit;City;Machine;Keep;Pixels;Haunted" Kind="ps_5_0" From="skins\%(Identity)" />
+    <EmbeddedResource Include="Room\shaders\face.hlsli" LogicalName="Room.face.hlsli" />
     <EmbeddedResource Include="@(Shader->'Room\shaders\compiled\%(Identity).cso')" LogicalName="Room.%(Filename)" />
   </ItemGroup>
   <!-- Larger than a file may be on GitHub, so it is packed there. -->
