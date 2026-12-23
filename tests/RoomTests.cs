@@ -708,7 +708,9 @@ public sealed class RoomTests
     public void TheTelevisionShowsWhatIsLoadedAlsoForAHandheld() => Assert.All(Kit.All.Keys, id =>
     {
         var w = At(id);
+        Assert.False(w.Turning);
         w.T = w.End;
+        Assert.True(w.Turning);
         var own = w.Station!.Own is not null;
         var before = w.Glass;
         w.Tape = 1;

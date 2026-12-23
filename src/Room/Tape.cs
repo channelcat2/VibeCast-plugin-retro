@@ -2,7 +2,6 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
@@ -76,16 +75,17 @@ internal sealed unsafe class Tape : IDisposable
         (_box, _words) = (null, null);
     }
 
-    /// <summary>The cover of its box. 4 bytes for each point.</summary>
-    public void Box(byte[] pixels, int width, int height)
+    /// <summary>The front of its box, from <see cref="Pictures.Front"/>.</summary>
+    public void Box(byte[] pixels, Kit kit)
     {
+        const int width = Renderer.CoverSize, height = width;
         _box?.Dispose();
         using var t = _device.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm, (uint)width, (uint)height, 1, 0, BindFlags.ShaderResource | BindFlags.RenderTarget, miscFlags: ResourceOptionFlags.GenerateMips));
         fixed (byte* p = pixels) _context.UpdateSubresource(t, 0, null, (nint)p, (uint)width * 4, 0);
         _box = _device.CreateShaderResourceView(t);
         _context.GenerateMips(_box);
-        var most = Math.Max((float)height, width / 1.25f);
-        _shape = new(width / most, height / most);
+        var most = Math.Max(kit.Box.Y, kit.Box.X / 1.25f);
+        _shape = new(kit.Box.X / most, kit.Box.Y / most);
     }
 
     /// <summary>What is written below. Premultiplied, as wide as the picture and <see cref="WordsHigh"/> high.</summary>
@@ -156,18 +156,6 @@ internal sealed unsafe class Tape : IDisposable
         return v;
     }
     private static readonly Brush Shade = Ink.Solid(0x000000, 0.75), Bright = Ink.Solid(0xE6E0F4);
-
-    /// <summary>The points of a cover, small enough for the picture. On any thread.</summary>
-    public static (byte[] Pixels, int W, int H) Points(BitmapSource cover)
-    {
-        var by = Math.Min(1, 420.0 / Math.Max(cover.PixelWidth, cover.PixelHeight));
-        BitmapSource small = by < 1 ? new TransformedBitmap(cover, new ScaleTransform(by, by)) : cover;
-        small = new FormatConvertedBitmap(small, PixelFormats.Bgr32, null, 0);
-        var (w, h) = (small.PixelWidth, small.PixelHeight);
-        var all = new byte[w * h * 4];
-        small.CopyPixels(all, w * 4, 0);
-        return (all, w, h);
-    }
 
     public void Dispose()
     {

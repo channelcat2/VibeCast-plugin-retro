@@ -265,7 +265,7 @@ internal sealed partial class Shared : IDisposable
                     if (to.Length < file.Size)
                     {
                         await using var from = await _server.Read(Address(file), to.Length, null, ct).ConfigureAwait(false);
-                        var buffer = new byte[1 << 17];
+                        var buffer = new byte[Slow is { } s ? Math.Clamp(s / 10, 1 << 10, 1 << 17) : 1 << 17];
                         while (true)
                         {
                             // A server that went away in the middle would never say so.
@@ -276,6 +276,7 @@ internal sealed partial class Shared : IDisposable
                             await to.WriteAsync(buffer.AsMemory(0, n), ct).ConfigureAwait(false);
                             progress?.Invoke(to.Position);
                             tries = 0;
+                            if (Slow is { } slow) await Task.Delay((int)(n * 1000L / slow), ct).ConfigureAwait(false);
                         }
                     }
                     if (to.Length != file.Size) throw new HttpRequestException("The file did not arrive whole");
@@ -288,6 +289,9 @@ internal sealed partial class Shared : IDisposable
         }
         finally { turn.Release(); }
     }
+
+    /// <summary>For looking at how a game comes, with a small one: so many bytes a second.</summary>
+    private static readonly int? Slow = int.TryParse(Environment.GetEnvironmentVariable("VIBECAST_RETRO_SLOW"), out var kb) ? kb << 10 : null;
 
     private static string Address(SharedFile f) => "v1/games/file?path=" + Uri.EscapeDataString(f.Path);
 

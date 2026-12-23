@@ -126,7 +126,7 @@ internal sealed class Scene : IDisposable
     private sealed record Told(string Title, string What, double? Share, Showing How);
     private volatile Told? _telling;
     private Tape? _tape;
-    private Task<(byte[] Pixels, int W, int H)>? _box;
+    private Task<byte[]>? _box;
     /// <summary>How long it was seen.</summary>
     private float _seen;
     private double _taped;
@@ -382,7 +382,7 @@ internal sealed class Scene : IDisposable
         var idle = Environment.TickCount64 - _touched > 120_000;
         s.Tend(passed, !_visible || !_revealed || idle || _lent?.Room == false ? 0 : _way == Way.Shelf ? 1 : 0.5f * (1 - Ease.Soft(w.Z)), Era.Of(f.Kit).Id);
         // The console is heard until the game has the screen: from then on, only that is.
-        var turns = _way != Way.Shelf && _visible && _lent?.Room == true && w.T >= w.Switch + 0.5f && w.Off == 0 && w.Fold == 0 && w.Press < 0.5f;
+        var turns = _way != Way.Shelf && _visible && _lent?.Room == true && w.Turning;
         s.Runs(passed, w.Station is { } k ? Ears.Turns(k) : null, turns ? 1 - Ease.Soft(w.Z) : 0);
         if (_needed == (f.Kit, w.Blow)) return;
         _needed = (f.Kit, w.Blow);
@@ -434,6 +434,9 @@ internal sealed class Scene : IDisposable
         if (_renderer is not null && _drawnOn == _stage) return _renderer;
         Drop();
         _renderer = new Renderer(_stage.Device, _stage.Context);
+        // Its first picture takes longest, and is not seen.
+        (_tape, _begins) = (new(_stage.Device, _stage.Context), true);
+        _tape.Draw(0, 0, 0);
         _models!.Give(_renderer);
         _drawnOn = _stage;
         foreach (var how in _warm) _stage.Warm(how);
@@ -701,16 +704,15 @@ internal sealed class Scene : IDisposable
     /// <summary>The picture of that on the glass.</summary>
     private ID3D11ShaderResourceView? Taped(Stage stage, double now)
     {
-        if (_telling is not { } told || _world is not { } w) return null;
-        if (_tape is null) { _tape = new(stage.Device, stage.Context); _begins = true; }
+        if (_telling is not { } told || _world is not { } w || _tape is null) return null;
         if (_begins)
         {
             (_begins, _taped) = (false, 0);
             _tape.Begin(_focus!.Kit.Id);
-            var game = _focus.Game;
-            _box = Task.Run(async () => await _cover(game).ConfigureAwait(false) is { } c ? Tape.Points(c) : default);
+            var (game, kit) = (_focus.Game, _focus.Kit);
+            _box = Task.Run(async () => Pictures.Front(await _cover(game).ConfigureAwait(false), game, kit));
         }
-        if (_box is { IsCompleted: true } box) { _box = null; if (box is { IsCompletedSuccessfully: true, Result.Pixels: { } p }) _tape.Box(p, box.Result.W, box.Result.H); }
+        if (_box is { IsCompleted: true } box) { _box = null; if (box.IsCompletedSuccessfully) _tape.Box(box.Result, _focus!.Kit); else _log($"no box on the television: {box.Exception?.InnerException?.Message}"); }
         var words = _slots["tape"];
         if (words.Next is { } sign) { words.Next = null; if (sign.Key == words.Wanted) _tape.Words(sign.Pixels); }
         // As often as a console would.
