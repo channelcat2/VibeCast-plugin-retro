@@ -42,7 +42,7 @@ internal sealed class PlayScreen : Room.Running
         if (room is null) Background = Brushes.Transparent; // Until the game is there: see GamesScreen.
         if (room is null)
         {
-            Children.Add(_loader = new Loader(game.Title, Telling, [game.Crc], retro.Boxes.Get(game), 0.35, 0.4));
+            Children.Add(_loader = new Loader(game.Title, Telling, [game.Crc], retro.Boxes.Get(game), 0.35, 0.4) { Scale = () => retro.Host.UiScale });
             SizeChanged += (_, _) => Spread();
         }
         _note.HorizontalAlignment = HorizontalAlignment.Center;

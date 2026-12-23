@@ -148,6 +148,8 @@ internal sealed class RoomScreen : Screen
         var shelf = new Shelf(games, lately, favourites);
         if (shelf.Places.Count == 0) return;
         _ = Models.Ready;
+        // The first picture of the loading screen takes ten times as long as the second, and it comes just when the card on the home page starts to grow.
+        Loader.Warm();
         _ = Baker.For(Era.Of(shelf.Places[0].Kit), World.EndOf(shelf, WideOf(retro)), true);
     }
 

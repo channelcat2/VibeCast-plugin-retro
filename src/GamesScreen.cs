@@ -83,7 +83,7 @@ internal sealed class GamesScreen : Screen
     {
         if (_loader is not null) return;
         Background = Brushes.Transparent; // VibeCast lets the colour of a page fade in at both its sides, and this one goes on there.
-        Children.Add(_loader = new Loader("Retro games", Doing, _retro.Games.Select(g => g.Crc)));
+        Children.Add(_loader = new Loader("Retro games", Doing, _retro.Games.Select(g => g.Crc), soft: _inner is null ? 0 : 0.12, still: _inner is null ? 0.45 : 0) { Scale = () => _retro.Host.UiScale });
         Spread();
     }
 
