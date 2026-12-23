@@ -10,7 +10,8 @@ namespace VibeCast.Retro.Tests;
 public class PapersTests
 {
     private static Game Known(string system, string name) => Game.Example(GameSystem.Of(system)!, Facts.Of(GameSystem.Of(system)!).Games.First(f => f.Value.Name == name).Key);
-    private static string Cut(bool folded, params double[] shapes) => string.Join(' ', Booklet.Bound(shapes, folded).Select(p => $"{p.Scan}{(p.Of == 1 ? "" : "lrst"[p.Part])}"));
+    private static string Cut(bool folded, params double[] shapes) => string.Join(' ', Booklet.Bound(shapes, folded).Select(p => p.Scan < 0 ? "-" : $"{p.Scan}{(p.Of < 2 ? "" : "lrst"[p.Part])}"));
+    private static string Cut(int[] alone, params double[] shapes) => string.Join(' ', Booklet.Bound(shapes, true, alone.Contains).Select(p => p.Scan < 0 ? "-" : $"{p.Scan}{(p.Of < 2 ? "" : "lrst"[p.Part])}"));
 
     [Fact]
     public void WellKnownGamesHaveScans()
@@ -44,6 +45,36 @@ public class PapersTests
         Assert.Equal("0r 1l 1r 2l 2r 2s 2t 3l 3r 4l 4r 0l", Cut(true, 1.37, 1.37, 2.64, 1.37, 1.5));
     }
 
+    [Fact]
+    public void PagesSideBySideStayTogether()
+    {
+        // One page by itself after the front is a right one: nobody scanned what is behind the front.
+        Assert.Equal("0 - 1 2l 2r 3l 3r 4", Cut(false, 0.7, 0.7, 1.4, 1.4, 0.7));
+        // Two at the end: the back is on the left when all is turned.
+        Assert.Equal("0 1l 1r 2 - 3", Cut(false, 0.7, 1.4, 0.7, 0.7));
+        // As in Ocarina of Time: the front, the last page and the back are by themselves in the middle of wide scans.
+        Assert.Equal("0 1l 1r 2l 2r 3 - 4", Cut([0, 3, 4], 1.38, 1.38, 1.38, 1.38, 1.38));
+        Assert.Equal("0 1l 1r 2", Cut([0, 2], 1.38, 1.38, 1.38));
+    }
+
+    [Fact]
+    public void ThePageInTheMiddleOfAWideScanIsFound()
+    {
+        static byte[] Scan(Func<int, int, bool> on, byte ground = 0, byte page = 220) => [.. Enumerable.Range(0, 480 * 350).Select(i => on(i % 480, i / 480) ? page : ground)];
+        var at = Booklet.Alone(Scan((x, _) => x is >= 120 and < 360), 480)!.Value;
+        Assert.InRange(at.Left, 0.248, 0.256);
+        Assert.InRange(at.Width, 0.49, 0.502);
+        Assert.Equal((0, 1), (at.Top, Math.Round(at.Height, 2)));
+        at = Booklet.Alone(Scan((x, y) => x is >= 120 and < 360 && y is >= 20 and < 330), 480)!.Value;
+        Assert.InRange(at.Top, 0.055, 0.065);
+        Assert.InRange(at.Height, 0.87, 0.89);
+        // Two pages, one on the left, words in the middle of two empty pages, and nothing at all.
+        Assert.Null(Booklet.Alone(Scan((x, _) => x is >= 5 and < 475), 480));
+        Assert.Null(Booklet.Alone(Scan((x, _) => x < 240), 480));
+        Assert.Null(Booklet.Alone(Scan((x, y) => x is >= 130 and < 350 && y % 12 < 4 && (x / 7 + y / 12) % 3 > 0, 255, 0), 480));
+        Assert.Null(Booklet.Alone(Scan((_, _) => false), 480));
+    }
+
     /// <summary>Every page has a green frame and a colour of its own, so a page that is zoomed in or cut at the wrong place shows it at its edges.</summary>
     [Fact]
     public async Task PagesOfAnOpenBookletAreWhole()
@@ -70,6 +101,30 @@ public class PapersTests
                     Assert.All(new[] { (15, 200), (265, 200), (140, 15), (140, 385) }, p => Assert.Equal("green", At(p.Item1, p.Item2)));
                     Assert.All(new[] { (60, 60), (220, 60), (60, 340), (220, 340), (140, 200) }, p => Assert.Equal(n % 2 == 0 ? "red" : "blue", At(p.Item1, p.Item2)));
                 }
+            }
+            book.Close();
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public async Task APageInTheMiddleOfAWideScanIsDrawnWhole()
+    {
+        // As in Ocarina of Time: all scans are 140 wide, and the front and the back lie in the middle of black ones.
+        static string One(string colour) => $"0 0 0 rg 0 0 140 100 re f 0 1 0 rg 35 0 70 100 re f {colour} rg 45 10 50 80 re f ";
+        const string two = "0 0 1 rg 0 0 70 100 re f 1 0 0 rg 70 0 70 100 re f ";
+        var path = Path.Combine(Path.GetTempPath(), $"vibecast-{Guid.NewGuid():N}.pdf");
+        try
+        {
+            File.WriteAllBytes(path, Scans([(140, One("1 0 0")), .. Enumerable.Repeat((140, two), 6), (140, One("0 0 1"))]));
+            var book = await Booklet.Open(path);
+            Assert.Equal((14, 0.7), (book.Count, Math.Round(book.Shape, 1)));
+            foreach (var (n, colour) in new[] { (0, 2), (13, 0) })
+            {
+                var page = new FormatConvertedBitmap(await book.Page(n, 280, 400), PixelFormats.Bgr24, null, 0);
+                int At(int x, int y) { var c = new byte[3]; page.CopyPixels(new Int32Rect(x, y, 1, 1), c, 3, 0); return Array.IndexOf(c, c.Max()); }
+                Assert.All(new[] { (15, 200), (265, 200), (140, 15), (140, 385) }, p => Assert.Equal(1, At(p.Item1, p.Item2)));
+                Assert.All(new[] { (60, 60), (220, 340), (140, 200) }, p => Assert.Equal(colour, At(p.Item1, p.Item2)));
             }
             book.Close();
         }
