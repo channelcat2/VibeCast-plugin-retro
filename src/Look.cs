@@ -51,6 +51,8 @@ internal sealed record Retro(IPluginHost Host, RetroSettings Settings, Library L
     public List<Game> Games => Theirs.Shown ? Theirs.Games : Library.Games;
     /// <summary>The game of somebody else that is on here now.</summary>
     public Far.FarScreen? With { get; set; }
+    /// <summary>What the party's popup offers the host about the game that runs here.</summary>
+    public Func<IEnumerable<MenuItem>>? PartyLines { get; set; }
     /// <summary>The game somebody looked at last, for the other ways to show the games.</summary>
     public string? At { get; set; }
 }

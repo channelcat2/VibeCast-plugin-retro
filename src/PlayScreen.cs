@@ -510,7 +510,6 @@ internal sealed class PlayScreen : Room.Running
         if (_runner?.Discs > 1) yield return new("Change disc", () => { }) { Icon = MenuIcons.Update, Value = () => $"{_runner?.Disc + 1} of {_runner?.Discs}", Help = "Use this when the game asks for another disc.",
             Sub = () => Enumerable.Range(0, _runner?.Discs ?? 0).Select(i => new MenuItem($"Disc {i + 1}", () => { _ = _runner?.Insert(i); }, Then.Close, _runner?.Disc == i) { Radio = true }) };
         yield return new("Controllers", () => { }) { Icon = MenuIcons.Pad, Value = () => _retro.Pads.All.Count.ToString(), Sub = () => GameMenu.Controllers(_retro, _game.Console) };
-        if (Far.ShareMenu.For(_retro, _game.Console, () => _sharing, () => { _alone = null; Share("You're now playing together. Invite others from the menu"); }, () => Unshare(true)) is { } together) yield return together;
         const string kept = "Unsaved progress will be lost.";
         if (_reach is not null) yield return new("Reset", Reach, Then.Leave) { Icon = MenuIcons.Restart, Help = "Opens the console view, where you can press Reset or cancel. " + kept };
         else yield return new("Reset", () => { }) { Icon = MenuIcons.Restart, Sub = () => [new("Reset", Reset) { Icon = MenuIcons.Restart, Help = "Restarts the game, like the console's Reset button. " + kept }] };
@@ -528,9 +527,11 @@ internal sealed class PlayScreen : Room.Running
         if (_closed || _offered) return;
         _offered = true;
         _retro.Host.Server.Changed += ForAll;
+        _retro.PartyLines = PartyLines;
         ForAll();
     }
     private bool _offered;
+    private IEnumerable<MenuItem> PartyLines() => Far.ShareMenu.Lines(_retro, _game.Console, () => _sharing, () => { _alone = null; ForAll(); });
     /// <summary>What is to be said over the picture, once there is one.</summary>
     private string? _news;
     private async void Tell()
@@ -755,6 +756,7 @@ internal sealed class PlayScreen : Room.Running
         if (_closed) return;
         _closed = true;
         _retro.Host.Server.Changed -= ForAll;
+        if (_retro.PartyLines == PartyLines) _retro.PartyLines = null;
         Unshare(true);
         _crowd.Gone();
         _gone.Cancel();
