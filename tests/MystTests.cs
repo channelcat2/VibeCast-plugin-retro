@@ -126,12 +126,12 @@ public sealed class MystTests(ITestOutputHelper say) : IDisposable
     [Fact]
     public async Task InAZipItIsTheSameGameAndIsUnpackedWhole()
     {
-        Folder("Myst");
+        Folder("Myst Masterpiece Edition"); // Longer than DOS allows.
         var folder = Assert.Single((await Look()).Games);
-        var zip = Path.Combine(_folder, "Myst.zip");
+        var zip = Path.Combine(_folder, "Myst Masterpiece Edition.zip");
         ZipFile.CreateFromDirectory(folder.Path, zip, CompressionLevel.Fastest, true);
         Directory.Delete(folder.Path, true);
-        File.Move(zip, Path.Combine(Games, "Myst.zip"));
+        File.Move(zip, Path.Combine(Games, "Myst Masterpiece Edition.zip"));
         var g = Assert.Single((await Look()).Games);
         Assert.Equal((folder.Id, true, true), (g.Id, Myst.Is(g), Unpacked.Needs(g)));
         var there = new Unpacked(Data, () => null, _log.Add) { Free = _ => long.MaxValue };
