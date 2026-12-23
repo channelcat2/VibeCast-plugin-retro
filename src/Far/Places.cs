@@ -37,4 +37,12 @@ internal static class Places
         var last = order.Select(s => s.Player).DefaultIfEmpty(-1).Max() + (at < 0 ? 1 : 0);
         return (at + 1 + way + last + 2) % (last + 2) - 1;
     }
+
+    /// <summary>The order once somebody has this place, as the server makes it: the others move along.</summary>
+    public static List<PartySeat> Moved(IReadOnlyList<PartySeat> order, string person, int index, int at)
+    {
+        var from = order.FirstOrDefault(s => s.Person == person && s.Index == index)?.Player ?? -1;
+        int Along(int p) { if (p < 0) return p; if (from >= 0 && p > from) p--; return at >= 0 && p >= at ? p + 1 : p; }
+        return [.. order.Select(s => s with { Player = s.Person == person && s.Index == index ? at : Along(s.Player) })];
+    }
 }

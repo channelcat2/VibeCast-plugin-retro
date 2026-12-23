@@ -126,12 +126,18 @@ public sealed class PlacesTests
     public void Left_and_Right_move_somebody_for_the_whole_party()
     {
         using var t = new Table(GameSystem.Snes, Of(new("ann", 0, 0), new("ben", 0, 1), new("cat", 0, -1)), 0);
+        string Now() => string.Join(' ', new[] { "ann", "ben", "cat" }.Select(p => t.Sharing.PlaceOf(p, 0)));
+        t.Sharing.Move("ann", 0, 1); // It counts at once.
+        Assert.Equal(("1 0 -1", 1), (Now(), t.Sharing.Keys));
         t.Sharing.Move("ann", 0, 1);
-        t.Sharing.Move("ann", 0, -1);
-        t.Sharing.Move("ben", 0, 1);
-        t.Sharing.Move("cat", 0, 1);
+        Assert.Equal(("-1 0 -1", -1), (Now(), t.Sharing.Keys));
         t.Sharing.Move("cat", 0, -1);
-        t.Until(() => t.Asked == "seat:ann@1 seat:ann@-1 seat:ben@-1 seat:cat@0 seat:cat@2");
+        Assert.Equal("-1 0 1", Now());
+        t.Sharing.Move("ann", 0, 1);
+        Assert.Equal("0 1 2", Now());
+        t.Sharing.Move("cat", 0, -1);
+        Assert.Equal("0 2 1", Now());
+        t.Until(() => t.Asked == "seat:ann@1 seat:ann@-1 seat:cat@1 seat:ann@0 seat:cat@1");
     }
 
     [Fact]

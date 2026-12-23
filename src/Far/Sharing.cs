@@ -183,17 +183,21 @@ internal sealed class Sharing : IDisposable
     /// <summary>Gives somebody the next place or the one before, for this game and all others of the party.</summary>
     public void Move(string person, int index, int way)
     {
-        PartyAsk ask;
+        int at;
+        List<PartySeat> now;
         lock (_gate)
         {
-            if (_order is null || index < 0) return;
-            ask = new(PartyDo.Seat, PartySeat.Id(person, index), At: Places.Next(_order, At(person, index) ?? -1, way));
+            if (_order is null || At(person, index) is not { } from) return;
+            at = Places.Next(_order, from, way);
+            now = Places.Moved(_order, person, index, at);
         }
-        Ask(ask);
+        Ask(new(PartyDo.Seat, PartySeat.Id(person, index), At: at));
+        Settle(now); // At once, and the server will say the same.
     }
 
     /// <summary>Works out who is which player, when the party's order or the controllers changed.</summary>
-    public void Settle()
+    public void Settle() => Settle(null);
+    private void Settle(List<PartySeat>? wished)
     {
         if (_end) return;
         var here = _taken().Where(p => p is >= 0 and < 5).ToHashSet();
@@ -202,7 +206,8 @@ internal sealed class Sharing : IDisposable
         lock (_gate)
         {
             _slots.See(here);
-            if (party is not null) _order = party.Players; // While the server is away, all stay who they were.
+            if (wished is not null) _order = wished;
+            else if (party is not null) _order = party.Players; // While the server is away, all stay who they were.
             if (_order is not null)
             {
                 // Somebody may play from two PCs, or from a second one beside this.
