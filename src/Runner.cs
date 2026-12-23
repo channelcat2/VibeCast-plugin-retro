@@ -471,6 +471,7 @@ internal sealed unsafe class Runner : IDisposable
                 else if (_redraw || how.Filter.Moves || Passes || stage.Size != Seen())
                 {
                     _redraw = false;
+                    stage.Wait(); // Each picture uses up one place, or the room that has the screen next would find too many of them.
                     Draw(core, ref stage, how, Now(), 1);
                     if (!how.Filter.Moves && !Passes) _wake.WaitOne(100);
                     else Sleep(timer, 0.012);

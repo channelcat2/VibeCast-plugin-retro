@@ -223,7 +223,7 @@ public sealed class TakeOverTests(ITestOutputHelper output) : IDisposable
     private static async Task Until(Two t, Func<bool> what, string name, int seconds = 30)
     {
         for (var end = Environment.TickCount64 + seconds * 1000; !what(); await Task.Delay(5))
-            if (Environment.TickCount64 > end) { var told = t.Ask(); Assert.Fail($"{name} never came, at {t.Host.Stand}, {told with { Log = [] }}. {t.All}"); }
+            if (Environment.TickCount64 > end) { var (told, ran) = (t.Ask(), t.AtHost.Do(c => c.Ran)); Assert.Fail($"{name} never came, at {t.Host.Stand}, the host made {(ran.Wait(3000) ? ran.Result : "no")} pictures, {told with { Log = [] }}. {t.All}"); }
     }
 
     [Theory]
