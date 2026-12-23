@@ -623,8 +623,48 @@ public sealed class RoomTests
     [Fact]
     public void ThereIsAlwaysAWayToShowTheGames()
     {
-        Assert.Contains(GamesScreen.Views, v => v.Id == new RetroSettings().View);
-        Assert.Equal(GamesScreen.Views.Length, GamesScreen.Views.Select(v => v.Id).Distinct().Count());
+        var s = new RetroSettings();
+        Assert.Null(Themes.All[Themes.Of(s)].Skin); // The list, until somebody chooses a room.
+        s.View = GamesScreen.Room;
+        Assert.Equal(Skin.All[0], Themes.All[Themes.Of(s)].Skin);
+        Assert.Equal(Themes.All.Length, Themes.All.Select(c => c.Name).Distinct().Count());
+    }
+
+    [Fact]
+    public void EveryThemeHasItsPictureAndAllAreSeenAtOnce()
+    {
+        foreach (var c in Themes.All) Assert.Equal((512, 288), (Themes.Picture(c).PixelWidth, Themes.Picture(c).PixelHeight));
+        for (var at = 0; at < Themes.All.Length; at++)
+        {
+            var places = Themes.Places(i => i == at ? 1 : 0);
+            Assert.True(places[0].Left >= Browse.Edge - 1 && places[^1].Right <= Browse.Page - Browse.Edge + 1);
+            var strip = new Themes(at);
+            for (var i = 0; i < places.Length; i++) Assert.Equal(i, strip.Hit(places[i].X + places[i].Width / 2, places[i].Y + places[i].Height / 2));
+            Assert.Null(strip.Hit(960, 400));
+        }
+    }
+
+    [Fact]
+    public void AClickBesideAllGamesFindsNone()
+    {
+        var shelf = new Shelf(Games(5));
+        foreach (var skin in Skin.All)
+        {
+            var world = new World(null!, shelf, null!) { Skin = skin, Wide = 0, Life = 0 };
+            world.Look(shelf.Places[3]);
+            for (var i = 0; i < 600; i++) world.Step(1 / 60f);
+            var found = new HashSet<Place?>();
+            for (var x = -0.98f; x < 1; x += 0.07f) for (var y = -0.98f; y < 1; y += 0.07f) found.Add(world.Pick(x, y));
+            Assert.Contains(null, found);
+            Assert.True(found.Count > 2, skin.Id);
+        }
+    }
+
+    [Fact]
+    public void NoThemeIsMoreThanFivePressesAway()
+    {
+        for (var from = 0; from < Themes.All.Length; from++) for (var to = 0; to < Themes.All.Length; to++)
+            Assert.Contains(Enumerable.Range(-5, 11), by => { var t = new Themes(from); t.Go(by); return t.At == to; });
     }
 
     // ---- What is heard ----

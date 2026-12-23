@@ -230,7 +230,7 @@ internal sealed class Scene : IDisposable
         public (int W, int H) Size;
         public Sign? Next;
     }
-    private readonly Dictionary<string, Slot> _slots = new() { ["info"] = new(), ["keys"] = new(), ["hint"] = new(), ["icons"] = new(), ["tabs"] = new(), ["letters"] = new(), ["held"] = new(), ["note"] = new(), ["tape"] = new() };
+    private readonly Dictionary<string, Slot> _slots = new() { ["info"] = new(), ["keys"] = new(), ["hint"] = new(), ["icons"] = new(), ["tabs"] = new(), ["letters"] = new(), ["held"] = new(), ["note"] = new(), ["tape"] = new(), ["themes"] = new() };
     /// <summary>Where the words at the right below are, from -1 to 1 over the window: their middle and half their size.</summary>
     /// <summary>How far words stay away from the sides, on a screen 1080 high.</summary>
     public const int Edge = 81;
@@ -275,7 +275,7 @@ internal sealed class Scene : IDisposable
     }
 
     /// <summary>All words are there, or gone.</summary>
-    private bool Said => _slots.All(p => p.Key == "tape" || p.Value is var s && s.Seen is 0 or 1 && s.Shown == s.Wanted) && _bar.Rests;
+    private bool Said => _slots.All(p => p.Key == "tape" || p.Value is var s && s.Seen is 0 or 1 && s.Shown == s.Wanted) && _bar.Rests && _themes.Rests;
 
     // ---- The bar above the shelves ----
 
@@ -297,6 +297,16 @@ internal sealed class Scene : IDisposable
         Do(() => { _bar.Show(tabs, tab, start, letters, letter, begins, low); _touched = Environment.TickCount64; });
     }
 
+    private IEnumerable<Era> Near(Kit k) => Enumerable.Range(0, Skin.All.Length).Select(i => _skin.Next(i % 2 == 0 ? -i / 2 : (i + 1) / 2).For(k));
+    private readonly ThemesMotion _themes = new();
+    /// <summary>Shows the strip of themes with this one chosen, or takes it away with null.</summary>
+    public void Themes(int? at)
+    {
+        // It stays painted, so that it is there at once the next time.
+        if (at is not null) Say("themes", "all", Room.Themes.SheetSize, Room.Themes.Sheet);
+        Do(() => { _themes.Show(at); _touched = Environment.TickCount64; });
+    }
+
     private void Words(Renderer r, List<Panel> panels, float seconds, float seen, int width, int height)
     {
         while (_painted.TryDequeue(out var p)) _slots[p.Slot].Next = p.Sign;
@@ -305,6 +315,8 @@ internal sealed class Scene : IDisposable
         var (left, edge) = ((width - page) / 2, height * Edge / 1080f);
         var unit = height / 1080f;
         _bar.Step(seconds, Room.Bar.Light(_world!.Room.To));
+        if (_slots["themes"].View is not null) _themes.Step(seconds); // Not before there is something to see.
+        _themes.Draw(panels, _slots["themes"].View, Room.Bar.Light(_world.Room.To), left, unit, width, height);
         _keys = null;
         foreach (var (name, s) in _slots)
         {
@@ -325,7 +337,7 @@ internal sealed class Scene : IDisposable
                     (s.Shown, s.Size, s.Next) = (n.Key, (n.Width, n.Height), null);
                 }
             }
-            if (s.View is null || s.Seen <= 0 || name is "icons" or "tabs" or "letters") continue;
+            if (s.View is null || s.Seen <= 0 || name is "icons" or "tabs" or "letters" or "themes") continue;
             float w = s.Size.W, h = s.Size.H;
             var (x, y) = name switch
             {
@@ -473,8 +485,8 @@ internal sealed class Scene : IDisposable
             if (r.Shapes < _models.Count) _models.Give(r);
             var stage = _stage!;
             _world.Aspect = (float)stage.Size.W / stage.Size.H; // How long the room is depends on it.
-            // The light of this room first, then that of the others.
-            if (Renderer.Known(_world.Room)) foreach (var e in _world.Showing ? [.. _skin.Rooms, .. _skin.Next(1).Rooms.Take(1), .. _skin.Next(-1).Rooms.Take(1)] : _skin.Rooms) if (!Baker.For(e, _world.Room.End, true).IsCompleted) break;
+            // The light of this room first, then that of the others. While somebody chooses a theme, those that are nearest to it.
+            if (Renderer.Known(_world.Room)) foreach (var e in _world.Showing && _world.Focus is { } its ? Near(its.Kit) : _skin.Rooms) if (!Baker.For(e, _world.Room.End, true).IsCompleted) break;
             if (Now() - looked > 3) { looked = Now(); hz = Stage.RefreshOf(_window); }
             // Nobody is there: everything stands still, and the graphics card rests.
             var idle = Environment.TickCount64 - _touched > Patience && (_way is Way.Shelf or Way.Reading || _way == Way.Again && !_sure && !_spared && _world.R >= World.Near);

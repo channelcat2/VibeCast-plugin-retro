@@ -85,15 +85,10 @@ public sealed class RetroPlugin : IPlugin
         {
             Value = () => s.DiscRoom is { } n ? $"{n} GB" : "No limit", Choices = () => [.. Rooms.Select(n => n is null ? "No limit" : $"{n} GB")], At = () => Math.Max(0, Array.IndexOf(Rooms, s.DiscRoom)), Pick = i => { s.DiscRoom = Rooms[i]; s.Save(); },
         };
-        yield return new("Games", MenuIcons.Rows, "Library view", () => GamesScreen.Views.First(v => v.Id == s.View).Help)
+        yield return new("Games", MenuIcons.Screen, "Theme", () => Room.Themes.All[Room.Themes.Of(s)].About)
         {
-            Value = () => GamesScreen.Views.First(v => v.Id == s.View).Name, Choices = () => [.. GamesScreen.Views.Select(v => v.Name)],
-            At = () => GamesScreen.Views.ToList().FindIndex(v => v.Id == s.View), Pick = i => { s.View = GamesScreen.Views[i].Id; s.Save(); },
-        };
-        yield return new("Games", MenuIcons.Screen, "Game room theme", () => Room.Skin.Of(s.RoomSkin).About + " Preview every theme from the menu of the game room.")
-        {
-            Value = () => Room.Skin.Of(s.RoomSkin).Name, Choices = () => [.. Room.Skin.All.Select(k => k.Name)],
-            At = () => Math.Max(0, Array.FindIndex(Room.Skin.All, k => k.Id == s.RoomSkin)), Pick = i => { s.RoomSkin = Room.Skin.All[i].Id; s.Save(); },
+            Value = () => Room.Themes.All[Room.Themes.Of(s)].Name, Choices = () => [.. Room.Themes.All.Select(k => k.Name)],
+            At = () => Room.Themes.Of(s), Pick = i => Room.Themes.Keep(s, Room.Themes.All[i]),
         };
         yield return new("Games", MenuIcons.Film, "Download artwork", () => "Downloads box art and screenshots from libretro on GitHub (about 250 MB for 800 games), and labels and disc art from the LaunchBox Games Database. To use your own picture, put it next to the game with the same name. If you use a VibeCast server, artwork is shared through it.")
             { On = () => s.Covers, Do = () => { s.Covers = !s.Covers; s.Save(); r.Boxes.Again(); } };
