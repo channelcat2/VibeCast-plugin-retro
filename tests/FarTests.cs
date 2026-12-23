@@ -491,31 +491,6 @@ public sealed class FarTests(ITestOutputHelper output)
             foreach (var (a, b) in parts.SelectMany((a, i) => parts.Skip(i + 1).Select(b => (a, b))).Where(p => !p.a.Knob && !p.b.Knob))
                 Assert.True(System.Windows.Media.Geometry.Combine(a.Shape, b.Shape, System.Windows.Media.GeometryCombineMode.Intersect, null).GetArea() < 0.5, $"{c.Name}: {a.Button} over {b.Button}");
         }
-        if (Environment.GetEnvironmentVariable("VIBECAST_SHOTS") is not { } to) return;
-        var thread = new Thread(() =>
-        {
-            var all = new System.Windows.Media.DrawingVisual();
-            using (var dc = all.RenderOpen())
-            {
-                dc.DrawRectangle(System.Windows.Media.Brushes.Black, null, new(0, 0, 1100, 620));
-                foreach (var (c, i) in GameSystem.All.Select((c, i) => (c, i)))
-                {
-                    dc.PushTransform(new System.Windows.Media.TranslateTransform(8 + i % 5 * 218, 8 + i / 5 * 122));
-                    PadSketch.Draw(dc, c);
-                    foreach (var p in PadSketch.Of(c).Where((p, n) => !p.Knob && n % 3 == i % 3)) PadSketch.Draw(dc, p, true);
-                    foreach (var p in PadSketch.Of(c).Where(p => p.Knob)) PadSketch.Draw(dc, p, true);
-                    dc.Pop();
-                }
-            }
-            var picture = new System.Windows.Media.Imaging.RenderTargetBitmap(1100, 620, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
-            picture.Render(all);
-            using var f = File.Create(Path.Combine(to, "pads.png"));
-            var png = new System.Windows.Media.Imaging.PngBitmapEncoder { Frames = { System.Windows.Media.Imaging.BitmapFrame.Create(picture) } };
-            png.Save(f);
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
     }
 
     /// <summary>The controls page has every button of a console, inside of the picture and none over another.</summary>
