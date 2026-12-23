@@ -26,6 +26,14 @@ internal unsafe class Core
     private static nint _library; // Of the game that runs.
     private static Core? _now;
 
+    /// <summary>
+    /// Called again and again while a picture is worked out, for the emulators that run apart: it can change what is held, for the game asks for it only
+    /// near the end. Null when what is held has to stay the same for the whole picture.
+    /// </summary>
+    public Action? Live;
+    /// <summary>When the game last asked for the controllers, as <see cref="System.Diagnostics.Stopwatch.GetTimestamp"/> has it. Only known with <see cref="Live"/>, else 0.</summary>
+    public long Read { get; private protected set; }
+
     /// <summary>A picture is there: 32 bits each, blue first. Only good during the call.</summary>
     public delegate void Picture(nint data, int width, int height, int pitch);
     public Picture? OnPicture;

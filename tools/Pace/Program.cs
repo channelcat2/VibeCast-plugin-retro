@@ -25,6 +25,10 @@ using VibeCast.Retro;
 //   seats=2         so many players have a controller. All of them press the same. Only the PlayStation 3 is told who is there.
 //   card=1          pictures stay on the graphics card, as in VibeCast while nobody else looks at them
 //   system=folder   where the emulator finds the console's own files, such as pcsx2/bios
+//   lag="B X-1"     after how many pictures each of these presses is seen: goes back to one place again and again, once with and once without the press. first= seconds in
+//   late=5          with lag=: the press only comes so many ms after the first picture was begun, to see how late the game still takes it
+//   live=1          what is held is told again and again while a picture is worked out, as VibeCast does for the GameCube
+//   sums=1          a checksum of every picture, to compare what two settings show
 //   row=40          at first= seconds, each of the next 40 pictures as it came, in its own size, to look for flicker
 //
 // For each game one line with how long a picture took, how much sound came, and what the sound buffer of VibeCast would have done with it.
@@ -102,6 +106,7 @@ unsafe
             Console.WriteLine($"    the saved place {(there ? "was read" : "could not be read")}");
             sound.Clear();
         }
+        if (given.TryGetValue("lag", out var presses)) { Lag(core, name, presses.Split(' '), (int)(double.Parse(given.GetValueOrDefault("first", "2")) * 60), () => (byte[])picture.Clone(), double.Parse(given.GetValueOrDefault("late", "-1"))); core.Close(); return; }
         var runs = (int)(seconds * 60);
         var again = int.Parse(given.GetValueOrDefault("again", "0"));
         var first = int.Parse(given.GetValueOrDefault("first", again.ToString()));
@@ -110,6 +115,7 @@ unsafe
         var heard = new int[runs];
         var card = new double[runs];
         var play = given.TryGetValue("play", out var p) ? p.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Select(s => s.Split(' ')).Select(s => (From: double.Parse(s[0]), What: s[1], For: double.Parse(s[2]))).ToList() : null;
+        var sums = given.ContainsKey("sums") ? new List<string>() : null;
         var clock = Stopwatch.StartNew();
         var timer = Runner.Timer();
         var due = clock.Elapsed.TotalSeconds;
@@ -144,10 +150,12 @@ unsafe
             }
             got = 0;
             var from = Stopwatch.GetTimestamp();
+            if (given.ContainsKey("live")) { var at = i / 60.0; core.Live = () => Press(core, at, play); }
             core.Run();
             took[i] = Stopwatch.GetElapsedTime(from).TotalMilliseconds;
             heard[i] = got;
             card[i] = core.CardTime * 1000;
+            if (sums is not null && w > 0) { core.Fetch(); sums.Add($"{i},{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(picture))[..12]}"); }
             if (w > 0 && (given.ContainsKey("row") || shots > 0 && (i + 1) % (runs / shots) == 0)) core.Fetch();
             if (given.TryGetValue("row", out var row) && i >= first * 60 && i < first * 60 + int.Parse(row)) Whole(Path.Combine(folder, $"{name}-row{i - first * 60:000}.png"), picture, w, h);
             if (shots > 0 && w > 0 && (i + 1) % (runs / shots) == 0) Shot(Path.Combine(folder, $"{name}-{(i + 1) / 60:000}.{(whole ? "png" : "jpg")}"), picture, w, h);
@@ -169,9 +177,48 @@ unsafe
         Console.WriteLine($"{name}{(core.Ended ? " ENDED" : "")} | {w}x{h} shown as {core.Aspect:0.00} at {core.Fps:0.000}{(core.Fps != fps0 ? $" (said {fps0:0.000})" : "")} | ms: mid {At(0.5):0.0}, 99% {At(0.99):0.0}, most {sorted[^1]:0.0}, over {part.Count(t => t > limit)} of {part.Length}, card {card.Skip(skip).Take(n - skip).Average():0.0} | sound {after.Average():0.0} of {wanted:0.0} each, from {after.Min()} to {after.Max()} | buffer ran dry {dry}, thrown away {dropped}, from {low * 1000:0} to {high2 * 1000:0} ms | gaps {gaps} | steps {string.Join(' ', steps)}");
         var news = changes.ToHashSet();
         File.WriteAllLines(Path.Combine(folder, name + ".csv"), Enumerable.Range(0, n).Select(k => $"{k},{took[k]:0.00},{heard[k]},{(news.Contains(k) ? 1 : 0)}{(see ? $",{other.GetValueOrDefault(k):0.00}" : "")}"));
+        if (sums is not null) File.WriteAllLines(Path.Combine(folder, name + ".sums"), sums);
         Wave(Path.Combine(folder, name + ".wav"), sound, core.SampleRate);
         core.Close();
         if (keep is null) try { Directory.Delete(saves, true); } catch (IOException) { }
+    }
+
+    // How many pictures pass until one is different because of a press. Some emulators never do the same twice, so the difference without a press is told as well.
+    void Lag(Core core, string name, string[] presses, int first, Func<byte[]> picture, double late)
+    {
+        const int most = 14;
+        var told = "";
+        for (var n = 0; n < first; n++) { Press(core, 0, []); core.Run(); }
+        for (var round = 0; round < 6; round++)
+        {
+            var place = core.Save();
+            List<byte[]> Go(string? what)
+            {
+                if (!core.Restore(place)) throw new("it can't go back");
+                var all = new List<byte[]>();
+                for (var n = 0; n < most; n++)
+                {
+                    List<(double, string, double)> press = what is null ? [] : [(0, what, 1)];
+                    // With late= it is only pressed so many ms after the first picture was begun.
+                    var from = Stopwatch.GetTimestamp();
+                    if (late >= 0) core.Live = () => { if (n > 0 || Stopwatch.GetElapsedTime(from).TotalMilliseconds >= late) Press(core, 0, press); };
+                    Press(core, 0, late > 0 && n == 0 ? [] : press);
+                    core.Run();
+                    if (n == 0 && what is not null) told += $" {Stopwatch.GetElapsedTime(from).TotalMilliseconds:0.0}/{(core.Read == 0 ? 0 : Stopwatch.GetElapsedTime(from, core.Read).TotalMilliseconds):0.0}";
+                    core.Live = null;
+                    core.Fetch();
+                    all.Add(picture());
+                }
+                return all;
+            }
+            static double Other(byte[] a, byte[] b) { if (a.Length != b.Length) return 255; long sum = 0; for (var k = 0; k < a.Length; k += 7) sum += Math.Abs(a[k] - b[k]); return sum / (a.Length / 7.0); }
+            var (plain, same) = (Go(null), Go(null));
+            Console.WriteLine($"{name} round {round}, nothing: {string.Join(' ', plain.Zip(same, Other).Select(d => d.ToString("0.000")))}");
+            foreach (var p in presses) Console.WriteLine($"{name} round {round}, {p}: {string.Join(' ', plain.Zip(Go(p), Other).Select(d => d.ToString("0.000")))}");
+            core.Restore(place);
+            for (var n = 0; n < 37; n++) { Press(core, 0, []); core.Run(); }
+        }
+        Console.WriteLine($"{name}, ms for the first picture / until the game asked for the controllers:{told}");
     }
 
     static void Press(Core core, double at, List<(double From, string What, double For)>? play)

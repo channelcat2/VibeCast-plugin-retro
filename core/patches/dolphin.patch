@@ -41,6 +41,52 @@ index 1f7a7b631b..4f808b2ea3 100644
    }
  
    // DEFAULT
+diff --git a/Source/Core/Core/HW/VideoInterface.cpp b/Source/Core/Core/HW/VideoInterface.cpp
+index 42e0f350ba..1ad191af43 100644
+--- a/Source/Core/Core/HW/VideoInterface.cpp
++++ b/Source/Core/Core/HW/VideoInterface.cpp
+@@ -15,6 +15,7 @@
+ 
+ #include "VideoCommon/OnScreenDisplay.h"
+ #include "VideoCommon/PerformanceMetrics.h"
++#include "VideoCommon/Present.h"
+ 
+ #include "Core/AchievementManager.h"
+ #include "Core/Config/GraphicsSettings.h"
+@@ -54,6 +55,9 @@ static constexpr std::array<u32, 2> CLOCK_FREQUENCIES{{
+ }};
+ 
+ static constexpr u32 NUM_HALF_LINES_FOR_SI_POLL = (7 * 2) + 1;  // this is how long an SI poll takes
++#ifdef __LIBRETRO__
++static constexpr u32 NUM_HALF_LINES_AFTER_IMMEDIATE_XFB = 100;  // about 3 ms
++#endif
+ 
+ void VideoInterfaceManager::DoState(PointerWrap& p)
+ {
+@@ -941,8 +945,23 @@ void VideoInterfaceManager::Update(u64 ticks)
+   // If this half-line is at a field boundary, deal with frame stepping before potentially
+   // dealing with SI polls, but after potentially sending a swap request to the GPU thread
+ 
++#ifdef __LIBRETRO__
++  // With pictures that are shown as soon as they are drawn, games finish them right at the end of a
++  // field, at times a little after it. retro_run() then has to end when that is over, or some runs
++  // would have no picture and others two.
++  const bool is_immediate = g_ActiveConfig.bImmediateXFB;
++  const u32 run_end = is_immediate ? NUM_HALF_LINES_AFTER_IMMEDIATE_XFB : 0;
++  if (m_half_line_count == odd_field_begin + run_end ||
++      m_half_line_count == even_field_begin + run_end)
++  {
++    if (is_immediate && g_presenter && m_system.IsDualCoreMode())
++      g_presenter->WaitForImmediateSwap();
++    Core::Callback_NewField(m_system);
++  }
++#else
+   if (is_at_field_boundary)
+     Core::Callback_NewField(m_system);
++#endif
+ 
+   auto& core_timing = m_system.GetCoreTiming();
+ 
 diff --git a/Source/Core/DolphinLibretro/Input.cpp b/Source/Core/DolphinLibretro/Input.cpp
 index 3c533e8b0e..4e827f680b 100644
 --- a/Source/Core/DolphinLibretro/Input.cpp
@@ -69,3 +115,94 @@ index 3c533e8b0e..4e827f680b 100644
  
    // nothing found — start fresh and apply hard-coded defaults
    wm = (WiimoteEmu::Wiimote*)Wiimote::GetConfig()->GetController(port);
+diff --git a/Source/Core/VideoCommon/Present.cpp b/Source/Core/VideoCommon/Present.cpp
+index 9989001539..3dc5c1c91c 100644
+--- a/Source/Core/VideoCommon/Present.cpp
++++ b/Source/Core/VideoCommon/Present.cpp
+@@ -4,6 +4,7 @@
+ #include "VideoCommon/Present.h"
+ 
+ #include "Common/ChunkFile.h"
++#include "Common/ScopeGuard.h"
+ #include "Core/Config/GraphicsSettings.h"
+ #include "Core/Config/MainSettings.h"
+ #include "Core/CoreTiming.h"
+@@ -254,6 +255,13 @@ void Presenter::ImmediateSwap(u32 xfb_addr, u32 fb_width, u32 fb_stride, u32 fb_
+     return;
+   }
+ 
++#ifdef __LIBRETRO__
++  Common::ScopeGuard shown([this] {
++    m_immediate_swaps.fetch_add(1);
++    m_immediate_swap_event.Set();
++  });
++#endif
++
+   const u64 ticks = m_next_swap_estimated_ticks;
+ 
+   FetchXFB(xfb_addr, fb_width, fb_stride, fb_height, ticks);
+@@ -278,6 +286,28 @@ void Presenter::ImmediateSwap(u32 xfb_addr, u32 fb_width, u32 fb_stride, u32 fb_
+   video_events.after_present_event.Trigger(present_info);
+ }
+ 
++#ifdef __LIBRETRO__
++// Called from the CPU thread before the end of a retro_run(). The GPU thread may be a little behind,
++// so when there was a picture each time until now, this one is waited for.
++void Presenter::WaitForImmediateSwap()
++{
++  constexpr u32 STEADY = 8;
++  const auto until = Clock::now() + std::chrono::milliseconds(8);
++  while (m_immediate_swaps.load() == m_immediate_swaps_seen)
++  {
++    const auto left = until - Clock::now();
++    if (m_immediate_swaps_steady < STEADY || left <= DT{})
++    {
++      m_immediate_swaps_steady = 0;
++      return;
++    }
++    m_immediate_swap_event.WaitFor(left);
++  }
++  m_immediate_swaps_seen = m_immediate_swaps.load();
++  m_immediate_swaps_steady = std::min(m_immediate_swaps_steady + 1, STEADY);
++}
++#endif
++
+ void Presenter::SetNextSwapEstimatedTime(u64 ticks, TimePoint host_time)
+ {
+   m_next_swap_estimated_ticks = ticks;
+diff --git a/Source/Core/VideoCommon/Present.h b/Source/Core/VideoCommon/Present.h
+index 83fd0dfef3..81026aafca 100644
+--- a/Source/Core/VideoCommon/Present.h
++++ b/Source/Core/VideoCommon/Present.h
+@@ -3,6 +3,7 @@
+ 
+ #pragma once
+ 
++#include "Common/Event.h"
+ #include "Common/Flag.h"
+ #include "Common/MathUtil.h"
+ 
+@@ -33,6 +34,9 @@ extern bool g_is_duplicate_frame;
+ class Presenter
+ {
+ public:
++#ifdef __LIBRETRO__
++  void WaitForImmediateSwap();
++#endif
+   using ClearColor = std::array<float, 4>;
+ 
+   Presenter();
+@@ -198,6 +202,13 @@ private:
+   TimePoint m_next_swap_estimated_time{Clock::now()};
+ 
+   std::atomic_bool m_immediate_swap_happened_this_field{};
++
++#ifdef __LIBRETRO__
++  std::atomic<u32> m_immediate_swaps{};
++  Common::Event m_immediate_swap_event;
++  u32 m_immediate_swaps_seen = 0;    // only for the CPU thread
++  u32 m_immediate_swaps_steady = 0;  // only for the CPU thread
++#endif
+ };
+ 
+ }  // namespace VideoCommon

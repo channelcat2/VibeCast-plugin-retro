@@ -643,6 +643,8 @@ internal static class Fit
         {
             ["dolphin_efb_scale"] = Math.Clamp(s.Sharper ?? 3, 1, 8).ToString(), ["dolphin_osd_enabled"] = "disabled", ["dolphin_log_level"] = "3", ["dolphin_cheats_import"] = "disabled", ["dolphin_shader_compilation_mode"] = "2",
             ["dolphin_max_anisotropy"] = s.Sharper == 1 ? "0" : "4", ["dolphin_aspect_ratio"] = "0", ["dolphin_crop_overscan"] = "enabled", ["dolphin_libretro_vfs_enabled"] = "disabled",
+            // Its pictures are shown as soon as they are drawn, two sooner than its console sent them to the television. Only for this game: others may draw on in a picture that is shown.
+            ["dolphin_immediate_xfb"] = g.Title.Contains("Double Dash", StringComparison.OrdinalIgnoreCase) ? "enabled" : "disabled",
         },
         "flycast" => new()
         {

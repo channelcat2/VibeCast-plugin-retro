@@ -35,6 +35,7 @@ internal sealed unsafe class Apart : Core
         public fixed float Shakes[Players * 2];
         public int Stays;
         public ulong Place;
+        public long Read;
         public int Sounds;
         public fixed short Sound[SoundRoom];
         public fixed byte Log[LogRoom];
@@ -80,6 +81,28 @@ internal sealed unsafe class Apart : Core
         _wait = [_done, new Ending(_process)];
     }
 
+    private Tick? _tick;
+    private WaitHandle[]? _often;
+    /// <summary>Far more exact than what Windows does by itself, which can take 15 ms for one.</summary>
+    private sealed class Tick : WaitHandle
+    {
+        public Tick() => SafeWaitHandle = new(Runner.Timer(), true);
+        public void Set(double seconds) => Runner.Wake(SafeWaitHandle.DangerousGetHandle(), seconds);
+    }
+
+    /// <summary>What everybody holds.</summary>
+    private void Tell()
+    {
+        for (var i = 0; i < Players; i++)
+        {
+            _head->Held[i] = Held[i];
+            if (_seats) _head->Devices[i] = Plugged >> i & 1;
+            var s = Sticks[i];
+            (_head->Points[i * 2], _head->Points[i * 2 + 1]) = Points[i];
+            (_head->Sticks[i * 4], _head->Sticks[i * 4 + 1], _head->Sticks[i * 4 + 2], _head->Sticks[i * 4 + 3]) = (s.X, s.Y, s.OtherX, s.OtherY);
+        }
+    }
+
     private sealed class Ending : WaitHandle { public Ending(Process p) => SafeWaitHandle = new(p.Handle, false); }
 
     /// <summary>Null when the file is not a game that works.</summary>
@@ -116,14 +139,7 @@ internal sealed unsafe class Apart : Core
         if (Ended) return false;
         (_head->Order, _head->Sounds, _head->Fast, _head->Blind) = ((int)order, 0, FastForward ? 1 : 0, OnPicture is null ? 1 : 0);
         _head->OnCard = OnCard is null ? 0 : 1;
-        for (var i = 0; i < Players; i++)
-        {
-            _head->Held[i] = Held[i];
-            if (_seats) _head->Devices[i] = Plugged >> i & 1;
-            var s = Sticks[i];
-            (_head->Points[i * 2], _head->Points[i * 2 + 1]) = Points[i];
-            (_head->Sticks[i * 4], _head->Sticks[i * 4 + 1], _head->Sticks[i * 4 + 2], _head->Sticks[i * 4 + 3]) = (s.X, s.Y, s.OtherX, s.OtherY);
-        }
+        Tell();
         if (order == Order.Run)
         {
             (_head->Mouse[0], _head->Mouse[1], _head->Mouse[2], _head->Mouse[3]) = (MouseMove.X, MouseMove.Y, MouseMove.Left ? 1 : 0, MouseMove.Right ? 1 : 0);
@@ -135,6 +151,19 @@ internal sealed unsafe class Apart : Core
         var pictures = _head->Pictures;
         _go.Set();
         var which = WaitHandle.WaitTimeout;
+        if (order == Order.Run && Live is { } live)
+        {
+            _tick ??= new();
+            _often ??= [.. _wait, _tick];
+            for (var since = Environment.TickCount64; Environment.TickCount64 - since < patience;)
+            {
+                _tick.Set(0.001);
+                if ((which = WaitHandle.WaitAny(_often, patience)) != 2) break;
+                which = WaitHandle.WaitTimeout;
+                live();
+                Tell();
+            }
+        }
         // A long start can be given up at any moment.
         for (var since = Environment.TickCount64; which == WaitHandle.WaitTimeout && Environment.TickCount64 - since < patience && !(order == Order.Load && Unwanted?.Invoke() == true);)
             which = WaitHandle.WaitAny(_wait, order == Order.Load ? 200 : patience);
@@ -151,6 +180,7 @@ internal sealed unsafe class Apart : Core
         }
         (Fps, SampleRate, Aspect) = (_head->Fps, _head->Rate, _head->Aspect);
         CardTime = _head->Card;
+        Read = Live is null ? 0 : _head->Read;
         if (_head->Pictures != pictures)
         {
             if (_head->Stays != 0) OnCard?.Invoke((nint)_head->Place, _head->Width, _head->Height);
@@ -243,6 +273,8 @@ internal sealed unsafe class Apart : Core
 
     private void Free()
     {
+        _tick?.Dispose();
+        (_tick, _often) = (null, null);
         try { if (!_process.WaitForExit(2000)) _process.Kill(); }
         catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
         _view.SafeMemoryMappedViewHandle.ReleasePointer();

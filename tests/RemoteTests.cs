@@ -56,6 +56,16 @@ public class RemoteTests
         Assert.Contains("Options/Sideways Wiimote = True", Remote.Write(Remote.Sideways, Remote.Point));
     }
 
+    [Theory]
+    [InlineData("Mario Kart: Double Dash!!", "enabled"), InlineData("Mario Kart - Double Dash!!", "enabled"), InlineData("Super Smash Bros. Melee", "disabled")]
+    public void OnlyDoubleDashShowsItsPicturesAsSoonAsTheyAreDrawn(string title, string now)
+    {
+        var game = new Game(title, @"C:\none.rvz", null, 0, 1) { Title = title, Console = GameSystem.Of("gc")! };
+        Assert.Equal(now, Fit.Options(game, new())["dolphin_immediate_xfb"]);
+        // It is told for every game, for the one before may have had it.
+        Assert.Equal("disabled", Fit.Options(Named("Mario Kart Wii"), new())["dolphin_immediate_xfb"]);
+    }
+
     [Fact]
     public void AnotherControllerIsReadWhileTheGameRuns()
     {

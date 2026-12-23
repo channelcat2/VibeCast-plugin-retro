@@ -450,6 +450,7 @@ internal sealed unsafe class Runner : IDisposable
         double Now() => clock.Elapsed.TotalSeconds;
         var (due, looked, saved, started, sounding) = (Now(), -10.0, Now(), false, false);
         var hz = 60.0;
+        Action? live = null;
         var lent = true;
         while (!_end)
         {
@@ -562,7 +563,14 @@ internal sealed unsafe class Runner : IDisposable
                 Listen(core, lead);
                 if (lead is not null) core.Run();
                 else if (_ahead > 0 && !core.FastForward && core.Ran > Far.Netplay.Warm) RunAhead(core, _ahead);
-                else core.Run();
+                else
+                {
+                    // A game for the GameCube asks for the controllers when its picture is nearly over, so they are read until then.
+                    if (_session.Console.Id == "gc" && _shares is null) core.Live = live ??= () => Listen(core, null);
+                    core.Run();
+                    core.Live = null;
+                    if (!away && core.Read > stage.Asked) stage.Asked = core.Read;
+                }
             }
             if (core.Ended && _session.Console.Computer) { Over?.Invoke(); return; }
             if (core.Ended) { _log("the emulator gave this game up"); Failed?.Invoke("The emulator can't continue this game. The file may be damaged."); return; }
@@ -682,11 +690,12 @@ internal sealed unsafe class Runner : IDisposable
     internal static void Close(nint timer) => CloseHandle(timer);
     internal static void Sleep(nint timer, double seconds)
     {
-        var due = -(long)(seconds * 1e7);
-        if (due >= 0) return;
-        SetWaitableTimer(timer, due, 0, 0, 0, false);
+        if (seconds * 1e7 < 1) return;
+        Wake(timer, seconds);
         WaitForSingleObject(timer, 1000);
     }
+    /// <summary>Whoever waits for the timer goes on after this long.</summary>
+    internal static void Wake(nint timer, double seconds) => SetWaitableTimer(timer, -(long)(seconds * 1e7), 0, 0, 0, false);
 
     // ---- Buttons ----
 

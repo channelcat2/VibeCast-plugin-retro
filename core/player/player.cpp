@@ -54,6 +54,7 @@ struct Head
     float shakes[Players][2];
     int32_t stays; // The last picture is on the graphics card, at "place". An order for Fetch brings it here.
     uint64_t place;
+    int64_t read; // When the game last asked for the buttons of the first player.
     int32_t sounds; // In pairs.
     int16_t sound[SoundRoom];
     char log[LogRoom];
@@ -520,6 +521,7 @@ constexpr int Touch = 2; // In the place of the second button: a finger on a scr
 static int16_t Input(unsigned port, unsigned kind, unsigned index, unsigned id)
 {
     if (port >= Players) return 0;
+    if (port == 0 && (kind & 0xFF) == RETRO_DEVICE_JOYPAD) { LARGE_INTEGER now; QueryPerformanceCounter(&now); head->read = now.QuadPart; }
     if ((kind & 0xFF) == RETRO_DEVICE_JOYPAD) return id < 16 ? head->held[port] >> id & 1 : 0;
     if ((kind & 0xFF) == RETRO_DEVICE_KEYBOARD) return id < KeyRoom ? head->keys[id / 32] >> id % 32 & 1 : 0;
     if ((kind & 0xFF) == RETRO_DEVICE_MOUSE) return id < 4 && port == 0 ? (int16_t)std::clamp(head->mouse[id], -32767, 32767) : 0;
