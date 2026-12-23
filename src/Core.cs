@@ -64,6 +64,7 @@ internal unsafe class Core
 
     private readonly Dictionary<string, nint> _options = [];
     private readonly nint _saves, _system;
+    private string _name = ""; // The library it was started with.
     private nint _own; // Its library, when there are two.
     private bool _optionsNew;
     private int _format; // As libretro numbers them: 0 has 15 bits for a point, 1 has 32 and 2 has 16.
@@ -81,8 +82,83 @@ internal unsafe class Core
     [StructLayout(LayoutKind.Sequential)] private struct Changer { public nint Open, IsOpen, Which, Take, Count; }
     [StructLayout(LayoutKind.Sequential)] private struct Variable { public nint Key, Value; }
 
-    private static T Call<T>(string name) where T : Delegate => Marshal.GetDelegateForFunctionPointer<T>(NativeLibrary.GetExport(_library, name));
     private static nint Export(string name) => NativeLibrary.GetExport(_library, name);
+
+    // ---- When an emulator fails: core/guard/guard.c ----
+
+    private const uint Left = 0xE0000E11; // It wanted to end the program.
+    private static delegate* unmanaged[Cdecl]<nint, void> _watch, _leave;
+    private static delegate* unmanaged[Cdecl]<nint, nint, nint, nint, nint, nint*, nuint*, uint> _guarded;
+    private static delegate* unmanaged[Cdecl]<nint> _me;
+    private static delegate* unmanaged[Cdecl]<nint, int> _free;
+    private const uint Stuck = 0xE0000E12;
+    /// <summary>A picture that takes this long will never come, in seconds.</summary>
+    internal static int Longest = 15;
+    private nint _thread; // For _free.
+    private int _busy; // The number of the picture that is worked out now. 0 between them.
+    private Timer? _watcher;
+    /// <summary>Its library is in a state nobody knows, and must not be used again.</summary>
+    private bool _broken;
+    /// <summary>The libraries that stay loaded and unused since they failed, and how many copies of them were made.</summary>
+    private static readonly Dictionary<string, int> Spoiled = [];
+
+    /// <summary>Calls the emulator. When it fails, <see cref="Ended"/> is true from then on, and nothing is called any more: a damaged game must not take VibeCast along.</summary>
+    private nint Do(nint function, nint a = 0, nint b = 0, nint c = 0, nint d = 0)
+    {
+        if (_broken) return 0;
+        nint result = 0;
+        nuint where = 0;
+        var why = _guarded(function, a, b, c, d, &result, &where);
+        if (why == 0) return result;
+        (_broken, Ended) = (true, true);
+        OnTrouble?.Invoke(why == Left ? "The emulator wanted to end the program, and was stopped." : why == Stuck ? $"The emulator hung (at {(nint)where - _library:X})." : $"The emulator crashed ({why:X8} at {(nint)where - _library:X}).");
+        return 0;
+    }
+    private nint Do(string name, nint a = 0, nint b = 0) => Do(Export(name), a, b);
+    private bool Yes(string name, nint a = 0, nint b = 0) => (byte)Do(name, a, b) != 0; // They only set the lowest byte.
+
+    /// <summary>Some games that are damaged keep the emulator busy forever, with no picture coming. DOS may take its time, since it reads whole archives.</summary>
+    private void Watch()
+    {
+        if (!_whole) return;
+        _thread = _me();
+        // It is counted in looks, not by the clock, which goes on while the PC sleeps.
+        var (last, looks) = (0, 0);
+        _watcher = new(_ =>
+        {
+            var now = Volatile.Read(ref _busy);
+            (last, looks) = (now, now != 0 && now == last ? looks + 1 : 0);
+            if (looks >= Longest) _free(_thread);
+        }, null, 1000, 1000);
+    }
+
+    /// <summary>The library, or a copy of it when it failed before: Windows gives the same one again while it is loaded.</summary>
+    private static nint Open(string library)
+    {
+        if (_watch is null)
+        {
+            var guard = NativeLibrary.Load(Path.Combine(Path.GetDirectoryName(typeof(Core).Assembly.Location)!, "retro_guard.dll"));
+            _guarded = (delegate* unmanaged[Cdecl]<nint, nint, nint, nint, nint, nint*, nuint*, uint>)NativeLibrary.GetExport(guard, "guard_call");
+            _leave = (delegate* unmanaged[Cdecl]<nint, void>)NativeLibrary.GetExport(guard, "guard_leave");
+            _me = (delegate* unmanaged[Cdecl]<nint>)NativeLibrary.GetExport(guard, "guard_me");
+            _free = (delegate* unmanaged[Cdecl]<nint, int>)NativeLibrary.GetExport(guard, "guard_free");
+            _watch = (delegate* unmanaged[Cdecl]<nint, void>)NativeLibrary.GetExport(guard, "guard_watch");
+        }
+        if (Libraries.TryGetValue(library, out var there)) return there;
+        var from = library;
+        if (Spoiled.TryGetValue(library, out var copies))
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "VibeCast emulators");
+            // Those of earlier times. The ones that are in use stay.
+            if (Directory.Exists(folder)) foreach (var old in Directory.GetFiles(folder)) try { File.Delete(old); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            Directory.CreateDirectory(folder);
+            from = Path.Combine(folder, $"{System.Environment.ProcessId}-{copies}-{Path.GetFileName(library)}");
+            File.Copy(library, from, true);
+        }
+        var loaded = NativeLibrary.Load(from);
+        _watch(loaded);
+        return Libraries[library] = loaded;
+    }
 
     protected Core() { }
     private Core(string saves, string system, IReadOnlyDictionary<string, string> options)
@@ -126,17 +202,17 @@ internal unsafe class Core
         var started = false;
         try
         {
-            if (!Libraries.TryGetValue(library, out _library)) Libraries[library] = _library = NativeLibrary.Load(library);
+            _library = Open(library);
             _now = core;
-            ((delegate* unmanaged[Cdecl]<nint, void>)Export("retro_set_environment"))((nint)(delegate* unmanaged[Cdecl]<uint, nint, byte>)&Environment);
-            Plain("retro_init");
-            ((delegate* unmanaged[Cdecl]<nint, void>)Export("retro_set_video_refresh"))((nint)(delegate* unmanaged[Cdecl]<nint, uint, uint, nuint, void>)&Video);
-            ((delegate* unmanaged[Cdecl]<nint, void>)Export("retro_set_audio_sample"))((nint)(delegate* unmanaged[Cdecl]<short, short, void>)&AudioOne);
-            ((delegate* unmanaged[Cdecl]<nint, void>)Export("retro_set_audio_sample_batch"))((nint)(delegate* unmanaged[Cdecl]<short*, nuint, nuint>)&Audio);
-            ((delegate* unmanaged[Cdecl]<nint, void>)Export("retro_set_input_poll"))((nint)(delegate* unmanaged[Cdecl]<void>)&Poll);
-            ((delegate* unmanaged[Cdecl]<nint, void>)Export("retro_set_input_state"))((nint)(delegate* unmanaged[Cdecl]<uint, uint, uint, uint, short>)&Input);
+            core.Do("retro_set_environment", (nint)(delegate* unmanaged[Cdecl]<uint, nint, byte>)&Environment);
+            core.Do("retro_init");
+            core.Do("retro_set_video_refresh", (nint)(delegate* unmanaged[Cdecl]<nint, uint, uint, nuint, void>)&Video);
+            core.Do("retro_set_audio_sample", (nint)(delegate* unmanaged[Cdecl]<short, short, void>)&AudioOne);
+            core.Do("retro_set_audio_sample_batch", (nint)(delegate* unmanaged[Cdecl]<short*, nuint, nuint>)&Audio);
+            core.Do("retro_set_input_poll", (nint)(delegate* unmanaged[Cdecl]<void>)&Poll);
+            core.Do("retro_set_input_state", (nint)(delegate* unmanaged[Cdecl]<uint, uint, uint, uint, short>)&Input);
             About about = default;
-            ((delegate* unmanaged[Cdecl]<About*, void>)Export("retro_get_system_info"))(&about);
+            core.Do("retro_get_system_info", (nint)(&about));
             var path = Marshal.StringToCoTaskMemUTF8(rom);
             try
             {
@@ -148,19 +224,21 @@ internal unsafe class Core
                     var (folder, name, ending) = (Marshal.StringToCoTaskMemUTF8(Path.GetDirectoryName(rom)), Marshal.StringToCoTaskMemUTF8(Path.GetFileNameWithoutExtension(rom)), Marshal.StringToCoTaskMemUTF8(Path.GetExtension(rom).TrimStart('.').ToLowerInvariant()));
                     var more = new More { Path = path, Folder = folder, Name = name, Ending = ending, Data = (nint)p, Size = game.Size };
                     core._more = data is null ? null : &more;
-                    started = ((delegate* unmanaged[Cdecl]<Game*, byte>)Export("retro_load_game"))(&game) != 0;
+                    started = core.Yes("retro_load_game", (nint)(&game));
                     core._more = null;
                     foreach (var s in new[] { folder, name, ending }) Marshal.FreeCoTaskMem(s);
                 }
             }
             finally { Marshal.FreeCoTaskMem(path); }
-            if (!started) { Plain("retro_deinit"); Forget(); return null; }
+            if (!started) { core.Do("retro_deinit"); core.Forget(library); return null; }
             core.Plug(0, one);
             core.Plug(1, two);
             if (library.Contains("pcsx")) for (var i = 2; i < 5; i++) core.Plug(i, two);
-            core._own = _library;
+            (core._own, core._name) = (_library, library);
             core.Measure();
-            if (core._gl is not null) ((delegate* unmanaged[Cdecl]<void>)core._drawing.Begin)();
+            if (core._gl is not null) core.Do(core._drawing.Begin);
+            core.Watch();
+            if (core._broken) { started = false; core.Forget(library); return null; }
             return core;
         }
         finally { if (!started) core.Free(); }
@@ -181,32 +259,37 @@ internal unsafe class Core
     }
     public void Use() { if (_own != 0) (_library, _now) = (_own, this); }
 
-    private static void Plain(string name) => ((delegate* unmanaged[Cdecl]<void>)Export(name))();
-
     private void Measure()
     {
-        Info info;
-        ((delegate* unmanaged[Cdecl]<Info*, void>)Export("retro_get_system_av_info"))(&info);
+        Info info = default;
+        Do("retro_get_system_av_info", (nint)(&info));
+        if (_broken) return;
         (Fps, SampleRate, Aspect) = (info.Fps, (int)Math.Round(info.Rate), info.Aspect);
         if (_gl is not null && !_gl.Prepare((int)info.MaxWidth, (int)info.MaxHeight)) throw new InvalidOperationException("Not enough graphics memory.");
     }
 
-    public virtual void Plug(int port, Device device) { Touched++; ((delegate* unmanaged[Cdecl]<uint, uint, void>)Export("retro_set_controller_port_device"))((uint)port, (uint)device); }
+    public virtual void Plug(int port, Device device) { Touched++; Do("retro_set_controller_port_device", port, (nint)device); }
     /// <summary>Emulates one picture.</summary>
-    public virtual void Run() { Ran++; ((delegate* unmanaged[Cdecl]<void>)Export("retro_run"))(); }
+    public virtual void Run()
+    {
+        Ran++;
+        Volatile.Write(ref _busy, Ran);
+        Do("retro_run");
+        Volatile.Write(ref _busy, 0);
+    }
     /// <summary>How many it has worked out since it was turned on or reset.</summary>
     public int Ran { get; private set; }
     /// <summary>A key of a keyboard, by the number SDL gave it.</summary>
     public virtual void Type(uint key, bool down)
     {
         if (_typed is null || !(down ? _down.Add(key) : _down.Remove(key))) return;
-        _typed((byte)(down ? 1 : 0), key, down && key is >= 32 and < 127 ? key : 0, 0);
+        Do((nint)_typed, down ? 1 : 0, (nint)key, down && key is >= 32 and < 127 ? (nint)key : 0);
     }
     /// <summary>Lets go of every key.</summary>
     public void Untype() { foreach (var k in _down.ToList()) Type(k, false); }
-    public virtual void Reset() { Touched++; Ran = 0; Plain("retro_reset"); }
+    public virtual void Reset() { Touched++; Ran = 0; Do("retro_reset"); }
     /// <summary>How many lines the console sends just now, from the emulators that say so. Else 0.</summary>
-    public virtual int Lines => NativeLibrary.TryGetExport(_library, "retro_console_lines", out var f) ? ((delegate* unmanaged[Cdecl]<int>)f)() : 0;
+    public virtual int Lines => NativeLibrary.TryGetExport(_library, "retro_console_lines", out var f) ? (int)Do(f) : 0;
 
     /// <summary>Changes the settings of the emulator. It reads them before the next picture.</summary>
     public virtual void Options(IReadOnlyDictionary<string, string> options)
@@ -223,50 +306,49 @@ internal unsafe class Core
     /// <summary>Which disc is in it, from 0. Another one is put in by opening the lid, taking it and closing the lid.</summary>
     public virtual int Disc
     {
-        get => _change.Which == 0 ? 0 : (int)((delegate* unmanaged[Cdecl]<uint>)_change.Which)();
+        get => _change.Which == 0 ? 0 : (int)Do(_change.Which);
         set
         {
             if (_change.Take == 0 || value == Disc || value < 0 || value >= Discs) return;
             Touched++;
-            var lid = (delegate* unmanaged[Cdecl]<byte, byte>)_change.Open;
-            lid(1);
-            ((delegate* unmanaged[Cdecl]<uint, byte>)_change.Take)((uint)value);
-            lid(0);
+            Do(_change.Open, 1);
+            Do(_change.Take, value);
+            Do(_change.Open, 0);
         }
     }
 
-    public virtual int Discs => _change.Count == 0 ? 0 : (int)((delegate* unmanaged[Cdecl]<uint>)_change.Count)();
+    public virtual int Discs => _change.Count == 0 ? 0 : (int)Do(_change.Count);
 
-    public virtual int StateSize => (int)((delegate* unmanaged[Cdecl]<nuint>)Export("retro_serialize_size"))();
+    public virtual int StateSize => (int)Do("retro_serialize_size");
     public virtual byte[] Save()
     {
-        var data = new byte[((delegate* unmanaged[Cdecl]<nuint>)Export("retro_serialize_size"))()];
-        fixed (byte* p = data) return ((delegate* unmanaged[Cdecl]<byte*, nuint, byte>)Export("retro_serialize"))(p, (nuint)data.Length) != 0 ? data : [];
+        var data = new byte[Do("retro_serialize_size")];
+        fixed (byte* p = data) return Yes("retro_serialize", (nint)p, data.Length) ? data : [];
     }
 
     public virtual bool Restore(byte[] data)
     {
         // A shorter one would make the emulator read past its end.
-        if (data.Length == 0 || _whole && data.Length != (int)((delegate* unmanaged[Cdecl]<nuint>)Export("retro_serialize_size"))()) return false;
+        if (data.Length == 0 || _whole && data.Length != (int)Do("retro_serialize_size")) return false;
         Touched++;
-        fixed (byte* p = data) return ((delegate* unmanaged[Cdecl]<byte*, nuint, byte>)Export("retro_unserialize"))(p, (nuint)data.Length) != 0;
+        fixed (byte* p = data) return Yes("retro_unserialize", (nint)p, data.Length);
     }
 
     /// <summary>The same without making anything anew, for every picture. The size, or 0 when it did not work.</summary>
     public virtual int Save(ref byte[] into)
     {
-        var size = (int)((delegate* unmanaged[Cdecl]<nuint>)Export("retro_serialize_size"))();
+        var size = (int)Do("retro_serialize_size");
         if (into.Length < size) into = new byte[size];
-        fixed (byte* p = into) return size > 0 && ((delegate* unmanaged[Cdecl]<byte*, nuint, byte>)Export("retro_serialize"))(p, (nuint)size) != 0 ? size : 0;
+        fixed (byte* p = into) return size > 0 && Yes("retro_serialize", (nint)p, size) ? size : 0;
     }
-    public virtual void Restore(byte[] data, int size) { fixed (byte* p = data) ((delegate* unmanaged[Cdecl]<byte*, nuint, byte>)Export("retro_unserialize"))(p, (nuint)size); }
+    public virtual void Restore(byte[] data, int size) { fixed (byte* p = data) Do("retro_unserialize", (nint)p, size); }
 
     public const uint Cartridge = 0, Clock = 1;
     /// <summary>What the cartridge remembers, or its clock. It lies in the emulator, and is only good until the next picture. Empty when it has none.</summary>
     public virtual Span<byte> Memory(uint which)
     {
-        var size = ((delegate* unmanaged[Cdecl]<uint, nuint>)Export("retro_get_memory_size"))(which);
-        var data = size == 0 ? 0 : ((delegate* unmanaged[Cdecl]<uint, nint>)Export("retro_get_memory_data"))(which);
+        var size = Do("retro_get_memory_size", (nint)which);
+        var data = size == 0 ? 0 : Do("retro_get_memory_data", (nint)which);
         return data == 0 || size > 64 << 20 ? default : new((void*)data, (int)size);
     }
 
@@ -276,24 +358,28 @@ internal unsafe class Core
         // The one for DOS ends when somebody quits the game, which is no failure, and writes the last saves only here.
         if (!Ended || !_whole)
         {
-            if (_gl is not null && _drawing.End != 0) ((delegate* unmanaged[Cdecl]<void>)_drawing.End)();
-            Plain("retro_unload_game");
-            Plain("retro_deinit");
+            if (_gl is not null && _drawing.End != 0) Do(_drawing.End);
+            Do("retro_unload_game");
+            Do("retro_deinit");
         }
         // Nobody knows in what state one is that gave up. And that of the Nintendo 64 remembers the thread of its first game. So the next game gets a new one.
         // That for DOS can't start a second time at all.
-        if (Ended || _gl is not null || !_whole) Forget();
+        if (Ended || _gl is not null || !_whole) Forget(_name);
         Free();
     }
 
-    private static void Forget()
+    private void Forget(string library)
     {
-        foreach (var (name, at) in Libraries.ToList()) if (at == _library) Libraries.Remove(name);
-        NativeLibrary.Free(_library);
+        Libraries.Remove(library);
+        // What it does at its end could fail as well, and threads of its own may still be in it. So it just stays.
+        if (_broken) { _leave(_library); Spoiled[library] = Spoiled.GetValueOrDefault(library) + 1; }
+        else NativeLibrary.Free(_library);
     }
 
     private void Free()
     {
+        if (_watcher is { } w) using (var over = new ManualResetEvent(false)) if (w.Dispose(over)) over.WaitOne();
+        _watcher = null;
         _now = null;
         _gl?.Dispose();
         _gl = null;
