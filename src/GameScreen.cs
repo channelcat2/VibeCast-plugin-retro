@@ -119,7 +119,7 @@ internal sealed class GameScreen : Screen
             return;
         }
         var left = _saves.When("auto");
-        if (left is not null) Chip("play", "Carry on", () => Play("auto"));
+        if (left is not null) Chip("play", "Continue", () => Play("auto"));
         Chip(left is null ? "play" : "again", left is null ? "Play" : "From the beginning", () => Play(null));
         if (GameMenu.Slots(_saves).Any()) Chip("load", "Load a save", () => _retro.Host.Open(new SavesScreen(_retro, _game, _saves, Play)));
         Papers();
