@@ -26,7 +26,7 @@ internal sealed record Retro(IPluginHost Host, RetroSettings Settings, Library L
     /// <summary>The pictures of games as they came, also those that the server keeps.</summary>
     public ArtShelf Shelf { get; } = new(Host.Server, Host.Data, () => Settings.Covers, () => Pads.Taken || Host.Playing, Host.Log, new ArtSites(Host.Log).Fetch);
     public Art Art => field ??= new(Host, Settings, Shelf);
-    public Papers Papers { get; } = new(Host.Data, Settings, Host.Log);
+    public Papers Papers => field ??= new(Host.Data, Settings, Shelf, Host.Log);
     public SaveSync Saves { get; } = new(Host.Server, Settings, Library, Host.Data, Host.Log, Host.Later);
     /// <summary>The boxes of the list. While a game runs, nothing is fetched.</summary>
     public Boxes Boxes => field ??= new(Host.Data, Settings, Shelf, () => Pads.Taken, Host.Log);
@@ -63,6 +63,9 @@ internal sealed class Art(IPluginHost host, RetroSettings settings, ArtShelf she
     /// <summary>Where a picture of its box may be, the best place first. The collection of libretro has none of many prototypes, but there can be a scan.</summary>
     public static List<string> Boxes(Game g) => [.. new[] { Address(g.Console, "Named_Boxarts", g.Fact?.Box), Papers.Side(g, BoxSide.Front) }.OfType<string>()];
 
+    /// <summary>A picture that lies beside the game, with the same name.</summary>
+    public static string? Own(Game g) => Endings.Select(e => System.IO.Path.ChangeExtension(g.Path, e)).FirstOrDefault(File.Exists);
+
     /// <summary>The picture of its box. When it can't be had now, it is asked for a few times more.</summary>
     public async Task<BitmapSource?> Cover(Game g, int width)
     {
@@ -75,7 +78,7 @@ internal sealed class Art(IPluginHost host, RetroSettings settings, ArtShelf she
     /// <summary>The same, but once. Null when there is none. An <see cref="IOException"/> says that it may be there later.</summary>
     public async Task<BitmapSource?> Box(Game g, int width)
     {
-        if (await Task.Run(() => Endings.Select(e => System.IO.Path.ChangeExtension(g.Path, e)).FirstOrDefault(File.Exists)) is { } own) return await Task.Run(() => Open(own, width));
+        if (await Task.Run(() => Own(g)) is { } own) return await Task.Run(() => Open(own, width));
         if (!settings.Covers) return null;
         Exception? away = null;
         foreach (var url in Boxes(g))
@@ -97,24 +100,25 @@ internal sealed class Art(IPluginHost host, RetroSettings settings, ArtShelf she
         return false;
     }
 
-    /// <summary>The label of a game is on this PC or on the server.</summary>
-    public bool Close(Game g) => Room.Stickers.Address(g) is { } url && shelf.Close(url);
+    /// <summary>The label of a game, or this side of its box, is on this PC or on the server.</summary>
+    public bool Close(Game g, BoxSide? side) => (side is { } s ? Papers.Side(g, s) : Room.Stickers.Address(g)) is { } url && shelf.Close(url);
 
     /// <summary>A scan of its cartridge or its disc, as large as it is. Null when there is none. An <see cref="IOException"/> says that it may be there later.</summary>
     public Task<BitmapSource?> Scan(Game g) => Scan(g, Room.Stickers.Address(g));
 
-    /// <summary>A scan of the front, the back or the spine of its box, as large as it is. It is kept, so that it is asked for only once.</summary>
-    public async Task<BitmapSource?> Side(Game g, BoxSide side)
+    /// <summary>A scan of the front, the back or the spine of its box, as large as it is or this wide. It is kept, so that it is asked for only once. No front when somebody put a picture of their own beside the game.</summary>
+    public async Task<BitmapSource?> Side(Game g, BoxSide side, int width = 0)
     {
+        if (side == BoxSide.Front && await Task.Run(() => Own(g)).ConfigureAwait(false) is not null) return null;
         if (Papers.Side(g, side) is not { } url) return null;
         shelf.Adopt(url, System.IO.Path.Combine(host.Data, "scans", Uri.UnescapeDataString(url[(url.LastIndexOf('/') + 1)..])));
-        return await Scan(g, url).ConfigureAwait(false);
+        return await Scan(g, url, width).ConfigureAwait(false);
     }
 
-    private async Task<BitmapSource?> Scan(Game g, string? url)
+    private async Task<BitmapSource?> Scan(Game g, string? url, int width = 0)
     {
         if (!settings.Covers || url is null) return null;
-        try { return await shelf.Get(url).ConfigureAwait(false) is { } bytes ? Open(bytes, 0) : null; }
+        try { return await shelf.Get(url).ConfigureAwait(false) is { } bytes ? Open(bytes, width) : null; }
         catch (Exception e) when (e is System.Net.Http.HttpRequestException or OperationCanceledException) { throw new IOException(e.Message, e); }
         catch (Exception e) when (e is NotSupportedException or FileFormatException or ArgumentException or System.Runtime.InteropServices.COMException) { host.Log($"the scan of {g.Title} can't be read: {e.Message}"); return null; }
     }

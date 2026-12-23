@@ -12,15 +12,16 @@ namespace VibeCast.Retro;
 /// <summary>
 /// The boxes, labels, prints and other pictures of games, as they came. Each is looked for on this PC first, then on the VibeCast server, and only then on
 /// the internet. What came from there is kept here and brought to the server, so that no other PC has to fetch it again. For the games on the server it
-/// also sees to it that their boxes and labels are there. A picture is known by the address it is from, which is the same everywhere.
+/// also sees to it that their boxes, labels and manuals are there. A picture is known by the address it is from, which is the same everywhere. Manuals lie
+/// in a folder of their own, see <see cref="Papers"/>, and go to the server and come from it the same way.
 /// </summary>
 internal sealed class ArtShelf : IDisposable
 {
     /// <summary>What the server has. The same as SharedArt of VibeCast, which older ones don't know yet.</summary>
-    internal sealed record Index(string Rev, List<string> Keys, bool Add);
+    internal sealed record Index(string Rev, List<string> Keys, bool Add, bool Manuals = false);
 
-    private const long Most = 2L << 30, Spare = 5L << 30;
-    private const int Largest = 40 << 20, Fresh = 120_000, Old = 600_000, Round = 300_000;
+    private const long Most = 4L << 30, Spare = 5L << 30;
+    private const int Largest = 40 << 20, LargestManual = 300 << 20, Fresh = 120_000, Old = 600_000, Round = 300_000;
     private readonly IServer _server;
     private readonly string _folder;
     private readonly Func<bool> _on, _busy;
@@ -30,18 +31,23 @@ internal sealed class ArtShelf : IDisposable
     private readonly CancellationTokenSource _end = new();
     private readonly SemaphoreSlim _asking = new(1), _wake = new(0);
     private readonly ConcurrentQueue<string> _first = new();
+    private readonly ConcurrentDictionary<string, string> _papers = [];
     private readonly HashSet<string> _skip = [];
     private readonly object _lock = new();
     private HashSet<string> _there = [];
     private string? _of, _rev;
     private long? _asked;
     private long _away;
-    private bool _knows, _may, _online;
+    private bool _knows, _may, _manuals, _online;
 
-    /// <summary>The games of the server, whose boxes and labels belong there too.</summary>
+    /// <summary>The games of the server, whose boxes, labels and manuals belong there too.</summary>
     public Func<IEnumerable<Game>> Games { get; set; } = () => [];
     /// <summary>Between two that nobody waits for, in milliseconds. The sites belong to others.</summary>
     internal int Gap { get; set; } = 1500;
+    /// <summary>The same between two manuals, which are much larger.</summary>
+    internal int Pause { get; set; } = 20_000;
+    /// <summary>Gets the manual of a game for the server: null when there is none, and an <see cref="IOException"/> when it can't be had now.</summary>
+    public Func<Game, CancellationToken, Task<(byte[] All, bool Far)?>>? Manual { get; set; }
 
     /// <param name="on">Pictures are wanted at all.</param>
     /// <param name="busy">Something plays that must not be disturbed. Asked on any thread.</param>
@@ -55,8 +61,8 @@ internal sealed class ArtShelf : IDisposable
     public static string Key(string address) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(address)), 0, 16);
     private string Place(string key) => Path.Combine(_folder, key);
 
-    /// <summary>The box of a game, and the label of its cartridge or the print of its disc.</summary>
-    public static List<string> Of(Game g) => [.. Art.Boxes(g).Take(1), .. new[] { Room.Stickers.Address(g) }.OfType<string>()];
+    /// <summary>The box of a game, the label of its cartridge or the print of its disc, and all sides of its box.</summary>
+    public static List<string> Of(Game g) => [.. new[] { Papers.Cover(g), Room.Stickers.Address(g), Papers.Side(g, BoxSide.Front), Papers.Side(g, BoxSide.Back), Papers.Side(g, BoxSide.Spine) }.OfType<string>().Distinct()];
 
     /// <summary>It lies here, so nothing has to be done for it.</summary>
     public bool Here(string address) => File.Exists(Place(Key(address)));
@@ -123,6 +129,46 @@ internal sealed class ArtShelf : IDisposable
         return null;
     }
 
+    /// <summary>A manual from the server, as this file. False when it has none, or does not answer.</summary>
+    public async Task<bool> Paper(string address, string file, CancellationToken stop)
+    {
+        var key = Key(address);
+        if (!await Ready(Fresh).ConfigureAwait(false) || !There(key)) return false;
+        var to = $"{file}.{Environment.CurrentManagedThreadId}.part";
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            await using (var from = await _server.Read("v1/art/" + key, 0, null, stop).ConfigureAwait(false))
+            await using (var f = File.Create(to))
+            {
+                var some = new byte[1 << 16];
+                while (true)
+                {
+                    using var patience = CancellationTokenSource.CreateLinkedTokenSource(stop, _end.Token);
+                    patience.CancelAfter(TimeSpan.FromSeconds(30));
+                    var n = await from.ReadAsync(some, patience.Token).ConfigureAwait(false);
+                    if (n == 0) break;
+                    await f.WriteAsync(some.AsMemory(0, n), stop).ConfigureAwait(false);
+                    if (f.Length > LargestManual) return false;
+                }
+                var start = new byte[1024];
+                f.Position = 0;
+                var many = await f.ReadAtLeastAsync(start, start.Length, false, stop).ConfigureAwait(false);
+                if (!Papers.IsManual(start.AsSpan(0, many))) { _log($"a manual on the server can't be read: {key}"); return false; }
+            }
+            File.Move(to, file, true);
+            return true;
+        }
+        catch (ServerRefused e) when (e.Status == HttpStatusCode.NotFound) { lock (_lock) _there.Remove(key); }
+        catch (Exception e) when (!stop.IsCancellationRequested && Shared.IsTrouble(e)) { if (!_end.IsCancellationRequested) Trouble(e); }
+        catch (UnauthorizedAccessException e) { _log($"a manual can't be kept: {e.Message}"); }
+        finally { try { File.Delete(to); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
+        return false;
+    }
+
+    /// <summary>The manual of a game lies here, and the server may want it.</summary>
+    public void Have(string address, string file) { if (_papers.TryAdd(address, file)) Wake(); }
+
     /// <summary>A disk that is almost full is left alone.</summary>
     private void Keep(string key, byte[] bytes)
     {
@@ -161,7 +207,7 @@ internal sealed class ArtShelf : IDisposable
         await _asking.WaitAsync(_end.Token).ConfigureAwait(false);
         try
         {
-            if (id != _of) { lock (_lock) { _there = []; _skip.Clear(); } (_of, _rev, _asked, _knows, _may) = (id, null, null, false, false); }
+            if (id != _of) { lock (_lock) { _there = []; _skip.Clear(); } (_of, _rev, _asked, _knows, _may, _manuals) = (id, null, null, false, false, false); }
             if (Environment.TickCount64 < Volatile.Read(ref _away)) return false;
             if (_asked is { } at && Environment.TickCount64 - at < (_knows ? age : Old)) return _knows;
             try
@@ -169,7 +215,7 @@ internal sealed class ArtShelf : IDisposable
                 var now = await _server.Ask<Index>(HttpMethod.Get, "v1/art?have=" + _rev, null, _end.Token).ConfigureAwait(false);
                 if (now?.Keys is null) return _knows = false;
                 if (now.Rev != _rev) lock (_lock) _there = [.. now.Keys];
-                (_rev, _may, _knows) = (now.Rev, now.Add, true);
+                (_rev, _may, _manuals, _knows) = (now.Rev, now.Add, now.Manuals, true);
             }
             catch (ServerRefused e) when (e.Status == HttpStatusCode.NotFound) { _knows = false; } // It is an older version.
             catch (Exception e) when (Shared.IsTrouble(e)) { if (!_end.IsCancellationRequested) Trouble(e); return false; }
@@ -179,11 +225,12 @@ internal sealed class ArtShelf : IDisposable
         finally { _asking.Release(); }
     }
 
-    /// <summary>How many of the boxes and labels of its games the server has. Null when that is not known.</summary>
+    /// <summary>How many of the boxes, labels and manuals of its games the server has. Null when that is not known.</summary>
     public (int There, int All)? Count()
     {
         if (!_knows || !_server.Online) return null;
-        var all = Games().SelectMany(Of).Select(Key).ToHashSet();
+        var games = Games().ToList();
+        var all = games.SelectMany(Of).Concat(_manuals ? games.Select(Papers.Address).OfType<string>() : []).Select(Key).ToHashSet();
         lock (_lock) return (all.Count(_there.Contains), all.Count);
     }
 
@@ -213,10 +260,56 @@ internal sealed class ArtShelf : IDisposable
         Wake();
     }
 
-    /// <summary>Brings the server what it lacks: what lies here, and the boxes and labels of its games, which may have to be fetched for it.</summary>
+    /// <summary>Brings the server what it lacks: what lies here, and the boxes, labels and manuals of its games, which may have to be fetched for it.</summary>
     internal async Task Fill()
     {
         if (!_on() || !await Ready(Fresh).ConfigureAwait(false) || !_may) return;
+        await FillPictures().ConfigureAwait(false);
+        if (_manuals) await FillManuals().ConfigureAwait(false);
+    }
+
+    /// <summary>One after the other, with long pauses, those that lie here first. Pictures of a game that was just copied go before them.</summary>
+    private async Task FillManuals()
+    {
+        bool Lacks(string address) { var key = Key(address); lock (_lock) return !_there.Contains(key) && !_skip.Contains(key); }
+        var games = Games().Select(g => (Game: g, Address: Papers.Address(g))).Where(g => g.Address is not null && Lacks(g.Address)).DistinctBy(g => g.Address).ToArray();
+        Random.Shared.Shuffle(games);
+        var sent = 0;
+        foreach (var (address, game) in _papers.Keys.Where(Lacks).Select(a => (a, (Game?)null)).Concat(games.Select(g => (g.Address!, (Game?)g.Game))).ToList())
+        {
+            while (_busy()) await Task.Delay(1000, _end.Token).ConfigureAwait(false);
+            if (!_first.IsEmpty) await FillPictures().ConfigureAwait(false);
+            if (!_on() || !_server.Online) break;
+            if (!Lacks(address)) continue;
+            (byte[] All, bool Far)? got = null;
+            try { got = _papers.TryGetValue(address, out var file) && File.Exists(file) ? (await File.ReadAllBytesAsync(file, _end.Token).ConfigureAwait(false), false) : game is null || Manual is null ? null : await Manual(game, _end.Token).ConfigureAwait(false); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { if (game is null) continue; break; } // The archive wants to be left alone for now.
+            if (got is not { } manual || manual.All.Length > LargestManual) { lock (_lock) _skip.Add(Key(address)); continue; }
+            if (!await Send(Key(address), manual.All).ConfigureAwait(false)) break;
+            sent++;
+            if (manual.Far) await Task.Delay(Pause, _end.Token).ConfigureAwait(false);
+        }
+        if (sent > 0) _log($"{sent} manuals were brought to the server");
+    }
+
+    /// <summary>Brings one there. False when there is no use in going on.</summary>
+    private async Task<bool> Send(string key, byte[] bytes)
+    {
+        try
+        {
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(_end.Token);
+            wait.CancelAfter(TimeSpan.FromMinutes(3) + TimeSpan.FromSeconds(bytes.Length / 100_000));
+            await _server.Write("v1/art/" + key, new MemoryStream(bytes, false), wait.Token).ConfigureAwait(false);
+            lock (_lock) _there.Add(key);
+        }
+        catch (ServerRefused e) when (e.Status is HttpStatusCode.InsufficientStorage or HttpStatusCode.Forbidden or HttpStatusCode.NotFound) { _log($"the server takes no more: {e.Message}"); return false; }
+        catch (ServerRefused e) { _log($"the server does not take one: {e.Message}"); lock (_lock) _skip.Add(key); }
+        catch (Exception e) when (Shared.IsTrouble(e) && !_end.IsCancellationRequested) { Trouble(e); return false; }
+        return true;
+    }
+
+    private async Task FillPictures()
+    {
         var games = Games().SelectMany(Of).Distinct().Where(a => !There(Key(a))).ToArray();
         // Several PCs may do this at once, so each has an order of its own.
         Random.Shared.Shuffle(games);
@@ -236,17 +329,8 @@ internal sealed class ArtShelf : IDisposable
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or HttpRequestException or OperationCanceledException && !_end.IsCancellationRequested) { failed++; continue; }
             // Not to be had, or nothing that can be shown.
             if (bytes is null || far && !File.Exists(Place(key)) && !IsPicture(bytes)) { lock (_lock) _skip.Add(key); if (far && address is not null) await Task.Delay(Gap, _end.Token).ConfigureAwait(false); continue; }
-            try
-            {
-                using var wait = CancellationTokenSource.CreateLinkedTokenSource(_end.Token);
-                wait.CancelAfter(TimeSpan.FromMinutes(3));
-                await _server.Write("v1/art/" + key, new MemoryStream(bytes, false), wait.Token).ConfigureAwait(false);
-                lock (_lock) _there.Add(key);
-                (sent, failed) = (sent + 1, 0);
-            }
-            catch (ServerRefused e) when (e.Status is HttpStatusCode.InsufficientStorage or HttpStatusCode.Forbidden or HttpStatusCode.NotFound) { _log($"the server takes no more pictures: {e.Message}"); break; }
-            catch (ServerRefused e) { _log($"the server does not take a picture: {e.Message}"); lock (_lock) _skip.Add(key); }
-            catch (Exception e) when (Shared.IsTrouble(e) && !_end.IsCancellationRequested) { Trouble(e); break; }
+            if (!await Send(key, bytes).ConfigureAwait(false)) break;
+            if (There(key)) (sent, failed) = (sent + 1, 0);
             if (far) await Task.Delay(Gap, _end.Token).ConfigureAwait(false);
         }
         if (sent > 0) _log($"{sent} pictures of games were brought to the server");

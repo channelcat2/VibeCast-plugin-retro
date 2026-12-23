@@ -17,7 +17,7 @@ internal sealed class Sheets : ISheets, IDisposable
     private const int Places = Around + 1;
     private static int PlaceOf(int number) => number == 0 ? Around : number % Around;
     /// <summary>The longer side of a picture.</summary>
-    private const int Long = 2048;
+    private const int Long = 2160;
 
     private readonly Func<Game, BoxSide, Task<BitmapSource?>> _scan;
     private readonly Func<Game, Task<BitmapSource?>> _cover, _scene;
@@ -78,6 +78,8 @@ internal sealed class Sheets : ISheets, IDisposable
     private void Take(Booklet? book)
     {
         if (_pages == book) return;
+        _pages?.Close();
+        if (book is not null) { var (w, h) = SizeOf(book.Shape); book.Ahead(w, h); }
         (_pages, _leaf) = (book, 0);
         _book++;
         Array.Fill(_painted, -1);
@@ -230,13 +232,7 @@ internal sealed class Sheets : ISheets, IDisposable
     {
         if (side == BoxSide.Front) return scan is null ? null : Whole(scan, w, h, kit.Box.X / kit.Box.Y);
         if (side == BoxSide.Back && scan is not null) return Whole(scan, w, h, kit.Box.X / kit.Box.Y);
-        if (side == BoxSide.Spine && scan is not null)
-        {
-            // Many lie on their side.
-            if (scan.PixelWidth > scan.PixelHeight) { scan = new TransformedBitmap(scan, new RotateTransform(90)); scan.Freeze(); }
-            var off = (double)scan.PixelWidth / scan.PixelHeight / (kit.Box.Z / kit.Box.Y);
-            if (off is > 0.6 and < 1.7) return Whole(scan, w, h, kit.Box.Z / kit.Box.Y);
-        }
+        if (side == BoxSide.Spine && scan is not null && SpineIn(scan, kit) is { } real) return Whole(real, w, h, kit.Box.Z / kit.Box.Y);
         var cover = coverOf();
         var (colour, light) = cover is null ? (Pictures.Plain(g.Crc), false) : Pictures.Main(cover);
         if (side == BoxSide.Back) return PaintBack(g, kit, w, h, sceneOf(), colour, light, away ? "The scan of the back can't be fetched right now." : "Nobody has scanned the back of this box yet.");
@@ -244,6 +240,14 @@ internal sealed class Sheets : ISheets, IDisposable
         var spine = Pictures.PaintSpine(g, kit, cover, colour, light, sharp);
         var b = BitmapSource.Create(Renderer.SpineW * sharp, Renderer.SpineH * sharp, 96, 96, PixelFormats.Pbgra32, null, spine, Renderer.SpineW * sharp * 4);
         return Whole(b, w, h, (double)b.PixelWidth / b.PixelHeight);
+    }
+
+    /// <summary>The scan of a spine, standing upright. Null when it has quite another shape, for then it shows something else.</summary>
+    internal static BitmapSource? SpineIn(BitmapSource scan, Kit kit)
+    {
+        // Many lie on their side.
+        if (scan.PixelWidth > scan.PixelHeight) { scan = new TransformedBitmap(scan, new RotateTransform(90)); scan.Freeze(); }
+        return (double)scan.PixelWidth / scan.PixelHeight / (kit.Box.Z / kit.Box.Y) is > 0.6 and < 1.7 ? scan : null;
     }
 
     private byte[] Pixels(Visual v, int w, int h)
@@ -317,5 +321,5 @@ internal sealed class Sheets : ISheets, IDisposable
         return v;
     }
 
-    public void Dispose() { lock (_lock) { _end = true; Monitor.PulseAll(_lock); } }
+    public void Dispose() { lock (_lock) { _end = true; _pages?.Close(); Monitor.PulseAll(_lock); } }
 }

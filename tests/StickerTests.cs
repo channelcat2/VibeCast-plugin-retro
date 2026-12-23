@@ -70,10 +70,10 @@ public class StickerTests
 
     private sealed class Places : IPlaces
     {
-        public readonly Dictionary<int, byte[]> Fronts = [];
+        public readonly Dictionary<int, byte[]> Fronts = [], Spines = [];
         public void Cover(int slot, byte[][] sizes) { }
         public void Front(int slot, byte[][] sizes) => Fronts[slot] = sizes[0];
-        public void Spine(int slot, byte[][] sizes) { }
+        public void Spine(int slot, byte[][] sizes) => Spines[slot] = sizes[0];
     }
 
     /// <summary>Whether the sticker of the game in focus is the red one of the scan in the end. The cover is blue.</summary>
@@ -95,6 +95,61 @@ public class StickerTests
         var at = (64 * 128 + 64) * 8;
         var c = to.Fronts[t.Front][at] | to.Fronts[t.Front][at + 1] << 8;
         return c >> 11 > 20 && (c & 31) < 10;
+    }
+
+    private static BitmapSource Plain(int w, int h, byte red, byte blue)
+    {
+        var b = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, Enumerable.Repeat(new byte[] { blue, 20, red, 0 }, w * h).SelectMany(x => x).ToArray(), w * 4);
+        b.Freeze();
+        return b;
+    }
+
+    /// <summary>Whether the front and the spine of the box in focus are those of the red scans in the end. The cover is blue.</summary>
+    private static (bool Front, bool Spine) Box(string folder, Game game, Func<BoxSide, Task<BitmapSource?>> side)
+    {
+        var shelf = new Shelf([game], [], []);
+        var blue = Plain(1, 1, 20, 230);
+        using var p = new Pictures(folder, _ => Task.FromResult<BitmapSource?>(blue), () => false, _ => { }, null, (_, s) => side(s)) { Pause = 50, Gap = -1 };
+        var to = new Places();
+        var t = new Thing(0, default);
+        p.Around(shelf, shelf.Places[0]);
+        var there = false;
+        for (var i = 0; i < 1500 && !(there && p.Real); i++)
+        {
+            p.Take(to, 1, 40);
+            p.Dress(ref t, shelf.Places[0], false);
+            Assert.False(there && t.FrontIn < 1); // It never goes back to a plain box.
+            there |= t.FrontIn >= 1;
+            Thread.Sleep(5);
+        }
+        p.Take(to, 1, 40);
+        p.Dress(ref t, shelf.Places[0], false);
+        Assert.Equal((1, 1), (t.FrontIn, t.SpineIn));
+        bool Red(byte[] all, int at) => (all[at] | all[at + 1] << 8) is var c && c >> 11 > 20 && (c & 31) < 10;
+        return (Red(to.Fronts[t.Front], (64 * 128 + 64) * 8), Red(to.Spines[t.Spine], (100 * 32 + 16) * 8));
+    }
+
+    [Fact]
+    public void ABoxWearsTheScansOfTheRealOne()
+    {
+        string Folder() => Directory.CreateTempSubdirectory("boxes").FullName;
+        var game = Known("n64", "Super Mario 64 (USA)");
+        var kit = Kit.All["n64"];
+        // The spine lies on its side, as many do.
+        var (front, spine) = (Plain(350, 250, 230, 20), Plain(500, (int)(500 * kit.Box.Z / kit.Box.Y), 230, 20));
+        BitmapSource Of(BoxSide s) => s == BoxSide.Front ? front : spine;
+        var folder = Folder();
+        Assert.Equal((true, true), Box(folder, game, async s => { await Task.Delay(400); return Of(s); }));
+        // Now they are kept, and only the large picture of the nearest boxes is made of the scan once more.
+        Assert.Equal((true, true), Box(folder, game, s => s == BoxSide.Front ? Task.FromResult<BitmapSource?>(front) : throw new InvalidOperationException("It is kept.")));
+        var asked = 0;
+        Assert.Equal((true, true), Box(Folder(), game, s => Interlocked.Increment(ref asked) < 6 ? Task.FromException<BitmapSource?>(new IOException("away")) : Task.FromResult<BitmapSource?>(Of(s))));
+        // Without scans, with one that shows something else, and with a picture of somebody's own beside the game.
+        Assert.Equal((false, false), Box(Folder(), game, _ => Task.FromResult<BitmapSource?>(null)));
+        Assert.Equal((true, false), Box(Folder(), game, _ => Task.FromResult<BitmapSource?>(front)));
+        var own = Path.Combine(Folder(), "Mario.z64");
+        File.WriteAllBytes(Path.ChangeExtension(own, ".png"), [1]);
+        Assert.Equal((false, true), Box(Folder(), game with { Path = own }, s => Task.FromResult<BitmapSource?>(Of(s))));
     }
 
     [Fact]
@@ -144,6 +199,23 @@ public class StickerTests
         var to = new Places();
         for (var i = 0; i < 6000 && got.Distinct().Count() < 299; i++) { p.Take(to, 1, 40); Thread.Sleep(5); }
         Assert.Equal(shelf.Places.Select(q => q.Game.Id).Distinct().Where(id => id != never).Order(), got.Distinct().Order());
+    }
+
+    [Fact]
+    public void TheBoxesOfTheOthersAreFetchedAheadToo()
+    {
+        var shelf = new Shelf([.. Facts.Of(GameSystem.Of("ps2")!).Games.Keys.Select(k => Game.Example(GameSystem.Of("ps2")!, k)).Where(g => Papers.Side(g, BoxSide.Front) is not null && Papers.Side(g, BoxSide.Spine) is not null).DistinctBy(g => Papers.Side(g, BoxSide.Front)).DistinctBy(g => Papers.Side(g, BoxSide.Spine)).DistinctBy(g => g.Id).Take(40)], [], []);
+        var folder = Directory.CreateTempSubdirectory("boxes").FullName;
+        var kit = Kit.All["ps2"];
+        var (front, spine) = (Plain(70, 100, 230, 20), Plain((int)(500 * kit.Box.Z / kit.Box.Y), 500, 230, 20));
+        int Made(string ending) => Directory.GetFiles(Path.Combine(folder, "room"), ending).Length;
+        using (var p = new Pictures(folder, _ => Task.FromResult<BitmapSource?>(null), () => false, _ => { }, null, (_, s) => Task.FromResult<BitmapSource?>(s == BoxSide.Front ? front : spine)) { Gap = 1, Pause = 50, Reach = 5 })
+        {
+            p.Around(shelf, shelf.Places[0]);
+            var to = new Places();
+            for (var i = 0; i < 9000 && (Made("*.front") < shelf.Places.Count || Made("*.spine") < shelf.Places.Count); i++) { p.Take(to, 1, 40); Thread.Sleep(5); }
+        }
+        Assert.Equal((40, 40, 40), (shelf.Places.Count, Made("*.front"), Made("*.spine")));
     }
 
     [Fact]
