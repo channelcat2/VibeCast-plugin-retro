@@ -150,7 +150,7 @@ internal sealed class Nintendo64 : Kit
         edge.AddRange([new(-0.0225f, 0.0378f), new(-0.0120f, 0.0362f), new(0.0120f, 0.0362f), new(0.0225f, 0.0378f)]);
         var plate = new Mesh().Plate(Corners([.. edge], 0.0050f), 0.0012f, 0.0004f, Matter.Piano, 2);
         ink.Write(plate, "NINTENDO", 0xD4D6DC, new(-0.0030f, 0.0590f, 0.0009f), X, Y, 0.0070f, true, "Arial", true);
-        ink.Write(plate, "64", 0xD4D6DC, new(0.0186f, 0.0604f, 0.0009f), X, Y, 0.0042f, true, "Arial", true);
+        ink.Write(plate, "64", 0xD4D6DC, new(0.0166f, 0.0604f, 0.0009f), X, Y, 0.0050f, true, "Arial", true);
         // A cube in the four colours.
         Vector2 C(float x, float y) => new(x * 0.0064f, 0.0462f + y * 0.0064f);
         plate.Fill([C(0, 0), C(0, -1), C(0.87f, -0.5f), C(0.87f, 0.5f)], 0.0009f, true, Matter.PadBlue).Fill([C(0, 0), C(-0.87f, 0.5f), C(-0.87f, -0.5f), C(0, -1)], 0.0009f, true, Matter.PadGreen);
