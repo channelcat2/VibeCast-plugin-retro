@@ -1,0 +1,2 @@
+bsmt2000 midssio mp_sonic namco50 namco51 namco52 namco53 namco54 namco62 namcoc70 namcoc75 namcoc76 qsound tms32031 ym2608
+megatech neogeo

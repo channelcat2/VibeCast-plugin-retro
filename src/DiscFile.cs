@@ -19,7 +19,13 @@ internal static partial class DiscFile
         switch (Path.GetExtension(path).ToLowerInvariant())
         {
             case ".m3u": return Listed(path).FirstOrDefault(Exists) is { } first && !first.EndsWith(".m3u", StringComparison.OrdinalIgnoreCase) ? Look(first) : null;
-            case ".cue": return Tracks(path).FirstOrDefault() is { } bin && Exists(bin) ? Look(bin) : null;
+            case ".cue":
+                // The game on a disc of the Dreamcast begins with the third track. What a CD player finds comes before it.
+                var tracks = Tracks(path).ToList();
+                if (tracks.Count > 2 && Exists(tracks[2]) && Dream(tracks[2]) is { } dream) return dream;
+                return tracks.FirstOrDefault() is { } bin && Exists(bin) ? Look(bin) : null;
+            case ".gdi": return Sheets(Text(path)).ElementAtOrDefault(2) is { } name && Beside(path, name) is var game && Exists(game) ? Dream(game) : null;
+            case ".cdi": using (var f = Open(path)) return Juggled(f) ? ("dc", null) : null;
             case ".pbp" or ".chd": using (var f = Open(path)) return Look(f, Path.GetExtension(path).ToLowerInvariant(), Path.GetFileNameWithoutExtension(path));
             case ".dsk" or ".img" or ".image" or ".dc42" or ".hfv" or ".hda" or ".toast" or ".cdr": return Mac.Look(path) is null ? null : (Mac.Id, null);
             case ".zso": return Packing(path).StartsWith("ZISO", StringComparison.Ordinal) ? ("ps2", null) : null;
@@ -44,7 +50,7 @@ internal static partial class DiscFile
     {
         if (ending == ".pbp") return ("psx", Packed(file));
         // What is in it is packed. The name has to do.
-        if (ending == ".chd") return Head(file, 8).AsSpan().SequenceEqual("MComprHD"u8) ? (Large(file) ? "ps2" : ByName(name, "psx", "ps2"), null) : null;
+        if (ending == ".chd") return Head(file, 8).AsSpan().SequenceEqual("MComprHD"u8) ? (Giga(file) ? "dc" : Large(file) ? "ps2" : ByName(name, "psx", "ps2"), null) : null;
         var disc = new Image(file);
         if (disc.Find("SYSTEM.CNF") is { } start && Encoding.ASCII.GetString(start) is var text)
         {
@@ -68,7 +74,7 @@ internal static partial class DiscFile
 
     /// <summary>The first of these consoles that has a game of this name, or else the first.</summary>
     internal static string ByName(string name, params string[] systems)
-        => systems.FirstOrDefault(s => GameSystem.Of(s) is { } of && Facts.Of(of).Named(name) is not null) ?? systems[0];
+        => systems.FirstOrDefault(s => GameSystem.Of(s) is { } of && Facts.Of(of).Named(name) is not null) ?? systems.FirstOrDefault(s => GameSystem.Of(s) is { } of && Facts.Of(of).Alike(name) is not null) ?? systems[0];
 
     /// <summary>A disc of the GameCube, which begins with four letters for the game, two for the maker and a mark. Null when it is another one.</summary>
     private static (string, string?)? Cube(string path)
@@ -161,8 +167,45 @@ internal static partial class DiscFile
     private static string? Number(string text) => Numbers().Match(text) is { Success: true } m ? $"{m.Groups[1].Value}-{m.Groups[2].Value}" : null;
     [GeneratedRegex(@"\b([BNMX][CLP][A-Z]{2})-?(\d{5})(?!\d)")] private static partial Regex Numbers();
 
-    /// <summary>The files a .cue is made of, in their order.</summary>
-    public static IEnumerable<string> Tracks(string cue) => Named(Text(cue)).Select(n => Beside(cue, n));
+    /// <summary>A disc of the Dreamcast, by the first piece of its game. Null when it is another one.</summary>
+    private static (string, string?)? Dream(string path)
+    {
+        var head = Head(path, 0x100);
+        if (head.AsSpan(1, 10).IndexOfAnyExcept((byte)255) < 0) head = head[16..];
+        return head.AsSpan().StartsWith("SEGA SEGAKATANA"u8) ? ("dc", Bare(Encoding.ASCII.GetString(head, 0x40, 10))) : null;
+    }
+
+    /// <summary>The number of a disc without what is written another way on its case: "MK-51000", "MK-51000 " and "51000" are the same.</summary>
+    internal static string? Bare(string number) => Regex.Replace(number.Trim(), @"^MK|\W", "") is { Length: > 0 } bare ? bare : null;
+
+    /// <summary>A copy made with DiscJuggler, which says so at its end. Only those of the Dreamcast are played from such files.</summary>
+    private static bool Juggled(Stream f) => f.Length > 8 && BitConverter.ToUInt32(Head(f, 4, f.Length - 8)) is 0x80000004 or 0x80000005 or 0x80000006;
+
+    /// <summary>The files in a .gdi, which has a line for each track: its number, where it begins, its kind, how large a piece is, the file and where in it.</summary>
+    internal static IEnumerable<string> Sheets(string text) => Sheet().Matches(text).Select(m => m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value);
+    [GeneratedRegex(@"^\s*\d+\s+\d+\s+\d+\s+\d+\s+(?:""([^""]+)""|(\S+))\s+-?\d+\s*$", RegexOptions.Multiline)] private static partial Regex Sheet();
+
+    /// <summary>Whether a file only names the pieces of a disc that lie beside it.</summary>
+    public static bool IsSheet(string path) => Path.GetExtension(path).ToLowerInvariant() is ".cue" or ".gdi";
+
+    /// <summary>A .chd says of each track what it is, and those of the Dreamcast have a kind of their own.</summary>
+    private static bool Giga(Stream file)
+    {
+        var head = Head(file, 64);
+        // The later kinds have it here.
+        if (System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(head.AsSpan(12)) != 5) return false;
+        var at = System.Buffers.Binary.BinaryPrimitives.ReadUInt64BigEndian(head.AsSpan(48));
+        for (var steps = 0; at != 0 && at < (ulong)file.Length && steps < 8; steps++)
+        {
+            var one = Head(file, 16, (long)at);
+            if (one.AsSpan().StartsWith("CHGD"u8) || one.AsSpan().StartsWith("CHGT"u8)) return true;
+            at = System.Buffers.Binary.BinaryPrimitives.ReadUInt64BigEndian(one.AsSpan(8));
+        }
+        return false;
+    }
+
+    /// <summary>The files a .cue or .gdi is made of, in their order.</summary>
+    public static IEnumerable<string> Tracks(string cue) => (cue.EndsWith(".gdi", StringComparison.OrdinalIgnoreCase) ? Sheets(Text(cue)) : Named(Text(cue))).Select(n => Beside(cue, n));
     /// <summary>The same, as they are written there.</summary>
     public static IEnumerable<string> Named(string text) => Lines().Matches(text).Select(m => m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value);
 

@@ -28,6 +28,15 @@ internal sealed record Fact
     [JsonPropertyName("l")] public int? Logo { get; init; }
     /// <summary>1 when it knows a controller with sticks.</summary>
     [JsonPropertyName("a")] public int? Sticks { get; init; }
+    // For the arcade: the name of its file, how many buttons it has, what it is played with instead of a stick, whether its screen stands upright, the file
+    // of its board or of the game it is another version of, whether it has a disk, and whether the emulator can't play it yet.
+    [JsonPropertyName("z")] public string? Set { get; init; }
+    [JsonPropertyName("k")] public int? Keys { get; init; }
+    [JsonPropertyName("w")] public string? With { get; init; }
+    [JsonPropertyName("v")] public int? Upright { get; init; }
+    [JsonPropertyName("r")] public string? Parent { get; init; }
+    [JsonPropertyName("o")] public int? Disk { get; init; }
+    [JsonPropertyName("x")] public int? Unfinished { get; init; }
 }
 
 internal sealed class Facts
@@ -38,6 +47,8 @@ internal sealed class Facts
     [JsonPropertyName("games")] public Dictionary<string, Fact> Games { get; init; } = [];
     /// <summary>Those that only their name tells.</summary>
     [JsonPropertyName("more")] public Fact[] More { get; init; } = [];
+    /// <summary>Files of the arcade that belong to several games, and are none.</summary>
+    [JsonPropertyName("parts")] public string[] Parts { get; init; } = [];
 
     private Dictionary<string, Fact>? _names;
     /// <summary>For files that can only be told by their name.</summary>
@@ -165,6 +176,8 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
                 (system, facts, fact) = (twin, Facts.Of(twin), same);
             byName = fact is not null;
         }
+        // A packed disc has no number to go by, and its file is often named without the country.
+        else if (fact is null && serial is null && system.Discs && system.Id != Mac.Id) byName = (fact = facts.Alike(DiscFile.Part(called ?? DiscFile.Called(path)).Name)) is not null;
         var name = fact?.Name ?? called ?? DiscFile.Called(inside ?? path);
         if (discs is { Count: > 1 }) name = DiscFile.Part(name).Name;
         var (title, tags) = Split(name);
@@ -227,7 +240,7 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
 /// <summary>Finds the games in the folder that was chosen, also in folders inside it, in .zip files and, for discs, in .7z files.</summary>
 internal sealed class Library(string data, Action<string> log)
 {
-    private readonly string _known = Path.Combine(data, "library6.json"); // The ones before knew fewer consoles.
+    private readonly string _known = Path.Combine(data, "library7.json"); // The ones before knew fewer consoles.
     private Dictionary<string, Known> _files = [];
 
     internal sealed record Known(long Size, long Time, uint Crc, string? Inside, long Length, string? Serial = null, string? System = null)
@@ -236,6 +249,9 @@ internal sealed class Library(string data, Action<string> log)
         public List<Packed.Disc>? Packs { get; init; }
         /// <summary>For DOS, see <see cref="Dos.Found"/>.</summary>
         public List<string>? Programs { get; init; }
+        /// <summary>For DOS, by which rules the programs were put in order. Under older ones the game is looked at again.</summary>
+        public int Rules { get; init; }
+        public bool Old => System == Dos.Id && Rules != Dos.Rules;
     }
 
     public List<Game> Games { get; private set; } = [];
@@ -321,7 +337,7 @@ internal sealed class Library(string data, Action<string> log)
                 try
                 {
                     var time = file.LastWriteTimeUtc.Ticks;
-                    if (Remembered(file) is not { } k) k = (GameSystem.OfFile(file.Name)?.Discs == true ? Disc(file.FullName, file.Length) : Examine(file, zip)) with { Size = file.Length, Time = time };
+                    if (Remembered(file) is not { } k) k = (Arcade.IsDisk(file.FullName) ? new Known(0, 0, 0, null, 0) : GameSystem.OfFile(file.Name)?.Discs == true ? Disc(file.FullName, file.Length) : Examine(file, zip)) with { Size = file.Length, Time = time };
                     now[file.FullName] = k;
                     if (k.Length == 0) continue; // A .zip with something else.
                     if (GameSystem.OfFile(file.Name)?.Discs == true || k.Packs is { Count: > 0 }) { discs.AddRange(Found(file.FullName, k)); continue; }
@@ -349,18 +365,18 @@ internal sealed class Library(string data, Action<string> log)
         return ([.. games.Values.OrderBy(g => g.Sort, StringComparer.CurrentCultureIgnoreCase).ThenBy(g => g.Tags)], problem);
     }
 
-    private static Game Made(string path, Known k) => k.System != Dos.Id ? Game.Of(path, k.Inside, k.Crc, k.Length)
+    private static Game Made(string path, Known k) => k.System != Dos.Id ? Game.Of(path, k.Inside, k.Crc, k.Length, of: k.System == Arcade.Id ? GameSystem.Of(Arcade.Id) : null)
         : Game.Of(path, null, k.Crc, k.Length, k.Serial, null, GameSystem.Of(Dos.Id), Packed.Is(path) || path.EndsWith(".dosz", StringComparison.OrdinalIgnoreCase) ? Path.GetFileNameWithoutExtension(path) : Path.GetFileName(path)) with { Programs = k.Programs ?? [] };
 
-    private static Known Made(Dos.Found? f) => f is null ? new(0, 0, 0, null, 0) { Packs = [] } : new(0, 0, f.Sum, null, Math.Max(1, f.Length), f.Fact, Dos.Id) { Packs = [], Programs = f.Programs };
+    private static Known Made(Dos.Found? f) => f is null ? new(0, 0, 0, null, 0) { Packs = [] } : new(0, 0, f.Sum, null, Math.Max(1, f.Length), f.Fact, Dos.Id) { Packs = [], Programs = f.Programs, Rules = Dos.Rules };
 
     /// <summary>A folder with programs, which is looked at again when a file in it is another one.</summary>
     private Known? Folder(string folder, List<FileInfo> files)
     {
         var (size, time) = (files.Sum(f => f.Length), files.Max(f => f.LastWriteTimeUtc.Ticks) + files.Count);
-        if (_files.TryGetValue(folder, out var was) && was.Size == size && was.Time == time) return was;
+        if (_files.TryGetValue(folder, out var was) && was.Size == size && was.Time == time && !was.Old) return was;
         // Discs of consoles can have programs beside them as well.
-        var other = Dos.Foreign(files.Select(f => f.Name)) || files.Where(f => f.Extension.ToLowerInvariant() is ".cue" or ".iso" or ".chd").Take(4).Any(f => DiscFile.Look(f.FullName) is ({ }, _));
+        var other = Dos.Foreign(files.Select(f => f.Name)) || files.Where(f => f.Extension.ToLowerInvariant() is ".cue" or ".iso" or ".chd" or ".gdi" or ".cdi").Take(4).Any(f => DiscFile.Look(f.FullName) is ({ }, _));
         return Made(other ? null : Dos.Folder(folder, files)) with { Size = size, Time = time };
     }
 
@@ -368,7 +384,7 @@ internal sealed class Library(string data, Action<string> log)
     internal static Known Archive(string path) => Discs(path) is var discs && (discs.Length > 0 || Packed.IsSeven(path)) ? discs : Made(Dos.Zip(path));
 
     /// <summary>What is known of a file that has not changed since. An archive in which nothing was found before discs were looked for is new.</summary>
-    private Known? Remembered(FileInfo f) => _files.TryGetValue(f.FullName, out var k) && k.Size == f.Length && k.Time == f.LastWriteTimeUtc.Ticks && !(k.Length == 0 && k.Packs is null && Packed.Is(f.Name)) ? k : null;
+    private Known? Remembered(FileInfo f) => _files.TryGetValue(f.FullName, out var k) && k.Size == f.Length && k.Time == f.LastWriteTimeUtc.Ticks && !k.Old && !(k.Length == 0 && k.Packs is null && Packed.Is(f.Name)) ? k : null;
 
     /// <summary>The disc in a file, or all those in an archive, with their names.</summary>
     private static IEnumerable<(string Path, string Name, Known Known)> Found(string path, Known k) => k.Packs is { Count: > 0 } all
@@ -423,9 +439,15 @@ internal sealed class Library(string data, Action<string> log)
         if (file.Extension.Equals(".dosz", StringComparison.OrdinalIgnoreCase)) return Made(Dos.Zip(file.FullName));
         if (zip)
         {
+            if (file.Length > 128 << 20 && !Packed.IsSeven(file.FullName))
+            {
+                using var large = ZipFile.OpenRead(file.FullName);
+                if (Arcade.Zip(file, large) is { } board) return board;
+            }
             if (file.Length > 128 << 20 || Packed.IsSeven(file.FullName)) return Archive(file.FullName);
             using var z = ZipFile.OpenRead(file.FullName);
             if (z.Entries.Any(e => Packed.IsList(e.Name)) && Discs(file.FullName) is { Length: > 0 } discs) return discs;
+            if (Arcade.Zip(file, z) is { } arcade) return arcade;
             if (Dos.Zip(file.FullName, z) is { } dos) return Made(dos);
             inside = z.Entries.FirstOrDefault(e => GameSystem.OfFile(e.Name) is { Discs: false } s && e.Length <= s.Largest)?.FullName;
             if (inside is null) return new(0, 0, 0, null, 0) { Packs = [] };
@@ -497,6 +519,7 @@ internal static class Fit
         "xemu" => Math.Clamp(s.Sharper ?? 3, 1, 10),
         "rpcs3" => Math.Clamp(s.Sharper ?? 2, 1, 4),
         "dolphin" => Math.Clamp(s.Sharper ?? 3, 1, 8),
+        "flycast" => Math.Clamp(s.Sharper ?? 3, 1, 6),
         _ => 0,
     };
 
@@ -554,6 +577,17 @@ internal static class Fit
         {
             ["dolphin_efb_scale"] = Math.Clamp(s.Sharper ?? 3, 1, 8).ToString(), ["dolphin_osd_enabled"] = "disabled", ["dolphin_log_level"] = "3", ["dolphin_cheats_import"] = "disabled", ["dolphin_shader_compilation_mode"] = "2",
             ["dolphin_max_anisotropy"] = s.Sharper == 1 ? "0" : "4", ["dolphin_aspect_ratio"] = "0", ["dolphin_crop_overscan"] = "enabled", ["dolphin_libretro_vfs_enabled"] = "disabled",
+        },
+        "flycast" => new()
+        {
+            ["reicast_internal_resolution"] = Math.Clamp(s.Sharper ?? 3, 1, 6) switch { 1 => "640x480", 2 => "1280x960", 3 => "1920x1440", < 6 => "2560x1920", _ => "3840x2880" }, ["reicast_anisotropic_filtering"] = s.Sharper == 1 ? "off" : "8",
+            ["reicast_region"] = "Default", ["reicast_language"] = "English", ["reicast_broadcast"] = "Default", ["reicast_threaded_rendering"] = "disabled", ["reicast_analog_stick_deadzone"] = "0%", ["reicast_upnp"] = "disabled", ["reicast_dcnet"] = "disabled",
+        },
+        "mame" => new()
+        {
+            // An upright screen is drawn upright, and nothing is written down but what the board itself remembers.
+            ["mame_rotation_mode"] = "internal", ["mame_thread_mode"] = "disabled", ["mame_softlists_enable"] = "disabled", ["mame_softlists_auto_media"] = "disabled", ["mame_buttons_profiles"] = "enabled",
+            ["mame_lightgun_mode"] = "none", ["mame_mouse_enable"] = "disabled", ["mame_throttle"] = "disabled", ["mame_cheats_enable"] = "disabled", ["mame_read_config"] = "disabled", ["mame_write_config"] = "disabled",
         },
         "gearsystem" => new() { ["gearsystem_aspect_ratio"] = "4:3 DAR", ["gearsystem_no_sprite_limit"] = s.NoFlicker == true ? "Enabled" : "Disabled", ["gearsystem_hide_left_bar"] = "Auto" },
         "blastem" => new() { ["blastem_m68k_divider"] = s.Faster switch { null or <= 100 => "7", <= 150 => "5", <= 200 => "4", <= 300 => "3", _ => "2" } },

@@ -339,10 +339,12 @@ internal enum Matter
     DmgGrey, DmgDark, DmgMagenta, DmgGlass, GbcShell, GbaShell, GbaGlass, GgShell, GgGlass, GbCart, ButtonGrey, ButtonWhite, Decal, LampShade, LampFoot, Cable, Sign, Leaf, Pot, Cardboard, Board, White, LampBulb, GbcCart, Panel, Strip, Star,
     N64Shell, N64Grey, N64Cart, PadYellow, PadBlue, PadGreen, PsxGrey, PsxDark, DiscBack, DiscEdge, Jewel,
     Cloth, ClothB, Blind, Glass, Wax, GlowRed, GlowGreen, GlowBlue, GlowGold, GlowPink, Red, Orange, Yellow, Lime, Teal, Navy, Violet, Pink, Cream, Paper, Silver, Chrome, Brown, Leather, Ceiling, BallOrange, Guitar, LedGreen, BoxEdge, PageFront, PageBack,
+    // Drawn by the room they are in, see skins.hlsl. The last ones are seen through.
+    Own, OwnB, OwnC, OwnD, OwnE, OwnF, OwnG, OwnH, OwnI, OwnSeen, OwnSeenB,
     Count,
 }
 
-/// <param name="Kind">0 plain, 1 grained plastic, 2 wood, 3 plaster, 4 cloth, 5 cover, 6 spine, 7 picture tube, 8 light, 9 writing, 10 label, 11 side of a box, 12 floor boards, 16 page.</param>
+/// <param name="Kind">0 plain, 1 grained plastic, 2 wood, 3 plaster, 4 cloth, 5 cover, 6 spine, 7 picture tube, 8 light, 9 writing, 10 label, 11 side of a box, 12 floor boards, 16 page, 17 and 18 what a room draws itself.</param>
 /// <param name="Grain">How rough the surface is to the eye, as small bumps.</param>
 internal readonly record struct Finish(uint Colour, float Rough, float Metal = 0, int Kind = 1, float Grain = 0.25f, float Coat = 0);
 
@@ -375,6 +377,7 @@ internal static class Matters
         Is(Matter.N64Shell, new(0x25262A, 0.42f, Grain: 0.35f)); Is(Matter.N64Grey, new(0x8E8D90, 0.42f)); Is(Matter.N64Cart, new(0x77787C, 0.50f)); Is(Matter.PadYellow, new(0xE3AE1E, 0.32f)); Is(Matter.PadBlue, new(0x2147A6, 0.32f)); Is(Matter.PadGreen, new(0x1F8A4C, 0.32f));
         Is(Matter.PsxGrey, new(0x97979A, 0.50f)); Is(Matter.PsxDark, new(0x5E5E63, 0.50f)); Is(Matter.DiscBack, new(0x0B0B12, 0.10f, 0.35f, 0, Coat: 0.8f)); Is(Matter.DiscEdge, new(0x9A9DA6, 0.18f, 0.8f, 0)); Is(Matter.Jewel, new(0x3A3B40, 0.12f, Kind: 0, Coat: 0.6f));
         Is(Matter.LedGreen, new(0x28FF60, 0.3f, Kind: 8)); Is(Matter.BoxEdge, new(0xFFFFFF, 0.42f, Kind: 11)); Is(Matter.PageFront, new(0xEDEAE0, 0.55f, Kind: 16)); Is(Matter.PageBack, new(0xEDEAE0, 0.55f, Kind: 16));
+        for (var m = Matter.Own; m < Matter.Count; m++) Is(m, new(0xFFFFFF, 0.6f, Kind: m >= Matter.OwnSeen ? 18 : 17));
         return all;
     }
 }

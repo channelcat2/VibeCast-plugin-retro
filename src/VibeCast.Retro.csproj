@@ -31,6 +31,8 @@
     <EmbeddedResource Include="data\manuals\*.json.gz" LogicalName="manuals.%(Filename)%(Extension)" />
     <Shader Include="Place;Whole;CastPlace;MotePlace;PanelPlace" Kind="vs_5_0" />
     <Shader Include="Cast;CastBlur;Near;Dark;DarkBlur;Solid;MoteLight;Down;Up;Final;PanelShow;TapePicture" Kind="ps_5_0" />
+    <!-- What only one look of the game room has. -->
+    <Shader Include="Drive;Arcade;Sea;Orbit;City;Machine;Keep;Pixels;Haunted" Kind="ps_5_0" From="skins\%(Identity)" />
     <EmbeddedResource Include="@(Shader->'Room\shaders\compiled\%(Identity).cso')" LogicalName="Room.%(Filename)" />
   </ItemGroup>
   <!-- Larger than a file may be on GitHub, so it is packed there. -->
@@ -40,11 +42,17 @@
   </Target>
   <Target Name="Unpacked" AfterTargets="Unpack" BeforeTargets="AssignTargetPaths">
     <ItemGroup><Content Include="$(BaseIntermediateOutputPath)unpacked\rpcs3_libretro.dll" Link="rpcs3_libretro.dll" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
+    <ItemGroup><Content Include="$(BaseIntermediateOutputPath)unpacked\mame_libretro.dll" Link="mame_libretro.dll" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
+  </Target>
+  <Target Name="UnpackArcade" BeforeTargets="Unpacked" Inputs="..\core\mame_libretro.zip" Outputs="$(BaseIntermediateOutputPath)unpacked\mame_libretro.dll">
+    <Unzip SourceFiles="..\core\mame_libretro.zip" DestinationFolder="$(BaseIntermediateOutputPath)unpacked" OverwriteReadOnlyFiles="true" />
+    <Touch Files="$(BaseIntermediateOutputPath)unpacked\mame_libretro.dll" />
   </Target>
   <!-- The compiled shaders are in the repository, so that building needs no Windows SDK. With one, they are compiled again when they changed. -->
-  <Target Name="Shaders" BeforeTargets="BeforeBuild" Condition="'$(Fxc)' != ''" Inputs="Room\shaders\room.hlsl" Outputs="Room\shaders\compiled\%(Shader.Identity).cso">
+  <ItemDefinitionGroup><Shader><From>room</From></Shader></ItemDefinitionGroup>
+  <Target Name="Shaders" BeforeTargets="BeforeBuild" Condition="'$(Fxc)' != ''" Inputs="Room\shaders\room.hlsl;Room\shaders\skins\skin.hlsli;Room\shaders\%(Shader.From).hlsl" Outputs="Room\shaders\compiled\%(Shader.Identity).cso">
     <MakeDir Directories="Room\shaders\compiled" />
-    <Exec Command="&quot;$(Fxc)&quot; /nologo /O3 /WX /T %(Shader.Kind) /E %(Shader.Identity) /Fo Room\shaders\compiled\%(Shader.Identity).cso Room\shaders\room.hlsl" StandardOutputImportance="low" />
+    <Exec Command="&quot;$(Fxc)&quot; /nologo /O3 /WX /T %(Shader.Kind) /E %(Shader.Identity) /Fo Room\shaders\compiled\%(Shader.Identity).cso Room\shaders\%(Shader.From).hlsl" StandardOutputImportance="low" />
   </Target>
   <!-- VibeCast has these itself, for the Windows APIs that read a manual. -->
   <Target Name="Theirs" AfterTargets="Build">

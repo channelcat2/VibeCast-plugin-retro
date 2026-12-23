@@ -109,6 +109,15 @@ internal static class Shots
                     using (var d = v.RenderOpen()) for (var i = 0; i < numbers.Count; i++) d.DrawImage(book.Page(numbers[i], wide, high).Result, new(i * (wide + 6), 0, wide, high));
                     time.Restart();
                     _ = book.Page(Math.Min(3, book.Count - 1), (int)(2048 * Math.Min(1, book.Shape)), (int)(2048 / Math.Max(1, book.Shape))).Result;
+                    var (bw, bh) = Sheets.SizeOf(book.Shape);
+                    book.Ahead(bw, bh);
+                    time.Restart();
+                    long third = 0;
+                    for (var i = 0; i < book.Count; i++) { _ = book.Page(i, bw, bh).Result; if (i == Math.Min(2, book.Count - 1)) third = time.ElapsedMilliseconds; }
+                    var ahead = time.ElapsedMilliseconds;
+                    time.Restart();
+                    _ = book.Page(book.Count / 2, bw, bh).Result;
+                    Console.WriteLine($"    the first three in {third} ms, all ahead in {ahead} ms, one that is ready in {time.ElapsedMilliseconds} ms");
                     Console.WriteLine($"{Path.GetFileName(f)}: {book.Count} pages, shape {book.Shape:0.00} {book.Said}, opened in {opened} ms, a large page in {time.ElapsedMilliseconds} ms");
                     using var o = File.Create(Path.Combine(folder, $"pages_{Path.GetFileNameWithoutExtension(f)}.png"));
                     var (across, png) = (numbers.Count * (wide + 6), new PngBitmapEncoder());
@@ -141,7 +150,8 @@ internal static class Shots
         }
         var some = games.Where(g => g.Crc % 7 == 0).OrderBy(g => g.Crc * 2654435761u).ToList();
         var shelf = new Shelf(games, some, some.Skip(5).Take(20));
-        using var pictures = new Pictures(folder, g => Environment.GetEnvironmentVariable("ROOM_PLAIN") is null ? Fetch(g, kept) : Task.FromResult<BitmapSource?>(null), () => false, Console.WriteLine, g => Environment.GetEnvironmentVariable("ROOM_NOSCAN") is null && Stickers.Address(g) is { } scan ? Fetch(scan, Path.Combine(kept, scan[(scan.LastIndexOf('/') + 1)..]), 0) : Task.FromResult<BitmapSource?>(null)) { Now = 2000, Gap = -1 };
+        using var pictures = new Pictures(folder, g => Environment.GetEnvironmentVariable("ROOM_PLAIN") is null ? Fetch(g, kept) : Task.FromResult<BitmapSource?>(null), () => false, Console.WriteLine, g => Environment.GetEnvironmentVariable("ROOM_NOSCAN") is null && Stickers.Address(g) is { } scan ? Fetch(scan, Path.Combine(kept, scan[(scan.LastIndexOf('/') + 1)..]), 0) : Task.FromResult<BitmapSource?>(null), Side) { Now = 2000, Gap = -1 };
+        Task<BitmapSource?> Side(Game g, BoxSide side) => Papers.Side(g, side) is { } url && Environment.GetEnvironmentVariable("ROOM_NOSCAN") is null ? Fetch(url, Path.Combine(kept, url[(url.LastIndexOf('/') + 1)..]), 0) : Task.FromResult<BitmapSource?>(null);
         var world = new World(models, shelf, pictures) { Aspect = (float)w / h, Wide = 0 };
         using var target = new Sheet(device!, w, h, Format.B8G8R8A8_UNorm);
         using var read = device!.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm, (uint)w, (uint)h, 1, 1, BindFlags.None, ResourceUsage.Staging, CpuAccessFlags.Read));
@@ -153,17 +163,21 @@ internal static class Shots
         foreach (var shot in args.Skip(2))
         {
             var hand = shot.Split(':').FirstOrDefault(q => q.StartsWith("hand=") || q.StartsWith("book="));
+            var (skin, time) = (shot.Split(':').FirstOrDefault(q => q.StartsWith("skin=")), shot.Split(':').FirstOrDefault(q => q.StartsWith("time=")));
             var taped = shot.Split(':').FirstOrDefault(q => q.StartsWith("tape="))?[5..].Split(',').Select(float.Parse).ToArray();
-            var p = shot.Split(':').Where(q => q != hand && !q.StartsWith("tape=")).ToArray();
+            var p = shot.Split(':').Where(q => q != hand && q != skin && q != time && !q.StartsWith("tape=")).ToArray();
             var kit = p[0];
             var place = shelf.Places.Where(q => kit is "lately" ? q.Section == Section.Lately : kit is "favourites" ? q.Section == Section.Favourites : !q.Prized && q.Kit.Id == kit).Take(1 + int.Parse(p.ElementAtOrDefault(4) ?? "33")).Last();
             // ROOM_TITLE names the game.
             if (Environment.GetEnvironmentVariable("ROOM_TITLE") is { } title) place = shelf.Places.FirstOrDefault(q => q.Kit.Id == kit && q.Game.Title.Contains(title, StringComparison.OrdinalIgnoreCase)) ?? place;
             world.Look(place);
+            // "skin=drive" is a look of the room, "time=12.5" the moment in it, "from=sea,0.4" how far it has come in the place of another.
+            if (Environment.GetEnvironmentVariable("ROOM_SKIN") is { } skinned) world.Skin = Skin.Of(skinned);
+            if (skin is not null) world.Skin = Skin.Of(skin[5..]);
             (world.T, world.Z, world.Wide) = (0, 0, 0);
             world.Aspect = (float)w / h;
             world.Step(0.001f);
-            foreach (var e in Era.All) Baker.For(e, world.Room.End).Wait();
+            foreach (var e in world.Skin.Rooms) Baker.For(e, world.Room.End).Wait();
             for (var i = 0; i < 400; i++) world.Step(0.02f);
             var looking = System.Diagnostics.Stopwatch.StartNew();
             pictures.Around(shelf, place);
@@ -190,7 +204,7 @@ internal static class Shots
             (world.H, world.M) = (0, 0);
             if (hand is not null)
             {
-                sheets ??= new Sheets((g, side) => Papers.Side(g, side) is { } url && Environment.GetEnvironmentVariable("ROOM_NOSCAN") is null ? Fetch(url, Path.Combine(kept, url[(url.LastIndexOf('/') + 1)..]), 0) : Task.FromResult<BitmapSource?>(null), g => Fetch(g, kept),
+                sheets ??= new Sheets(Side, g => Fetch(g, kept),
                     g => Art.Address(g.Console, "Named_Snaps", g.Fact?.Scene) is { } url ? Fetch(url, Path.Combine(kept, $"{g.Console.Id}-{g.Id}-scene.png"), 0) : Task.FromResult<BitmapSource?>(null), Console.WriteLine);
                 world.Sheets = sheets;
                 var n = hand[5..].Split(',').Select(float.Parse).Concat([0f, 0, 0, 0, 0]).ToArray();
@@ -209,6 +223,7 @@ internal static class Shots
                 sheets.Give(r, 1);
                 sheets.Give(r, 1);
             }
+            world.Time = time is null ? 20 : float.Parse(time[5..]);
             (world.Tape, world.Fold, world.Swap) = taped is null ? (0, 0, 0) : (taped[2], taped[3], taped[4]);
             world.Watch = world.Taped && place.Kit.Own is not null ? 1 : 0;
             var glass = game;
@@ -228,15 +243,15 @@ internal static class Shots
             var baking = System.Diagnostics.Stopwatch.StartNew();
             Baker.For(world.Room.To, world.Room.End).Wait();
             if (baking.ElapsedMilliseconds > 2) Console.WriteLine($"  the light took {baking.ElapsedMilliseconds} ms");
-            r.Draw(target.Target, w, h, 1, eye, world.Screen(), world.Dark, things, motes, panels, glass, false, 80, 1.5, world.Room, 1, world.Dim);
+            r.Draw(target.Target, w, h, 1, eye, world.Screen(), world.Dark, things, motes, panels, glass, false, 80, world.Time, world.Room, 1, world.Dim);
             var (every, none) = (new List<Thing>(), new List<Mote>());
             while (r.Curious(world.Room)) { world.Show(every, none, true); r.Reflect(every, world.Room); }
             world.Show(things, motes, look is not null);
             // ROOM_IN shows the labels while they come in, from 0 to 1.
             if (Environment.GetEnvironmentVariable("ROOM_IN") is { } part)
                 for (var i = 0; i < things.Count; i++) if (things[i].Front >= Renderer.FrontSlots) things[i] = things[i] with { FrontIn = float.Parse(part), Was = things.First(t => t.Front >= 0).Front };
-            for (var i = 0; i < 6; i++) r.Draw(target.Target, w, h, 1, eye, world.Screen(), world.Dark, things, motes, panels, glass, false, 80, 1.5, world.Room, 1, world.Dim);
-            if (Environment.GetEnvironmentVariable("ROOM_RUNS") is { } runs) for (var i = 0; i < int.Parse(runs); i++) { r.Draw(target.Target, w, h, 1, eye, world.Screen(), world.Dark, things, motes, panels, glass, false, 80, 1.5, world.Room, 1, world.Dim); context!.Flush(); }
+            for (var i = 0; i < 6; i++) r.Draw(target.Target, w, h, 1, eye, world.Screen(), world.Dark, things, motes, panels, glass, false, 80, world.Time, world.Room, 1, world.Dim);
+            if (Environment.GetEnvironmentVariable("ROOM_RUNS") is { } runs) for (var i = 0; i < int.Parse(runs); i++) { r.Draw(target.Target, w, h, 1, eye, world.Screen(), world.Dark, things, motes, panels, glass, false, 80, world.Time, world.Room, 1, world.Dim); context!.Flush(); }
             context!.CopyResource(read, target.Texture);
             var map = context.Map(read, 0, MapMode.Read);
             var bytes = new byte[w * h * 4];
@@ -267,7 +282,10 @@ internal static class Shots
             {
                 // The box and its spine may ask for the same picture at once.
                 var part = $"{file}.{Guid.NewGuid():N}";
-                await File.WriteAllBytesAsync(part, await Client.GetByteArrayAsync(url).ConfigureAwait(false)).ConfigureAwait(false);
+                byte[] all;
+                // Of the two addresses of the scans, the second one mostly answers.
+                try { all = await Client.GetByteArrayAsync(Stickers.Other(url)).ConfigureAwait(false); } catch (HttpRequestException) when (Stickers.Other(url) != url) { all = await Client.GetByteArrayAsync(url).ConfigureAwait(false); }
+                await File.WriteAllBytesAsync(part, all).ConfigureAwait(false);
                 File.Move(part, file, true);
             }
             catch (HttpRequestException) { return null; }

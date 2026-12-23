@@ -39,8 +39,8 @@ internal sealed class RoomScreen : Screen
         InHand.Changed += Say;
         Background = Brushes.Black;
         _window.Visibility = Visibility.Hidden;
-        _window.Clicked += (x, y) => { if (_asks) _retro.Host.Later(Press); else if (_held is not null) _retro.Host.Later(() => { if (_held is { } h) Handle(h.Click(x, y)); }); else if (!_letting && _play is null && !Above(x, y)) _scene?.Pick(x, y, p => _retro.Host.Later(() => Click(p))); };
-        _window.RightClicked += () => { if (_held is not null || _asks) _retro.Host.Later(() => OnNav(Nav.Back)); else if (!_letting && _play is null) _retro.Host.Later(() => { if (_play is null && !_closed) OnNav(Nav.Menu); }); };
+        _window.Clicked += (x, y) => { if (_looks is not null) _retro.Host.Later(() => { if (_looks is not null) OnNav(x < -0.4 ? Nav.Left : x > 0.4 ? Nav.Right : Nav.Select); }); else if (_asks) _retro.Host.Later(Press); else if (_held is not null) _retro.Host.Later(() => { if (_held is { } h) Handle(h.Click(x, y)); }); else if (!_letting && _play is null && !Above(x, y) && !Pressed(x, y)) _scene?.Pick(x, y, p => _retro.Host.Later(() => Click(p))); };
+        _window.RightClicked += () => { if (_held is not null || _asks || _looks is not null) _retro.Host.Later(() => OnNav(Nav.Back)); else if (!_letting && _play is null) _retro.Host.Later(() => { if (_play is null && !_closed) OnNav(Nav.Menu); }); };
         _window.Wheel += by => { if (_held is { Reading: false } h && _retro.Papers.HasManual(_focus!.Game)) Handle(h.Press(Nav.Menu)); else if (_held is not null || _play is null) OnNav(by > 0 ? Nav.Left : Nav.Right); };
         Children.Add(_window);
         _retro.Library.Changed += OnLibrary;
@@ -79,8 +79,8 @@ internal sealed class RoomScreen : Screen
         Spread();
         UpdateLayout();
         Settle();
-        var scene = _scene = new Scene(_window.Handle, _retro.Host.Hdr.On, _retro.Host.Data, g => _retro.Art.Cover(g, 640), _retro.Art.Scan,
-            new Sheets(_retro.Art.Side, g => _retro.Art.Cover(g, 1000), _retro.Art.Scene, _retro.Host.Log), () => _retro.Pads.Taken, _retro.Host.Log) { Short = _short, Hears = () => _retro.Settings.RoomSound };
+        var scene = _scene = new Scene(_window.Handle, _retro.Host.Hdr.On, _retro.Host.Data, g => _retro.Art.Cover(g, 640), _retro.Art.Scan, (g, side) => _retro.Art.Side(g, side, side == BoxSide.Front ? 1024 : 0),
+            new Sheets((g, side) => _retro.Art.Side(g, side), g => _retro.Art.Cover(g, 1000), _retro.Art.Scene, _retro.Host.Log), () => _retro.Pads.Taken, _retro.Host.Log) { Short = _short, Hears = () => _retro.Settings.RoomSound, Skin = Skin.Of(_retro.Settings.RoomSkin) };
         scene.Opened += () => _retro.Host.Later(() => { if (!_closed) _ready(); });
         scene.Switched += () => _retro.Host.Later(() => { _play?.Power(); if (_play is { } p) Tells(p, 450); });
         scene.Pressed += () => _retro.Host.Later(() => _play?.Reset());
@@ -150,7 +150,7 @@ internal sealed class RoomScreen : Screen
         _ = Models.Ready;
         // The first picture of the loading screen takes ten times as long as the second, and it comes just when the card on the home page starts to grow.
         Loader.Warm();
-        _ = Baker.For(Era.Of(shelf.Places[0].Kit), World.EndOf(shelf, WideOf(retro)), true);
+        _ = Baker.For(Skin.Of(retro.Settings.RoomSkin).For(shelf.Places[0].Kit), World.EndOf(shelf, WideOf(retro)), true);
     }
 
     /// <param name="playing">While a game runs nobody sees the wall. What was played lately has its new order when they come back.</param>
@@ -168,7 +168,7 @@ internal sealed class RoomScreen : Screen
             if (_shelf.Places.Count == 0) { _broken(); return; }
             // From the list to the same game. Otherwise what was played last is right there.
             _focus = _focus is { } was ? _shelf.Again(was) ?? _shelf.Places[0] : (_short ? _shelf.Find(_retro.At) : null) ?? _shelf.Places[0];
-            Baker.For(Era.Of(_focus.Kit), World.EndOf(_shelf, WideOf(_retro)));
+            Baker.For(scene.Skin.For(_focus.Kit), World.EndOf(_shelf, WideOf(_retro)));
             if (_bar is not null) { _bar = null; scene.Bar(null); }
             scene.Fill(_shelf, _focus);
         }
@@ -196,6 +196,12 @@ internal sealed class RoomScreen : Screen
         var hint = _bar is null && (InHand.With == Hand.Mouse || _shelf?.Next(p, Nav.Up) == p);
         scene.Say("hint", hint ? "hint" : null, new Size(Browse.HintWide, Browse.HintHigh), Browse.Hint);
         scene.Say("info", $"{title}|{facts}", new Size(1080, 330), unit => Info(unit, title, facts, about));
+        if (_bar is null && (InHand.With == Hand.Mouse || GamesScreen.LookKey is not null))
+        {
+            var look = Caption.Look(GamesScreen.LookKey);
+            scene.Say("look", look.Key, look.Size, look.Draw);
+        }
+        else scene.Say("look", null);
         var play = g.Theirs ? "Suggest" : resumes ? "Continue" : "Play";
         // Without a button for the list, the menu has it.
         (Nav Does, string? Key, string Says)[] keys = _bar is not null ? InHand.With == Hand.Mouse ? [] : [(Nav.Select, InHand.Name(Nav.Select), "To the shelf"), (Nav.Back, InHand.Name(Nav.Back), "Return")]
@@ -317,6 +323,7 @@ internal sealed class RoomScreen : Screen
             return true;
         }
         if (_held is { } held) { Handle(held.Press(key)); return true; }
+        if (_looks is not null) { Choose(key); return true; }
         if (_letting) { if (_play is null && Moves(key)) _then = key; return true; }
         if (_play is { } play)
         {
@@ -337,6 +344,7 @@ internal sealed class RoomScreen : Screen
                 else if (key == Nav.Up) Open();
                 return true;
             case Nav.Select or Nav.Play or Nav.PlayPause: if (at.Game.Theirs) _retro.Theirs.Suggest(at.Game); else Play(HasPlace(at.Game) ? "auto" : null); return true;
+            case Nav.Forward: Take(false); return true;
             case Nav.Menu:
                 _scene.Under = true; // Before it is made, not when it is there.
                 _free = 0;
@@ -420,6 +428,14 @@ internal sealed class RoomScreen : Screen
         return true;
     }
 
+    /// <summary>A click on the button under the box.</summary>
+    private bool Pressed(float x, float y)
+    {
+        if (!_revealed || _bar is not null || _scene?.OnButton(x, y) != true) return false;
+        _retro.Host.Later(() => Take(false));
+        return true;
+    }
+
     private static bool Moves(Nav key) => key is Nav.Left or Nav.Right or Nav.Up or Nav.Down or Nav.PageUp or Nav.PageDown;
     /// <summary>Where somebody wants to go next, who did not wait until the box was back on the shelf.</summary>
     private Nav? _then;
@@ -446,7 +462,7 @@ internal sealed class RoomScreen : Screen
 
     public override void OnLetter(char c)
     {
-        if (_play is not null || _held is not null || _letting || _focus is null || _shelf is null) return;
+        if (_play is not null || _held is not null || _letting || _looks is not null || _focus is null || _shelf is null) return;
         if (_bar is { } bar) Shut(bar.Goal);
         var at = _focus;
         c = char.ToUpperInvariant(c);
@@ -465,8 +481,39 @@ internal sealed class RoomScreen : Screen
             yield return new("Go to a console", () => { }) { Icon = MenuIcons.Pad, Value = () => at.Game.Console.Name, Sub = () => shelf.Places.Where(p => !p.Prized).GroupBy(p => p.Kit).Select(k => new MenuItem(k.First().Game.Console.Name, () => { var l = shelf.Letters(k.First()); To(l[Shelf.Middle(l)].First()); }, Current: k.Key == at.Kit) { Icon = MenuIcons.Pad, Value = () => k.Count().ToString() }) };
         if (at.Section != Section.Lately && shelf.Places.FirstOrDefault(p => p.Section == Section.Lately) is { } recent) yield return new("Go to those played lately", () => To(recent)) { Icon = MenuIcons.Clock };
         if (at.Section != Section.Favourites && shelf.Places.FirstOrDefault(p => p.Section == Section.Favourites) is { } liked) yield return new("Go to the favourites", () => To(liked)) { Icon = GameMenu.Star };
+        yield return new("Change the look of the room", Looks) { Icon = MenuIcons.Screen, Value = () => _scene?.Skin.Name ?? "", Help = "Goes through all looks of the room, from a neon road to the bottom of the sea." };
         yield return new("Controllers", () => _retro.Host.Open(new PadsScreen(_retro)), Then.Leave) { Icon = MenuIcons.Pad };
         yield return new("Settings", () => _retro.Host.ShowSettings(_retro.Host.Manifest.Name), Then.Leave) { Icon = MenuIcons.Settings };
+    }
+
+    // ---- The look of the room ----
+
+    /// <summary>What it was before somebody began to choose another. Null while nobody does.</summary>
+    private Skin? _looks;
+
+    private void Looks()
+    {
+        if (_closed || _scene is not { } scene || _play is not null || _held is not null || _letting || _looks is not null) return;
+        if (_bar is { } bar) Shut(bar.Goal);
+        _looks = scene.Skin;
+        _notes++;
+        scene.Say("note", null);
+        scene.Whole = true;
+        Say();
+    }
+
+    private void Choose(Nav key)
+    {
+        if (_looks is not { } was || _scene is not { } scene) return;
+        switch (key)
+        {
+            case Nav.Left or Nav.Up or Nav.PageUp: Go(scene.Skin.Next(-1)); break;
+            case Nav.Right or Nav.Down or Nav.PageDown: Go(scene.Skin.Next(1)); break;
+            case Nav.Select or Nav.Play or Nav.PlayPause: (_retro.Settings.RoomSkin, _looks) = (scene.Skin.Id, null); _retro.Settings.Save(); Sounds.Play(Cue.Select); Done(); break;
+            case Nav.Back or Nav.Stop or Nav.Menu: _looks = null; if (scene.Skin != was) scene.Skin = was; Sounds.Play(Cue.Move); Done(); break;
+        }
+        void Go(Skin to) { scene.Skin = to; Sounds.Play(Cue.Move); Say(); }
+        void Done() { scene.Whole = false; scene.Say("held", null); if (_want is not null) Wanted(); }
     }
 
     // ---- In the hand ----
@@ -501,6 +548,12 @@ internal sealed class RoomScreen : Screen
     /// <summary>What it is, and which button does what.</summary>
     private void Say()
     {
+        if (_looks is not null && _scene is { } room)
+        {
+            var look = Caption.Of(room.Skin);
+            room.Say("held", look.Key, look.Size, look.Draw);
+            return;
+        }
         if (_asks && _focus is { } at)
         {
             var ask = Caption.Of(at.Kit.HasReset);
@@ -589,7 +642,7 @@ internal sealed class RoomScreen : Screen
 
     private void Play(string? slot)
     {
-        if (_closed || _play is not null || _scene is not { } scene || _focus is not { } at) return;
+        if (_closed || _play is not null || _looks is not null || _scene is not { } scene || _focus is not { } at) return;
         if (!IsVisible) { _next = (slot, true); _retro.Host.CloseScreen(); return; } // From the page of the saves.
         // Nobody blows on what was played not long ago.
         var dusty = at.Kit.Blown && Dusty(_retro.Settings.Games.GetValueOrDefault(at.Game.Id)?.Played, DateTime.UtcNow);
@@ -635,6 +688,7 @@ internal sealed class RoomScreen : Screen
     private async void Wanted()
     {
         if (_want is not { } item || _play is not null || _scene is not { } scene || !_revealed || !IsVisible) return;
+        if (_looks is not null) { Choose(Nav.Back); return; } // It comes here again.
         if (_held is not null) LetGo();
         if (_letting) return; // It goes on when that is back.
         var far = HostGames.IdOf(item);
@@ -739,7 +793,7 @@ internal sealed class RoomScreen : Screen
         _retro.Host.Later(Settle);
         if (_held is not null || _letting || _asks) { _scene?.Touch(); return; }
         if (_play is { } play && _arrived) { play.OnShown(); return; }
-        if (_scene is { } s) { s.Hdr = _retro.Host.Hdr.On; s.Touch(); }
+        if (_scene is { } s) { s.Hdr = _retro.Host.Hdr.On; s.Touch(); if (_looks is null && s.Skin.Id != _retro.Settings.RoomSkin) s.Skin = Skin.Of(_retro.Settings.RoomSkin); }
         if (_next is { There: true } next) { _next = default; Play(next.Slot); return; }
         Fill();
         Wanted();
@@ -749,7 +803,7 @@ internal sealed class RoomScreen : Screen
     public override bool OnKey(Key key, bool down, bool repeat) => _held is null && !_letting && !_asks && _arrived && !_coming && _play?.OnKey(key, down, repeat) == true;
     public override bool OnEscape()
     {
-        if (_held is not null || _letting || _asks) return OnNav(Nav.Back);
+        if (_held is not null || _letting || _asks || _looks is not null) return OnNav(Nav.Back);
         if (_play is null)
         {
             if (_bar is not { } bar) return false;

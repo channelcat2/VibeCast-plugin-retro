@@ -290,7 +290,7 @@ public sealed class RoomTests
     {
         var games = Games(80);
         var shelf = new Shelf(games, games.Take(3), games.Skip(5).Take(4));
-        var from = shelf.Places.Where(p => !p.Prized && p.Kit.Id != "dos").ElementAt(130); // The first ones for DOS all begin with a number.
+        var from = shelf.Places.Where(p => !p.Prized && p.Kit.Id is not ("dos" or "arcade")).ElementAt(130); // The first ones there all begin with a number.
         var bar = new Browse(shelf, from);
         // Where they came from is chosen, and going down at once leads there.
         Assert.True(bar.Low);
@@ -628,6 +628,42 @@ public sealed class RoomTests
             Assert.InRange(Foley.Mix(t, new(name, 1, 0.8f, 1.3f, 0)).Max(Math.Abs), 0.001f, 0.8f);
         });
     }
+
+    [Fact]
+    public void EveryLookIsWhole()
+    {
+        Assert.Equal(Skin.All.Length, Skin.All.Select(s => s.Id).Distinct().Count());
+        Assert.Equal("years", Skin.All[0].Id);
+        Assert.Same(Skin.All[0], Skin.Of("a look that is gone"));
+        foreach (var s in Skin.All)
+        {
+            Assert.Same(s, Skin.Of(s.Id));
+            Assert.Same(s, s.Next(1).Next(-1));
+            Assert.InRange(s.About.Length, 30, 160);
+            Assert.All(Kit.All.Values, k => Assert.NotNull(s.For(k)));
+        }
+        // What only one look has comes with a program for the graphics card, and with a sound that no other has.
+        var own = Era.All.Where(e => e.Own is not null).ToArray();
+        Assert.Equal(Skin.All.Length - 1, own.Length);
+        var there = typeof(Renderer).Assembly.GetManifestResourceNames();
+        Assert.All(own, e => Assert.Contains("Room." + e.Own, there));
+        Assert.Equal(own.Length, own.AsParallel().Select(e => Quiet.Of(e.Id).Take(4000).Aggregate(17L, (h, v) => h * 31 + v)).Distinct().Count());
+    }
+
+    /// <summary>Whoever looks from the shelf or the table has the light of every look, and what moves in it stays where it can be drawn.</summary>
+    [Fact]
+    public void WhatMovesInALookStaysInIt() => Assert.All(Era.All.Where(e => e.Own is not null), e =>
+    {
+        for (var t = 0f; t < 400; t += 3.7f)
+        {
+            var live = e.Lives?.Invoke(t) ?? new();
+            Assert.All(new[] { live.Sun, live.Lamp, live.Track, live.Strip }, v => Assert.InRange(v, 0, 4));
+            var motes = new List<Mote>();
+            e.Floats?.Invoke(new(motes) { Time = t, Slid = t * 0.3f, Eye = new(0.5f, 1.2f, 2) });
+            Assert.InRange(motes.Count, 0, Floating.Most);
+            Assert.All(motes, m => Assert.True(float.IsFinite(m.At.X + m.At.Y + m.At.Z + m.Size)));
+        }
+    });
 
     /// <summary>Whatever happens on the way, a box ends in the hand and then on its shelf again, and each sound of that is there and heard once.</summary>
     [Fact]

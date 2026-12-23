@@ -19,6 +19,7 @@ internal sealed class Scene : IDisposable
     private readonly nint _window;
     private readonly string _data;
     private readonly Func<Game, Task<BitmapSource?>> _cover, _scan;
+    private readonly Func<Game, BoxSide, Task<BitmapSource?>> _side;
     private readonly Sheets _sheets;
     private readonly Func<bool> _busy;
     private readonly Action<string> _log;
@@ -53,9 +54,9 @@ internal sealed class Scene : IDisposable
     /// <summary>What it is doing before that, and how much of it is done.</summary>
     public (string What, double? Share) Doing => _renderer is null ? (_models is null ? "Setting up the consoles" : "Turning on the lights", null) : ("Putting your games on the shelf", _pictures?.First);
 
-    public Scene(nint window, bool hdr, string data, Func<Game, Task<BitmapSource?>> cover, Func<Game, Task<BitmapSource?>> scan, Sheets sheets, Func<bool> busy, Action<string> log)
+    public Scene(nint window, bool hdr, string data, Func<Game, Task<BitmapSource?>> cover, Func<Game, Task<BitmapSource?>> scan, Func<Game, BoxSide, Task<BitmapSource?>> side, Sheets sheets, Func<bool> busy, Action<string> log)
     {
-        (_window, _hdr, _data, _cover, _scan, _sheets, _busy, _log) = (window, hdr, data, cover, scan, sheets, busy, log);
+        (_window, _hdr, _data, _cover, _scan, _side, _sheets, _busy, _log) = (window, hdr, data, cover, scan, side, sheets, busy, log);
         _thread = new Thread(Run) { IsBackground = true, Name = "Room", Priority = ThreadPriority.Highest };
         // For painting the words on things.
         _thread.SetApartmentState(ApartmentState.STA);
@@ -99,6 +100,12 @@ internal sealed class Scene : IDisposable
     /// <summary>VibeCast shows the people of the party at the left below, so the words make room for them.</summary>
     public bool Faces { set { if (_faces == value) return; _faces = value; Touch(); } }
     private volatile bool _faces;
+
+    /// <summary>The look of the room. It changes in front of whoever is there.</summary>
+    public Skin Skin { get => _skin; set { _skin = value; Do(() => { _touched = Environment.TickCount64; if (_world is not null) _world.Skin = value; }); } }
+    private volatile Skin _skin = Skin.All[0];
+    /// <summary>All of the room is seen, for choosing its look.</summary>
+    public bool Whole { set => Do(() => { _touched = Environment.TickCount64; if (_world is not null) _world.Showing = value; }); }
 
     /// <summary>Somebody is there.</summary>
     public void Touch() { _touched = Environment.TickCount64; _wake.Set(); }
@@ -222,7 +229,10 @@ internal sealed class Scene : IDisposable
         public (int W, int H) Size;
         public Sign? Next;
     }
-    private readonly Dictionary<string, Slot> _slots = new() { ["info"] = new(), ["keys"] = new(), ["hint"] = new(), ["tab"] = new(), ["letter"] = new(), ["tabs"] = new(), ["letters"] = new(), ["held"] = new(), ["note"] = new(), ["tape"] = new() };
+    private readonly Dictionary<string, Slot> _slots = new() { ["info"] = new(), ["keys"] = new(), ["hint"] = new(), ["tab"] = new(), ["letter"] = new(), ["tabs"] = new(), ["letters"] = new(), ["held"] = new(), ["note"] = new(), ["look"] = new(), ["tape"] = new() };
+    /// <summary>Where the button at the game in focus is, from -1 to 1 over the window: its middle and half its size.</summary>
+    private volatile Tuple<float, float, float, float>? _button;
+    public bool OnButton(float x, float y) => _button is { } b && Math.Abs(x - b.Item1) < b.Item3 && Math.Abs(y - b.Item2) < b.Item4;
 
     /// <summary>Puts words into one of the places for them: "info" at the left below, "keys" at the right below, "note" in the middle, "held" at the middle below, "hint" above. The bar above the shelves has "tabs" and "letters", and what lies behind the choice in each. Null for none.</summary>
     /// <param name="draw">Paints them, on another thread.</param>
@@ -324,13 +334,15 @@ internal sealed class Scene : IDisposable
         foreach (var b in _bar) b.Step(seconds);
         if (_drop > 0) panels.Add(new(null, new(0, 0.55f, 1, -0.50f), 0.97f * Ease.Soft(_drop) * seen, true));
         var (unit, above) = (height / 1080f, (Ease.Out(_drop) - 1) * 70);
+        var foot = _world?.Foot();
+        _button = null;
         foreach (var (name, s) in _slots)
         {
             if (name == "tape") continue; // The television has that one.
             // Words can be painted before the order for them is seen here, so others than the wanted ones are kept, not thrown away.
             var next = s.Next is { } ready && ready.Key == s.Wanted ? s.Next : null;
             // A note that counts changes in its place.
-            var counts = name is "note" or "held" or "tab" or "letter" or "tabs" or "letters" && s.Shown is not null && s.Wanted is not null;
+            var counts = name is "note" or "held" or "look" or "tab" or "letter" or "tabs" or "letters" && s.Shown is not null && s.Wanted is not null;
             var right = counts || s.Shown == s.Wanted && next is null && s.Shown is not null;
             s.Seen = Math.Clamp(s.Seen + seconds * (right ? 7 : -11), 0, 1);
             if (counts && next is not null || !right && s.Seen <= 0)
@@ -350,13 +362,16 @@ internal sealed class Scene : IDisposable
             if (name is "tab" or "letter") w = rail.Wide.Now * unit;
             var (x, y) = name switch
             {
+                // Right under the box, wherever that goes.
+                "look" => foot is { } f ? ((f.X + 1) / 2 * width - w / 2, Math.Min((1 - f.Y) / 2 * height + 14 * unit, height - h - 14 * unit)) : (0, -h * 2),
                 "hint" => (left + (page - w) / 2, Browse.HintTop * unit), "held" => ((width - w) / 2, height - 14 * unit - h),
                 "tabs" => (left + rail.Start.Now * unit, (Browse.TabsTop + above) * unit), "letters" => (left + rail.Start.Now * unit, (Browse.LettersTop + above) * unit),
                 "tab" => (left + (rail.Start.Now + rail.At.Now) * unit, (Browse.TabsTop + above) * unit), "letter" => (left + (rail.Start.Now + rail.At.Now) * unit, (Browse.LettersTop + above) * unit),
                 "info" => (left + edge + (_faces ? 56 * unit : 0), height - edge * 0.85f - h), "keys" => (left + page - edge - w, height - edge * 0.85f - h), _ => ((width - w) / 2, (height - h) / 2),
             };
+            if (name == "look" && s.Seen > 0.5f && right && foot is not null) _button = Tuple.Create((x + w / 2) / width * 2 - 1, 1 - (y + h / 2) / height * 2, w / width, h / height);
             if (rail.Rests || name is not ("tab" or "tabs" or "letter" or "letters")) (x, y) = (MathF.Round(x), MathF.Round(y));
-            panels.Add(new(s.View, new((x + w / 2) / width * 2 - 1, 1 - (y + h / 2) / height * 2, w / width, h / height), Ease.Soft(s.Seen) * (name is "note" or "held" ? 1 : seen)));
+            panels.Add(new(s.View, new((x + w / 2) / width * 2 - 1, 1 - (y + h / 2) / height * 2, w / width, h / height), Ease.Soft(s.Seen) * (name is "note" or "held" ? 1 : seen) * (name == "look" ? Ease.Soft(foot?.Out ?? 0) : 1)));
         }
     }
 
@@ -371,7 +386,7 @@ internal sealed class Scene : IDisposable
     /// <summary>What was chosen in the settings: one of <see cref="Foley.Ways"/>. Asked each time, on any thread.</summary>
     public Func<string> Hears { private get; init; } = () => Foley.All;
     private double _tended;
-    private (Kit, bool)? _needed;
+    private (Kit, bool, Skin)? _needed;
 
     /// <summary>The background of the room, and what will be heard next.</summary>
     private void Tend(double now)
@@ -380,13 +395,13 @@ internal sealed class Scene : IDisposable
         _tended = now;
         if (Sounds is not { } s || _world is not { } w || _focus is not { } f) return;
         var idle = Environment.TickCount64 - _touched > 120_000;
-        s.Tend(passed, !_visible || !_revealed || idle || _lent?.Room == false ? 0 : _way == Way.Shelf ? 1 : 0.5f * (1 - Ease.Soft(w.Z)), Era.Of(f.Kit).Id);
+        s.Tend(passed, !_visible || !_revealed || idle || _lent?.Room == false ? 0 : _way == Way.Shelf ? 1 : 0.5f * (1 - Ease.Soft(w.Z)), w.Skin.For(f.Kit).Id);
         // The console is heard until the game has the screen: from then on, only that is.
         var turns = _way != Way.Shelf && _visible && _lent?.Room == true && w.Turning;
         s.Runs(passed, w.Station is { } k ? Ears.Turns(k) : null, turns ? 1 - Ease.Soft(w.Z) : 0);
-        if (_needed == (f.Kit, w.Blow)) return;
-        _needed = (f.Kit, w.Blow);
-        s.Ready(Ears.Needed(f.Kit, w), Era.Of(f.Kit).Id, Ears.Turns(f.Kit));
+        if (_needed == (f.Kit, w.Blow, w.Skin)) return;
+        _needed = (f.Kit, w.Blow, w.Skin);
+        s.Ready(Ears.Needed(f.Kit, w), w.Skin.For(f.Kit).Id, Ears.Turns(f.Kit));
     }
 
     private void Run()
@@ -399,7 +414,7 @@ internal sealed class Scene : IDisposable
             painter.Start();
             // The sounds may take longer than all the rest, when the loudspeakers have to wake up.
             var sounds = Task.Run(() => new Foley(_log, Hears));
-            _pictures = new Pictures(_data, _cover, _busy, _log, _scan);
+            _pictures = new Pictures(_data, _cover, _busy, _log, _scan, _side);
             _models = Models.Ready.GetAwaiter().GetResult();
             _sounds = sounds;
             Loop(timer);
@@ -452,6 +467,9 @@ internal sealed class Scene : IDisposable
         }
     }
 
+    /// <summary>How long the room goes on moving when nobody does anything. Where much is to be seen, that is longer.</summary>
+    private int Patience => _world?.Room.To.Own is null ? 9000 : 180_000;
+
     private void Loop(Stopwatch timer)
     {
         double Now() => timer.Elapsed.TotalSeconds;
@@ -469,7 +487,7 @@ internal sealed class Scene : IDisposable
             if (!_visible || _shelf is null || _focus is null || !mine) { _wake.WaitOne(mine ? 100 : 4); last = Now(); still = 0; continue; }
             if (_world is null)
             {
-                _world = new World(_models!, _shelf, _pictures!) { Sheets = _sheets, Fade = 1, Wide = Short ? 0.5f : 1 };
+                _world = new World(_models!, _shelf, _pictures!) { Sheets = _sheets, Fade = 1, Wide = Short ? 0.5f : 1, Skin = _skin };
                 _world.Look(_focus);
                 _ears = new Ears(_world, h => Sounds?.Play(h));
                 _pictures!.Around(_shelf, _focus);
@@ -478,11 +496,11 @@ internal sealed class Scene : IDisposable
             var stage = _stage!;
             _world.Aspect = (float)stage.Size.W / stage.Size.H; // How long the room is depends on it.
             // The light of this room first, then that of the others.
-            if (Renderer.Known(_world.Room)) foreach (var e in Era.All) if (!Baker.For(e, _world.Room.End, true).IsCompleted) break;
+            if (Renderer.Known(_world.Room)) foreach (var e in _world.Showing ? [.. _skin.Rooms, .. _skin.Next(1).Rooms.Take(1), .. _skin.Next(-1).Rooms.Take(1)] : _skin.Rooms) if (!Baker.For(e, _world.Room.End, true).IsCompleted) break;
             if (Now() - looked > 3) { looked = Now(); hz = Stage.RefreshOf(_window); }
             // Nobody is there: everything stands still, and the graphics card rests.
-            var idle = Environment.TickCount64 - _touched > 9000 && (_way is Way.Shelf or Way.Reading || _way == Way.Again && !_sure && !_spared && _world.R >= World.Near);
-            if (idle && still > 30) { _wake.WaitOne(250); last = Now(); if (Environment.TickCount64 - _touched > 9000 && _orders.IsEmpty && _painted.IsEmpty && _pictures!.Settled && _sheets.Rests) continue; still = 0; }
+            var idle = Environment.TickCount64 - _touched > Patience && (_way is Way.Shelf or Way.Reading || _way == Way.Again && !_sure && !_spared && _world.R >= World.Near);
+            if (idle && still > 30) { _wake.WaitOne(250); last = Now(); if (Environment.TickCount64 - _touched > Patience && _orders.IsEmpty && _painted.IsEmpty && _pictures!.Settled && _sheets.Rests) continue; still = 0; }
             if (_under && opened && _revealed && _way == Way.Shelf && _world.Still && _orders.IsEmpty && Said && _sheets.Rests) { _wake.WaitOne(30); last = Now(); still = 0; continue; }
             // Without its light there is nothing to draw, and the computer has enough to do.
             if (!opened && !Renderer.Known(_world.Room))
@@ -554,13 +572,13 @@ internal sealed class Scene : IDisposable
             if (r.Curious(_world.Room)) { _world.Show(things, motes, true); r.Reflect(things, _world.Room); }
             _world.Show(things, motes);
             panels.Clear();
-            var seen = (1 - Ease.Soft(_world.T, 0, 0.30f)) * (1 - Ease.Soft(_world.Wide, 0.05f, 0.45f)) * (1 - _world.Fade) * (1 - Ease.Soft(_world.H));
+            var seen = (1 - Ease.Soft(_world.T, 0, 0.30f)) * (1 - Ease.Soft(Math.Max(_world.Wide, _world.Whole), 0.05f, 0.45f)) * (1 - _world.Fade) * (1 - Ease.Soft(_world.H));
             if (seen > 0) panels.Add(new(null, new(0, -0.62f, 1, 0.38f), 0.94f * seen, true));
             Words(r, panels, seconds, seen, w, h);
             var most = Math.Min(1, MathF.Sqrt(8.3e6f / ((float)w * h)));
             if (pictures == 0) Sharp.Begin(stage.Spare, (float)w * h);
             var scale = Math.Min(Sharp.Scale, most);
-            r.Draw(stage.Target!, w, h, scale, _world.Camera(), _world.Screen(), _world.Dark, things, motes, panels, game, stage.Hdr, white, now, _world.Room, seconds, _world.Dim);
+            r.Draw(stage.Target!, w, h, scale, _world.Camera(), _world.Screen(), _world.Dark, things, motes, panels, game, stage.Hdr, white, _world.Time, _world.Room, seconds, _world.Dim);
             if (!stage.Present(1)) { Lost(); continue; }
             pictures++;
             still = _world.Life <= 0 && _world.Still && _pictures!.Settled && _sheets.Rests && Said ? still + 1 : 0;

@@ -153,6 +153,25 @@ internal sealed record Badge(double Wide, Action<Badge.Pen> Draw)
             p.Fill("M4 6H14L28 15 42 6H52V11L37 21 52 31V36H42L28 27 14 36H4V31L19 21 4 11Z", 0x565B63);
             p.Dot(28, 21, 7.5, 0x14240A); p.Dot(28, 21, 6, 0x86D62B);
         }),
+        // A machine from the side of the player: its lit sign, the screen and the panel with a ball on its stick.
+        ["arcade"] = new(34, p =>
+        {
+            p.Body("M4 1H30V9L28 11V23L32 27V31L30 32V41H4V32L2 31V27L6 23V11L4 9Z", 0x2B2440);
+            p.Box(6, 3, 22, 5, 1, 0xFFC23A);
+            p.Box(8.5, 11.5, 17, 11.5, 1, 0x8FE0F5);
+            p.Fill("M6 24H28L31 28H3Z", 0xE0457B);
+            p.Dot(11, 24, 2, 0xF0504A); p.Dot(20, 26, 1.2, 0xF4F5F7); p.Dot(24, 26, 1.2, 0xF4F5F7);
+            p.Box(13, 33, 8, 5, 1, 0x6A5BD0);
+        }),
+        // From above: the round lid with its winding line, and four plugs in front.
+        ["dc"] = new(44, p =>
+        {
+            p.Body(3, 2, 38, 35, 7, 0xE9E7E1);
+            p.Dot(22, 17, 13.5, 0xB9B8B4); p.Dot(22, 17, 12.3, 0xF6F5F1);
+            p.Stroke("M22 17.500Q23.500 15.500 21.200 15Q17.500 15 18 19Q19.500 23 24 21.500Q29 19 27 13Q23.500 8 17.500 10.500", 0xE2661E, 2);
+            p.Box(8, 31.5, 28, 4, 1.5, 0x8C8D93);
+            foreach (var x in new[] { 11, 18.3, 25.6, 33 }) p.Dot(x, 33.5, 1.2, 0x2A2B30);
+        }),
         // Lying, with its arched back and the slot.
         ["ps3"] = new(60, p =>
         {

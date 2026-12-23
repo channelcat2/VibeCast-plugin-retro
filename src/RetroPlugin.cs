@@ -21,6 +21,7 @@ public sealed class RetroPlugin : IPlugin
         copy.Brought += p => retro.Shelf.Bring(p.Art ?? []);
         retro.Shelf.Games = () => retro.Shared.Theirs;
         retro.Shared.Changed += retro.Shelf.Wake;
+        retro.Shelf.Manual = retro.Papers.ForServer;
         retro.Shelf.Start();
         _ = retro.Art; // Made here, since pages ask for it on several threads.
         // Whoever looks at its page sees it there.
@@ -88,6 +89,11 @@ public sealed class RetroPlugin : IPlugin
         {
             Value = () => GamesScreen.Views.First(v => v.Id == s.View).Name, Choices = () => [.. GamesScreen.Views.Select(v => v.Name)],
             At = () => GamesScreen.Views.ToList().FindIndex(v => v.Id == s.View), Pick = i => { s.View = GamesScreen.Views[i].Id; s.Save(); },
+        };
+        yield return new("Games", MenuIcons.Screen, "Look of the game room", () => Room.Skin.Of(s.RoomSkin).About + " In the room itself, its menu lets you walk through all of them.")
+        {
+            Value = () => Room.Skin.Of(s.RoomSkin).Name, Choices = () => [.. Room.Skin.All.Select(k => k.Name)],
+            At = () => Math.Max(0, Array.FindIndex(Room.Skin.All, k => k.Id == s.RoomSkin)), Pick = i => { s.RoomSkin = Room.Skin.All[i].Id; s.Save(); },
         };
         yield return new("Games", MenuIcons.Film, "Boxes and pictures from the internet", () => "Gets the box and two pictures of each known game from the collection of libretro on GitHub. They are fetched once, about 250 MB for 800 games, and kept much smaller. The game room also gets the real label or disc print of the games you come to, from the LaunchBox Games Database. A picture beside a game, with the same name, comes first. A VibeCast server keeps them for everybody, and what it has comes from there. Off, nothing is fetched.")
             { On = () => s.Covers, Do = () => { s.Covers = !s.Covers; s.Save(); r.Boxes.Again(); } };

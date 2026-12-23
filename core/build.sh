@@ -179,4 +179,27 @@ pcsx() { # PlayStation. GPL 2 or later.
   keep pcsx_rearmed_libretro.dll
 }
 
-for one in ${@:-bsnes mesen mgba blastem gearsystem mupen pcsx}; do $one; done
+flycast() { # Dreamcast. GPL 2 or later.
+  get flycast https://github.com/flyinghead/flycast.git 5aa091fde632fb332c8d8c34e280d62dc951954c
+  git submodule update -q --init --recursive --depth 1
+  cmake -S . -B out -G Ninja -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=x86_64 -DCMAKE_C_COMPILER=$cross-gcc -DCMAKE_CXX_COMPILER=$cross-g++ -DCMAKE_RC_COMPILER=$cross-windres \
+    -DCMAKE_BUILD_TYPE=Release -DLIBRETRO=ON -DUSE_VULKAN=OFF -DCMAKE_SHARED_LINKER_FLAGS=-static
+  ninja -C out
+  cp out/flycast_libretro.dll .
+  keep flycast_libretro.dll
+}
+
+mame() { # Arcade. GPL 2 or later. Takes an hour or two, a compiler of version 13 or newer, and the headers of SDL 2 for mingw.
+  get mame https://github.com/libretro/mame.git cc989eb6a2682f4f49ed968cfe24176714c933bf
+  # The buttons for a coin and to start, held together, would end the game or open a menu of the emulator.
+  git apply "$here/patches/mame.patch"
+  # Only the machines in the list, or it would be three times as large.
+  MINGW64=/usr make $jobs REGENIE=1 VERBOSE=0 NOWERROR=1 OSD=retro CONFIG=libretro NO_USE_MIDI=1 NO_USE_PORTAUDIO=1 TARGETOS=windows CROSS_BUILD=1 PTR64=1 OVERRIDE_CC=$cross-gcc OVERRIDE_CXX=$cross-g++ \
+    OVERRIDE_AR=$cross-ar AR=$cross-ar WINDRES=$cross-windres SUBTARGET=vibecast SOURCES=$(paste -sd, "$here/arcade.txt")
+  mv vibecast_libretro.dll mame_libretro.dll
+  keep mame_libretro.dll
+  # Larger than a file may be on GitHub.
+  (cd "$here" && rm -f mame_libretro.zip && zip -9 -q mame_libretro.zip mame_libretro.dll && rm mame_libretro.dll)
+}
+
+for one in ${@:-bsnes mesen mgba blastem gearsystem mupen pcsx flycast mame}; do $one; done

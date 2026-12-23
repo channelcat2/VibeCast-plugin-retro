@@ -77,11 +77,12 @@ internal sealed partial class Shared
         void Add(string path)
         {
             if (!there(path) || !seen.Add(path)) return;
-            if (path.EndsWith(".cue", StringComparison.OrdinalIgnoreCase)) foreach (var t in DiscFile.Tracks(path)) Add(t);
+            if (DiscFile.IsSheet(path)) foreach (var t in DiscFile.Tracks(path)) Add(t);
             else if (IsList(path)) foreach (var d in DiscFile.Listed(path)) Add(d);
             all.Add(path);
         }
         foreach (var d in Tops(g)) Add(d);
+        foreach (var f in Arcade.Beside(g)) Add(f);
         return all;
     }
 
@@ -109,7 +110,7 @@ internal sealed partial class Shared
     /// <summary>What belongs to no game that can be played here. Not on the interface thread.</summary>
     public List<SharedFile> Others()
     {
-        var known = Theirs.SelectMany(Paths).Concat(SystemFiles().Select(f => f.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var known = Theirs.SelectMany(g => Paths(g).Concat(Common(g).Select(p => p.File.Path))).Concat(SystemFiles().Select(f => f.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return [.. _files.Values.Where(f => !known.Contains(f.Path)).OrderBy(f => f.Path, StringComparer.CurrentCultureIgnoreCase)];
     }
 
