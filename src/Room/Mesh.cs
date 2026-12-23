@@ -179,6 +179,9 @@ internal sealed class Mesh
         static double Cross(Vector2 a, Vector2 b, Vector2 c) => ((double)b.X - a.X) * ((double)c.Y - a.Y) - ((double)b.Y - a.Y) * ((double)c.X - a.X);
         // Points on the line that an ear is cut along are in the way as well, unless nothing else is left.
         var loose = false;
+        // Only corners that point inwards can lie in an ear. They never come to be, but some go when a neighbour does.
+        bool Inwards(int i) => Cross(line[left[(i + left.Count - 1) % left.Count]], line[left[i]], line[left[(i + 1) % left.Count]]) < 1e-12f;
+        var inwards = new HashSet<int>(Enumerable.Range(0, left.Count).Where(Inwards));
         for (var guard = 0; left.Count > 2 && guard < 20000; guard++)
         {
             var cut = false;
@@ -188,9 +191,11 @@ internal sealed class Mesh
                 var (a, b, c) = (line[ia], line[ib], line[ic]);
                 var area = Cross(a, b, c);
                 if (area < -1e-12f) continue;
-                if (area > 1e-12f && left.Any(k => k != ia && k != ib && k != ic && Cross(a, b, line[k]) > 1e-12f && Cross(b, c, line[k]) > 1e-12f && Cross(c, a, line[k]) > (loose || line[k] == a || line[k] == c ? 1e-12f : -1e-12f))) continue;
+                if (area > 1e-12f && inwards.Any(k => k != ia && k != ib && k != ic && Cross(a, b, line[k]) > 1e-12f && Cross(b, c, line[k]) > 1e-12f && Cross(c, a, line[k]) > (loose || line[k] == a || line[k] == c ? 1e-12f : -1e-12f))) continue;
                 if (area > 1e-12f) { if (front) Tri(first + ia, first + ib, first + ic); else Tri(first + ia, first + ic, first + ib); }
                 left.RemoveAt(i);
+                inwards.Remove(ib);
+                if (left.Count > 2) foreach (var j in new[] { (i + left.Count - 1) % left.Count, i % left.Count }) if (!Inwards(j)) inwards.Remove(left[j]);
                 cut = true;
                 break;
             }
@@ -211,17 +216,18 @@ internal sealed class Mesh
         {
             // The shortest way to one of them that goes through nothing.
             (int I, int H, int J) way = (-1, 0, 0);
-            foreach (var (i, h, j, _) in (from h in Enumerable.Range(0, left.Count) from j in Enumerable.Range(0, left[h].Length) from i in Enumerable.Range(0, line.Length)
-                                          select (I: i, H: h, J: j, Far: Vector2.DistanceSquared(line[i], left[h][j]))).OrderBy(w => w.Far))
+            var least = float.MaxValue;
+            for (var h = 0; h < left.Count; h++) for (var j = 0; j < left[h].Length; j++) for (var i = 0; i < line.Length; i++)
             {
+                var far = Vector2.DistanceSquared(line[i], left[h][j]);
+                if (far >= least) continue;
                 var (a, b) = (line[i], left[h][j]);
                 bool Through(Vector2[] of) { for (var k = 0; k < of.Length; k++) if (Crosses(a, b, of[k], of[(k + 1) % of.Length])) return true; return false; }
                 // At a point that is there twice, only one of the two sides looks at the hole.
                 var (p, q) = (line[(i + line.Length - 1) % line.Length], line[(i + 1) % line.Length]);
                 var sees = Side(p, a, q) >= 0 ? Side(a, q, b) >= 0 && Side(p, a, b) >= 0 : Side(a, q, b) >= 0 || Side(p, a, b) >= 0;
                 if (!sees || Through(line) || left.Any(Through)) continue;
-                way = (i, h, j);
-                break;
+                (way, least) = ((i, h, j), far);
             }
             if (way.I < 0) throw new InvalidOperationException("A hole that nothing leads to.");
             var hole = left[way.H];

@@ -920,7 +920,7 @@ float4 Solid(V v) : SV_Target
     {
         // The plastic of a cartridge, as its mold left it: a fine grain and a coarser one, and not quite the same colour everywhere.
         s.Colour = Dyed(o, s.Colour);
-        float fine = Clouds(v.Own * 55);
+        float fine = Noise(v.Own * 160);
         s.Colour *= 0.965 + 0.07 * fine;
         Bumps(s, v.Own, 0.00026, f1.z * 0.55);
         Bumps(s, v.Own + 7.3, 0.00085, f1.z * 0.14);
