@@ -19,6 +19,7 @@ using VibeCast.Retro;
 //   cores=8         only so many threads of the processor
 //   collect=1       memory is cleaned up a thousand times a second, which finds emulators that can not take it
 //   shots=6         pictures of the run
+//   row=40          at first= seconds, each of the next 40 pictures as it came, in its own size, to look for flicker
 //
 // For each game one line with how long a picture took, how much sound came, and what the sound buffer of VibeCast would have done with it.
 unsafe
@@ -45,7 +46,10 @@ unsafe
     {
         var name = Path.GetFileNameWithoutExtension(rom);
         var game = Game.Of(rom, null, 0, 0, of: DiscFile.Look(rom) is ({ } c, _) ? GameSystem.Of(c) : null);
+        var dos = rom.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ? Dos.Zip(rom) : null;
+        if (dos is not null) game = Game.Of(rom, null, dos.Sum, dos.Length, null, null, GameSystem.Of(Dos.Id), Path.GetFileNameWithoutExtension(rom)) with { Programs = dos.Programs, Cards = dos.Cards };
         var saves = given.TryGetValue("saves", out var keep) ? Directory.CreateDirectory(Path.Combine(Path.GetFullPath(keep), name)).FullName : Directory.CreateTempSubdirectory("pace").FullName;
+        if (dos is not null) rom = Dos.Prepare(game, folder, saves, new());
         var options = Fit.Options(game, new());
         foreach (var (k, v) in given) if (k.StartsWith("set:")) options[k[4..]] = v;
         Core.Patience = 60;
@@ -127,6 +131,7 @@ unsafe
             core.Run();
             took[i] = Stopwatch.GetElapsedTime(from).TotalMilliseconds;
             heard[i] = got;
+            if (given.TryGetValue("row", out var row) && i >= first * 60 && i < first * 60 + int.Parse(row)) Whole(Path.Combine(folder, $"{name}-row{i - first * 60:000}.png"), picture, w, h);
             if (shots > 0 && w > 0 && (i + 1) % (runs / shots) == 0) Shot(Path.Combine(folder, $"{name}-{(i + 1) / 60:000}.jpg"), picture, w, h);
         }
         var n = i;
@@ -229,6 +234,14 @@ unsafe
         jpg.Frames.Add(BitmapFrame.Create(new TransformedBitmap(b, new ScaleTransform(320.0 / w, 240.0 / h))));
         using var f = File.Create(file);
         jpg.Save(f);
+    }
+
+    static void Whole(string file, byte[] picture, int w, int h)
+    {
+        var png = new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, picture, w * 4)));
+        using var f = File.Create(file);
+        png.Save(f);
     }
 
     static void Wave(string file, List<short> sound, int rate)

@@ -6,6 +6,7 @@
 #include "ENDIANAC.h"
 #include "MYOSGLUE.h"
 #include "STRCONST.h"
+#include "EMCONFIG.h"
 #include <string.h>
 #include "mac.h"
 
@@ -123,6 +124,21 @@ int MacStart(void* memory, unsigned size, const void* rom, unsigned romSize, uns
 	ReserveAllocBigBlock = memory;
 	Reserve();
 	memcpy(ROM, rom, kROM_Size);
+#if CurEmMd == kEmMd_II
+	{
+		/*
+			The Mac II stops with an error of the system when a key with the
+			clover leaf belongs to a menu that no other one shows, such as all
+			of them in Marathon 2. Then there is only no title to light up, so
+			it goes on instead.
+		*/
+		static const ui3b stop[] = { 0x30, 0x3C, 0xFF, 0x81, 0xA9, 0xC9 };
+		if (0 == memcmp(ROM + 0x1176E, stop, sizeof(stop))) {
+			ROM[0x1176E] = 0x4E; /* rts */
+			ROM[0x1176F] = 0x75;
+		}
+	}
+#endif
 	CurMacDateInSeconds = date;
 #if 0 != vMacScreenDepth
 	ColorModeWorks = trueblnr; // It has to be there before the Mac is told which screens it has.
@@ -144,6 +160,9 @@ void MacTick(unsigned date)
 	}
 }
 void MacSpeed(int doublings) { SpeedValue = doublings; }
+extern ui3p RAM;
+uint8_t* MacMemory(void) { return RAM; }
+unsigned MacMemorySize(void) { return kRAMa_Size + kRAMb_Size; }
 void MacReset(void) { WantMacReset = trueblnr; }
 int MacOff(void) { return ForceMacOff; }
 
