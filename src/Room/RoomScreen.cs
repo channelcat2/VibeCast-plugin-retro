@@ -317,7 +317,7 @@ internal sealed class RoomScreen : Screen
     private Showing Drawn(Running play, Kit kit)
     {
         var how = play.Showing() with { Shape = "tv", NoEdges = false };
-        return kit.Own is null || _retro.Host.Filters.FirstOrDefault(f => f.Id == Retro.Plain) is not { } plain ? how : how with { Filter = plain, Values = plain.Values(new()) };
+        return !kit.Handy || _retro.Host.Filters.FirstOrDefault(f => f.Id == Retro.Plain) is not { } plain ? how : how with { Filter = plain, Values = plain.Values(new()) };
     }
 
     // ---- Moving ----

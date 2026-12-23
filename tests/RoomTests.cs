@@ -61,6 +61,7 @@ public sealed class RoomTests
                 Assert.All(Skin.All, s => Assert.True(models.Has(s)));
                 Assert.All(models.Rooms.Values, r => Assert.True(r.Table >= 0 && r.Tv >= 0 && r.Bays.Count > 0));
                 Assert.False(models.More);
+                ScreensOfTheirOwn(models);
             }
             catch (Exception e) { wrong = e; }
         }
@@ -68,6 +69,36 @@ public sealed class RoomTests
         t.Start();
         t.Join();
         Assert.Null(wrong);
+    }
+
+    private sealed class NoCovers : ICovers
+    {
+        public void Dress(ref Thing thing, Place place, bool near) { }
+        public void Dress(ref Thing thing, Bay sign) { }
+        public void Label(ref Thing thing, Place place) { }
+    }
+
+    /// <summary>In every look: one glass has the picture, the television is gone where a console brings its own, and nothing of the desk is left around a machine on the floor.</summary>
+    private static void ScreensOfTheirOwn(Models models)
+    {
+        var shelf = new Shelf(Games(3));
+        foreach (var skin in Skin.All)
+            foreach (var id in new[] { "snes", "gb", "dos", "mac", "arcade" })
+            {
+                var world = new World(models, shelf, new NoCovers()) { Skin = skin, Wide = 0, Life = 0 };
+                world.Look(shelf.Places.First(p => p.Kit.Id == id));
+                for (var i = 0; i < 300; i++) world.Step(1 / 60f);
+                world.T = world.End;
+                var (things, motes) = (new List<Thing>(), new List<Mote>());
+                world.Show(things, motes, true);
+                var (kit, room) = (Kit.All[id], models.Rooms[skin.For(Kit.All[id])]);
+                Assert.Single(things, t => t.Screen);
+                Assert.Equal(kit.Brings ? 0 : 1, things.Count(t => t.Shape == room.Tv));
+                Assert.Equal(kit.Stands ? 0 : 1, things.Count(t => t.Shape == room.Table));
+                if (kit.Stands) Assert.All(room.Props.Where(p => p.Desk), p => Assert.DoesNotContain(things, t => t.Shape == p.Shape && room.Props.All(q => q.Desk || q.Shape != p.Shape)));
+                // Every other look has a seat before its desk.
+                if (skin != Skin.All[0]) Assert.Contains(room.Props, p => p.Desk && p.Prop.At.Translation.Z > 0.5f);
+            }
     }
 
     [Fact]
@@ -824,12 +855,12 @@ public sealed class RoomTests
         Assert.False(w.Turning);
         w.T = w.End;
         Assert.True(w.Turning);
-        var own = w.Station!.Own is not null;
+        var own = w.Station!.Handy;
         var before = w.Glass;
         w.Tape = 1;
         var tv = w.Glass;
         Assert.Equal(!own, before.At == tv.At);
-        Assert.InRange(tv.HalfW, 0.2f, 0.3f);
+        Assert.InRange(tv.HalfW, w.Station.Brings ? 0.08f : 0.2f, 0.3f);
         Assert.InRange(w.Screen().Bright, 0.9f, 10);
         w.Fold = 1;
         Assert.InRange(w.Screen().Bright, 0, 0.01f);
@@ -846,7 +877,7 @@ public sealed class RoomTests
             Assert.InRange(Vector3.Distance(now, last), 0, 0.034f);
             last = now;
         }
-        Assert.InRange(Vector3.Distance(last, Kit.Couch.At), 0, own ? 0.05f : 0.2f);
+        if (!w.Station.Brings) Assert.InRange(Vector3.Distance(last, Kit.Couch.At), 0, own ? 0.05f : 0.2f);
     });
 
     [Fact]

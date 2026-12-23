@@ -373,11 +373,11 @@ internal enum Matter
     Own, OwnB, OwnC, OwnD, OwnE, OwnF, OwnG, OwnH, OwnI, OwnSeen, OwnSeenB,
     PsxKey, PadBlack, MattBlack, Piano, Smoke, GridBlue, SteelGrey, Beige, Gem, Mint,
     // Boxes: raw card, black plastic under film, the bar in a jewel case, clear plastic that is seen through, and that of a whole case.
-    BoxInner, CaseFilm, Ribbed, Clear, ClearCase, XboxCase, TrayCard,
+    BoxInner, CaseFilm, Ribbed, Clear, ClearCase, XboxCase, TrayCard, Marquee,
     Count,
 }
 
-/// <param name="Kind">0 plain, 1 grained plastic, 2 wood, 3 plaster, 4 cloth, 5 cover, 6 spine, 7 picture tube, 8 light, 9 writing, 10 label, 11 side of a box, 12 floor boards, 16 page, 17 and 18 what a room draws itself, 19 ribs, 20 clear plastic.</param>
+/// <param name="Kind">0 plain, 1 grained plastic, 2 wood, 3 plaster, 4 cloth, 5 cover, 6 spine, 7 picture tube, 8 light, 9 writing, 10 label, 11 side of a box, 12 floor boards, 16 page, 17 and 18 what a room draws itself, 19 ribs, 20 clear plastic, 21 film over a case, 22 a sign with the sticker of a game on it and lamps behind.</param>
 /// <param name="Grain">How rough the surface is to the eye, as small bumps.</param>
 internal readonly record struct Finish(uint Colour, float Rough, float Metal = 0, int Kind = 1, float Grain = 0.25f, float Coat = 0);
 
@@ -419,6 +419,7 @@ internal static class Matters
         Is(Matter.GridBlue, new(0x2A62C8, 0.30f)); Is(Matter.SteelGrey, new(0xAEB0B6, 0.45f)); Is(Matter.Beige, new(0xB9B3A0, 0.55f)); Is(Matter.Gem, new(0x2C9A2E, 0.14f, Coat: 0.7f)); Is(Matter.Mint, new(0x8FA9A2, 0.45f));
         Is(Matter.BoxInner, new(0xB7AFA0, 0.92f, Kind: 0)); Is(Matter.CaseFilm, new(0x0E0E10, 0.40f, Kind: 21, Coat: 1)); Is(Matter.Ribbed, new(0x121214, 0.34f, Kind: 19, Coat: 0.8f)); Is(Matter.Clear, new(0xE4EAEE, 0.06f, Kind: 20, Coat: 1));
         Is(Matter.ClearCase, new(0x767E84, 0.10f, Kind: 21, Coat: 1)); Is(Matter.XboxCase, new(0x246E1A, 0.16f, Kind: 21, Coat: 0.9f)); Is(Matter.TrayCard, new(0xE2E0DA, 0.45f, Kind: 21, Coat: 0.8f));
+        Is(Matter.Marquee, new(0xFFFFFF, 0.24f, Kind: 22));
         return all;
     }
 }

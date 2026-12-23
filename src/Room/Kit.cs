@@ -3,7 +3,11 @@ using System.Numerics;
 namespace VibeCast.Retro.Room;
 
 /// <summary>How far the parts of a console have moved: its switch, its lid, what was put into it, and its reset button.</summary>
-internal readonly record struct Act(float On, float Lid, float In, float Reset = 0);
+internal readonly record struct Act(float On, float Lid, float In, float Reset = 0)
+{
+    /// <summary>How far a coin is on its way into it. 0 and 1 are without one.</summary>
+    public float Pay { get; init; }
+}
 
 /// <summary>A part of a console that may move by itself.</summary>
 internal sealed record Part(Mesh Shape, Func<Act, Matrix4x4>? Moves = null)
@@ -13,7 +17,9 @@ internal sealed record Part(Mesh Shape, Func<Act, Matrix4x4>? Moves = null)
     /// <summary>It is a controller, or its cable.</summary>
     public bool Pad { get; init; }
     public bool Cable { get; init; }
-    /// <summary>It is the screen of a handheld.</summary>
+    /// <summary>The sticker of the game is on it, as on the sign above an arcade machine.</summary>
+    public bool Named { get; init; }
+    /// <summary>It is a screen that it brings.</summary>
     public bool Screen { get; init; }
     public uint Tint { get; init; } = 0x808080;
 }
@@ -95,8 +101,18 @@ internal abstract class Kit
     public virtual bool Turns => false;
     /// <summary>How far a tray comes out. The game lies on it and goes in with it. Nothing for a lid.</summary>
     public virtual Vector3 Slides => default;
-    /// <summary>The glass of a handheld, seen from the console: its middle, and half its size. Null when it needs the television.</summary>
+    /// <summary>The glass of its own screen, seen from the console: its middle, and half its size. Null when it needs the television.</summary>
     public virtual (Pose Middle, float HalfW, float HalfH)? Own => null;
+    /// <summary>That screen is a picture tube that stands in the place of the television, such as the monitor of a PC. It does all that the television does for the others.</summary>
+    public virtual bool Brings => false;
+    /// <summary>It stands on the floor, where the desk is for the others, and nothing of the desk is there then.</summary>
+    public virtual bool Stands => false;
+    /// <summary>Its screen is a small one in the hand, and the television stands behind it.</summary>
+    public bool Handy => Own is not null && !Brings;
+    /// <summary>How far the glass of that tube comes out in its middle.</summary>
+    public virtual float Bulge => 0;
+    /// <summary>A coin has to go in before the game begins, and this is where the camera is and looks for that.</summary>
+    public virtual (Vector3 At, Vector3 To)? Pays => null;
     /// <summary>What is pressed to start a game again: the reset button, or the power switch where there is none. Seen from the console.</summary>
     public abstract Vector3 Button { get; }
     public virtual bool HasReset => true;

@@ -908,6 +908,14 @@ float4 Solid(V v) : SV_Target
         s.Colour = LabelOf(o, v.Uv, o.Tint.rgb);
         s.Coat = 0.3;
     }
+    else if (kind == 22)
+    {
+        // The same as a sign of plastic with lamps behind it.
+        float3 sign = LabelOf(o, v.Uv, o.Tint.rgb), look = normalize(Eye.xyz - v.At);
+        float lamps = 0.80 + 0.30 * exp(-pow((v.Uv.y - 0.5) * 3.2, 2)) - 0.10 * abs(v.Uv.x - 0.5);
+        s.Colour = sign * 0.5;
+        return Behind(o, float4(Shade(v.At, s, geo, ao, o.Front, o.Extra.z) + sign * lamps * o.More.x * 1.7 + Around(v.At, reflect(-look, geo), 0.12) * 0.03, 0));
+    }
     else if (kind == 9) { float4 w = Writing.Sample(Fine, v.Uv); if (w.a < 0.004) discard; s.Colour = w.rgb / max(w.a, 0.01); return Over(o, float4(Shade(v.At, s, geo, ao, o.Front, o.Extra.z), w.a * min(o.Extra.y, 1))); }
     else if (kind == 8)
     {
