@@ -61,6 +61,7 @@ struct Disk
     std::string name; // Of its file, without the folder.
     File file;
     int64_t from = 0; // Where the volume begins in the file.
+    int before = 0; // In a copy of a CD as it is read, with 2352 bytes for each 2048, so many come before them. 0 for all others.
     uint32_t size = 0;
     Blocks changed;
     Blocks ours; // What only we put there, for this time. It is never written down.
@@ -77,7 +78,14 @@ static uint32_t Big(const uint8_t* p) { return (uint32_t)p[0] << 24 | p[1] << 16
 
 static bool Read(Disk& d, uint32_t at, void* to, size_t count)
 {
-    return _fseeki64(d.file.get(), d.from + at, SEEK_SET) == 0 && fread(to, 1, count, d.file.get()) == count;
+    if (d.before == 0) return _fseeki64(d.file.get(), d.from + at, SEEK_SET) == 0 && fread(to, 1, count, d.file.get()) == count;
+    for (int64_t here = d.from + at; count > 0;)
+    {
+        size_t in = (size_t)(here % 2048), n = std::min<size_t>(2048 - in, count);
+        if (_fseeki64(d.file.get(), here / 2048 * 2352 + d.before + in, SEEK_SET) != 0 || fread(to, 1, n, d.file.get()) != n) return false;
+        to = (uint8_t*)to + n; here += n; count -= n;
+    }
+    return true;
 }
 
 /// Finds the volume in a file. Copies of floppies made with Disk Copy have a head, and hard disks and CDs a list of what is where on them.
@@ -87,6 +95,13 @@ static bool Look(Disk& d)
     int64_t length = _ftelli64(d.file.get());
     uint8_t head[512];
     if (length < 1024 || !Read(d, 0, head, sizeof head)) return false;
+    static const uint8_t sync[12] = { 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0 };
+    if (memcmp(head, sync, sizeof sync) == 0 && (head[15] == 1 || head[15] == 2))
+    {
+        d.before = head[15] == 1 ? 16 : 24;
+        length = length / 2352 * 2048;
+        if (!Read(d, 0, head, sizeof head)) return false;
+    }
     if (head[0x52] == 1 && head[0x53] == 0 && head[0] < 64 && Big(head + 0x40) % 512 == 0 && Big(head + 0x40) >= 2048 && 84 + (int64_t)Big(head + 0x40) + Big(head + 0x44) <= length)
     {
         d.from = 84;

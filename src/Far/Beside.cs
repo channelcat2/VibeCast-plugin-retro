@@ -274,6 +274,12 @@ internal static class PadSketch
                 Round(Button.B, 162, 52, green, 14); Round(Button.Y, 138, 66, red, 8.5);
                 Add(Button.A, Bar(180, 39, 13, 28, 6.5)); Add(Button.X, Bar(147, 22, 28, 13, 6.5));
                 break;
+            case "wii": // The large one of the remote, and the two small ones below it.
+                Round(Button.B, 162, 40, Plain, 12); Round(Button.R2, 187, 40, Plain, 8); Round(Button.Y, 138, 40, blue, 7);
+                Round(Button.L3, 150, 64, Plain, 7); Round(Button.A, 172, 64, Plain, 7); Round(Button.X, 190, 62, blue, 7);
+                Add(Button.L, Bar(18, 1, 32, 15, 7)); Add(Button.L2, Bar(54, 1, 32, 15, 7)); Add(Button.R, Bar(132, 1, 32, 15, 7));
+                shoulders = false;
+                break;
             default:
                 if (console.Has(Button.X))
                 {
@@ -302,7 +308,7 @@ internal static class PadSketch
         if (console.Sticks)
         {
             void Stick(Button b, double x) { var g = new EllipseGeometry(new Point(x, 86), 10, 10); g.Freeze(); all.Add(new(b, g, Plain, Knob: true)); }
-            Stick(Button.L3, console.Id switch { "n64" or "dc" or "arcade" => 104, "gc" => 70, _ => 79 });
+            if (console.Id != "wii") Stick(Button.L3, console.Id switch { "n64" or "dc" or "arcade" => 104, "gc" => 70, _ => 79 });
             if (console.Id is not ("n64" or "dc" or "arcade")) Stick(Button.R3, console.Id == "gc" ? 113 : 129);
         }
         return Made[console.Id] = all;
@@ -316,7 +322,7 @@ internal static class PadSketch
         if (Held.TryGetValue(console.Id, out var made)) return made;
         var body = console.Id switch
         {
-            "snes" => 0xC4C2CCu, "nes" => 0xB4B1AAu, "n64" => 0x9DA0A8u, "gb" or "gbc" => 0xC2BFB6u, "gba" or "gc" => 0x6A5FB8u, "psx" or "dc" => 0xBFC1C7u, "ps2" or "ps3" => 0x34363Eu, "x360" => 0xD9DBDDu, "genesis" or "sms" or "gg" or "xbox" => 0x30323Au, "arcade" => 0x5A3B78u, _ => 0x3A3E49u,
+            "snes" => 0xC4C2CCu, "nes" => 0xB4B1AAu, "n64" => 0x9DA0A8u, "gb" or "gbc" => 0xC2BFB6u, "gba" or "gc" => 0x6A5FB8u, "wii" => 0xE4E6EAu, "psx" or "dc" => 0xBFC1C7u, "ps2" or "ps3" => 0x34363Eu, "x360" => 0xD9DBDDu, "genesis" or "sms" or "gg" or "xbox" => 0x30323Au, "arcade" => 0x5A3B78u, _ => 0x3A3E49u,
         };
         var light = (body >> 8 & 255) > 0x90;
         // Sticks come first, for a character has only so many buttons in its hands.
@@ -330,7 +336,7 @@ internal static class PadSketch
         "gb" or "gbc" or "gba" or "gg" => new RectangleGeometry(new Rect(3, 15, 202, 92), 30, 30),
         "genesis" => Geometry.Parse("M48 17H160C190 17 206 40 206 66C206 92 190 108 168 108C150 108 142 98 128 97H80C66 98 58 108 40 108C18 108 2 92 2 66C2 40 18 17 48 17Z"),
         "n64" => Geometry.Parse("M44 17C66 12 142 12 164 17C192 21 204 38 206 64C208 92 203 110 193 111C183 111 178 100 174 88C160 92 142 92 128 89C126 104 116 117 104 117C92 117 82 104 80 89C66 92 48 92 34 88C30 100 25 111 15 111C5 110 0 92 2 64C4 38 16 21 44 17Z"),
-        "psx" or "ps2" or "ps3" or "gc" or "xbox" or "x360" or "dc" => Geometry.Parse("M44 17C58 13 78 13 86 17H122C130 13 150 13 164 17C188 21 200 48 205 84C207 102 202 111 193 111C181 110 174 98 166 88C154 100 142 108 129 106H79C66 108 54 100 42 88C34 98 27 110 15 111C6 111 1 102 3 84C8 48 20 21 44 17Z"),
+        "psx" or "ps2" or "ps3" or "gc" or "wii" or "xbox" or "x360" or "dc" => Geometry.Parse("M44 17C58 13 78 13 86 17H122C130 13 150 13 164 17C188 21 200 48 205 84C207 102 202 111 193 111C181 110 174 98 166 88C154 100 142 108 129 106H79C66 108 54 100 42 88C34 98 27 110 15 111C6 111 1 102 3 84C8 48 20 21 44 17Z"),
         _ => new CombinedGeometry(GeometryCombineMode.Union, new RectangleGeometry(new Rect(46, 20, 116, 72), 14, 14),
             new CombinedGeometry(GeometryCombineMode.Union, new EllipseGeometry(new Point(48, 62), 45, 45), new EllipseGeometry(new Point(160, 62), 45, 45))),
     };

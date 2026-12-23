@@ -43,7 +43,7 @@ internal sealed class PadPlan
             Frame = c.Id switch
             {
                 "gb" => new(-6, -4, 312, 500), "gbc" => new(-6, -4, 312, 520), "nes" => new(0, 0, 760, 344), "sms" => new(0, 6, 760, 344), "snes" => new(0, -22, 760, 366), "genesis" => new(0, -4, 760, 428),
-                "gba" => new(0, 4, 760, 446), "gg" => new(0, 0, 760, 418), "n64" => new(20, 0, 720, 610), "xbox" => new(20, -36, 720, 574), "x360" => new(20, -58, 720, 586), "gc" => new(10, -56, 740, 604), "dc" => new(60, -8, 640, 636), "arcade" => new(8, -38, 744, 484), _ => new(8, -42, 744, 518),
+                "gba" => new(0, 4, 760, 446), "gg" => new(0, 0, 760, 418), "n64" => new(20, 0, 720, 610), "xbox" => new(20, -36, 720, 574), "x360" => new(20, -58, 720, 586), "gc" => new(10, -56, 740, 604), "wii" => new(20, -40, 720, 590), "dc" => new(60, -8, 640, 636), "arcade" => new(8, -38, 744, 484), _ => new(8, -42, 744, 518),
             },
         };
         switch (c.Id)
@@ -62,6 +62,7 @@ internal sealed class PadPlan
             case "xbox": p.Xbox(); break;
             case "x360": p.Xbox360(); break;
             case "gc": p.Cube(); break;
+            case "wii": p.Wii(); break;
             case "dc": p.Dream(); break;
             case "arcade": p.Panel(); break;
             case "dos": case Mac.Id: p.Computer(); break;
@@ -608,6 +609,33 @@ internal sealed class PadPlan
         Put(Button.Y, Disc(514, 158, 25), Red, null, 24);
         Put(Button.A, Bow(590, 122, 69, -28, 32, 34), part, Night, 24, new(659, 122));
         Put(Button.X, Bow(590, 122, 69, -130, -70, 34), part, Night, 24, new(577, 54));
+    }
+
+    /// <summary>The remote with the Nunchuk at its left, and beside them what is done by moving them.</summary>
+    private void Wii()
+    {
+        var (shell, part, ink, blue) = (Look.Rgb(0xDFE3E8), Look.Rgb(0xF1F3F6), Look.Rgb(0x4B5058), Look.Rgb(0x38B0DC));
+        Put(Button.L, Bar(136, -22, 88, 46, 16), Look.Rgb(0xB9BEC6), ink, 24, new(180, -8), true);
+        Put(Button.L2, Bar(236, 4, 60, 78, 16), Look.Rgb(0xB9BEC6), ink, 26, new(280, 40), true);
+        Shell(Geometry.Parse("M180 10C246 10 280 58 276 122C272 200 248 280 232 340C224 372 204 390 180 390C156 390 136 372 128 340C112 280 88 200 84 122C80 58 114 10 180 10Z"), shell);
+        Stick(false, 180, 116, 44, part, Look.Rgb(0xA9AEB6), eight: true, rings: true);
+        Trace("M180 390C180 440 220 470 300 470C380 470 380 500 398 505", Look.Rgb(0xA9AEB6), 9);
+        Put(Button.R2, Bar(520, 96, 74, 86, 18), Look.Rgb(0xB9BEC6), ink, 30, new(565, 139), true);
+        Shell(Bar(400, -26, 130, 556, 22), shell);
+        Cross(465, 46, 27, 25, part, Look.Rgb(0xA9AEB6));
+        Well(Disc(465, 146, 34), shell);
+        Put(Button.B, Disc(465, 146, 30), part, ink, 30);
+        foreach (var (b, x) in new[] { (Button.Select, 425.0), (Button.R3, 465.0), (Button.Start, 505.0) }) Put(b, Disc(x, 226, 16), b == Button.R3 ? blue : part, ink, b == Button.R3 ? 15 : 24, b == Button.R3 ? new Point(x, 256) : null);
+        for (var i = 0; i < 12; i++) Fill(Disc(451 + i % 3 * 14, 284 + i / 3 * 14, 3), Look.Rgb(0x8E939B));
+        Put(Button.L3, Disc(465, 372, 22), part, ink, 24);
+        Put(Button.A, Disc(465, 432, 22), part, ink, 24);
+        for (var i = 0; i < 4; i++) Fill(Bar(435 + i * 18, 486, 7, 7, 1), i == 0 ? blue : Look.Rgb(0x8E939B));
+        // The hand that points, and what one does with the whole of it.
+        Stick(true, 662, 60, 40, Look.Rgb(0x2B6F8C), Look.Rgb(0x1D3A48), "", rings: false);
+        Text("Pointer", 662, 140, 20, White);
+        Put(Button.R, Bar(580, 212, 150, 48, 24), blue, Night, 21);
+        Put(Button.Y, Bar(580, 282, 150, 48, 24), blue, Night, 21);
+        Put(Button.X, Bar(72, 494, 216, 48, 24), blue, Night, 21);
     }
 
     /// <summary>A button bent around another one.</summary>

@@ -25,7 +25,7 @@ internal static partial class MacApps
     public const string Desktop = "desktop";
 
     // Letters beyond the English ones are other ones on a Mac. Only what is seen of them matters here.
-    private static string Text(ReadOnlySpan<byte> b)
+    internal static string Text(ReadOnlySpan<byte> b)
     {
         const string late = "ÄÅÇÉÑÖÜáàâäãåçéèêëíìîïñóòôöõúùûü†°¢£§•¶ß®©™´¨≠ÆØ∞±≤≥¥µ∂∑∏π∫ªºΩæø¿¡¬√ƒ≈∆«»… ÀÃÕŒœ–—“”‘’÷◊ÿŸ⁄¤‹›ﬁﬂ‡·‚„‰ÂÊÁËÈÍÎÏÌÓÔ\uF8FFÒÚÛÙıˆ˜¯˘˙˚¸˝˛ˇ";
         var t = new StringBuilder(b.Length);
@@ -37,61 +37,33 @@ internal static partial class MacApps
     public static List<App> On(string path)
     {
         try { using var f = DiscFile.Open(path); return On(f); }
-        catch (Exception e) when (Shared.IsTrouble(e) || e is InvalidDataException or ArgumentException) { return []; }
+        catch (Exception e) when (Shared.IsTrouble(e) || e is InvalidDataException or ArgumentException or EndOfStreamException or IndexOutOfRangeException) { return []; }
     }
     internal static List<App> On(Stream f)
     {
-        if (Mac.Begin(f) is not { } start) return [];
-        var about = Read(start + 1024, 512);
-        if (about is null || about[0] != 'B' || about[1] != 'D') return [];
-        long unit = Long(about, 20), begin = start + Short(about, 28) * 512L;
-        if (unit == 0 || unit % 512 != 0) return [];
-        // The list of all files, which is a file itself. It is hardly ever in more pieces than those that are named here.
-        byte[]? Node(uint n)
-        {
-            var off = n * 512L;
-            for (var i = 0; i < 3; i++)
-            {
-                var size = Short(about, 152 + i * 4) * unit;
-                if (off < size) return Read(begin + Short(about, 150 + i * 4) * unit + off, 512);
-                off -= size;
-            }
-            return null;
-        }
-        var (folders, apps) = (new Dictionary<uint, (uint In, string Name)>(), new List<App>());
-        if (Node(0) is not { } first) return [];
-        var next = Long(first, 24);
-        for (var tries = 0; next != 0 && tries < 100_000; tries++)
-        {
-            if (Node(next) is not { } node || node[8] != 0xFF) break;
-            next = Long(node, 0);
-            for (int i = 0, count = Math.Min((int)Short(node, 10), 200); i < count; i++)
-            {
-                int r = Short(node, 510 - i * 2);
-                if (r + 8 > 512 || node[r] < 6 || node[r + 6] > 31 || r + 7 + node[r + 6] > 512) continue;
-                var (parent, name, d) = (Long(node, r + 2), node[(r + 7)..(r + 7 + node[r + 6])], r + ((node[r] + 2) & ~1));
-                if (d + 10 > 512) continue;
-                if (node[d] == 1) folders[Long(node, d + 6)] = (parent, Text(name));
-                else if (node[d] == 2 && d + 102 <= 512 && node.AsSpan(d + 4).StartsWith("APPL"u8) && (Short(node, d + 12) & 0x4000) == 0)
-                    apps.Add(new(Text(name), parent, name, Long(node, d + 26) + (long)Long(node, d + 36), Encoding.Latin1.GetString(node, d + 8, 4)) { Made = Long(about, 2), Disk = about[37..(37 + Math.Min((int)about[36], 27))] });
-            }
-        }
-        return [.. apps.Select(a => a with { Path = Above(a.Folder) + a.Path })];
-
+        MacVolume disk;
+        try { disk = new MacVolume(f); }
+        catch (Exception e) when (e is InvalidDataException or EndOfStreamException) { return []; }
+        var folders = disk.Folders.DistinctBy(d => d.Id).ToDictionary(d => d.Id);
         string Above(uint folder)
         {
             var path = "";
-            for (var i = 0; i < 30 && folder > 2 && folders.TryGetValue(folder, out var at); i++) (path, folder) = (at.Name + ":" + path, at.In);
+            for (var i = 0; i < 30 && folder > 2 && folders.TryGetValue(folder, out var at); i++) (path, folder) = (Text(at.Name) + ":" + path, at.In);
             return path;
         }
-        byte[]? Read(long at, int count) { if (at < 0 || at + count > f.Length) return null; var b = new byte[count]; f.Position = at; return f.ReadAtLeast(b, count, false) == count ? b : null; }
-        static uint Long(byte[] b, int at) => BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(at));
-        static ushort Short(byte[] b, int at) => BinaryPrimitives.ReadUInt16BigEndian(b.AsSpan(at));
+        // Those that can't be seen on the Mac are parts of others.
+        return [.. disk.Files.Where(a => a.Type == 0x4150504C && (a.Flags & 0x4000) == 0) // APPL
+            .Select(a => new App(Above(a.In) + Text(a.Name), a.In, a.Name, a.Data.Length + a.Resources.Length, Encoding.Latin1.GetString([(byte)(a.Creator >> 24), (byte)(a.Creator >> 16), (byte)(a.Creator >> 8), (byte)a.Creator]))
+            { Made = StuffIt.Long(disk.About, 2), Disk = disk.Name })];
     }
 
     /// <summary>Programs that come with a game or with the system, and are not what anybody wants to play.</summary>
     [GeneratedRegex(@"read ?me|install|teach ?text|simple ?text|register|registration|\bdocs?\b|manual|documentation|instructions|\bhelp\b|\binfo\b|editor|\bedit\b|convert|configur|settings|setup|prefs|preferences|util|stuff ?it|expander|extract|compact pro|disk ?copy|disinfectant|resedit|updater|patch|sound manager|quicktime|unlock|uninstall|chooser|scrapbook|calculator|puzzle\b$|alarm|key caps|demo reader|order form|launch(er)?\b|server|tracker|hypercard player", RegexOptions.IgnoreCase)]
     private static partial Regex Beside();
+    [GeneratedRegex(@"\binstall(er)?\b", RegexOptions.IgnoreCase)] private static partial Regex Installing();
+    /// <summary>It puts the game on the hard disk, instead of being the game.</summary>
+    public static bool Installs(App a) => Installing().IsMatch(a.Title);
+    public static bool IsBeside(App a) => Beside().IsMatch(a.Title);
     private static readonly HashSet<string> System = ["ttxt", "MACS", "SIT!", "SITx", "RSED", "WILD", "ERIK", "mfdr", "bbkr", "hdst", "DDSK", "djld", "cwin", "kcht"];
 
     private static string Plain(string s) => string.Concat(s.Where(char.IsLetterOrDigit)).ToLowerInvariant();

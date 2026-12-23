@@ -42,6 +42,8 @@ internal unsafe class Core
     public readonly int[] Held = new int[5];
     /// <summary>The two sticks of each player, from -1 to 1: left and right, up and down, and the same of the other.</summary>
     public readonly (float X, float Y, float OtherX, float OtherY)[] Sticks = new (float, float, float, float)[5];
+    /// <summary>Where the remote of each player points, see <see cref="Remote.Aim"/>.</summary>
+    public readonly (float X, float Y)[] Points = new (float, float)[5];
     /// <summary>A player's controller shakes this much, from 0 to 1: the strong motor and the weak one.</summary>
     public Action<int, float, float>? OnShake;
     private readonly (float Strong, float Weak)[] _shakes = new (float, float)[5];
@@ -52,6 +54,8 @@ internal unsafe class Core
     /// <summary>For the Super Scope: where it aims, from 0 to 1, and its buttons.</summary>
     public (float X, float Y, bool Fire, bool Cursor, bool Turbo, bool Pause) Aim = (0.5f, 0.5f, false, false, false, false);
     public bool FastForward;
+    /// <summary>A bit for each player who has a controller. Only the PlayStation 3 is told: its games ask who is there, and each one there may get a part of the screen.</summary>
+    public int Plugged = 1;
     private delegate* unmanaged[Cdecl]<byte, uint, uint, ushort, void> _typed;
     private protected readonly HashSet<uint> _down = [];
     /// <summary>How far a mouse can go in one picture. That of the SNES had only so many bits.</summary>

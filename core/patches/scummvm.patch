@@ -1,0 +1,719 @@
+diff --git a/backends/platform/libretro/Makefile b/backends/platform/libretro/Makefile
+index 5c0d7570..4fb56e69 100644
+--- a/backends/platform/libretro/Makefile
++++ b/backends/platform/libretro/Makefile
+@@ -542,7 +542,7 @@ else ifeq ($(platform), win)
+    TARGET  := $(TARGET_NAME)_libretro.dll
+    DEFINES += -DHAVE_FSEEKO -DHAVE_INTTYPES_H -fPIC
+    CXXFLAGS += -fno-permissive
+-   LDFLAGS += -shared -static-libgcc -static-libstdc++ -s -Wl,--version-script=$(ROOT_PATH)/link.T -fPIC
++   LDFLAGS += -shared -static -s -Wl,--version-script=$(ROOT_PATH)/link.T -fPIC
+ ifneq ($(TARGET_64BIT),1)
+    DEFINES += -DRETRO_CALLCONV=__cdecl
+ endif
+diff --git a/backends/platform/libretro/Makefile.common b/backends/platform/libretro/Makefile.common
+index b112a3ae..2db468e0 100644
+--- a/backends/platform/libretro/Makefile.common
++++ b/backends/platform/libretro/Makefile.common
+@@ -281,7 +281,14 @@ LIBRETRO_OBJS := $(CORE_PATH)/libretro-core.o \
+ 	$(CORE_PATH)/libretro-mapper.o \
+ 	$(CORE_PATH)/libretro-options-widget.o \
+ 	$(CORE_PATH)/libretro-graphics-surface.o \
+-	$(CORE_PATH)/libretro-midi.o
++	$(CORE_PATH)/libretro-midi.o \
++	$(CORE_PATH)/libretro-moments.o
++
++# For VibeCast: folders with any letters in their names.
++ifeq ($(platform), win)
++DEFINES += -DUNICODE -D_UNICODE
++OBJS_DEPS += $(SCUMMVM_PATH)/backends/platform/sdl/win32/win32_wrapper.o
++endif
+ 
+ ifeq ($(or $(HAVE_OPENGL), $(HAVE_OPENGLES2)), 1)
+ 	LIBRETRO_OBJS += $(CORE_PATH)/libretro-graphics-opengl.o
+diff --git a/backends/platform/libretro/include/libretro-moments.h b/backends/platform/libretro/include/libretro-moments.h
+new file mode 100644
+index 00000000..1143b404
+--- /dev/null
++++ b/backends/platform/libretro/include/libretro-moments.h
+@@ -0,0 +1,21 @@
++/* For VibeCast: keeps a place in a game of Myst and goes back to one, and a clock that stands still while the game does. */
++#ifndef LIBRETRO_MOMENTS_H
++#define LIBRETRO_MOMENTS_H
++
++#include <libretro.h>
++
++/* The time without the pauses, in millionths of a second. */
++retro_time_t retro_game_time_usec(void);
++/* Gives the game its turn. */
++void retro_game_turn(void);
++
++/* Called by the game itself, between two of its steps. */
++void retro_moments_poll(void);
++/* It was given its first turn. */
++void retro_moments_started(void);
++/* Starts the game at one of its own saves. */
++bool retro_start_at(int slot);
++/* A new game. */
++void retro_moments_reset(void);
++
++#endif
+diff --git a/backends/platform/libretro/include/libretro-os.h b/backends/platform/libretro/include/libretro-os.h
+index 2f42edb3..c8f64ff3 100644
+--- a/backends/platform/libretro/include/libretro-os.h
++++ b/backends/platform/libretro/include/libretro-os.h
+@@ -130,6 +130,7 @@ private:
+ 	/* Inputs */
+ public:
+ 	void processInputs(void);
++	void processKeyboard(void);
+ 	void processKeyEvent(bool down, unsigned keycode, uint32 character, uint16 key_modifiers);
+ private:
+ 	void updateMouseXY(float deltaAcc, float *cumulativeXYAcc, int doing_x);
+diff --git a/backends/platform/libretro/src/libretro-core.cpp b/backends/platform/libretro/src/libretro-core.cpp
+index 5cf037d6..53278199 100644
+--- a/backends/platform/libretro/src/libretro-core.cpp
++++ b/backends/platform/libretro/src/libretro-core.cpp
+@@ -61,6 +61,7 @@
+ #include "backends/platform/libretro/include/libretro-os.h"
+ #include "backends/platform/libretro/include/libretro-fs.h"
+ #include "backends/platform/libretro/include/libretro-mapper.h"
++#include "backends/platform/libretro/include/libretro-moments.h"
+ 
+ static struct retro_game_info game_buf;
+ static struct retro_game_info *game_buf_ptr;
+@@ -91,7 +92,7 @@ static float gamepad_acceleration_time = 0.2f;
+ static int mouse_fine_control_speed_reduction = 4;
+ static int pointer_device = RETRO_DEVICE_JOYPAD; // default pointer/mouse device
+ 
+-char cmd_params[20][200];
++char cmd_params[20][2048];
+ char cmd_params_num;
+ 
+ static uint8 video_hw_mode = 0;
+@@ -211,9 +212,9 @@ static void setup_hw_rendering(void) {
+ 	}
+ #endif
+ 	if ((video_hw_mode & VIDEO_GRAPHIC_MODE_REQUEST_SW) || !video_hw_mode) {
+-		pixel_fmt = RETRO_PIXEL_FORMAT_RGB565;
++		pixel_fmt = RETRO_PIXEL_FORMAT_XRGB8888;
+ 		if (!environ_cb(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &pixel_fmt) && retro_log_cb)
+-			retro_log_cb(RETRO_LOG_WARN, "RETRO_PIXEL_FORMAT_RGB565 not supported.\n");
++			retro_log_cb(RETRO_LOG_WARN, "RETRO_PIXEL_FORMAT_XRGB8888 not supported.\n");
+ 	}
+ }
+ 
+@@ -236,7 +237,7 @@ static void log_scummvm_exit_code(void) {
+ 
+ static void audio_buffer_init(uint16 sample_rate, uint16 frame_rate) {
+ 	audio_samples_accumulator = 0.0f;
+-	audio_last_time_usec      = cpu_features_get_time_usec();
++	audio_last_time_usec      = retro_game_time_usec();
+ 	audio_samples_per_frame   = (float)sample_rate / (float)frame_rate;
+ 	uint32 audio_sample_buffer_size  = ((uint32)retro_setting_get_audio_samples_buffer_size()) * 2 * sizeof(int16);
+ 	audio_sample_buffer       = audio_sample_buffer ? (int16 *)realloc(audio_sample_buffer, audio_sample_buffer_size) : (int16 *)malloc(audio_sample_buffer_size);
+@@ -257,7 +258,7 @@ static void audio_run(void) {
+ 	 * batch, so output stays at sample_rate even when the frontend runs retro_run()
+ 	 * above or below frame_rate (a slow frontend would otherwise underrun the audio
+ 	 * buffer). Video stays frame-locked. */
+-	retro_time_t now_usec = cpu_features_get_time_usec();
++	retro_time_t now_usec = retro_game_time_usec();
+ 	float samples_target = (float)sample_rate * (float)(now_usec - audio_last_time_usec) / 1000000.0f;
+ 	audio_last_time_usec = now_usec;
+ 
+@@ -278,24 +279,11 @@ static void audio_run(void) {
+ 	if (samples_to_read > samples_buffer_size)
+ 		samples_to_read = samples_buffer_size;
+ 
+-	samples_produced = ((Audio::MixerImpl *)g_system->getMixer())->mixCallback((byte *) audio_sample_buffer, samples_to_read * 2 * sizeof(int16));
+-
+-	/* Workaround as currently there's no way to detect silence-only buffers from the mixer */
+-	if (samples_produced) {
+-		int i = 0;
+-		for (; i < samples_produced; i += 2)
+-			/* SID streams constant crap */
+-			if (READ_UINT16(audio_sample_buffer + i) > 32)
+-				break;
+-		samples_produced = i >= samples_produced ? 0 : samples_produced;
+-	}
+-
++	/* For VibeCast, silence is sent as well. Otherwise the sound card runs dry. */
++	((Audio::MixerImpl *)g_system->getMixer())->mixCallback((byte *) audio_sample_buffer, samples_to_read * 2 * sizeof(int16));
++	samples_produced = samples_to_read;
+ 	if (samples_produced)
+ 		av_status &= ~AUDIO_STATUS_MUTE;
+-	else {
+-		av_status |= AUDIO_STATUS_MUTE;
+-		return;
+-	}
+ 
+ 	/* Workaround for a RetroArch audio driver
+ 	 * limitation: a maximum of 1024 frames
+@@ -1042,6 +1030,10 @@ static void refresh_authorized_locations(void) {
+ }
+ 
+ void retro_init(void) {
++#ifdef _WIN32
++	/* Nobody would see a message in a window, and it would wait for ever. */
++	_set_error_mode(_OUT_TO_STDERR);
++#endif
+ 	struct retro_log_callback log;
+ 	if (environ_cb(RETRO_ENVIRONMENT_GET_LOG_INTERFACE, &log))
+ 		retro_log_cb = log.log;
+@@ -1225,17 +1217,16 @@ bool retro_load_game(const struct retro_game_info *game) {
+ 			retro_log_cb(RETRO_LOG_DEBUG, "[scummvm] launch via target id and scummvm.ini\n");
+ 			break;
+ 		case TEST_GAME_OK_ID_AUTODETECTED:
+-			snprintf(buffer, sizeof(buffer), "-p \"%s\" --auto-detect", parent_dir.getPath().toString().c_str());
+-			retro_log_cb(RETRO_LOG_DEBUG, "[scummvm] launch via autodetect\n");
++			/* For VibeCast: any path, whatever it is called, and only Myst itself, also when the film about it lies beside it. */
++			append_command_param((Common::String("--path=") + parent_dir.getPath().toString()).c_str());
++			append_command_param((Common::String("--savepath=") + LIBRETRO_G_SYSTEM->getSaveDir()).c_str());
++			append_command_param("mohawk:myst");
+ 			break;
+ 		case TEST_GAME_KO_MULTIPLE_RESULTS:
+-			retro_log_cb(RETRO_LOG_WARN, "[scummvm] Multiple targets found for '%s' in scummvm.ini\n", target_id);
+-			retro_osd_notification("Multiple targets found", RETRO_LOG_WARN);
+-			break;
+ 		case TEST_GAME_KO_NOT_FOUND:
+ 		default:
+-			retro_log_cb(RETRO_LOG_WARN, "[scummvm] Game not found. Check path and content of '%s'\n", game->path);
+-			retro_osd_notification("Game not found", RETRO_LOG_ERROR);
++			retro_log_cb(RETRO_LOG_ERROR, "[scummvm] No game that is known in '%s'\n", game->path);
++			return false;
+ 		}
+ 
+ 		parse_command_params(buffer);
+@@ -1243,6 +1234,7 @@ bool retro_load_game(const struct retro_game_info *game) {
+ 		game_buf_ptr = NULL;
+ 	}
+ 
++	retro_moments_reset();
+ 	if (!retro_init_emu_thread()) {
+ 		if (retro_log_cb)
+ 			retro_log_cb(RETRO_LOG_ERROR, "[scummvm] Failed to initialize emulation thread!\n");
+@@ -1304,7 +1296,8 @@ void retro_run(void) {
+ 
+ 	if (g_system) {
+ 		/* Switch to ScummVM thread */
+-		retro_switch_to_emu_thread();
++		retro_moments_started();
++		retro_game_turn();
+ 
+ 		if (retro_emu_thread_exited()) {
+ 			exit_to_frontend();
+@@ -1346,6 +1339,15 @@ void retro_reset(void) {
+ 	LIBRETRO_G_SYSTEM->resetQuit();
+ }
+ 
++bool retro_start_at(int slot) {
++	/* The name of the game is last, and nothing may come after it. */
++	if (cmd_params_num < 2)
++		return false;
++	char game[sizeof(cmd_params[0])];
++	memcpy(game, cmd_params[--cmd_params_num], sizeof(game));
++	return append_command_param(Common::String::format("--save-slot=%d", slot).c_str()) && append_command_param(game);
++}
++
+ // Stubs
+ void *retro_get_memory_data(unsigned type) {
+ 	return NULL;
+@@ -1353,15 +1355,6 @@ void *retro_get_memory_data(unsigned type) {
+ size_t retro_get_memory_size(unsigned type) {
+ 	return 0;
+ }
+-size_t retro_serialize_size(void) {
+-	return 0;
+-}
+-bool retro_serialize(void *data, size_t size) {
+-	return false;
+-}
+-bool retro_unserialize(const void *data, size_t size) {
+-	return false;
+-}
+ void retro_cheat_reset(void) {}
+ void retro_cheat_set(unsigned unused, bool unused1, const char *unused2) {}
+ 
+diff --git a/backends/platform/libretro/src/libretro-graphics-surface.cpp b/backends/platform/libretro/src/libretro-graphics-surface.cpp
+index 8405e6c4..8cc4dbc1 100644
+--- a/backends/platform/libretro/src/libretro-graphics-surface.cpp
++++ b/backends/platform/libretro/src/libretro-graphics-surface.cpp
+@@ -92,7 +92,8 @@ void LibretroGraphics::initSize(uint width, uint height, const Graphics::PixelFo
+ 		_overlay.create(width, height, Graphics::PixelFormat(2, 5, 6, 5, 0, 11, 5, 0, 0));
+ 
+ 	if (getWindowWidth() != width || getWindowHeight() != height)
+-		_screen.create(width, height, Graphics::PixelFormat(2, 5, 6, 5, 0, 11, 5, 0, 0));
++		/* For VibeCast in all colours, which the Masterpiece Edition has. */
++		_screen.create(width, height, Graphics::PixelFormat(4, 8, 8, 8, 0, 16, 8, 0, 0));
+ 
+ 	handleResize(width, height);
+ 	recalculateDisplayAreas();
+diff --git a/backends/platform/libretro/src/libretro-moments.cpp b/backends/platform/libretro/src/libretro-moments.cpp
+new file mode 100644
+index 00000000..fc864ec6
+--- /dev/null
++++ b/backends/platform/libretro/src/libretro-moments.cpp
+@@ -0,0 +1,199 @@
++/* For VibeCast: keeps a place in a game of Myst and goes back to one, and a clock that stands still while the game does.
++ *
++ * This program is free software: you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation, either version 3 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
++ */
++#define FORBIDDEN_SYMBOL_ALLOW_ALL
++
++#include <features/features_cpu.h>
++#include <streams/file_stream.h>
++
++#include "common/array.h"
++#include "common/endian.h"
++#include "common/savefile.h"
++#include "common/str.h"
++#include "engines/engine.h"
++#include "gui/gui-manager.h"
++
++#include "backends/platform/libretro/include/libretro-core.h"
++#include "backends/platform/libretro/include/libretro-moments.h"
++#include "backends/platform/libretro/include/libretro-os.h"
++#include "backends/platform/libretro/include/libretro-threads.h"
++
++/* ---- The clock ---- */
++
++static retro_time_t paused = 0, left = 0;
++
++retro_time_t retro_game_time_usec(void) {
++	return cpu_features_get_time_usec() - paused;
++}
++
++void retro_game_turn(void) {
++	retro_time_t now = cpu_features_get_time_usec();
++	if (left && now - left > 100000)
++		paused += now - left - 16667;
++	retro_switch_to_emu_thread();
++	left = cpu_features_get_time_usec();
++}
++
++/* ---- Places ---- */
++
++/* The game writes its own saves, which are two files, under a number that nobody uses. A place is what they contain. */
++#define SLOT 98
++static const char *const endings[] = { "mys", "mym" };
++static const byte mark[4] = { 'V', 'C', 'M', '1' };
++
++enum { kNothing, kKeep, kGo };
++static int wish = kNothing;
++static bool good = false, started = false, leftover = false, skipping = false;
++static Common::Array<byte> place;
++
++static Common::String fileOf(int i) {
++	return LIBRETRO_G_SYSTEM->getSaveDir() + "/" + Common::String::format("myst-%03d.%s", SLOT, endings[i]);
++}
++
++/* The list of the saves is read again after this. */
++static void refreshList(void) {
++	Common::StringArray none;
++	if (g_system->getSavefileManager())
++		g_system->getSavefileManager()->updateSavefilesList(none);
++}
++
++static void removeFiles(void) {
++	for (int i = 0; i < 2; i++)
++		filestream_delete(fileOf(i).c_str());
++	refreshList();
++	leftover = false;
++}
++
++static bool gather(void) {
++	Common::Array<byte> all;
++	all.push_back(Common::Array<byte>(mark, 4));
++	for (int i = 0; i < 2; i++) {
++		void *data = nullptr;
++		int64_t size = 0;
++		if (!filestream_read_file(fileOf(i).c_str(), &data, &size) || !data)
++			return false;
++		byte length[4];
++		WRITE_LE_UINT32(length, (uint32)size);
++		all.push_back(Common::Array<byte>(length, 4));
++		all.push_back(Common::Array<byte>((const byte *)data, (uint)size));
++		free(data);
++	}
++	place = all;
++	return true;
++}
++
++static bool fits(const byte *data, size_t size) {
++	if (!data || size < 12 || memcmp(data, mark, 4))
++		return false;
++	size_t at = 4;
++	for (int i = 0; i < 2; i++) {
++		if (size - at < 4)
++			return false;
++		uint32 length = READ_LE_UINT32(data + at);
++		at += 4;
++		if (!length || length > size - at)
++			return false;
++		at += length;
++	}
++	return true;
++}
++
++static bool scatter(void) {
++	size_t at = 4;
++	for (int i = 0; i < 2; i++) {
++		uint32 length = READ_LE_UINT32(&place[at]);
++		if (!filestream_write_file(fileOf(i).c_str(), &place[at + 4], length))
++			return false;
++		at += 4 + length;
++	}
++	return true;
++}
++
++void retro_moments_reset(void) {
++	started = false;
++	wish = kNothing;
++	place.clear();
++	paused = left = 0;
++}
++
++void retro_moments_poll(void) {
++	if ((wish == kNothing && !leftover) || !g_engine || g_gui.isActive() || !g_engine->canLoadGameStateCurrently())
++		return;
++	if (leftover)
++		removeFiles();
++	if (wish == kNothing)
++		return;
++	if (wish == kKeep && !g_engine->canSaveGameStateCurrently()) {
++		/* At the book where a place begins, it is still that place. */
++		good = !place.empty();
++		wish = kNothing;
++		return;
++	}
++	int now = wish;
++	wish = kNothing;
++	if (now == kKeep)
++		good = g_engine->saveGameState(SLOT, "VibeCast").getCode() == Common::kNoError && gather();
++	else {
++		good = scatter();
++		refreshList();
++		good = good && g_engine->loadGameState(SLOT).getCode() == Common::kNoError;
++	}
++	removeFiles();
++}
++
++/* A film is not a place that a game can be saved at, and is not waited for. */
++size_t retro_serialize_size(void) {
++	if (!started || retro_emu_thread_exited())
++		return 0;
++	good = false;
++	wish = kKeep;
++	for (int i = 0; i < 6 && wish != kNothing && !retro_emu_thread_exited(); i++)
++		retro_game_turn();
++	wish = kNothing;
++	return good ? place.size() : 0;
++}
++
++bool retro_serialize(void *data, size_t size) {
++	if (!good || size < place.size())
++		return false;
++	memcpy(data, place.data(), place.size());
++	return true;
++}
++
++bool retro_unserialize(const void *data, size_t size) {
++	if (!fits((const byte *)data, size) || retro_emu_thread_exited())
++		return false;
++	place = Common::Array<byte>((const byte *)data, (uint)size);
++	/* Before its first picture it is started right there, without its opening films. */
++	if (!started)
++		return scatter() && retro_start_at(SLOT) && (leftover = true);
++	/* Films are left early. The key is down in one step of the game and up in a later one. */
++	skipping = !skipping;
++	LIBRETRO_G_SYSTEM->processKeyEvent(skipping, Common::KEYCODE_ESCAPE, 0, 0);
++	good = false;
++	wish = kGo;
++	for (int i = 0; i < 4 && wish != kNothing && !retro_emu_thread_exited(); i++)
++		retro_game_turn();
++	wish = kNothing;
++	if (good && skipping) {
++		skipping = false;
++		LIBRETRO_G_SYSTEM->processKeyEvent(false, Common::KEYCODE_ESCAPE, 0, 0);
++	}
++	return good;
++}
++
++void retro_moments_started(void) {
++	started = true;
++}
+diff --git a/backends/platform/libretro/src/libretro-os-base.cpp b/backends/platform/libretro/src/libretro-os-base.cpp
+index 7d86fa93..8d781d5b 100644
+--- a/backends/platform/libretro/src/libretro-os-base.cpp
++++ b/backends/platform/libretro/src/libretro-os-base.cpp
+@@ -36,6 +36,7 @@
+ #include "backends/platform/libretro/include/libretro-core.h"
+ #include "backends/platform/libretro/include/libretro-timer.h"
+ #include "backends/platform/libretro/include/libretro-os.h"
++#include "backends/platform/libretro/include/libretro-moments.h"
+ #include "backends/platform/libretro/include/libretro-graphics-surface.h"
+ #ifdef USE_OPENGL
+ #include "backends/platform/libretro/include/libretro-graphics-opengl.h"
+@@ -50,7 +51,7 @@ OSystem_libretro::OSystem_libretro() : _mouseX(0), _mouseY(0), _mouseXAcc(0.0),
+ 
+ 	memset(_mouseButtons, 0, sizeof(_mouseButtons));
+ 
+-	_startTime = (uint32)(cpu_features_get_time_usec() / 1000);
++	_startTime = (uint32)(retro_game_time_usec() / 1000);
+ }
+ 
+ OSystem_libretro::~OSystem_libretro() {
+@@ -123,6 +124,9 @@ bool OSystem_libretro::hasFeature(Feature f) {
+ }
+ 
+ void OSystem_libretro::refreshRetroSettings() {
++	/* Before the game had its first turn there is no screen. */
++	if (!_graphicsManager)
++		return;
+ 	_adjusted_cursor_speed = (float)BASE_CURSOR_SPEED * retro_setting_get_gamepad_cursor_speed() * (float)getScreenWidth() / 320.0f; // Dpad cursor speed should always be based off a 320 wide screen, to keep speeds consistent;
+ 	_inverse_acceleration_time = (retro_setting_get_gamepad_acceleration_time() > 0.0) ? (1.0f / (float)retro_setting_get_frame_rate()) * (1.0f / retro_setting_get_gamepad_acceleration_time()) : 1.0f;
+ }
+diff --git a/backends/platform/libretro/src/libretro-os-events.cpp b/backends/platform/libretro/src/libretro-os-events.cpp
+index 11cc9de9..14663d90 100644
+--- a/backends/platform/libretro/src/libretro-os-events.cpp
++++ b/backends/platform/libretro/src/libretro-os-events.cpp
+@@ -24,6 +24,7 @@
+ #include "backends/platform/libretro/include/libretro-defs.h"
+ #include "backends/platform/libretro/include/libretro-core.h"
+ #include "backends/platform/libretro/include/libretro-os.h"
++#include "backends/platform/libretro/include/libretro-moments.h"
+ #include "backends/platform/libretro/include/libretro-timer.h"
+ #include "backends/platform/libretro/include/libretro-graphics-surface.h"
+ #ifdef USE_OPENGL
+@@ -32,6 +33,7 @@
+ 
+ bool OSystem_libretro::pollEvent(Common::Event &event) {
+ 	((LibretroTimerManager *)_timerManager)->checkThread(THREAD_SWITCH_POLL);
++	retro_moments_poll();
+ 	if (!_events.empty()) {
+ 		event = _events.front();
+ 		_events.pop_front();
+@@ -42,7 +44,7 @@ bool OSystem_libretro::pollEvent(Common::Event &event) {
+ }
+ 
+ uint32 OSystem_libretro::getMillis(bool skipRecord) {
+-	return (uint32)(cpu_features_get_time_usec() / 1000) - _startTime;
++	return (uint32)(retro_game_time_usec() / 1000) - _startTime;
+ }
+ 
+ void OSystem_libretro::delayMillis(uint msecs) {
+diff --git a/backends/platform/libretro/src/libretro-os-inputs.cpp b/backends/platform/libretro/src/libretro-os-inputs.cpp
+index 2e577827..eec3408f 100644
+--- a/backends/platform/libretro/src/libretro-os-inputs.cpp
++++ b/backends/platform/libretro/src/libretro-os-inputs.cpp
+@@ -115,6 +115,8 @@ void OSystem_libretro::getMouseXYFromButton(bool is_x, int16 sign) {
+ }
+ 
+ void OSystem_libretro::processInputs(void) {
++	processKeyboard();
++
+ 	int16 x, y;
+ 	float deltaAcc;
+ 	int key_modifiers [3][2] = {{RETROKE_SHIFT_MOD, RETROKMOD_SHIFT}, {RETROKE_CTRL_MOD, RETROKMOD_CTRL}, {RETROKE_ALT_MOD, RETROKMOD_ALT}};
+@@ -428,6 +430,66 @@ void OSystem_libretro::processInputs(void) {
+ 	}
+ }
+ 
++/* For VibeCast, which is only asked for keys. Those from 500 on are no keys of a keyboard but the buttons of a remote control:
++ * up, down, left, right, the button of the mouse, and that button held down until the next time. */
++void OSystem_libretro::processKeyboard(void) {
++	static bool held[512];
++	static float speed = 0.0f;
++	static bool dragging = false, clicking = false;
++	uint16 flags = 0;
++
++	for (unsigned key = 8; key < 324; key++) {
++		bool down = retro_input_cb(0, RETRO_DEVICE_KEYBOARD, 0, key);
++		if (down && (key == RETROK_LSHIFT || key == RETROK_RSHIFT))
++			flags |= RETROKMOD_SHIFT;
++		if (down && (key == RETROK_LCTRL || key == RETROK_RCTRL))
++			flags |= RETROKMOD_CTRL;
++		if (down && (key == RETROK_LALT || key == RETROK_RALT))
++			flags |= RETROKMOD_ALT;
++	}
++	for (unsigned key = 8; key < 324; key++) {
++		bool down = retro_input_cb(0, RETRO_DEVICE_KEYBOARD, 0, key);
++		if (down != held[key])
++			processKeyEvent(held[key] = down, key, 0, flags);
++	}
++
++	int x = (retro_input_cb(0, RETRO_DEVICE_KEYBOARD, 0, 503) ? 1 : 0) - (retro_input_cb(0, RETRO_DEVICE_KEYBOARD, 0, 502) ? 1 : 0);
++	int y = (retro_input_cb(0, RETRO_DEVICE_KEYBOARD, 0, 501) ? 1 : 0) - (retro_input_cb(0, RETRO_DEVICE_KEYBOARD, 0, 500) ? 1 : 0);
++	if (x || y) {
++		/* Pressing again and again gets faster too, as holding does. */
++		speed = MIN(MAX(speed, 2.0f) + 0.12f, 8.0f);
++		float step = speed * getScreenWidth() / 640.0f;
++		_cursorStatus &= ~(CURSOR_STATUS_DOING_X | CURSOR_STATUS_DOING_Y);
++		updateMouseXY(x * step, &_mouseXAcc, 1);
++		updateMouseXY(y * step, &_mouseYAcc, 0);
++		Common::Event ev;
++		ev.type = Common::EVENT_MOUSEMOVE;
++		ev.mouse.x = _mouseX;
++		ev.mouse.y = _mouseY;
++		ev.relMouse.x = x ? _relMouseX : 0;
++		ev.relMouse.y = y ? _relMouseY : 0;
++		_events.push_back(ev);
++		setMousePosition(_mouseX, _mouseY);
++	} else
++		speed = MAX(speed - 0.1f, 0.0f);
++
++	bool click = retro_input_cb(0, RETRO_DEVICE_KEYBOARD, 0, 504), drag = retro_input_cb(0, RETRO_DEVICE_KEYBOARD, 0, 505);
++	if (drag && !held[505])
++		dragging = !dragging;
++	if (click && !held[504])
++		dragging = false;
++	held[504] = click;
++	held[505] = drag;
++	if ((click || dragging) != clicking) {
++		clicking = click || dragging;
++		Common::Event ev;
++		ev.type = clicking ? Common::EVENT_LBUTTONDOWN : Common::EVENT_LBUTTONUP;
++		ev.mouse.x = _mouseX;
++		ev.mouse.y = _mouseY;
++		_events.push_back(ev);
++	}
++}
++
+ void OSystem_libretro::processKeyEvent(bool down, unsigned keycode, uint32 character, uint16 key_modifiers) {
+ 	int _keyflags = 0;
+ 	_keyflags |= (key_modifiers & RETROKMOD_CTRL) ? Common::KBD_CTRL : 0;
+diff --git a/backends/platform/libretro/src/libretro-os-utils.cpp b/backends/platform/libretro/src/libretro-os-utils.cpp
+index bbcc300e..a6e9cb52 100644
+--- a/backends/platform/libretro/src/libretro-os-utils.cpp
++++ b/backends/platform/libretro/src/libretro-os-utils.cpp
+@@ -31,6 +31,7 @@
+ #include "backends/platform/libretro/include/libretro-os.h"
+ #include "backends/platform/libretro/include/libretro-options-widget.h"
+ #include "backends/platform/libretro/include/libretro-fs.h"
++#include "backends/platform/libretro/include/libretro-threads.h"
+ 
+ #ifdef EMSCRIPTEN
+ #include <emscripten.h>
+@@ -88,6 +89,10 @@ void OSystem_libretro::logMessage(LogMessageType::Type type, const char *message
+ 
+ 	if (retro_log_cb)
+ 		retro_log_cb(loglevel, "%s\n", message);
++
++	/* For VibeCast: the game ends right after this, so what is wrong is heard first. */
++	if (type == LogMessageType::kError && retro_emu_thread_started())
++		retro_switch_to_main_thread();
+ }
+ 
+ 
+@@ -149,8 +154,9 @@ int OSystem_libretro::testGame(const char *filedata, bool autodetect) {
+ 		dir.getChildren(files, Common::FSNode::kListAll);
+ 
+ 		DetectionResults detectionResults = EngineMan.detectGames(files);
+-		if (!detectionResults.listRecognizedGames().empty()) {
+-			res = TEST_GAME_OK_ID_AUTODETECTED;
++		for (const auto &found : detectionResults.listRecognizedGames()) {
++			if (found.gameId == "myst")
++				res = TEST_GAME_OK_ID_AUTODETECTED;
+ 		}
+ 		if (detectionResults.foundUnknownGames())
+ 			logMessage(LogMessageType::kWarning, detectionResults.generateUnknownGameReport(false, 80).encode().c_str());
+diff --git a/backends/platform/libretro/src/libretro-threads.cpp b/backends/platform/libretro/src/libretro-threads.cpp
+index 82173898..f17d26e3 100644
+--- a/backends/platform/libretro/src/libretro-threads.cpp
++++ b/backends/platform/libretro/src/libretro-threads.cpp
+@@ -21,7 +21,7 @@
+ #include "backends/platform/libretro/include/libretro-gl-context-handoff.h"
+ #include "backends/platform/libretro/include/libretro-threads.h"
+ 
+-extern char cmd_params[20][200];
++extern char cmd_params[20][2048];
+ extern char cmd_params_num;
+ 
+ static int scummvm_res = -1;
+diff --git a/base/main.cpp b/base/main.cpp
+index ef3997f1..94a2c8f5 100644
+--- a/base/main.cpp
++++ b/base/main.cpp
+@@ -755,9 +755,7 @@ extern "C" int scummvm_main(int argc, const char * const argv[]) {
+ 			extensionSupportString[neonSupport].c_str());
+ 	}
+ 
+-	// Unless a game was specified, show the launcher dialog
+-	if (nullptr == ConfMan.getActiveDomain() && !ConfMan.hasKey("dump_all_dialogs"))
+-		launcherDialog();
++	// For VibeCast there is only the one game, and never a list of games.
+ 
+ 	// FIXME: We're now looping the launcher. This, of course, doesn't
+ 	// work as well as it should. In theory everything should be destroyed
+@@ -875,6 +873,8 @@ extern "C" int scummvm_main(int argc, const char * const argv[]) {
+ 			    !g_system->hasFeature(OSystem::kFeatureNoQuit) && !ConfMan.getBool("gui_return_to_launcher_at_exit"))
+ 				break;
+ 
++			break;
++
+ 			// Reset the return to launcher and quit flags in case we want to load another engine
+ 			g_system->getEventManager()->resetReturnToLauncher();
+ 			g_system->getEventManager()->resetQuit();
+@@ -917,6 +917,7 @@ extern "C" int scummvm_main(int argc, const char * const argv[]) {
+ 			DebugMan.removeAllDebugChannels();
+ 
+ 			GUI::displayErrorDialog(result, _("Error running game:"));
++			break;
+ 
+ 			// Clear the active domain
+ 			ConfMan.setActiveDomain("");
+diff --git a/engines/engine.cpp b/engines/engine.cpp
+index 8c55932d..ff949b55 100644
+--- a/engines/engine.cpp
++++ b/engines/engine.cpp
+@@ -85,7 +85,8 @@ static bool defaultErrorHandler(const char *msg) {
+ 
+ 	// Unless this error -originated- within the debugger itself, we
+ 	// now invoke the debugger, if available / supported.
+-	if (g_engine) {
++	// For VibeCast the game ends then: nobody has a keyboard for a debugger.
++	if (false) {
+ 		GUI::Debugger *debugger = g_engine->getOrCreateDebugger();
+ 
+ #if defined(USE_TASKBAR)
+diff --git a/engines/mohawk/myst.cpp b/engines/mohawk/myst.cpp
+index f3cdf5ef..fac589f6 100644
+--- a/engines/mohawk/myst.cpp
++++ b/engines/mohawk/myst.cpp
+@@ -600,12 +600,14 @@ Common::KeymapArray MohawkEngine_Myst::initKeymaps(const char *target) {
+ 	act = new Action("DRPP", _("Drop page"));
+ 	act->setCustomEngineActionEvent(kMystActionDropPage);
+ 	act->addDefaultInputMapping("A+d");
++	act->addDefaultInputMapping("F9"); // For VibeCast, on a button.
+ 	engineKeyMap->addAction(act);
+ 
+ 	if (isME) {
+ 		act = new Action("SMAP", _("Show map"));
+ 		act->setCustomEngineActionEvent(kMystActionShowMap);
+ 		act->addDefaultInputMapping("A+F8");
++		act->addDefaultInputMapping("F8"); // For VibeCast, on a button.
+ 		engineKeyMap->addAction(act);
+ 	}
+ 
+@@ -1081,6 +1083,10 @@ bool MohawkEngine_Myst::isInteractive() const {
+ }
+ 
+ bool MohawkEngine_Myst::canLoadGameStateCurrently(Common::U32String *msg) {
++	// Asked before the first card is there, for VibeCast.
++	if (!_stack || !_card)
++		return false;
++
+ 	bool isInMenu = _stack->getStackId() == kMenuStack;
+ 
+ 	if (!isInMenu) {

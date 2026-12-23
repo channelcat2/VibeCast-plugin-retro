@@ -15,7 +15,7 @@ internal static class Icons
     private static readonly Dictionary<string, View> Views = new()
     {
         ["gb"] = new(-24, 12), ["gbc"] = new(-24, 12), ["gba"] = new(-20, 16), ["gg"] = new(-20, 16, 1.5f), ["mac"] = new(-30, 16), ["dos"] = new(-28, 18), ["arcade"] = new(-34, 14, 1.15f),
-        ["genesis"] = new(Bright: 1.7f), ["sms"] = new(Bright: 1.5f), ["n64"] = new(Pitch: 28, Bright: 1.7f), ["ps2"] = new(34, 16, 1.8f), ["xbox"] = new(Bright: 1.7f), ["x360"] = new(Bright: 0.8f), ["ps3"] = new(Pitch: 26, Bright: 1.7f), ["gc"] = new(-32, 28, 1.15f),
+        ["genesis"] = new(Bright: 1.7f), ["sms"] = new(Bright: 1.5f), ["n64"] = new(Pitch: 28, Bright: 1.7f), ["ps2"] = new(34, 16, 1.8f), ["xbox"] = new(Bright: 1.7f), ["x360"] = new(Bright: 0.8f), ["ps3"] = new(Pitch: 26, Bright: 1.7f), ["gc"] = new(-32, 28, 1.15f), ["wii"] = new(-34, 16, 1.0f),
         ["lately"] = new(-22, 14, 1.1f), ["favourites"] = new(-22, 12, 1.2f),
     };
 

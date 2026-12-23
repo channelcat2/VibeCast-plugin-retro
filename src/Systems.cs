@@ -146,6 +146,12 @@ internal sealed record GameSystem(string Id, string Name, string Emulator, strin
             // A is the large one that the thumb lies on, with B at its left, X at its right and Y above. The emulator goes by the letters.
             Wires = new Dictionary<Button, Button> { [Button.B] = Button.A, [Button.Y] = Button.B, [Button.A] = Button.X, [Button.X] = Button.Y },
         },
+        new(Remote.Id, "Wii", "dolphin", "Nintendo - Wii", ".wbfs", ".rvz", ".iso", ".wia", ".wad", ".ciso", ".gcz", ".dol", ".m3u")
+        {
+            Players = 4, Sticks = true, Discs = true, Solid = true, Hands = false, Apart = true, Largest = 9L << 30, Colour = Look.Rgb(0x35B4DC),
+            // Of the remote with the Nunchuk. What they are on the others is in Remote.
+            Buttons = Cross((Button.B, "A"), (Button.R2, "B"), (Button.L2, "Z"), (Button.L, "C"), (Button.Y, "Shake"), (Button.X, "Shake Nunchuk"), (Button.A, "2"), (Button.L3, "1"), (Button.R, "Tilt"), (Button.R3, "Home"), (Button.Start, "+"), (Button.Select, "−")),
+        },
     ];
 
     public static GameSystem? Of(string id) => All.FirstOrDefault(s => s.Id == id);

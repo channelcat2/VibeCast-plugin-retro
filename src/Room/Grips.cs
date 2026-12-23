@@ -98,23 +98,29 @@ internal static class Grips
     /// <summary>Three handles, and the stick on the one in the middle.</summary>
     public static Mesh Trident(Ink ink)
     {
-        Vector2[] half = [new(0.0140f, 0.0000f), new(0.0420f, -0.0040f), new(0.0640f, -0.0120f), new(0.0760f, 0.0020f), new(0.0765f, 0.0240f), new(0.0640f, 0.0370f), new(0.0400f, 0.0410f), new(0.0230f, 0.0470f)];
-        var top = Clay.Loaf(Kit.Soft([.. half, .. half.Reverse().Select(p => new Vector2(-p.X, p.Y))], 0.012f, 5), _ => -0.0100f, q => 0.0110f - 0.0030f * MathF.Pow(q.X / 0.077f, 2), 0.0060f, 0.0080f);
-        var side = Clay.Bar(new(0.0550f, 0.0100f, -0.0050f), new(0.0670f, -0.0600f, -0.0140f), 0.0185f, 0.0110f);
-        var middle = Clay.Bar(new(0, 0.0100f, -0.0060f), new(0, -0.0640f, -0.0160f), 0.0210f, 0.0112f);
-        var body = Clay.Twice(Clay.Join(0.0090f, top, side, middle));
-        var form = Clay.Cut(0.0010f, body, Clay.Loaf(Mesh.Circle(0.0128f, 8, 0, -0.0150f), _ => 0.0095f, _ => 0.04f, 0.0004f));
-        var m = Clay.Cast(form, new(-0.088f, -0.080f, -0.034f), new(0.088f, 0.052f, 0.018f), 0.00135f, Matter.N64Grey);
-        // The stick in its eight-cornered hole.
-        m.Put(new Mesh().Turned(Matter.N64Grey, true, false, 8, (0.0135f, 0.0080f), (0.0135f, 0.0150f), (0.0126f, 0.0156f), (0.0108f, 0.0150f), (0.0100f, 0.0110f)), 0, -0.0150f, 0);
-        m.Put(new Mesh().Turned(Matter.Hole, true, false, 24, (0.0100f, 0.0110f), (0.0098f, 0.0112f)), 0, -0.0150f, 0);
-        m.Put(new Mesh().Turned(Matter.CaseWhite, true, false, 32, (0.0034f, 0), (0.0034f, 0.0100f), (0.0074f, 0.0112f), (0.0080f, 0.0124f), (0.0076f, 0.0136f), (0.0064f, 0.0138f), (0.0056f, 0.0130f), (0.0040f, 0.0130f), (0.0034f, 0.0136f), (0.0004f, 0.0136f)), 0, -0.0150f, 0.0110f);
+        // Two round ends and a middle that is higher at the back, on three handles that are wide where they begin and nearly pointed where they end.
+        static float Dome(Vector2 q) => 0.0112f - 0.0036f * MathF.Pow(Math.Max(0, Math.Abs(q.X) - 0.024f) / 0.054f, 2) - 0.0024f * MathF.Pow(Math.Max(0, -q.Y) / 0.030f, 2);
+        var end = Clay.Loaf(Clay.Ring(0.0290f, 0.0490f, 0.0110f), _ => -0.0110f, Dome, 0.0070f, 0.0090f);
+        var bridge = Clay.Loaf(Kit.Soft([new(0.0480f, -0.0160f), new(0.0560f, 0.0390f), new(-0.0560f, 0.0390f), new(-0.0480f, -0.0160f)], 0.0060f, 4), _ => -0.0110f, Dome, 0.0070f, 0.0090f);
+        var brow = Clay.Loaf(Kit.Soft([new(0.0310f, 0.0180f), new(0.0230f, 0.0480f), new(-0.0230f, 0.0480f), new(-0.0310f, 0.0180f)], 0.0060f, 4), _ => -0.0100f, q => 0.0118f + 0.0026f * Ease.Soft(q.Y, 0.0180f, 0.0300f), 0.0040f, 0.0070f);
+        static Form Handle(Vector3 from, Vector3 to, float wide, float small) => Clay.Join(0.0060f, Clay.Bar(from, to, wide, small), Clay.Bar(Vector3.Lerp(from, to, 0.02f) + new Vector3(0, 0, -0.0040f), Vector3.Lerp(from, to, 0.93f) + new Vector3(0, 0, -0.0060f), wide * 0.9f, small * 0.9f));
+        var side = Handle(new(0.0560f, 0.0040f, -0.0100f), new(0.0680f, -0.0690f, -0.0170f), 0.0200f, 0.0076f);
+        var middle = Handle(new(0, 0.0020f, -0.0110f), new(0, -0.0780f, -0.0190f), 0.0215f, 0.0078f);
+        var body = Clay.Twice(Clay.Join(0.0080f, Clay.Join(0.0030f, bridge, end, brow), side, middle));
+        const float stickY = -0.0170f;
+        var form = Clay.Cut(0.0010f, body, Clay.Loaf(Mesh.Circle(0.0142f, 40, 0, stickY), _ => 0.0062f, _ => 0.04f, 0.0004f));
+        var m = Clay.Cast(form, new(-0.088f, -0.092f, -0.036f), new(0.088f, 0.052f, 0.018f), 0.00135f, Matter.N64Grey);
+        // The stick in a dark bowl with eight corners.
+        m.Put(new Mesh().Turned(Matter.ButtonGrey, true, false, 48, (0.0140f, 0.0060f), (0.0139f, 0.0104f), (0.0132f, 0.0110f), (0.0092f, 0.0098f)), 0, stickY, 0);
+        m.Put(new Mesh().Turned(Matter.Hole, true, false, 8, (0.0094f, 0.0099f), (0.0092f, 0.0101f)), 0, stickY, 0);
+        m.Put(new Mesh().Turned(Matter.CaseWhite, true, false, 32, (0.0032f, 0), (0.0032f, 0.0072f), (0.0066f, 0.0082f), (0.0074f, 0.0092f), (0.0072f, 0.0104f), (0.0062f, 0.0107f), (0.0054f, 0.0100f), (0.0040f, 0.0100f), (0.0034f, 0.0105f), (0.0004f, 0.0105f)), 0, stickY, 0.0098f);
         Matrix4x4 On(float x, float y, float tilt = 0.8f) => Clay.On(form, x, y, 0, tilt);
-        m.Put(Key(CrossOf(0.0230f, 0.0076f, 0.0010f), 0.0034f, 0.0010f, Matter.ButtonGrey), On(-0.0500f, 0.0150f));
-        m.Put(Button(0.0052f, 0.0034f, Matter.NesRed, 0, 0.0004f), On(0, 0.0110f));
-        foreach (var (x, y, r, c, t) in new[] { (0.0430f, -0.0010f, 0.0056f, Matter.PadBlue, "A"), (0.0345f, 0.0095f, 0.0056f, Matter.PadGreen, "B") })
+        m.Put(new Mesh().Plate(Mesh.Circle(0.0142f, 40), 0.0003f, 0.0001f, Matter.N64Grey), On(-0.0490f, 0.0120f, 1));
+        m.Put(Key(CrossOf(0.0245f, 0.0080f, 0.0010f), 0.0034f, 0.0010f, Matter.ButtonGrey), On(-0.0490f, 0.0120f, 1));
+        m.Put(Button(0.0052f, 0.0034f, Matter.NesRed, 0, 0.0004f), On(0, 0.0080f));
+        foreach (var (x, y, r, c, t) in new[] { (0.0390f, -0.0030f, 0.0056f, Matter.PadBlue, "A"), (0.0290f, 0.0070f, 0.0056f, Matter.PadGreen, "B") })
             m.Put(Button(r, 0.0038f, c, 0, 0.0004f), On(x, y)).Put(Say(ink, t, 0xF0F0F0, 0.0052f), Move(0, 0, 0.0042f) * On(x, y));
-        foreach (var (x, y, turn) in new[] { (0.0560f, 0.0285f, 0f), (0.0560f, 0.0125f, MathF.PI), (0.0480f, 0.0205f, MathF.PI / 2), (0.0640f, 0.0205f, -MathF.PI / 2) })
+        foreach (var (x, y, turn) in new[] { (0.0530f, 0.0275f, 0f), (0.0530f, 0.0105f, MathF.PI), (0.0445f, 0.0190f, MathF.PI / 2), (0.0615f, 0.0190f, -MathF.PI / 2) })
         {
             m.Put(Button(0.0042f, 0.0030f, Matter.PadYellow, 0, 0.0002f), On(x, y));
             m.Put(new Mesh().Fill([new(0.0013f, -0.0008f), new(0, 0.0012f), new(-0.0013f, -0.0008f)], 0, true, Matter.Brown), Turn(turn) * Move(0, 0, 0.0034f) * On(x, y));
@@ -162,6 +168,38 @@ internal static class Grips
         m.Put(Button(0.0032f, 0.0018f, Matter.ButtonWhite, 0, 0.0002f), On(0, 0.0070f));
         m.Put(Say(ink, "GAMECUBE", 0xD8DAEC, 0.0050f, true, "Arial", true), On(0, 0.0215f, 1));
         foreach (var s in new[] { -1, 1 }) m.Put(new Mesh().Plate(Mesh.Round(0.0300f, 0.0100f, 0.0046f), 0.0150f, 0.0044f, Matter.ButtonWhite, 4), Turn(-s * 0.12f) * Move(s * 0.0450f, 0.0345f, -0.0045f));
+        return new Mesh().Put(m, Mesh.Lying);
+    }
+
+    // ---- Wii ----
+
+    /// <summary>The remote: long and white, with a cross at the far end.</summary>
+    public static Mesh Wand(Ink ink)
+    {
+        const float top = 0.0150f;
+        var m = new Mesh().Plate(Mesh.Round(0.0362f, 0.1480f, 0.0050f), 2 * top, 0.0050f, Matter.ButtonWhite, 5);
+        m.Put(Key(CrossOf(0.0190f, 0.0064f, 0.0009f), 0.0026f, 0.0008f, Matter.ButtonWhite), 0, 0.0480f, top);
+        m.Put(Button(0.0064f, 0.0018f, Matter.ButtonWhite, 0.0004f), 0, 0.0240f, top).Put(Say(ink, "A", 0x9498A0, 0.0060f), 0, 0.0240f, top + 0.0017f);
+        m.Put(Button(0.0026f, 0.0008f, Matter.NesRed), -0.0110f, 0.0660f, top);
+        foreach (var (x, t) in new[] { (-0.0105f, "−"), (0f, ""), (0.0105f, "+") }) m.Put(Button(0.0031f, 0.0012f, x == 0 ? Matter.PadBlue : Matter.ButtonWhite), x, 0.0020f, top).Put(Say(ink, t.Length > 0 ? t : " ", 0x6E737B, 0.0046f), x, 0.0020f, top + 0.0012f);
+        for (var row = 0; row < 5; row++) for (var i = 0; i < 4; i++) m.Put(new Mesh().Turned(Matter.Hole, true, false, 8, (0.0007f, 0), (0.0007f, 0.0002f)), (i - 1.5f) * 0.0030f, -0.0130f - row * 0.0030f, top);
+        foreach (var (y, t) in new[] { (-0.0400f, "1"), (-0.0510f, "2") }) m.Put(Button(0.0042f, 0.0014f, Matter.ButtonWhite), 0, y, top).Put(Say(ink, t, 0x9498A0, 0.0044f), 0, y, top + 0.0014f);
+        for (var i = 0; i < 4; i++) m.Block(new((i - 1.5f) * 0.0062f, -0.0610f, top), new(0.0016f, 0.0016f, 0.0004f), 0, i == 0 ? Matter.GlowBlue : Matter.PsxDark);
+        m.Put(Say(ink, "Wii", 0x9A9FA6, 0.0050f), 0, -0.0675f, top);
+        return new Mesh().Put(m, Mesh.Lying);
+    }
+
+    /// <summary>What is held in the other hand: like an egg that gets thinner, with a stick on it and two buttons at its far end.</summary>
+    public static Mesh Egg(Ink ink)
+    {
+        var form = Clay.Bar(new(0, 0.0300f, 0), new(0, -0.0460f, 0), 0.0182f, 0.0100f);
+        var m = Clay.Cast(form, new(-0.024f, -0.062f, -0.024f), new(0.024f, 0.054f, 0.024f), 0.00125f, Matter.ButtonWhite);
+        var at = Clay.On(form, 0, 0.0260f, 0, 0);
+        m.Put(new Mesh().Turned(Matter.SteelGrey, true, false, 8, (0.0136f, -0.0030f), (0.0134f, 0.0012f), (0.0120f, 0.0016f), (0.0108f, 0.0004f)), at);
+        m.Put(new Mesh().Turned(Matter.Hole, true, false, 8, (0.0109f, 0.0006f), (0.0100f, 0.0007f)), at).Put(Stick(0.0086f, 0.0115f, Matter.SteelGrey, true), at);
+        var front = Matrix4x4.CreateRotationX(-MathF.PI / 2);
+        m.Put(new Mesh().Plate(Mesh.Circle(0.0050f, 28), 0.0050f, 0.0012f, Matter.SteelGrey), front * Move(0, 0.0465f, 0.0062f));
+        m.Put(new Mesh().Plate(Mesh.Round(0.0170f, 0.0130f, 0.0036f), 0.0070f, 0.0016f, Matter.SteelGrey), front * Move(0, 0.0450f, -0.0070f));
         return new Mesh().Put(m, Mesh.Lying);
     }
 

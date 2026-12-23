@@ -13,6 +13,14 @@ public sealed class PartsTests : IDisposable
     private readonly string _folder = Directory.CreateTempSubdirectory("retro parts ").FullName;
     public void Dispose() => Directory.Delete(_folder, true);
 
+    [Fact]
+    public void ThePlayStation3IsToldWhoHasAController()
+    {
+        Assert.Equal(0b1, Runner.Seats([])); // Only a remote.
+        Assert.Equal(0b11, Runner.Seats([0, 1]));
+        Assert.Equal(0b1001, Runner.Seats([3, -1, 7])); // One that is only for watching, and one too many.
+    }
+
     [Theory]
     [InlineData("Legend of Zelda, The - A Link to the Past (USA) (Rev 1)", "The Legend of Zelda: A Link to the Past", "USA, Rev 1")]
     [InlineData("Super Mario World (USA)", "Super Mario World", "USA")]
@@ -118,6 +126,7 @@ public sealed class PartsTests : IDisposable
     {
         Assert.Equal(4f / 3, Stills.Shape(256, 224, "tv", false));
         Assert.Equal(256f / 224, Stills.Shape(512, 448, "square", false));
+        Assert.Equal(16f / 9, Stills.Shape(640, 480, "tv", false, true));
         Assert.Equal(1.5f, Stills.Shape(240, 160, "tv", true));
         var tv = Stage.Place(3840, 2160, 224, 4f / 3, "tv");
         Assert.Equal((480f, 0f, 2880f, 2160f), tv);

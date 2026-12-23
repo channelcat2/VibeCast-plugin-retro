@@ -19,6 +19,8 @@ internal sealed class GameSettings
     /// <summary>"pad", "mouse", and for the second port also "multitap" or "scope".</summary>
     public string? Port1 { get; set; }
     public string? Port2 { get; set; }
+    /// <summary>For the Wii, what the right stick does: one of <see cref="VibeCast.Retro.Remote.Uses"/>.</summary>
+    public string? Aim { get; set; }
     public int? Ahead { get; set; }
     public int? Sharper { get; set; }
     public int? Faster { get; set; }

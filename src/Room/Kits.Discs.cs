@@ -186,6 +186,80 @@ internal sealed class GameCube : Kit
     }
 }
 
+/// <summary>The small white one that stands on its edge beside the television, and draws its disc into a slot with a blue rim.</summary>
+internal sealed class Wii : Kit
+{
+    public override string Id => "wii";
+    public override Vector3 Box => new(0.130f, 0.184f, 0.0145f);
+    public override BoxStyle Style => BoxStyle.Keep;
+    public override Matter Shell => Matter.CaseWhite;
+    public override Matter Under => Matter.CaseWhite;
+    public override uint Band => 0xD8DCE0;
+    public override Vector3 MediaSize => new(0.120f, 0.120f, 0.0014f);
+    public override bool Blown => false;
+
+    private const float W = 0.044f, H = 0.157f, D = 0.200f, Foot = 0.0130f, f = D / 2, SlotX = 0.0100f, SlotY = Foot + H / 2, Row = -0.0105f, ResetY = Foot + 0.1160f;
+    /// <summary>It is taller than the others, so it stands where it does not cover the picture.</summary>
+    public override Pose At => new(-0.335f, Plan.TableY, -0.045f);
+    /// <summary>The disc stands on its edge as well.</summary>
+    public override Pose Above => new(SlotX + 0.0300f, 0.1700f, f + 0.1500f, -14, 34);
+    public override Pose? Between => new(SlotX, SlotY, f + 0.0560f, 0, 90);
+    public override Pose Slot => new(SlotX, SlotY, f - 0.0640f, 0, 90);
+    public override (Vector3 At, Vector3 To) Close => (new(-0.08f, 0.88f, 0.68f), new(-0.285f, 0.610f, 0.03f));
+    public override Vector3 Button => new(Row, ResetY, f);
+    public override (Vector3 At, Vector3 To) Again => (At.At + Button + new Vector3(0.05f, 0.060f, 0.235f), At.At + Button + new Vector3(0.030f, -0.010f, 0));
+
+    public override Mesh Media(Ink ink, string form, bool near) => new Mesh().Disc(0.0600f, 0.0075f, 0.0012f);
+    internal override void Tray(Mesh body, float floor) => PlayStation.Holder(body, 0.0600f, floor, Hub, Lining);
+
+    public override IEnumerable<Part> Console(Ink ink)
+    {
+        var m = new Mesh();
+        void Fill(float x0, float x1, float y0, float y1, float z0, float z1, Matter c, float r = 0.0004f, int steps = 1) => m.Block(new((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), new(x1 - x0, y1 - y0, z1 - z0), r, c, steps);
+        // A grey foot that is wider below, and the case in it.
+        var foot = new Mesh();
+        foot.Skin([(Mesh.Round(W + 0.0240f, D - 0.0040f, 0.0070f), 0), (Mesh.Round(W + 0.0240f, D - 0.0040f, 0.0070f), 0.0060f), (Mesh.Round(W + 0.0100f, D - 0.0140f, 0.0060f), Foot + 0.0030f)], Matter.SteelGrey, true, true);
+        m.Put(foot, Mesh.Lying);
+        m.Put(new Mesh().Plate(Mesh.Round(W, H, 0.0030f, 5), D, 0.0016f, Matter.CaseWhite, 3), 0, SlotY, 0);
+        // A seam all around behind the front, the flaps over the sockets for the older controllers on top, and holes for the air in its side.
+        m.Skin([(Mesh.Round(W + 0.0002f, H + 0.0002f, 0.0030f, 5, 0, SlotY), f - 0.0130f), (Mesh.Round(W + 0.0002f, H + 0.0002f, 0.0030f, 5, 0, SlotY), f - 0.0124f)], Matter.PsxDark);
+        foreach (var (z0, z1) in new[] { (-0.0100f, 0.0720f), (-0.0720f, -0.0140f) })
+        {
+            Fill(-0.0150f, 0.0150f, Foot + H - 0.0004f, Foot + H + 0.0001f, z0, z1, Matter.PsxDark, 0);
+            Fill(-0.0146f, 0.0146f, Foot + H - 0.0004f, Foot + H + 0.0004f, z0 + 0.0004f, z1 - 0.0004f, Matter.CaseWhite, 0.0003f);
+        }
+        for (var row = 0; row < 5; row++) for (var i = 0; i < 12; i++) Fill(W / 2 - 0.0002f, W / 2 + 0.0002f, 0.0300f + row * 0.0060f, 0.0330f + row * 0.0060f, -0.0880f + i * 0.0060f, -0.0850f + i * 0.0060f, Matter.Hole, 0);
+        // The slot, and what is at the left of it: power, reset, a flap for a card, and the button that gives the disc back.
+        Fill(SlotX - 0.0014f, SlotX + 0.0014f, SlotY - 0.0620f, SlotY + 0.0620f, f - 0.0010f, f + 0.0004f, Matter.Hole, 0);
+        void Around(float y) => m.Put(new Mesh().Turned(Matter.Hole, true, false, 32, (0.0052f, 0), (0.0052f, 0.0002f)), Row, y, f);
+        Around(Foot + 0.1350f); Around(ResetY); Around(Foot + 0.0330f);
+        m.Put(Knob(0.0046f, 0.0014f, Matter.ButtonWhite, 0.0002f), Row, Foot + 0.1350f, f);
+        m.Put(Knob(0.0046f, 0.0014f, Matter.ButtonWhite, 0.0002f), Row, Foot + 0.0330f, f);
+        foreach (var (words, y) in new[] { ("POWER", Foot + 0.1430f), ("RESET", ResetY + 0.0078f), ("EJECT", Foot + 0.0408f) }) ink.Write(m, words, 0x8E939A, new(Row, y, f + 0.0002f), X, Y, 0.0024f, true, "Arial");
+        Fill(Row - 0.0056f, Row + 0.0056f, Foot + 0.0540f, Foot + 0.0960f, f - 0.0010f, f + 0.0001f, Matter.PsxDark, 0);
+        Fill(Row - 0.0053f, Row + 0.0053f, Foot + 0.0543f, Foot + 0.0957f, f - 0.0010f, f + 0.0004f, Matter.CaseWhite, 0.0002f);
+        ink.Write(m, "Wii", 0x9A9FA6, new(Row, Foot + 0.0150f, f + 0.0002f), X, Y, 0.0080f, true, "Arial");
+        yield return new(m);
+        yield return new(Knob(0.0046f, 0.0014f, Matter.ButtonWhite, 0.0002f), a => Move(Row, ResetY, f - 0.0011f * a.Reset));
+        yield return new(Furniture.Light(0.0010f, Matter.LedGreen), _ => Move(Row, Foot + 0.1275f, f + 0.0002f)) { Led = true };
+        // The blue rim of its slot, which is only there while it is on.
+        var rim = new Mesh();
+        foreach (var s in new[] { -1, 1 })
+        {
+            rim.Block(new(SlotX + s * 0.0024f, SlotY, f + 0.0002f), new(0.0012f, 0.1270f, 0.0008f), 0.0003f, Matter.GlowBlue, 1);
+            rim.Block(new(SlotX, SlotY + s * 0.0630f, f + 0.0002f), new(0.0060f, 0.0012f, 0.0008f), 0.0003f, Matter.GlowBlue, 1);
+        }
+        yield return new(rim, a => Move(0, 0, a.On > 0.5f ? 0 : -0.0020f));
+        // Its remote lies on the table, and the Nunchuk with its cable beside it.
+        var (wand, egg) = (Matrix4x4.CreateRotationY(-0.14f) * Move(0.2350f, 0.0156f, 0.0760f), Matrix4x4.CreateRotationY(0.34f) * Move(0.1560f, 0.0170f, 0.0580f));
+        yield return new(Grips.Wand(ink), _ => wand) { Pad = true };
+        yield return new(Grips.Egg(ink), _ => egg) { Pad = true };
+        Vector3 On(Matrix4x4 of, float z, float y = 0) => Vector3.Transform(new(0, y, z), of);
+        yield return new(new Mesh().Block(new(0, -0.0020f, 0.0780f), new(0.0160f, 0.0080f, 0.0090f), 0.0016f, Matter.SteelGrey, 2), _ => wand);
+        yield return new(new Mesh().Cord(Mesh.Curve(10, [On(egg, 0.0560f, -0.004f), On(egg, 0.0660f, -0.0100f), On(egg, 0.0780f, -0.0132f), new(0.1560f, 0.0034f, 0.1460f), new(0.1850f, 0.0032f, 0.1560f), new(0.2080f, 0.0034f, 0.1620f), On(wand, 0.0930f, -0.0090f), On(wand, 0.0850f, -0.0040f), On(wand, 0.0815f, -0.0020f)]), 0.0020f, Matter.ButtonWhite, 10)) { Cable = true };
+    }
+}
+
 /// <summary>The large black one with a cross over its whole roof and a green jewel in the middle.</summary>
 internal sealed class Xbox : Kit
 {
