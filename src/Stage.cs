@@ -132,10 +132,11 @@ internal sealed unsafe class Stage : IDisposable
     {
         (_lines, _edges) = (lines, edges);
         if (_borrowed) (_view, _borrowed, _pictureSize) = (null, false, default);
-        if (_picture is null || _pictureSize != (width, height))
+        if (_picture is null || _pictureSize != (width, height) || _copied)
         {
             _view?.Dispose();
             _picture?.Dispose();
+            _copied = false;
             _picture = _device.CreateTexture2D(new Texture2DDescription(Format.B8G8R8X8_UNorm, (uint)width, (uint)height, 1, 1, BindFlags.ShaderResource, ResourceUsage.Dynamic, CpuAccessFlags.Write));
             _view = _device.CreateShaderResourceView(_picture);
             _pictureSize = (width, height);
@@ -143,6 +144,43 @@ internal sealed unsafe class Stage : IDisposable
         var map = _context.Map(_picture, 0, MapMode.WriteDiscard);
         for (var y = 0; y < height; y++) Buffer.MemoryCopy((byte*)data + y * pitch, (byte*)map.DataPointer + y * map.RowPitch, map.RowPitch, width * 4);
         _context.Unmap(_picture, 0);
+    }
+
+    private bool _copied; // The picture is one that this graphics card copies, and not one from memory.
+    private ID3D11Texture2D? _shared;
+    private IDXGIKeyedMutex? _turn;
+    private (nint Place, int W, int H) _sharedIs;
+    /// <summary>A picture that the program of an emulator left on the graphics card. False when it can't be had there.</summary>
+    public bool Take(nint place, int width, int height, int lines, (float, float, float, float) edges)
+    {
+        try
+        {
+            if (_shared is null || _sharedIs != (place, width, height))
+            {
+                _turn?.Dispose();
+                _shared?.Dispose();
+                (_shared, _turn) = (null, null);
+                _shared = _device.OpenSharedResource<ID3D11Texture2D>(place);
+                _turn = _shared.QueryInterface<IDXGIKeyedMutex>();
+                _sharedIs = (place, width, height);
+            }
+            if (_borrowed) (_view, _borrowed, _pictureSize) = (null, false, default);
+            if (_picture is null || _pictureSize != (width, height) || !_copied || _picture.Description.Format != _shared.Description.Format)
+            {
+                _view?.Dispose();
+                _picture?.Dispose();
+                (_view, _picture, _pictureSize) = (null, null, default);
+                _picture = _device.CreateTexture2D(new Texture2DDescription(_shared.Description.Format, (uint)width, (uint)height, 1, 1, BindFlags.ShaderResource));
+                _view = _device.CreateShaderResourceView(_picture);
+                (_pictureSize, _copied) = ((width, height), true);
+            }
+            _turn!.AcquireSync(0, 100);
+            _context.CopyResource(_picture, _shared);
+            _turn.ReleaseSync(0);
+        }
+        catch (SharpGen.Runtime.SharpGenException) { return false; }
+        (_lines, _edges) = (lines, edges);
+        return true;
     }
 
     private bool _borrowed;
@@ -360,6 +398,8 @@ internal sealed unsafe class Stage : IDisposable
     {
         _hint?.Dispose();
         _sides?.Dispose();
+        _turn?.Dispose();
+        _shared?.Dispose();
         _painter?.Dispose();
         _tube?.Dispose();
         foreach (var f in _filters.Values) f.Dispose();

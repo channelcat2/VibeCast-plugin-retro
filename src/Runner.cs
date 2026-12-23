@@ -141,7 +141,7 @@ internal sealed unsafe class Runner : IDisposable
     /// <summary>Whoever asked too late hears that the game has ended.</summary>
     private void Drop() { while (_orders.TryDequeue(out var o)) o(null!); }
 
-    public Task<(byte[] State, BitmapSource? Picture)> Save() => Do(c => { var state = c.Save(); c.Touch(); return (state, Snapshot()); });
+    public Task<(byte[] State, BitmapSource? Picture)> Save() => Do(c => { var state = c.Save(); c.Touch(); return (state, Snapshot(c)); });
     /// <summary>Goes to a saved place, and shows it at once, also while paused.</summary>
     public Task<bool> Restore(byte[] state, int disc = 0) => Do(c =>
     {
@@ -189,8 +189,32 @@ internal sealed unsafe class Runner : IDisposable
     public float[]? Edges => _edges.Known;
 
     /// <summary>The last picture, as the game made it.</summary>
-    private BitmapSource? Snapshot()
+    /// <summary>Where the last picture is on the graphics card, when it stayed there. Then <see cref="_frame"/> has an older one until it is fetched.</summary>
+    private nint _place;
+    private Action<nint, int, int>? _onCard;
+    private bool _noPlace; // It was tried and does not work here.
+
+    /// <summary>Whether nobody but the screen wants the pictures, so that they need not come through memory.</summary>
+    private bool OnlyShown => !_noPlace && _shares is null && _session.Unswept is null && !_showing.NoEdges;
+
+    /// <summary>The last picture in memory, also when it stayed on the graphics card.</summary>
+    private byte[]? Bytes(Core core)
     {
+        if (_place != 0)
+        {
+            var (show, sound) = (core.OnPicture, core.OnSound);
+            (core.OnPicture, core.OnSound) = (_keep, null);
+            core.Fetch();
+            (core.OnPicture, core.OnSound) = (show, sound);
+            if (_place != 0) return null;
+        }
+        return _frame[0];
+    }
+    private Core.Picture? _keep;
+
+    private BitmapSource? Snapshot(Core core)
+    {
+        Bytes(core);
         if (_frame[0] is not { } data || _frameSize.W == 0) return null;
         var b = BitmapSource.Create(_frameSize.W, _frameSize.H, 96, 96, PixelFormats.Bgr32, null, data, _frameSize.W * 4);
         b.Freeze();
@@ -255,8 +279,9 @@ internal sealed unsafe class Runner : IDisposable
             // How others shake comes from where the game is run.
             if (_follow is null) core.OnShake = (player, strong, weak) => { _pads.Shake(player, strong, weak); _shares?.Shake(player, strong, weak); };
             var rim = _session.Console.Id == "n64" && _session.Unswept is null ? new Rim() : null;
-            core.OnPicture = (data, w, h, pitch) =>
+            core.OnPicture = _keep = (data, w, h, pitch) =>
             {
+                _place = 0;
                 if (_frame[0]?.Length != w * h * 4) _frame[0] = new byte[w * h * 4];
                 _frameSize = (w, h);
                 fixed (byte* to = _frame[0]) for (var y = 0; y < h; y++) Buffer.MemoryCopy((byte*)data + y * pitch, to + y * w * 4, w * 4, w * 4);
@@ -269,6 +294,7 @@ internal sealed unsafe class Runner : IDisposable
                 if ((_session.Unswept ?? rim?.Found) is { } u) fixed (byte* p = _frame[0]) VibeCast.Retro.Edges.Sweep(p, w, h, u);
                 if (_showing.NoEdges) fixed (byte* p = _frame[0]) _edges.See(p, w, h);
             };
+            _onCard = _session.Console.Apart ? (place, w, h) => (_place, _frameSize) = (place, (w, h)) : null;
             (_disc, _discs) = (core.Disc, core.Discs);
             stage = _lent?.Stage ?? new Stage(_window, _session.Hdr);
             Loop(core, twin, ref stage, timer);
@@ -352,6 +378,7 @@ internal sealed unsafe class Runner : IDisposable
                 }
             }
             var now = Now();
+            core.OnCard = !away && OnlyShown ? _onCard : null;
             if (core.FastForward) due = now;
             // The clock's pace; and with the screen a guard, for a window that isn't on it is never waited for.
             var gate = locked ? due - period * 0.25 : due;
@@ -419,7 +446,7 @@ internal sealed unsafe class Runner : IDisposable
             if (_lent is not null && !away) stage.Ahead = 1;
             if (away) Give(core);
             else Draw(core, ref stage, _showing, now, locked ? (int)times : core.FastForward ? 1 : 0);
-            if (_frame[0] is { } made) _shares?.Seen(made, _frameSize.W, _frameSize.H, core.Aspect, core.Fps);
+            if (_shares is not null && Bytes(core) is { } made) _shares?.Seen(made, _frameSize.W, _frameSize.H, core.Aspect, core.Fps);
             _carded += core.CardTime;
             _worked += (long)Stopwatch.GetElapsedTime(began).TotalMicroseconds;
             if (locked) _rest.Took(Stopwatch.GetElapsedTime(began).TotalSeconds);
@@ -432,8 +459,8 @@ internal sealed unsafe class Runner : IDisposable
                 _battery?.Keep(core);
                 // While others run the game too, it takes the place that was kept anyway.
                 if (Minute is null || _session.Console.Apart) saved = now;
-                else if (lead is null || !Far.Netplay.Guesses(_session.Console)) { saved = now; Minute(core.Save(), Snapshot()); }
-                else if (lead.State is { } state) { (saved, lead.State) = (now, null); Minute(state, Snapshot()); }
+                else if (lead is null || !Far.Netplay.Guesses(_session.Console)) { saved = now; Minute(core.Save(), Snapshot(core)); }
+                else if (lead.State is { } state) { (saved, lead.State) = (now, null); Minute(state, Snapshot(core)); }
                 else lead.Wanted = true;
             }
         }
@@ -479,12 +506,18 @@ internal sealed unsafe class Runner : IDisposable
     public int Finer { get => _finer; set => _finer = value; }
     private volatile int _finer;
 
-    private void Give(Core core) { if (_frameSize.W > 0) _lent!.Give(_frame[0]!, _frameSize.W, _frameSize.H, core.Aspect, Lines(core), _edges.Now); }
+    private void Give(Core core) { if (_frameSize.W > 0 && Bytes(core) is { } data) _lent!.Give(data, _frameSize.W, _frameSize.H, core.Aspect, Lines(core), _edges.Now); }
 
     private void Draw(Core core, ref Stage stage, Showing how, double time, int refreshes)
     {
         if (_frameSize.W == 0) return;
-        fixed (byte* p = _frame[0]) stage.Take((nint)p, _frameSize.W, _frameSize.H, _frameSize.W * 4, Lines(core), _edges.Now);
+        if (_place != 0 && !stage.Take(_place, _frameSize.W, _frameSize.H, Lines(core), _edges.Now))
+        {
+            _noPlace = true;
+            _log("pictures can't stay on the graphics card here, so they go through memory");
+            if (Bytes(core) is null) return;
+        }
+        if (_place == 0) fixed (byte* p = _frame[0]) stage.Take((nint)p, _frameSize.W, _frameSize.H, _frameSize.W * 4, Lines(core), _edges.Now);
         if (_says is { } says)
         {
             // It comes and goes softly, and not while the menu says it all.

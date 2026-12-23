@@ -12,7 +12,7 @@ namespace VibeCast.Retro;
 /// </summary>
 internal sealed unsafe class Apart : Core
 {
-    private enum Order { Load = 1, Run, Save, Restore, Reset, Disc, Options, Close }
+    private enum Order { Load = 1, Run, Save, Restore, Reset, Disc, Options, Close, Fetch }
     private const int Players = 5, SoundRoom = 1 << 17, LogRoom = 1 << 14, TextRoom = 1 << 15, KeyRoom = 512, DataAt = 1 << 20;
     private const long Size = 384L << 20; // Windows only takes what is used of it.
 
@@ -22,7 +22,7 @@ internal sealed unsafe class Apart : Core
         public int Order, Argument;
         public fixed int Held[Players];
         public fixed float Sticks[Players * 4];
-        public int Fast, Blind;
+        public int Fast, Blind, OnCard;
         public fixed int Devices[Players];
         public fixed int Mouse[4];
         public fixed uint Keys[KeyRoom / 32];
@@ -32,6 +32,8 @@ internal sealed unsafe class Apart : Core
         public double Fps, Card;
         public float Aspect;
         public fixed float Shakes[Players * 2];
+        public int Stays;
+        public ulong Place;
         public int Sounds;
         public fixed short Sound[SoundRoom];
         public fixed byte Log[LogRoom];
@@ -107,6 +109,7 @@ internal sealed unsafe class Apart : Core
     {
         if (Ended) return false;
         (_head->Order, _head->Sounds, _head->Fast, _head->Blind) = ((int)order, 0, FastForward ? 1 : 0, OnPicture is null ? 1 : 0);
+        _head->OnCard = OnCard is null ? 0 : 1;
         for (var i = 0; i < Players; i++)
         {
             _head->Held[i] = Held[i];
@@ -137,7 +140,11 @@ internal sealed unsafe class Apart : Core
         }
         (Fps, SampleRate, Aspect) = (_head->Fps, _head->Rate, _head->Aspect);
         CardTime = _head->Card;
-        if (_head->Pictures != pictures) OnPicture?.Invoke((nint)_data, _head->Width, _head->Height, _head->Width * 4);
+        if (_head->Pictures != pictures)
+        {
+            if (_head->Stays != 0) OnCard?.Invoke((nint)_head->Place, _head->Width, _head->Height);
+            else OnPicture?.Invoke((nint)_data, _head->Width, _head->Height, _head->Width * 4);
+        }
         if (_head->Sounds > 0) OnSound?.Invoke(_head->Sound, _head->Sounds);
         for (var i = 0; i < Players; i++)
             if ((_head->Shakes[i * 2], _head->Shakes[i * 2 + 1]) is var now && now != _shaken[i]) { _shaken[i] = now; OnShake?.Invoke(i, now.Item1, now.Item2); }
@@ -147,6 +154,7 @@ internal sealed unsafe class Apart : Core
 
     public override void Plug(int port, Device device) { }
     public override void Run() => Do(Order.Run);
+    public override void Fetch() => Do(Order.Fetch);
     public override int Lines => 0;
     public override void Type(uint key, bool down)
     {

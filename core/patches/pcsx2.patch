@@ -1,3 +1,35 @@
+diff --git a/pcsx2/CDVD/CDVD.c b/pcsx2/CDVD/CDVD.c
+index c7748ea3e..c5ea91644 100644
+--- a/pcsx2/CDVD/CDVD.c
++++ b/pcsx2/CDVD/CDVD.c
+@@ -595,6 +595,15 @@ static void ExecutablePathToSerial(char* out, size_t out_size, const char* path)
+ 	*w = '\0';
+ }
+ 
++/* VibeCast: only what the disc is called, for a state loaded before the BIOS
++ * read it. The ELF, its CRC and the timers are those of the state. */
++void cdvdReadDiscSerial(void)
++{
++	char elfpath[PCSX2_PATH_MAX];
++	if (GetPS2ElfName(elfpath, sizeof(elfpath)) != 0)
++		ExecutablePathToSerial(DiscSerial, PCSX2_PATH_MAX, elfpath);
++}
++
+ void cdvdReloadElfInfo(const char* elfoverride)
+ {
+ 	char      elfpath[PCSX2_PATH_MAX];
+diff --git a/pcsx2/CDVD/CDVD.h b/pcsx2/CDVD/CDVD.h
+index 5a1ed55a1..30353c801 100644
+--- a/pcsx2/CDVD/CDVD.h
++++ b/pcsx2/CDVD/CDVD.h
+@@ -189,6 +189,7 @@ int cdvdProbeBootElf(char* name, size_t size, int* region);
+ /* Re-reads the disc's serial and ELF CRC; elfoverride, when not NULL or
+  * empty, names the ELF to take the CRC of instead. */
+ extern void cdvdReloadElfInfo(const char* elfoverride);
++extern void cdvdReadDiscSerial(void);
+ /* -1 unknown, 0 NTSC, 1 PAL; from SYSTEM.CNF VMODE of the last parsed disc. */
+ int cdvdGetDiscRegion(void);
+ 
 diff --git a/pcsx2/CMakeLists.txt b/pcsx2/CMakeLists.txt
 index 0ccea33f1..c6f2b6dd2 100644
 --- a/pcsx2/CMakeLists.txt
@@ -11,3 +43,24 @@ index 0ccea33f1..c6f2b6dd2 100644
  	endif()
  	target_compile_options(PCSX2_FLAGS INTERFACE /GS-)
  else()
+diff --git a/pcsx2/VMManager.c b/pcsx2/VMManager.c
+index ea002f1f9..b72c69211 100644
+--- a/pcsx2/VMManager.c
++++ b/pcsx2/VMManager.c
+@@ -378,8 +378,15 @@ void vm_refresh_running_game_after_state_load(void)
+ {
+ 	/* The state restored ElfCRC, g_GameStarted and g_GameLoading;
+ 	 * UpdateRunningGame re-derives the serial from the disc and the CRC
+-	 * from them, and returns early when nothing changed. */
++	 * from them, and returns early when nothing changed.
++	 * VibeCast: nobody has read the disc's serial when the state comes
++	 * before the BIOS did, and without it none of the game's fixes apply. */
++	if (ElfCRC && !DiscSerial[0])
++		cdvdReadDiscSerial();
+ 	UpdateRunningGame(false, false, false);
++	/* VibeCast: the lengths of a picture are for the video mode from
++	 * before the state, which made 0.2 % too much sound for each. */
++	UpdateVSyncRate(true);
+ }
+ 
+ /* SetPython2PatchFile; static, as a path is too large for a frame. */
