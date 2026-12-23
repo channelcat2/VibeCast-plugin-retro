@@ -118,7 +118,7 @@ The games are shown as a list or in the game room. One button goes from the one 
 | PlayStation 3 | Each button in its place | |
 | Start, Select | Start, Back | Enter, Space |
 | Menu | Hold Back (View, Create, Share or −), or Start and Select together, or the Home button | Esc |
-| Fast forward | Right trigger, on consoles that have no button there | |
+| Fast forward | Hold the right stick in, or the right trigger, on consoles that have no button there themselves. The page of the controllers can give it any other button | |
 
 - **Saves**: Save and Load in the menu keep up to 8 moments of a game. It also saves by itself, so that it goes on where you left it. What the game itself saves is kept as well, as a `.srm` file that other emulators read. The PlayStation 3 can't keep moments, so there only the saves of the games themselves count.
 - **Play together**: in a party on a VibeCast server, the others see and hear the game you open and play along from their homes. You choose who is which controller, and whoever has none looks on. It works with every console. Everybody is at the sides of the picture with their icon and a controller, which lights up as they press its buttons. **People beside the game**, in the menu, turns that off for your screen.

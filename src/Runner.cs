@@ -40,7 +40,7 @@ internal sealed unsafe class Runner : IDisposable
     private byte[] _state = [];
     private Battery? _battery;
     private Device _port1, _port2;
-    private long _pictures, _late, _worked;
+    private long _pictures, _ran, _late, _worked;
     private string _way = "";
 
     /// <summary>The sticks of the controllers are sticks for this game as well.</summary>
@@ -68,6 +68,8 @@ internal sealed unsafe class Runner : IDisposable
     public event Action? Over;
     /// <summary>Somebody asked for the menu on a controller.</summary>
     public event Action? MenuAsked;
+    /// <summary>Somebody wants it to go faster, but others run the game too. Only the first time.</summary>
+    public event Action? TooFast;
     /// <summary>A minute has passed, so it is time to save.</summary>
     public event Action<byte[], BitmapSource?>? Minute;
 
@@ -188,7 +190,7 @@ internal sealed unsafe class Runner : IDisposable
     public int Discs => _discs;
 
     /// <summary>For checks and the log.</summary>
-    public string Describe() => $"{_frameSize.W}x{_frameSize.H}, {_pictures} pictures, {_late} late, {_worked / Math.Max(1.0, _pictures) / 1000:0.00} ms each, {_way}, sound {_audio?.State.Waiting * 1000:0} ms waiting at {_audio?.State.Ratio:0.0000}, {_mode.Name} for {Speakers} speakers";
+    public string Describe() => $"{_frameSize.W}x{_frameSize.H}, {_pictures} pictures, {_ran} of the console, {_late} late, {_worked / Math.Max(1.0, _pictures) / 1000:0.00} ms each, {_way}, sound {_audio?.State.Waiting * 1000:0} ms waiting at {_audio?.State.Ratio:0.0000}, {_mode.Name} for {Speakers} speakers";
 
     /// <summary>
     /// Only keeps the sound until the emulator is done with the picture. Some call this from a stack of their own of a few KB (bsnes does),
@@ -358,6 +360,7 @@ internal sealed unsafe class Runner : IDisposable
             if (core.Ended && _session.Console.Computer) { Over?.Invoke(); return; }
             if (core.Ended) { _log("the emulator gave this game up"); Failed?.Invoke("The emulator can't go on with this game."); return; }
             if (core.FastForward) { core.Run(); core.Run(); }
+            _ran += core.FastForward ? 3 : 1;
             Sound();
             if (core.SampleRate != _rate)
             {
@@ -471,6 +474,7 @@ internal sealed unsafe class Runner : IDisposable
     /// <summary>One of <see cref="MenuButton.Ways"/>.</summary>
     public volatile string MenuWith = MenuButton.Back;
     private float _restX, _restY;
+    private bool _toldSlow;
 
     /// <param name="lead">When others run the game too: then what everybody holds goes out before the picture is worked out.</param>
     private void Listen(Core core, Far.Leading? lead)
@@ -496,7 +500,7 @@ internal sealed unsafe class Runner : IDisposable
                     menu |= asks.Look(p, ref b, MenuWith, _session.Console, tick);
                     to[p.Player] |= b;
                     if (Sticks) core.Sticks[p.Player] = (Dead(p.Axis(0)), Dead(p.Axis(1)), Dead(p.Axis(2)), Dead(p.Axis(3)));
-                    if (p.Known && p.Holds(Pad.RightTrigger) && !p.Uses(Pad.RightTrigger) && !_session.Console.Has(Button.R2)) fast = true;
+                    fast |= p.Holds(Button.Fast);
                     if (p.Player != 0) continue;
                     stick = (Dead(p.Axis(0)) + Way(b, Button.Right) - Way(b, Button.Left), Dead(p.Axis(1)) + Way(b, Button.Down) - Way(b, Button.Up));
                 }
@@ -522,7 +526,9 @@ internal sealed unsafe class Runner : IDisposable
             core.Held[0] &= ~Cross;
             core.Sticks[0] = (Full(k, Button.Right) - Full(k, Button.Left), Full(k, Button.Down) - Full(k, Button.Up), core.Sticks[0].OtherX, core.Sticks[0].OtherY);
         }
+        // Where everybody runs the game, all of them go through it at one pace.
         core.FastForward = fast && lead is null;
+        if (fast && lead is not null && !_toldSlow) { _toldSlow = true; TooFast?.Invoke(); }
         if (lead is not null)
         {
             var all = new Far.Held[5];

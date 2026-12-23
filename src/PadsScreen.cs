@@ -62,6 +62,7 @@ internal sealed class PadsScreen : Screen
 {
     private static readonly (Button Button, string Place)[] Places =
         [(Button.B, ", the lowest"), (Button.A, ", at the right"), (Button.Y, ", at the left"), (Button.X, ", at the top"), (Button.L, ", left shoulder"), (Button.R, ", right shoulder"), (Button.L2, ", left trigger"), (Button.R2, ", right trigger"), (Button.L3, ", left stick pressed in"), (Button.R3, ", right stick pressed in"), (Button.Start, ""), (Button.Select, ""), (Button.Up, ""), (Button.Down, ""), (Button.Left, ""), (Button.Right, "")];
+    private const string Fast = "Fast forward";
     /// <summary>The console whose buttons are shown and bound, or null for what goes for all of them.</summary>
     private GameSystem? _console;
     private readonly string? _before;
@@ -214,13 +215,13 @@ internal sealed class PadsScreen : Screen
     private void Legend(Pad? p)
     {
         if (p is null) return;
-        foreach (var o in _order.Where(o => o.Button is not (Button.Up or Button.Down or Button.Left or Button.Right)))
+        foreach (var o in _order.Where(o => o.Button is not (Button.Up or Button.Down or Button.Left or Button.Right)).Append((Button: Button.Fast, Letter: Fast, Name: Fast)))
         {
             var what = Pieces.OneLine(p.Say(o.Button), 20, Ui.Dim);
             what.Margin = new Thickness(14, 0, 0, 0);
             var name = Pieces.OneLine(o.Letter, 20, bold: true);
-            name.Width = 64;
-            _legend.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Width = 380, Margin = new Thickness(0, 0, 0, 8), Children = { name, what } });
+            name.Width = o.Button == Button.Fast ? 130 : 64;
+            _legend.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Width = o.Button == Button.Fast ? 760 : 380, Margin = new Thickness(0, 0, 0, 8), Children = { name, what } });
         }
     }
 
@@ -228,7 +229,8 @@ internal sealed class PadsScreen : Screen
     [
         new("Player", () => { }, Then.Stay) { Icon = MenuIcons.Person, Value = () => (p.Player + 1).ToString(), Adjust = way => _retro.Pads.Seat(p, (p.Player + way + 5) % 5), Help = "Left and Right. Whoever has that place now changes with this one." },
         new("Bind all buttons", () => Begin(p, _order.Select(o => o.Button))) { Icon = MenuIcons.Restart, Help = "Press each button once, as the drawing asks for it. " + (_console is null ? "For every console." : $"Only for the {_console.Name}.") },
-        new("Bind one button", () => { }) { Icon = MenuIcons.Settings, Sub = () => _order.Select(o => new MenuItem(o.Name, () => Begin(p, [o.Button])) { Value = () => p.Say(o.Button) }) },
+        new("Bind one button", () => { }) { Icon = MenuIcons.Settings, Sub = () => _order.Select(o => new MenuItem(o.Name, () => Begin(p, [o.Button])) { Value = () => p.Say(o.Button) })
+            .Append(new(Fast, () => Begin(p, [Button.Fast])) { Value = () => p.Say(Button.Fast), Help = "Hold it, and the game goes faster. A button that a console needs itself stays with that console." }) },
         new("Back to the usual", () => { _retro.Pads.Bind(p, null); About(); }) { Icon = MenuIcons.Check, Help = _console is null ? "Every button where it lies on the controller. For all controllers of this kind." : $"The {_console.Name} then has the same buttons as every console." },
         new("Another controller?", () => _retro.Host.ShowSettings("Controllers"), Then.Leave) { Icon = MenuIcons.Pad, Value = () => PadPicture.NameOf(p.Style), Help = "An 8BitDo adapter doesn't say what is paired with it. Say which one it is, and its picture and button names are shown." },
     ], p.Title, new MenuCard(p.Title, $"Player {p.Player + 1}", Mark: s => MenuIcons.Draw(MenuIcons.Pad, s, Brushes.White), Fill: Pieces.Solid(Pieces.PlayerColour(p.Player))));
@@ -247,7 +249,7 @@ internal sealed class PadsScreen : Screen
     {
         _legend.Children.Clear();
         if (_binding is not { Asked: { } b } now) return;
-        _title.Text = $"Press the button for {_order.First(o => o.Button == b).Name}";
+        _title.Text = $"Press the button for {(b == Button.Fast ? "fast forward" : _order.First(o => o.Button == b).Name)}";
         _hint.Text = now.Left > 1 ? $"{now.Left} to go. Without a press for 8 seconds, it stays as it is." : "Without a press for 8 seconds, it stays as it is.";
         _keys.Text = "Back or Esc on a remote or keyboard ends it, and changes nothing.";
     }
@@ -307,7 +309,9 @@ internal sealed class Binding(Pad pad, IEnumerable<Button> buttons)
     private HashSet<int>? _held;
 
     public Pad Pad => pad;
-    public Dictionary<Button, int[]> Bound { get; } = Enum.GetValues<Button>().Where(b => pad.InputsOf(b).Length > 0).ToDictionary(b => b, b => pad.InputsOf(b));
+    public Dictionary<Button, int[]> Bound { get; } = Enum.GetValues<Button>().Where(b => b != Button.Fast && pad.InputsOf(b).Length > 0).ToDictionary(b => b, b => pad.InputsOf(b));
+    /// <summary>What it was, for the button that has what is pressed now. Fast forward is only written down once somebody chose it.</summary>
+    private int[] Before(Button b) => Bound.TryGetValue(b, out var own) ? own : b == Button.Fast ? pad.InputsOf(b) : [];
     public Button? Asked => _ask.Count > 0 ? _ask.Peek() : null;
     public int Left => _ask.Count;
 
@@ -321,9 +325,9 @@ internal sealed class Binding(Pad pad, IEnumerable<Button> buttons)
         var to = pressed[0];
         // On the cross, the stick goes on to do the same, and the other way round.
         int[] both = b switch { Button.Up => [Pad.Up, Pad.StickUp], Button.Down => [Pad.Down, Pad.StickDown], Button.Left => [Pad.Left, Pad.StickLeft], Button.Right => [Pad.Right, Pad.StickRight], _ => [] };
-        // What it did before goes to the button that had it, or one press would do two things.
-        var before = Bound.GetValueOrDefault(b, []);
-        foreach (var other in Bound.Where(o => o.Key != b && o.Value.Contains(to)).Select(o => o.Key).ToList()) Bound[other] = before.Contains(to) ? [] : before;
+        // What it did before goes to the button that had it, or one press would do two things. Fast forward leaves the buttons of other consoles alone, for it gives way there.
+        var before = Before(b);
+        foreach (var other in Bound.Where(o => o.Key != b && o.Value.Contains(to) && (b != Button.Fast || Pad.Console(pad.For).Has(o.Key))).Select(o => o.Key).ToList()) Bound[other] = before.Contains(to) ? [] : before;
         Bound[b] = both.Contains(to) ? both : [to];
         _ask.Dequeue();
         return true;

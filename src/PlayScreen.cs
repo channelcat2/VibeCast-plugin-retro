@@ -179,6 +179,7 @@ internal sealed class PlayScreen : Room.Running
             runner.Failed += why => _retro.Host.Later(() => Fail(why));
             runner.Over += () => _retro.Host.Later(() => { if (_runner == runner) Quit(); });
             runner.MenuAsked += () => _retro.Host.Later(OpenMenu);
+            runner.TooFast += () => _retro.Host.Later(() => { if (!_closed && _runner == runner) Say("No fast forward while everybody runs the game"); });
             runner.Minute += (s, picture) => Task.Run(() => Keep("auto", s, picture));
             runner.Sticks = Fit.Sticks(_game, settings);
             runner.MenuWith = _retro.Settings.MenuWith;
