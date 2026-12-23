@@ -667,7 +667,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
                     if (_out.ContainsKey(p)) continue;
                     var pose = p.Home;
                     pose = pose with { At = Here(pose.At) + Moved(p) + new Vector3(Aside(p, 0), 0, 0) };
-                    var box = new Thing(models.Kits[p.Kit.Id].Closed, pose.Matrix) { Pitch = bay.Pitch, Lit = 1 };
+                    var box = new Thing(models.Kits[p.Kit.Id].Closed, pose.Matrix) { Pitch = bay.Pitch, Lit = 1, Leaf = Edges(p.Kit) };
                     covers.Dress(ref box, p, false);
                     things.Add(box);
                     if (p.Beside > 0)
@@ -685,7 +685,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
             var pose = active ? BoxWay(p)[T] : held ? Grip(p, eye) : Leaned(p, Math.Min(1, s.Now));
             var open = active ? Lid(T) : held ? LidOf(M) : 0;
             if (!active && !held) pose = pose with { At = pose.At + new Vector3(Aside(p, Math.Min(1, s.Now)), 0, 0) };
-            var body = new Thing(open > 0 ? set.Body : set.Closed, pose.Matrix) { Pitch = Shelf.Bays[p.Bay].Pitch, Lit = active ? 1 - Ease.Soft(T, 0, 0.35f) : 1, Picked = active ? 1 - Ease.Soft(T, Out, OverSlot) : Math.Clamp(s.Now, 0, 1) };
+            var body = new Thing(open > 0 ? set.Body : set.Closed, pose.Matrix) { Pitch = Shelf.Bays[p.Bay].Pitch, Lit = active ? 1 - Ease.Soft(T, 0, 0.35f) : 1, Picked = active ? 1 - Ease.Soft(T, Out, OverSlot) : Math.Clamp(s.Now, 0, 1), Leaf = Edges(p.Kit) };
             if (held) (body.Lit, body.Held) = (1 - Ease.Soft(H), new(Sheets?.Side(0) ?? 0, Sheets?.Side(1) ?? 0, Sheets?.Side(2) ?? 0, p.Kit.Kind == BoxKind.Case ? 2 : 1));
             covers.Dress(ref body, p, true);
             things.Add(body);
@@ -698,6 +698,9 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
         }
         if (Focus is { } mine) ShowBook(things, mine, eye);
     }
+
+    /// <summary>A box of cardboard has its spine on both sides.</summary>
+    private static Vector4 Edges(Kit kit) => new(kit.Kind == BoxKind.Carton ? 1 : 0, 0, 0, 0);
 
     /// <summary>It is what goes down when a game is started again.</summary>
     internal static bool IsButton(Part part, Func<float, Act> pressed) => part is { Led: false, Moves: { } moves } && moves(pressed(0)) != moves(pressed(1));

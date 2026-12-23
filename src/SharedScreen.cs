@@ -68,7 +68,7 @@ internal sealed class SharedScreen : Screen
                 if (set.Shared)
                 {
                     yield return new("Add games to the server", () => _retro.Host.Open(new AddScreen(_retro)), Then.Open) { Icon = MenuIcons.Plus, Value = () => mine.Count == 0 ? "" : mine.Count == 1 ? "1 new" : $"{mine.Count:N0} new", Help = "Copies games from this PC to the server, one, many or all, so that everybody on it can play them. Yours stay where they are." };
-                    if (set.Covers && art is { All: > 0 } a) yield return new("Boxes and labels on the server", () => { }, Then.Stay) { Icon = MenuIcons.Film, Value = () => a.There == a.All ? "All there" : $"{a.There:N0} of {a.All:N0}", Help = "The server keeps the pictures of its games, so that every PC gets them from there and not from the internet. They go along with the games you add, and what is missing is added bit by bit while nothing plays." };
+                    if (set.Covers && art is { All: > 0 } a) yield return new("Boxes, labels and manuals on the server", () => { }, Then.Stay) { Icon = MenuIcons.Film, Value = () => a.There == a.All ? "All there" : $"{a.There:N0} of {a.All:N0}", Help = "The server keeps the boxes, labels and manuals of its games, so that every PC gets them from there and not from the internet. They go along with the games you add, and what is missing is added bit by bit while nothing plays." };
                     yield return new("Manage the games on the server", () => _retro.Host.Open(new ManageScreen(_retro)), Then.Open) { Icon = MenuIcons.Rows, Value = () => all.Count == 0 ? "" : Bytes(size), Help = "See everything that is there. Admins rename, replace and remove games." };
                 }
             }

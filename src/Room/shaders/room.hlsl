@@ -757,6 +757,7 @@ float4 Solid(V v) : SV_Target
     else if (kind == 11)
     {
         s.Colour = o.Tint.rgb * (0.8 + 0.1 * Noise(v.Own * 300)); s.Coat = 0.25;
+        if (v.Matter == EDGE && o.Leaf.x > 0.5 && o.Slots.y >= 0) { s.Colour = lerp(s.Colour, Spines.Sample(Fine, float3(v.Uv, o.Slots.y)).rgb, o.Slots.w); s.Coat = lerp(0.25, 0.35, o.Slots.w); }
         // A box of cardboard has the same on both of its narrow sides.
         float2 in_ = v.Matter == BACK ? float2(1, o.Held.y) : v.Matter == EDGE && o.Held.w < 1.5 ? float2(2, o.Held.z) : 0;
         if (in_.y > 0) s.Colour = lerp(s.Colour, Sides.Sample(Fine, float3(v.Uv, in_.x)).rgb, in_.y);
