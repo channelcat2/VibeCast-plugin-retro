@@ -7,7 +7,7 @@ internal static class Perches
 {
     /// <summary>The foot begins at the floor and the post is 1 high. The top of the deck and of the seat is at 0.</summary>
     internal sealed record Set(Mesh Foot, Mesh Post, Mesh Deck, Mesh Seat);
-    public const float DeckWide = 0.125f, SeatWide = 0.085f;
+    public const float DeckWide = 0.110f, SeatWide = 0.085f;
 
     public static Set Of(Era e)
     {

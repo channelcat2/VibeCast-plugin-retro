@@ -17,7 +17,7 @@ internal sealed partial class World
     private const float Size = 0.098f;
     private const float Soles = AvatarFigure.Soles * Size;
     /// <summary>How far before the shelf they walk, and how far beside the middle of the picture whoever looks has their own.</summary>
-    private const float Aisle = 0.30f, OwnSide = 0.45f;
+    private const float Aisle = 0.26f, OwnSide = 0.425f;
     /// <summary>Right of this they are before the shelf, left of it before the table.</summary>
     private const float Corner = 0.98f;
 
@@ -70,15 +70,15 @@ internal sealed partial class World
         var z = Math.Max(0.235f, eye.Z - 0.74f);
         var u = (eye.Z - z) / Math.Max(0.1f, eye.Z - to.Z);
         var middle = Vector3.Lerp(eye, to, u);
-        // Two beside the picture, and the others farther out.
-        var side = which % 2 == 0 ? -1 : 1;
+        // Two beside the picture, and the others farther out. Whoever looks has the one next to the shelf.
+        var side = which % 2 == 0 ? 1 : -1;
         var x = middle.X + side * (0.292f + which / 2 * 0.215f);
         var top = Math.Clamp(middle.Y - 0.125f, 0.24f, 1.1f) - 2.42f * Size;
         return (new(x, top, z + which / 2 * 0.03f), g.At);
     }
 
     /// <summary>A game is on its way to the screen, or is there.</summary>
-    private bool Plays => T > 0 && !Back;
+    private bool Plays => T > 0 && !(Back && T < End - 0.05f);
 
     private void Stroll(float seconds)
     {
