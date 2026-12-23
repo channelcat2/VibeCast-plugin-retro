@@ -38,7 +38,7 @@ internal sealed class Crowd(Retro retro)
     private SideView? _view;
     /// <summary>They go on as they were when somebody else comes or goes.</summary>
     private readonly Dictionary<string, Avatar> _avatars = [];
-    /// <summary>How high a character is. With three below each other there is less room.</summary>
+    /// <summary>How high a character is. The more there are below each other, the less room there is.</summary>
     private double _tall;
     private double High => _tall + 200;
     private double PadTop => _tall + 72;
@@ -67,7 +67,7 @@ internal sealed class Crowd(Retro retro)
         int Px(double v) => (int)Math.Round(v * scale);
         var playing = who.Where(w => w.Side.Player >= 0).OrderBy(w => w.Side.Player).ToList();
         var looking = who.Where(w => w.Side.Player < 0).ToList();
-        _tall = playing.Count > 4 ? 122 : 206;
+        _tall = Fitting(playing.Count, Math.Min(looking.Count, MostLooking));
         // The first at the left, the second at the right, and so on. Those who look on go where there is more room.
         var columns = new List<(FrameworkElement What, double High, Side? Side)>[] { [], [] };
         foreach (var (w, i) in playing.Select((w, i) => (w, i))) columns[i % 2].Add((Panel(console, w.Side, w.Person), High, w.Side));
@@ -122,6 +122,20 @@ internal sealed class Crowd(Retro retro)
             }
         retro.Host.PlacePeople(places);
         return new(Picture(sheet, across, cy + row + 2, scale), Px(Edge), panels, lamps, knobs);
+    }
+
+    /// <summary>How high the characters of the players can be, so that the longer side of the screen still holds everybody.</summary>
+    internal static double Fitting(int playing, int looking)
+    {
+        const double most = 206, least = 48, room = 1060, foot = 200;
+        for (var tall = most; tall > least; tall -= 2)
+        {
+            double[] high = [0, 0];
+            for (var i = 0; i < playing; i++) high[i % 2] += tall + foot + Between;
+            for (var i = 0; i < looking; i++) high[high[0] < high[1] ? 0 : 1] += Low + Between;
+            if (high.Max() - Between <= room) return tall;
+        }
+        return least;
     }
 
     private Avatar Act(GameSystem console, Side side, Person? p, bool right)
