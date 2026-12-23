@@ -19,11 +19,11 @@ internal sealed class Themes(int at)
         public string Name => Skin?.Name ?? "List view";
         public string About => Skin?.About ?? "Covers in rows, without the 3D room.";
     }
-    public static readonly Choice[] All = [.. Skin.All.Select(s => new Choice(s)), new(null)];
+    public static readonly Choice[] All = [new(null), .. Skin.All.Select(s => new Choice(s))];
 
-    public static int Of(Skin s) => Array.IndexOf(Skin.All, s);
+    public static int Of(Skin s) => 1 + Array.IndexOf(Skin.All, s);
     /// <summary>The one that the settings say.</summary>
-    public static int Of(RetroSettings s) => s.View == GamesScreen.Room ? Of(Skin.Of(s.RoomSkin)) : All.Length - 1;
+    public static int Of(RetroSettings s) => s.View == GamesScreen.Room ? Of(Skin.Of(s.RoomSkin)) : 0;
     /// <summary>Makes it the one that is used from now on. The list leaves the room as it was, for whoever comes back to it.</summary>
     public static void Keep(RetroSettings s, Choice c)
     {
@@ -39,7 +39,7 @@ internal sealed class Themes(int at)
 
     // ---- Where they are ----
 
-    public const float Page = 1920, Wide = 140, High = Wide * 9 / 16, Grown = 1.6f, Gap = 12, Floor = 974, Rim = 5;
+    public const float Page = 1920, Wide = 140, High = Wide * 9 / 16, Grown = 1.6f, Gap = 11, Apart = 14, Floor = 974, Rim = 5;
     /// <summary>The place of each picture: all stand on one line, and the chosen one pushes the others aside while it grows.</summary>
     /// <param name="near">From 0 to 1 how much each is the chosen one.</param>
     public static Rect[] Places(Func<int, float> near)
@@ -50,12 +50,16 @@ internal sealed class Themes(int at)
         {
             var big = 1 + (Grown - 1) * near(i);
             all[i] = new(x, Floor - High * big, Wide * big, High * big);
-            x += Wide * big + Gap;
+            x += Wide * big + Gap + (i == 0 ? Apart : 0); // The list is something else than the rooms.
         }
         var start = (Page - (x - Gap)) / 2;
         for (var i = 0; i < all.Length; i++) all[i].X += start;
         return all;
     }
+    /// <summary>How large the strip is on a screen that is this wide and 1080 high. One that is less wide than usual has all of it too, only smaller.</summary>
+    public static double Fit(double wide) => Math.Min(1, wide / Page);
+    /// <summary>What lies at a point of a screen that is this wide and 1080 high.</summary>
+    public int? On(double x, double y, double wide) => Hit((x - wide / 2) / Fit(wide) + Page / 2, (y - 1080) / Fit(wide) + 1080);
     /// <summary>What lies at a point of the page.</summary>
     public int? Hit(double x, double y)
     {
@@ -97,9 +101,27 @@ internal sealed class Themes(int at)
     public static void Paint(DrawingContext d, Choice c, Rect to)
     {
         var round = to.Width * 0.045;
+        if (c.Skin is null) { Sign(d, to, round); return; }
         d.PushClip(new RectangleGeometry(to, round, round));
         d.DrawImage(Picture(c), to);
         d.Pop();
+    }
+
+    private static readonly Brush Slate = Pieces.Slope(Color.FromRgb(0x3A, 0x45, 0x5C), Color.FromRgb(0x1F, 0x26, 0x36), 60), White = Pieces.Solid(Color.FromRgb(0xF4, 0xF5, 0xF7));
+    private static readonly Brush[] Boxes = [Pieces.Solid(Color.FromRgb(0xFF, 0xC2, 0x3D)), Pieces.Solid(Color.FromRgb(0x4F, 0xC3, 0xF7)), Pieces.Solid(Color.FromRgb(0xF0, 0x6A, 0x7A))];
+    /// <summary>The list has no place to take a picture of. A sign says what it is, also where it is small: a list, and the word for it.</summary>
+    private static void Sign(DrawingContext d, Rect to, double round)
+    {
+        d.DrawRoundedRectangle(Slate, null, to, round, round);
+        double u = to.Height / 90, high = 11 * u, left = to.X + (to.Width - 92 * u) / 2;
+        for (var i = 0; i < 3; i++)
+        {
+            var y = to.Y + (11 + 16 * i) * u;
+            d.DrawRoundedRectangle(Boxes[i], null, new Rect(left, y, 17 * u, high), 2 * u, 2 * u);
+            d.DrawRoundedRectangle(White, null, new Rect(left + 24 * u, y + 2.5 * u, (i == 1 ? 52 : 68) * u, 6 * u), 3 * u, 3 * u);
+        }
+        var t = Ink.Text("List", 21 * u, White, true);
+        d.DrawText(t, new Point(to.X + (to.Width - t.Width) / 2, to.Bottom - 7 * u - t.Height));
     }
 }
 
@@ -140,6 +162,9 @@ internal sealed class ThemesMotion
         if (_up.Now <= 0.002f || sheet is null) return;
         var seen = Math.Clamp(_up.Now, 0, 1);
         panels.Add(new(null, new(0, -0.70f, 1, 0.30f), 0.92f * seen) { Kind = PanelKind.Veil });
+        var fit = (float)Themes.Fit(width / unit);
+        (left, unit) = (width / 2f - Themes.Page / 2 * unit * fit, unit * fit);
+        var low = height - 1080 * unit;
         var all = Places();
         for (var i = 0; i < all.Length; i++)
         {
@@ -149,7 +174,7 @@ internal sealed class ThemesMotion
             panels.Add(new(sheet, Where(r.X, r.Y, r.Width, r.Height), seen) { From = Themes.OnSheet(i), Tint = new(new System.Numerics.Vector3(0.80f + 0.20f * near), 1) });
         }
         System.Numerics.Vector4 Where(double x, double y, double w, double h) =>
-            new((float)((left + (x + w / 2) * unit) / width * 2 - 1), (float)(1 - (y + h / 2) * unit / height * 2), (float)(w * unit / width), (float)(h * unit / height));
+            new((float)((left + (x + w / 2) * unit) / width * 2 - 1), (float)(1 - (low + (y + h / 2) * unit) / height * 2), (float)(w * unit / width), (float)(h * unit / height));
     }
 }
 
@@ -198,7 +223,7 @@ internal sealed class ThemesBar : FrameworkElement
     }
 
     /// <summary>What is at a place of this element.</summary>
-    public int? Hit(Point p) => _themes.Hit(p.X - (ActualWidth - Themes.Page) / 2, p.Y - (ActualHeight - 1080));
+    public int? Hit(Point p) => _themes.On(p.X, p.Y - (ActualHeight - 1080), ActualWidth);
 
     protected override void OnRender(DrawingContext d)
     {
@@ -207,6 +232,8 @@ internal sealed class ThemesBar : FrameworkElement
         d.PushOpacity(up);
         d.DrawRectangle(Dark, null, new Rect(-ActualWidth, ActualHeight - 460, 3 * ActualWidth, 460));
         d.PushTransform(new TranslateTransform((ActualWidth - Themes.Page) / 2, ActualHeight - 1080));
+        var fit = Themes.Fit(ActualWidth);
+        d.PushTransform(new ScaleTransform(fit, fit, Themes.Page / 2, 1080));
         var all = _motion.Places();
         for (var i = 0; i < all.Length; i++)
         {
@@ -219,6 +246,7 @@ internal sealed class ThemesBar : FrameworkElement
             Themes.Paint(d, Themes.All[i], r);
             if (near < 0.99f) { d.PushOpacity(1 - near); d.DrawRoundedRectangle(Dim, null, r, r.Width * 0.045, r.Width * 0.045); d.Pop(); }
         }
+        d.Pop();
         var c = Caption.Of(_themes.Now);
         d.PushTransform(new TranslateTransform((Themes.Page - c.Size.Width) / 2, 1080 - 14 - c.Size.Height));
         d.DrawDrawing(c.Draw(1).Drawing);
