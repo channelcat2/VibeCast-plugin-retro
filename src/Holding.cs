@@ -9,20 +9,38 @@ namespace VibeCast.Retro;
 /// <param name="Leaf">How many leaves of the manual lie at the left.</param>
 /// <param name="Pages">0 until the manual is there.</param>
 /// <param name="Shape">The width of a page by its height.</param>
-internal readonly record struct Hands(bool Reading, int Quarter, float Tilt, bool Near, float X, float Y, int Leaf, int Pages, float Shape);
+internal readonly record struct Hands(bool Reading, int Quarter, float Tilt, bool Near, float X, float Y, int Leaf, int Pages, float Shape)
+{
+    /// <summary>The cartridge or the disc is wanted, out of its box. The tilt is about that then.</summary>
+    public bool Loose { get; init; }
+    /// <summary>How many quarter turns that has made, counted as those of the box are.</summary>
+    public int Spin { get; init; }
+}
+
+/// <summary>What of a game somebody wants to look at.</summary>
+internal enum Wish { Box, Manual, Game }
+
+/// <summary>What there is to be seen of a cartridge or a disc: its narrow sides too, and its contacts from below. A disc has only two sides.</summary>
+internal readonly record struct Medium(bool Flat, bool Contacts);
 
 /// <summary>
 /// What the buttons do with a box in the hand and with its manual. The same in the game room and on the ordinary pages, and with nothing about how
 /// either looks.
 /// </summary>
-internal sealed class Holding(bool reading)
+internal sealed class Holding(Wish what, Medium kind = default)
 {
     /// <summary>What came of a press.</summary>
-    internal enum Did { Nothing, Moved, Turned, Leafed, Manual, Shut, Away }
+    internal enum Did { Nothing, Moved, Turned, Leafed, Manual, Shut, Taken, Away }
 
     /// <summary>The manual was asked for alone, so there is no box to go back to.</summary>
-    public readonly bool Alone = reading;
-    public bool Reading { get; private set; } = reading;
+    public readonly bool Alone = what == Wish.Manual;
+    public bool Reading { get; private set; } = what == Wish.Manual;
+    /// <summary>The cartridge or the disc is out of its box.</summary>
+    public bool Loose { get; private set; } = what == Wish.Game;
+    /// <summary>It was asked for by itself.</summary>
+    public readonly bool Direct = what == Wish.Game;
+    /// <summary>How it has turned.</summary>
+    public int Spin { get; private set; }
     public int Quarter { get; private set; }
     public int Tilt { get; private set; }
     public bool Near { get; private set; }
@@ -42,7 +60,7 @@ internal sealed class Holding(bool reading)
     /// <summary>From near by, not the whole height of a page is seen.</summary>
     private bool Tall => Sight.Of(Shape * 2, 1, Shape, Aspect).Tall;
 
-    public Hands Now => new(Reading, Quarter, Near ? 0 : Tilt, Near, Reading ? Near && Both ? X : 0 : Near ? X : 0, Near ? Y : 0, Leaf, Pages, (float)Shape);
+    public Hands Now => new(Reading, Quarter, Near ? 0 : Tilt, Near, Reading ? Near && Both ? X : 0 : Near ? X : 0, Near ? Y : 0, Leaf, Pages, (float)Shape) { Loose = Loose, Spin = Spin };
 
     /// <summary>The manual is there.</summary>
     public void Bring(int pages, double shape) => (Pages, Shape, Leaf) = (pages, shape, Math.Min(Leaf, pages / 2));
@@ -63,7 +81,7 @@ internal sealed class Holding(bool reading)
         if (Reading && Pages == 0) return key == Nav.Back ? Close() : Did.Nothing;
         if (key == Nav.Select) { Near = !Near; (X, Y) = Reading ? (Both ? -1 : 0, 1) : (0, 0); return Did.Moved; }
         if (key == Nav.Back && Near) { Near = false; return Did.Moved; }
-        return Reading ? Read(key) : Look(key);
+        return Reading ? Read(key) : Loose ? Turn(key) : Turned(key);
     }
 
     private Did Close()
@@ -73,12 +91,44 @@ internal sealed class Holding(bool reading)
         return Did.Shut;
     }
 
-    private Did Look(Nav key)
+    /// <summary>The box shows its front before anything comes out of it.</summary>
+    private void Front() => (Near, X, Y, Tilt, Quarter, Spin) = (false, 0, 0, 0, (int)Math.Round(Quarter / 4.0) * 4, (int)Math.Round(Spin / 4.0) * 4);
+
+    /// <summary>A press while the cartridge or the disc is held.</summary>
+    private Did Turn(Nav key)
+    {
+        switch (key)
+        {
+            // Asked for by itself, all of it goes back at once.
+            case Nav.Back when Direct: return Did.Away;
+            case Nav.Back or Nav.PlayPause or Nav.Play or Nav.Forward: Front(); Loose = false; return Did.Shut;
+            case Nav.Menu: Front(); (Loose, Reading) = (false, true); return Did.Manual;
+            case Nav.Left or Nav.Right or Nav.PageUp or Nav.PageDown:
+                var by = key is Nav.Right or Nav.PageDown ? 1 : -1;
+                if (Near && key is Nav.Left or Nav.Right && Near && Spin % 2 == 0 && Math.Abs(X + by) <= 1) { X += by; return Did.Moved; }
+                // Nothing is to be seen on the edge of a disc.
+                Spin += kind.Flat ? 2 * by : by;
+                (X, Tilt) = (Near && Spin % 2 == 0 ? -by : 0, 0);
+                return Did.Turned;
+            case Nav.Up or Nav.Down:
+                var up = key == Nav.Up ? 1 : -1;
+                if (Near) { if (Math.Abs(Y + up) > 1) return Did.Nothing; Y += up; return Did.Moved; }
+                // Twice up is right from below, where its contacts are.
+                if (Tilt - up > 1 || Tilt - up < (kind.Contacts ? -2 : -1)) return Did.Nothing;
+                Tilt -= up;
+                return Did.Moved;
+            default: return Did.Nothing;
+        }
+    }
+
+    private Did Turned(Nav key)
     {
         switch (key)
         {
             case Nav.Back: return Did.Away;
-            case Nav.Menu or Nav.PlayPause or Nav.Play: (Reading, Near, Quarter, Tilt) = (true, false, (int)Math.Round(Quarter / 4.0) * 4, 0); return Did.Manual;
+            case Nav.Menu: Front(); Reading = true; return Did.Manual;
+            // Forward is F4, the key for the box on a keyboard.
+            case Nav.PlayPause or Nav.Play or Nav.Forward: Front(); (Loose, Spin) = (true, 0); return Did.Taken;
             // The side of a box is so narrow that all of it is seen from near by too.
             case Nav.Left or Nav.Right or Nav.PageUp or Nav.PageDown:
                 var by = key is Nav.Right or Nav.PageDown ? 1 : -1;

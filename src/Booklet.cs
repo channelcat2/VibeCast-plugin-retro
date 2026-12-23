@@ -76,20 +76,22 @@ internal sealed class Booklet
     {
         // The cover says nothing, and the last page is often empty.
         var next = count > 4 ? 0 : -1;
-        var (crossed, seen) = (0, 0);
-        // A sharp scan takes half a second, so some are looked at together, and three that agree are enough.
+        var (crossed, clear, seen) = (0, 0, 0);
+        // A sharp scan takes half a second, so some are looked at together, and three without anything across the middle are enough. It takes five the other way, for the first pages may have a picture over both.
         await Task.WhenAll(Enumerable.Range(0, Hands).Select(async _ =>
         {
             var file = await Load(bytes).ConfigureAwait(false);
-            while (Volatile.Read(ref seen) is var many && Volatile.Read(ref crossed) is var not && many < 7 && !(many >= 3 && (not == 0 || not == many)) && Interlocked.Increment(ref next) is var n && n < count)
+            while (Volatile.Read(ref seen) is var many && Volatile.Read(ref crossed) is var not && many < 7 && !(many >= 3 && not == 0 || many >= 5 && not == many) && Interlocked.Increment(ref next) is var n && n < count)
             {
                 var (p, width) = await Small(file, n).ConfigureAwait(false);
                 if (Crossed(p, width) is not { } much) continue;
                 Interlocked.Increment(ref seen);
                 if (much > 0.45) Interlocked.Increment(ref crossed);
+                if (much < 0.3) Interlocked.Increment(ref clear);
             }
         })).ConfigureAwait(false);
-        return seen > 0 && crossed * 2 < seen;
+        // A picture often goes over both pages, but on single pages the middle is seldom empty.
+        return seen > 0 && (crossed * 2 < seen || clear * 3 >= seen);
     }
 
     /// <summary>A scan as a small grey picture, and how wide that is.</summary>
@@ -138,9 +140,13 @@ internal sealed class Booklet
     {
         var high = p.Length / wide;
         int ground = p[high / 2 * wide + 1];
+        // Around it, a picture that was made wider by a program is of one colour, and then a dark cover on black is seen too. A scanner leaves noise.
+        var even = true;
+        for (var y = high / 8; y < high * 7 / 8 && even; y++) even = Math.Abs(p[y * wide + 1] - ground) <= 2 && Math.Abs(p[y * wide + wide - 3] - ground) <= 2;
+        var least = even ? 8 : 24;
         // How much of a line is not as empty as the edge.
-        double Column(int x, int from, int to) { var n = 0; for (var y = from; y < to; y++) if (Math.Abs(p[y * wide + x] - ground) > 24) n++; return n / (double)(to - from); }
-        double Row(int y, int from, int to) { var n = 0; for (var x = from; x < to; x++) if (Math.Abs(p[y * wide + x] - ground) > 24) n++; return n / (double)(to - from); }
+        double Column(int x, int from, int to) { var n = 0; for (var y = from; y < to; y++) if (Math.Abs(p[y * wide + x] - ground) > least) n++; return n / (double)(to - from); }
+        double Row(int y, int from, int to) { var n = 0; for (var x = from; x < to; x++) if (Math.Abs(p[y * wide + x] - ground) > least) n++; return n / (double)(to - from); }
         var (left, right, top, low) = (0, wide - 1, 0, high - 1);
         while (left < wide / 2 && Column(left, 0, high) < 0.03) left++;
         while (right > wide / 2 && Column(right, 0, high) < 0.03) right--;

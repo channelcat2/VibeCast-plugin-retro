@@ -34,6 +34,7 @@ internal sealed class Genesis : Kit
         sticker.AddRange([new(-0.0366f, -0.0223f), new(-0.0344f, -0.0245f)]);
         m.Fill([.. sticker], t / 2 + 0.0002f, true, Matter.Label);
         Contacts(m, 0.078f, 0.0085f, -h / 2 - 0.0004f, 32);
+        Rear(m, ink, t, 0.0040f, 0.0600f, 0.0300f, new(0.0380f, -0.0200f));
         return m;
     }
 
@@ -115,6 +116,7 @@ internal sealed class MasterSystem : Kit
         // Only a strip at its upper edge has a sticker.
         Label(m, 0, 0.0257f, t / 2 + 0.0002f, 0.1040f, 0.0145f, 0.0006f);
         Contacts(m, 0.078f, 0.0085f, -h / 2 - 0.0004f, 25);
+        Rear(m, ink, t, 0.0050f, 0.0620f, 0.0310f, new(0.0400f, -0.0180f));
         return m;
     }
 
@@ -198,6 +200,7 @@ internal sealed class GameGear : Handheld
         m.Fill([.. sticker], t / 2 + 0.0002f, true, Matter.Label);
         for (var i = 0; i < 4; i++) m.Block(new(0, -0.0220f - i * 0.0026f, t / 2 + 0.0001f), new(0.030f, 0.0010f, 0.0003f), 0, Matter.Hole);
         Contacts(m, 0.048f, 0.0050f, -h / 2 - 0.0003f, 22);
+        Rear(m, ink, t, 0.0060f, 0.0460f, 0.0230f, new(0.0220f, -0.0160f), 0.0022f);
         return m;
     }
 
