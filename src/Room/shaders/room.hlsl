@@ -59,7 +59,7 @@ Texture2DArray<float4> Covers : register(t4);
 Texture2DArray<float4> Spines : register(t5);
 Texture2D<float4> Writing : register(t6);
 Texture2DArray<float4> Fronts : register(t10);
-Texture2DArray<float4> Sides : register(t17); // of the box in the hand: front, back, spine, its top above its bottom, and the label of its cartridge or the print of its disc
+Texture2DArray<float4> Sides : register(t17); // of the box in the hand: front, back, both narrow sides, its top above its bottom, and the label of its cartridge or the print of its disc
 Texture2DArray<float4> Pages : register(t18); // of its manual
 Texture2DArray<float4> Leaves : register(t19); // all pages of it in small
 Texture2D<float4> A : register(t7);
@@ -852,7 +852,7 @@ float4 Solid(V v) : SV_Target
     {
         float3 plain = o.Tint.rgb;
         s.Colour = o.Slots.y >= 0 ? lerp(plain, Spines.Sample(Fine, float3(v.Uv, o.Slots.y)).rgb, o.Slots.w) : plain;
-        if (o.Held.z > 0) s.Colour = lerp(s.Colour, Sides.Sample(Fine, float3(v.Uv, 2)).rgb, o.Held.z);
+        if (o.Held.z > 0) s.Colour = lerp(s.Colour, Sides.Sample(Fine, float3(lerp(0.002, 0.498, v.Uv.x), v.Uv.y, 2)).rgb, o.Held.z);
         s.Coat = 1;
         Film(o, v.Own, o.Leaf.x < 1.5, s);
         if (o.Leaf.x < 1.5) Worn(o, v.Own, geo, s);
@@ -865,9 +865,9 @@ float4 Solid(V v) : SV_Target
         // Its top and its bottom go on with the colours that the cover has at that edge, until they are painted.
         float low = v.Own.y > 0 ? 0 : 1;
         if (v.Matter == SIDE && o.Front.x >= 0) s.Colour = lerp(s.Colour, Fronts.SampleLevel(Smooth, float3(v.Uv.x, lerp(0.03, 0.97, low), o.Front.x), 4.5).rgb * 0.9, o.Front.y);
-        // A box of cardboard has the same on both of its narrow sides, and a jewel case as well.
+        // The third picture has both narrow sides next to each other, and the fourth the top above the bottom.
         float2 in_ = v.Matter == BACK ? float2(1, o.Held.y) : v.Matter == EDGE && two ? float2(2, o.Held.z) : v.Matter == SIDE && o.Held.w > 0 && o.Held.w < 1.5 ? float2(3, saturate(frac(o.Held.w) * 2.05)) : 0;
-        if (in_.y > 0) s.Colour = lerp(s.Colour, Sides.Sample(Fine, float3(v.Matter == SIDE ? float2(v.Uv.x, lerp(0.002, 0.498, v.Uv.y) + low * 0.5) : v.Uv, in_.x)).rgb, in_.y);
+        if (in_.y > 0) s.Colour = lerp(s.Colour, Sides.Sample(Fine, float3(v.Matter == SIDE ? float2(v.Uv.x, lerp(0.002, 0.498, v.Uv.y) + low * 0.5) : v.Matter == EDGE ? float2(lerp(0.502, 0.998, v.Uv.x), v.Uv.y) : v.Uv, in_.x)).rgb, in_.y);
         Film(o, v.Own, o.Leaf.x < 1.5, s);
         if (o.Leaf.x < 1.5) Worn(o, v.Own, geo, s);
     }

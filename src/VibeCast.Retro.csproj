@@ -33,6 +33,7 @@
     <EmbeddedResource Include="data\*.json.gz" LogicalName="%(Filename)%(Extension)" />
     <EmbeddedResource Include="data\media\*.json.gz" LogicalName="media.%(Filename)%(Extension)" />
     <EmbeddedResource Include="data\boxes\*.json.gz" LogicalName="boxes.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="data\sides\*.json.gz" LogicalName="sides.%(Filename)%(Extension)" />
     <EmbeddedResource Include="data\manuals\*.json.gz" LogicalName="manuals.%(Filename)%(Extension)" />
     <Shader Include="Place;Whole;CastPlace;MotePlace;PanelPlace" Kind="vs_5_0" />
     <Shader Include="Cast;CastBlur;Near;Dark;DarkBlur;Solid;MoteLight;Down;Up;Final;PanelShow;TapePicture" Kind="ps_5_0" />
