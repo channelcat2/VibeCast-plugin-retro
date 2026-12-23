@@ -830,7 +830,7 @@ internal sealed class RoomScreen : Screen
         _retro.Host.Later(Settle);
         if (_held is not null || _letting || _asks) { _scene?.Touch(); return; }
         if (_play is { } play && _arrived) { play.OnShown(); return; }
-        if (_scene is { } s) { s.Hdr = _retro.Host.Hdr.On; s.Touch(); if (_looks is null && s.Skin.Id != _retro.Settings.RoomSkin) s.Skin = Skin.Of(_retro.Settings.RoomSkin); }
+        if (_scene is { } s) { s.Hdr = _retro.Host.Hdr.On; s.Touch(); if (_looks is null && s.Skin.Id != _retro.Settings.RoomSkin) { s.Skin = Skin.Of(_retro.Settings.RoomSkin); _filled = ""; } }
         if (_next is { There: true } next) { _next = default; Play(next.Slot); return; }
         Fill();
         Wanted();

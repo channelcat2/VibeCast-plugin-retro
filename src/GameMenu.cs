@@ -43,7 +43,7 @@ internal static class GameMenu
         if (Whose(r, g, changed) is { } whose) yield return whose;
         yield return new("Favourite", () => { var rec = r.Settings.Of(g); rec.Favourite = !rec.Favourite; r.Settings.Save(); changed(); }, Then.Stay) { Icon = Star, On = () => r.Settings.Of(g).Favourite };
         if (FromServer(r, g, changed) is { } server) yield return server;
-        yield return new("Settings of this game", () => { }) { Icon = MenuIcons.Settings, Value = () => FilterName(r.Filters, FilterOf(r, g)), Help = "Its picture, its sound, and how the console is set up.", Sub = () => [Filter(r, g, null), Sound(r, g, null), Mode(r, g, null), .. Settings(r, g, null)] };
+        yield return new("Settings of this game", () => { }) { Icon = MenuIcons.Settings, Help = "Its picture, its sound, and how the console is set up.", Sub = () => [Filter(r, g, null), Sound(r, g, null), Mode(r, g, null), .. Settings(r, g, null)] };
     }
 
     /// <summary>Brings a game of the VibeCast server here to stay, or takes it off this PC. Null for one's own.</summary>
