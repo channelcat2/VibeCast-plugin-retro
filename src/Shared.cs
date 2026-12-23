@@ -238,11 +238,41 @@ internal sealed partial class Shared : IDisposable
         _ => "This game could not be fetched from the VibeCast server: " + e.Message,
     };
 
-    private sealed class NoRoom(string why) : IOException(why);
+    internal sealed class NoRoom(string why) : IOException(why);
+
+    /// <summary>Fetches as fast as it goes while a game is streamed to this PC over the same line, but not so fast that its pictures come later for it.</summary>
+    /// <param name="late">How long a button takes until its picture is here, in milliseconds. 0 while that is not known.</param>
+    internal sealed class Gentle(Func<int> late, Func<long>? clock = null)
+    {
+        private const double Least = 256 << 10, Most = 60 << 20;
+        private readonly Func<long> _clock = clock ?? (() => Environment.TickCount64);
+        private int _best = int.MaxValue;
+        private long _looked, _until;
+        /// <summary>So many bytes a second.</summary>
+        public double Rate { get; private set; } = 4 << 20;
+
+        /// <summary>How many milliseconds to wait after so many bytes.</summary>
+        internal int After(int bytes)
+        {
+            var now = _clock();
+            if (now - _looked >= 500)
+            {
+                var ms = late();
+                if (ms > 0) _best = Math.Min(_best, ms);
+                Rate = Math.Clamp(ms > 0 && ms > _best + 50 ? Rate * 0.6 : Rate * 1.25, Least, Most);
+                _looked = now;
+            }
+            _until = Math.Max(_until, now) + (long)(bytes * 1000.0 / Rate);
+            return (int)Math.Min(5000, _until - now);
+        }
+
+        public Task Wait(int bytes, CancellationToken ct) => After(bytes) is > 15 and var ms ? Task.Delay(ms, ct) : Task.CompletedTask;
+    }
 
     /// <summary>Brings a game here, if it is not. Does nothing for one's own games.</summary>
     /// <param name="progress">How much has come, from 0 to 1. On any thread.</param>
-    public async Task Fetch(Game g, Action<double>? progress, CancellationToken ct)
+    /// <param name="gentle">Holds it back while something else on the line must not wait.</param>
+    public async Task Fetch(Game g, Action<double>? progress, CancellationToken ct, Gentle? gentle = null)
     {
         var parts = await Task.Run(() => Parts(g).Concat(Common(g)).Where(p => !Has(p.Path, p.File)).ToList(), ct);
         if (parts.Count == 0) return;
@@ -250,13 +280,13 @@ internal sealed partial class Shared : IDisposable
         foreach (var (path, file) in parts)
         {
             var before = done;
-            await One(path, file, n => progress?.Invoke((double)(before + n) / total), ct);
+            await One(path, file, n => progress?.Invoke((double)(before + n) / total), ct, gentle);
             done += file.Size;
         }
         await Task.Run(() => MakeRoom(g), CancellationToken.None);
     }
 
-    private async Task One(string path, SharedFile file, Action<long>? progress, CancellationToken ct)
+    private async Task One(string path, SharedFile file, Action<long>? progress, CancellationToken ct, Gentle? gentle = null)
     {
         var turn = _busy.GetOrAdd(path, _ => new(1));
         await turn.WaitAsync(ct).ConfigureAwait(false);
@@ -288,6 +318,7 @@ internal sealed partial class Shared : IDisposable
                             await to.WriteAsync(buffer.AsMemory(0, n), ct).ConfigureAwait(false);
                             progress?.Invoke(to.Position);
                             tries = 0;
+                            if (gentle is not null) await gentle.Wait(n, ct).ConfigureAwait(false);
                             if (Slow is { } slow) await Task.Delay((int)(n * 1000L / slow), ct).ConfigureAwait(false);
                         }
                     }
