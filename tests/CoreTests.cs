@@ -44,6 +44,120 @@ public unsafe class CoreTests(ITestOutputHelper say) : IDisposable
         return core;
     }
 
+    /// <summary>These ended the whole program, or kept it busy forever. Afterwards a good game has to run in the same program.</summary>
+    [Theory]
+    [InlineData("md")]
+    [InlineData("z64")]
+    public void A_damaged_game_ends_alone_and_the_next_one_runs(string kind)
+    {
+        var rom = new byte[0x40000];
+        new Random(5).NextBytes(rom);
+        if (kind == "z64") { rom = new byte[0x100000]; new byte[] { 0x80, 0x37, 0x12, 0x40, 0, 0, 0, 0x0F, 0x80, 0, 4, 0 }.CopyTo(rom, 0); for (var i = 0x40; i < 0x1000; i += 8) { rom[i] = 0x10; rom[i + 2] = rom[i + 3] = 0xFF; } }
+        else { rom.AsSpan(0, 0x200).Clear(); new byte[] { 0, 0xFF, 0, 0, 0xF5, 0x8B, 0x41, 0x86 }.CopyTo(rom, 0); "SEGA GENESIS    "u8.CopyTo(rom.AsSpan(0x100)); }
+        var bad = Path.Combine(_folder, "bad." + kind);
+        File.WriteAllBytes(bad, rom);
+        // Goes round in a circle: a branch to itself.
+        var good = new byte[0x20000];
+        new byte[] { 0, 0xFF, 0, 0, 0, 0, 2, 0 }.CopyTo(good, 0);
+        "SEGA GENESIS    "u8.CopyTo(good.AsSpan(0x100));
+        good[0x200] = 0x60; good[0x201] = 0xFE;
+        var fine = Path.Combine(_folder, "good.md");
+        File.WriteAllBytes(fine, good);
+        var before = Core.Longest;
+        Core.Longest = 2;
+        try
+        {
+            for (var n = 0; n < 2; n++)
+            {
+                Core? core = null;
+                var t = new Thread(() =>
+                {
+                    core = Load(bad);
+                    if (core is null) return;
+                    for (var i = 0; i < 600 && !core.Ended; i++) core.Run();
+                    core.Close();
+                });
+                t.Start();
+                Assert.True(t.Join(60_000));
+                Assert.True(core!.Ended);
+                t = new Thread(() =>
+                {
+                    core = Load(fine)!;
+                    for (var i = 0; i < 60 && !core.Ended; i++) core.Run();
+                    if (!core.Ended) core.Close(); else core = null;
+                });
+                t.Start();
+                Assert.True(t.Join(60_000));
+                Assert.NotNull(core);
+            }
+        }
+        finally { Core.Longest = before; }
+    }
+
+    /// <summary>What an emulator can do wrong, each as machine code: it reads where nothing is, divides by zero, fills the stack, and runs into nonsense.</summary>
+    [Theory]
+    [InlineData(new byte[] { 0x31, 0xC0, 0x48, 0x8B, 0x00, 0xC3 }, 0xC0000005)]
+    [InlineData(new byte[] { 0x31, 0xC9, 0x31, 0xD2, 0x31, 0xC0, 0xF7, 0xF1, 0xC3 }, 0xC0000094)]
+    [InlineData(new byte[] { 0xE8, 0xFB, 0xFF, 0xFF, 0xFF, 0xC3 }, 0xC00000FD)]
+    [InlineData(new byte[] { 0x0F, 0x0B }, 0xC000001D)]
+    [InlineData(new byte[] { 0x48, 0x8D, 0x41, 0x01, 0xC3 }, 0)]
+    public void The_guard_comes_back_from_a_crash(byte[] code, uint why)
+    {
+        var library = NativeLibrary.Load(Path.Combine(AppContext.BaseDirectory, "retro_guard.dll"));
+        ((delegate* unmanaged[Cdecl]<nint, void>)NativeLibrary.GetExport(library, "guard_watch"))(NativeLibrary.Load(Path.Combine(AppContext.BaseDirectory, "blastem_libretro.dll")));
+        var call = (delegate* unmanaged[Cdecl]<nint, nint, nint, nint, nint, nint*, nuint*, uint>)NativeLibrary.GetExport(library, "guard_call");
+        var at = VirtualAlloc(0, 4096, 0x3000, 0x40);
+        Marshal.Copy(code, 0, at, code.Length);
+        var said = new uint[3];
+        nint result = 0;
+        var t = new Thread(() =>
+        {
+            nint r = 0;
+            nuint where = 0;
+            for (var i = 0; i < said.Length; i++) said[i] = call(at, 41, 0, 0, 0, &r, &where);
+            result = r;
+        }, 1 << 20);
+        t.Start();
+        Assert.True(t.Join(10_000));
+        Assert.All(said, s => Assert.Equal(why, s));
+        if (why == 0) Assert.Equal(42, result);
+    }
+    /// <summary>A game that waits for a slow disk or for shaders is no hanging one: only the emulator's own code counts.</summary>
+    [Fact]
+    public void Waiting_does_not_count_as_hanging()
+    {
+        var library = NativeLibrary.Load(Path.Combine(AppContext.BaseDirectory, "retro_guard.dll"));
+        var me = (delegate* unmanaged[Cdecl]<nint>)NativeLibrary.GetExport(library, "guard_me");
+        var busy = (delegate* unmanaged[Cdecl]<nint, int>)NativeLibrary.GetExport(library, "guard_busy");
+        var free = (delegate* unmanaged[Cdecl]<nint, int>)NativeLibrary.GetExport(library, "guard_free");
+        var call = (delegate* unmanaged[Cdecl]<nint, nint, nint, nint, nint, nint*, nuint*, uint>)NativeLibrary.GetExport(library, "guard_call");
+        ((delegate* unmanaged[Cdecl]<nint, void>)NativeLibrary.GetExport(library, "guard_watch"))(NativeLibrary.Load(Path.Combine(AppContext.BaseDirectory, "blastem_libretro.dll")));
+        var at = VirtualAlloc(0, 4096, 0x3000, 0x40);
+        Marshal.Copy(new byte[] { 0xEB, 0xFE }, 0, at, 2); // Goes round in a circle.
+        var sleep = NativeLibrary.GetExport(NativeLibrary.Load("kernel32"), "Sleep");
+        foreach (var (what, hangs) in new[] { (sleep, false), (at, true) })
+        {
+            nint work = 0;
+            var why = 1u;
+            var t = new Thread(() =>
+            {
+                nint r = 0;
+                nuint where = 0;
+                Volatile.Write(ref work, me());
+                why = call(what, 1500, 0, 0, 0, &r, &where);
+            });
+            t.Start();
+            while (Volatile.Read(ref work) == 0) Thread.Sleep(1);
+            Thread.Sleep(300);
+            for (var i = 0; i < 20; i++) Assert.Equal(hangs, busy(work) != 0);
+            Assert.Equal(hangs, free(work) != 0);
+            Assert.True(t.Join(10_000));
+            Assert.Equal(hangs ? 0xE0000E12 : 0, why);
+        }
+    }
+
+    [DllImport("kernel32")] private static extern nint VirtualAlloc(nint at, nuint size, uint how, uint protect);
+
     /// <summary>Kirby's Pinball Land and others with an MBC2 read their save right away, which ended the whole program.</summary>
     [Fact]
     public void A_cartridge_with_an_MBC2_reads_its_small_memory()

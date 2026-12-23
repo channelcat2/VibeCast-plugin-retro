@@ -29,6 +29,7 @@ internal static partial class Skins
             [Matter.Wood] = Shiny(0x1A1230, 0.16f, 0.6f), [Matter.DarkWood] = Shiny(0x120C22, 0.22f, 0.5f), [Matter.LampFoot] = new(0xE9B7FF, 0.15f, 1, 0), [Matter.Sign] = Lit(0xFF3FB4, 1.7f), [Matter.Strip] = new(0xFF6FD0, 0.9f, Kind: 8),
             [Matter.TvShell] = Shiny(0x241640, 0.30f, 0.3f), [Matter.TvFront] = Shiny(0x2A1A4C, 0.24f, 0.5f), [Matter.TvTrim] = Shiny(0x08060F, 0.2f),
         },
+        Showcase = DrivePlaces(),
         Build = ink =>
         {
             var f = new Fittings { Shell = Dome().Put(Ground(y: Road)).Put(Deck()), Table = DriveTable(ink), Tv = DriveTv(ink), Bay = DriveBay, BayEnd = DriveEnd };

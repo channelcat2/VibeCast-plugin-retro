@@ -349,8 +349,12 @@ internal sealed class GameBoyAdvance : Handheld
     protected override Vector3 Power => new(-0.0600f, -0.0322f, 0.0020f);
     protected override IEnumerable<(Mesh, Func<Act, Vector3>)> Moving() { yield return (new Mesh().Block(Vector3.Zero, new(0.0080f, 0.0050f, 0.0060f), 0.0008f, Matter.ButtonWhite, 1), a => Power + new Vector3(0.0065f, -0.0020f, 0) * a.On); }
 
-    public override string[] Forms => ["", "clear"];
-    public override Mesh Media(Ink ink, string form, bool near) => Carts.Gba(ink, near, form == "clear");
+    // Those with a sensor or a motor in them are larger.
+    public override string[] Forms => ["", "clear", "tilt", "rumble", "gyro", "sun"];
+    public override Mesh Media(Ink ink, string form, bool near) => form switch { "tilt" => Carts.GbaTilt(ink, near), "rumble" => Carts.GbaRumble(ink, near), "gyro" => Carts.GbaGyro(ink, near), "sun" => Carts.GbaSun(ink, near), _ => Carts.Gba(ink, near, form == "clear") };
+    public override Vector3 SizeOf(string form) => form switch { "tilt" => new(0.057f, 0.0427f, 0.0084f), "rumble" => new(0.057f, 0.0447f, 0.0084f), "gyro" => new(0.057f, 0.0523f, 0.0160f), "sun" => new(0.057f, 0.0430f, 0.0102f), _ => MediaSize };
+    public override float StickerOf(string form) => form switch { "tilt" => 47.4f / 20.9f, "rumble" => 48.2f / 21.7f, "gyro" => 47.4f / 21.1f, "sun" => 47.4f / 21.2f, _ => Sticker };
+    public override Pose Fits(string form) => new(0, (SizeOf(form).Y - MediaSize.Y) / 2, form switch { "gyro" => 0.0041f, "sun" => 0.0012f, _ => 0 });
 
     protected override Mesh Body(Ink ink)
     {
