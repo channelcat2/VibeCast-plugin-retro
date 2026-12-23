@@ -53,6 +53,13 @@ internal static partial class Mac
         try { using var f = DiscFile.Open(path); return Look(f); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
+    /// <summary>The disks that are only on the server, looked at once.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Path, string Id), Volume?> Afar = new();
+    private static Volume? LookAfar(Game g, string path)
+    {
+        try { return Afar.GetOrAdd((path, g.Id), _ => { if (Packed.Inside(path) is not null) return Packed.Volume(path); using var f = DiscFile.Open(path); return Look(f); }); }
+        catch (Exception e) when (Shared.IsTrouble(e) || e is InvalidDataException) { return null; }
+    }
 
     /// <summary>Copies of disks are called in many ways, often with the version and the number of the disk.</summary>
     public static Fact? Known(Facts facts, string name)
@@ -99,8 +106,8 @@ internal static partial class Mac
 
     public const string NoRom = "A Macintosh ROM file is required. Use the ROM of a Macintosh Plus (128 KB) for black-and-white games, of a Macintosh II (256 KB) for colour games, or both. "
         + "It belongs to Apple, so it isn't included with VibeCast. Copy the ROM from your Mac to your games folder under any name, then start the game again.";
-    public const string NoSystem = "This game needs a Macintosh startup disk. Copy a disk image of System 6 or System 7 from your Mac to your games folder. "
-        + "It is used automatically for every game without its own system.";
+    public const string NoSystem = "This game needs a Macintosh startup disk. Copy a disk image with an installed System 6 or System 7, such as a .dsk, .img or .hda file, to your games folder. "
+        + "It is used automatically for every game without its own system. StuffIt archives (.sit) and the installer disks of System 7 don't work.";
 
     // ---- Which Mac, and which disks ----
 
@@ -113,7 +120,8 @@ internal static partial class Mac
     /// <param name="Second">On a Macintosh II, or else on a Macintosh Plus.</param>
     /// <param name="Disks">The one it starts from comes first.</param>
     /// <param name="Packed">The game whose archive the first disk is still in.</param>
-    internal sealed record Setup(bool Second, IReadOnlyList<string> Disks, Game? Packed = null)
+    /// <param name="From">What the first disk belongs to, when it is not the game itself. It may only be on the server yet.</param>
+    internal sealed record Setup(bool Second, IReadOnlyList<string> Disks, Game? Packed = null, Game? From = null)
     {
         public string Library => Second ? SecondCore : PlusCore;
     }
@@ -125,7 +133,8 @@ internal static partial class Mac
         var own = disks.Select(d => (Path: d, Volume: Look(d))).ToList();
         var later = second && (!plus || (s.Machine is { } wish ? wish == "ii" : Later(g, own.FirstOrDefault().Volume)));
         if (own.Any(d => d.Volume?.Starts == true)) return new(later, [.. own.OrderBy(d => d.Volume?.Starts == true ? 0 : 1).Select(d => d.Path)]);
-        return Startups(all.Where(o => o.Id != g.Id), s.System) is { Path: { } system } it ? new(later, [system, .. disks], Packed.Inside(system) is null ? null : it.Game) : null;
+        var others = all.Where(o => o.Id != g.Id && o.Console.Id == Id).ToList();
+        return (Startups(Systems(others), s.System) ?? Startups(Systems(others, true), s.System)) is { } it ? new(later, [it.Path, .. disks], Packed.Inside(it.Path) is null ? null : it.Game, it.Game) : null;
     }
 
     /// <summary>The same for a game that is about to be played.</summary>
@@ -135,12 +144,15 @@ internal static partial class Mac
 
     /// <summary>Disks that a Mac can start with. The one with the newest system is likely the largest.</summary>
     /// <param name="wish">The id of the one that was chosen.</param>
-    private static (Game Game, string Path, Volume Volume) Startups(IEnumerable<Game> all, string? wish) => Systems(all).OrderBy(d => d.Game.Id == wish ? 0 : 1).ThenBy(d => Startup().IsMatch(d.Game.Title) || Startup().IsMatch(d.Volume.Name) ? 0 : 1).ThenByDescending(d => d.Volume.Size).FirstOrDefault();
-    public static List<(Game Game, string Path, Volume Volume)> Systems(IEnumerable<Game> all) =>
+    private static (Game Game, string Path, Volume Volume)? Startups(List<(Game Game, string Path, Volume Volume)> all, string? wish) => all.Count == 0 ? null : all.OrderBy(d => d.Game.Id == wish ? 0 : 1).ThenBy(d => Startup().IsMatch(d.Game.Title) || Startup().IsMatch(d.Volume.Name) ? 0 : 1).ThenByDescending(d => d.Volume.Size).First();
+    /// <param name="far">Looks at every disk on the server. Otherwise only at those that are called like one with a system, which is quick.</param>
+    public static List<(Game Game, string Path, Volume Volume)> Systems(IEnumerable<Game> all, bool far = false) =>
         [.. all.Where(o => o.Console.Id == Id).SelectMany(o => (o.Discs.Count > 1 ? o.Discs : [o.Inside is { } i ? Packed.At(o.Path, i) : o.Path]).Select(p => (Game: o, Path: p)))
             .SelectMany(d => d.Path.EndsWith(".m3u", StringComparison.OrdinalIgnoreCase) ? DiscFile.Listed(d.Path).Select(p => (d.Game, Path: p)) : [d])
-            // Those in archives take longer to look at, so there only the name counts first.
-            .Where(d => File.Exists(Packed.File(d.Path)) && (Packed.Inside(d.Path) is not { } i || Startup().IsMatch(i) || Startup().IsMatch(d.Game.Title))).Select(d => (d.Game, d.Path, Volume: (Packed.Inside(d.Path) is null ? Look(d.Path) : Packed.Volume(d.Path))!)).Where(d => d.Volume is { Starts: true })];
+            // Those in archives and on the server take longer to look at, so there only the name counts first.
+            .Select(d => (d.Game, d.Path, Here: File.Exists(Packed.File(d.Path)), Inside: Packed.Inside(d.Path)))
+            .Where(d => d is { Here: true, Inside: null } || far && !d.Here && d.Inside is null || Startup().IsMatch(d.Inside ?? "") || Startup().IsMatch(d.Game.Title))
+            .Select(d => (d.Game, d.Path, Volume: (!d.Here ? LookAfar(d.Game, d.Path) : d.Inside is null ? Look(d.Path) : Packed.Volume(d.Path))!)).Where(d => d.Volume is { Starts: true })];
 
     /// <summary>What to start. The disks are written into a list, in their order.</summary>
     public static string List(string folder, IReadOnlyList<string> disks)
@@ -150,12 +162,15 @@ internal static partial class Mac
         return list;
     }
 
-    public static Dictionary<string, string> Options(GameSettings s) => new()
+    /// <summary>How often the speed of the first Macs is doubled for a game, by its year. Games with music or in 3D need the faster Macs of their time, and older ones may run too fast on those.</summary>
+    internal static string Speed(Game g) => (g.Fact?.Year ?? Year(g.Title + " " + g.Tags)) switch { null => g.Size <= 801 << 10 ? "0" : "1", < 1990 => "0", < 1993 => "1", < 1995 => "2", _ => "3" };
+
+    public static Dictionary<string, string> Options(Game g, GameSettings s) => new()
     {
-        ["mac_speed"] = s.Speed is "1" or "2" or "3" or "4" ? s.Speed : "0", ["mac_cross"] = s.Port1 == "pointer" ? "pointer" : "keys",
+        ["mac_speed"] = s.Speed is "0" or "1" or "2" or "3" or "4" ? s.Speed : Speed(g), ["mac_cross"] = s.Port1 == "pointer" ? "pointer" : "keys",
     };
     /// <summary>The same and where its ROM is.</summary>
-    public static Dictionary<string, string> Options(GameSettings s, string data, bool second) => new(Options(s)) { ["mac_rom"] = RomFile(data, second) };
+    public static Dictionary<string, string> Options(Game g, GameSettings s, string data, bool second) => new(Options(g, s)) { ["mac_rom"] = RomFile(data, second) };
 
     // ---- A remote control ----
 

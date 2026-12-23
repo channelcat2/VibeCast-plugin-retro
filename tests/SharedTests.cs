@@ -295,6 +295,28 @@ public sealed class SharedTests : IDisposable
         Assert.EndsWith("mine.bin", Assert.Single(library.Programs["psx"]));
         Assert.Equal("System files/PlayStation/a.bin", Shared.Pack(File.Exists(Put("a.bin", program)) ? Path.Combine(_folder, "a.bin") : "", "psx").Files[0].To);
     }
+
+    [Theory]
+    [InlineData("System 7.dsk", true)] // Its name says it, or else what is on it.
+    [InlineData("Attic.dsk", true)]
+    [InlineData("Attic.dsk", false)]
+    public async Task AMacStartsFromADiskOnTheServer(string name, bool starts)
+    {
+        var (server, settings, library) = (new Pretend(), new RetroSettings(), new Library(_folder, _ => { }));
+        server.Put("Macintosh/Zorbulon.dsk", MacTests.Disk("Zorbulon", 1440 << 10, starts: false), 1000);
+        server.Put("Macintosh/" + name, MacTests.Disk("Disk of " + name.Length + starts, 1440 << 10, starts), 1000);
+        using var shared = new Shared(server, settings, library, _folder, _ => { });
+        await shared.Sync();
+        await library.Look(null);
+        var quest = library.Games.Single(g => g.Title == "Zorbulon");
+        var plan = Mac.Decide(quest, new(), [quest.Path], library.Games, false, true);
+        if (!starts) { Assert.Null(plan); return; }
+        Assert.False(shared.Here(plan!.From!));
+        await shared.Fetch(plan.From!, null, default);
+        Assert.True(File.Exists(plan.Disks[0]));
+        Assert.Equal(name, Path.GetFileName(plan.Disks[0]));
+        Assert.Equal(quest.Path, plan.Disks[1]);
+    }
     private string Put(string name, byte[] all) { var f = Path.Combine(_folder, name); File.WriteAllBytes(f, all); return f; }
 
     [Fact]

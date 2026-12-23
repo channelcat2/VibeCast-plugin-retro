@@ -68,10 +68,11 @@ Each game is an image of its disk: `.dsk`, `.img`, `.image`, `.dc42`, `.hfv`, `.
 Two things belong to Apple, so they do not come with VibeCast. Put both into the folder with the games, under any name:
 
 - **The ROM of a Mac.** The one of a Macintosh Plus, 128 KB large, plays the games in black and white. The one of a Macintosh II, 256 KB large, plays those in colour. With both, each game gets the one that fits its year, and **Mac model**, in the settings of a game, chooses the other.
-- **An image of a startup disk**, such as System 6 or System 7. It goes into the Mac before every game that has no system on its own disk. With several, **Startup disk** chooses one for a game.
+- **An image of a startup disk**, such as System 6 or System 7. It goes into the Mac before every game that has no system on its own disk. One on the VibeCast server serves every PC: it is downloaded with the first game that needs it. The system must already be installed on the disk, so neither its installer disks nor a StuffIt archive (.sit) will do. With several, **Startup disk** chooses one for a game.
 
 When one of them is missing, the game says so. The Mac shows its desktop, as it did back then: open the disk of the game and then the game itself. Save there with **Save** in the menu, and next time you continue from that moment. What is written on a disk is kept apart, so your files stay as they are.
 
+- **CPU speed**, in the settings of a game, is chosen by the year of the game, which can stand in the name of its file, such as “Game (1995).dsk”. Music and 3D games of the nineties need the faster Macs of their time.
 - **Keyboard and mouse** go to the Mac. Alt is its Option key. Hold Esc for the menu of VibeCast.
 - **Controller**: the sticks move the mouse, the left one quickly and the right one slowly, and B, the lower button, or the right trigger clicks. Y holds the mouse button until you press it again, for the menus of the Mac. A is the space bar, X is Tab, Start is Return, Back is Esc, and the cross is the arrow keys.
 - **Remote**: the arrows move the mouse and OK clicks. Play/Pause holds the mouse button until you press it again. **Remote arrows**, in the settings of a game, makes them the arrow keys instead.

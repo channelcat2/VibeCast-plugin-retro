@@ -301,8 +301,8 @@ internal static class GameMenu
         {
             if (Mac.Has(r, false) && Mac.Has(r, true)) yield return Choice("Mac model", MenuIcons.Chip, "The Macintosh Plus (1986) has a small black-and-white screen. The Macintosh II (1987) has a larger screen with 256 colours. Automatic chooses based on the game. Applies the next time you start the game.",
                 [((string?)null, "Automatic"), ("plus", "Macintosh Plus"), ("ii", "Macintosh II")], () => s.Machine, v => s.Machine = v);
-            yield return Choice("CPU speed", MenuIcons.Clock, "Newer games run better at a higher speed. Older games may run too fast.",
-                [((string?)null, "Original"), ("1", "2 times"), ("2", "4 times"), ("3", "8 times"), ("4", "16 times")], () => s.Speed, v => s.Speed = v);
+            yield return Choice("CPU speed", MenuIcons.Clock, "Newer games run better at a higher speed. Older games may run too fast. Automatic uses the game's release year.",
+                [((string?)null, "Automatic"), ("0", "Original"), ("1", "2 times"), ("2", "4 times"), ("3", "8 times"), ("4", "16 times")], () => s.Speed, v => s.Speed = v);
             yield return Choice("D-pad", MenuIcons.Pad, "The left stick always moves the mouse, and the bottom button clicks.", [((string?)null, "Arrow keys"), ("pointer", "Mouse")], () => s.Port1, v => s.Port1 = v);
             yield return Choice("Remote arrows", MenuIcons.Pad, "OK clicks. Play holds the mouse button until you press it again, which Mac menus need.", [((string?)null, "Mouse"), ("keys", "Arrow keys")], () => s.Remote, v => s.Remote = v);
             if (Mac.Systems(r.Library.Games) is { Count: > 1 } all) yield return Choice("Startup disk", MenuIcons.Folder, "The system disk for games that don't include one. Applies the next time you start the game.",
