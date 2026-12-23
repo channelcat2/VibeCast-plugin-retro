@@ -9,7 +9,8 @@ namespace VibeCast.Retro;
 /// <summary>Something that goes to the server: a game with all its files, or a program that a console starts with.</summary>
 /// <param name="Files">Each file here, and its path there.</param>
 /// <param name="Replaces">Files there that go once these have arrived.</param>
-internal sealed record Parcel(string Id, string Title, GameSystem Console, List<(string From, string To)> Files, long Size, List<string>? Replaces = null);
+/// <param name="Art">Where its box and its label are from. They go there too.</param>
+internal sealed record Parcel(string Id, string Title, GameSystem Console, List<(string From, string To)> Files, long Size, List<string>? Replaces = null, List<string>? Art = null);
 
 /// <summary>Adding to the games of the server, and looking after them.</summary>
 internal sealed partial class Shared
@@ -42,7 +43,7 @@ internal sealed partial class Shared
         if (Art.Endings.Select(e => Path.ChangeExtension(g.Path, e)).FirstOrDefault(File.Exists) is { } picture) all.Add(picture);
         // Several files stay together in a folder, so that tracks with the same name don't meet.
         var folder = g.Console.Name + "/" + (all.Count(f => !Art.Endings.Contains(Path.GetExtension(f).ToLowerInvariant())) > 1 ? DiscFile.Part(Path.GetFileNameWithoutExtension(g.Path)).Name.Trim(' ', '.') + "/" : "");
-        return new(g.Id, g.Title, g.Console, [.. all.Select(f => (f, folder + Path.GetRelativePath(root, f).Replace('\\', '/')))], all.Sum(f => new FileInfo(f).Length));
+        return new(g.Id, g.Title, g.Console, [.. all.Select(f => (f, folder + Path.GetRelativePath(root, f).Replace('\\', '/')))], all.Sum(f => new FileInfo(f).Length), Art: ArtShelf.Of(g));
     }
 
     /// <summary>Only what the game is made of, and what each file is called beside the others.</summary>

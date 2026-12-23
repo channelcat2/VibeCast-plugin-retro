@@ -1,5 +1,4 @@
 using System.IO;
-using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
@@ -19,10 +18,10 @@ internal sealed class Boxes : IDisposable
     /// <summary>As large as a card gets, on a 4K screen. Smaller screens read it smaller.</summary>
     public const int W = 584, H = 412;
     private const long Most = 300L << 20;
-    private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = 20 << 20 };
 
     private readonly string _folder;
     private readonly RetroSettings _settings;
+    private readonly ArtShelf _shelf;
     private readonly Func<bool> _wait;
     private readonly Action<string> _log;
     private readonly object _lock = new();
@@ -41,8 +40,8 @@ internal sealed class Boxes : IDisposable
     public event Action<Game, BitmapSource>? Ready;
 
     /// <param name="wait">Whether something runs that the fetching must not disturb.</param>
-    public Boxes(string data, RetroSettings settings, Func<bool> wait, Action<string> log) =>
-        (_folder, _settings, _wait, _log) = (Directory.CreateDirectory(Path.Combine(data, "boxes")).FullName, settings, wait, log);
+    public Boxes(string data, RetroSettings settings, ArtShelf shelf, Func<bool> wait, Action<string> log) =>
+        (_folder, _settings, _shelf, _wait, _log) = (Directory.CreateDirectory(Path.Combine(data, "boxes")).FullName, settings, shelf, wait, log);
 
     public BitmapSource? Get(Game g)
     {
@@ -140,7 +139,7 @@ internal sealed class Boxes : IDisposable
     /// <summary>Covers were turned on or off.</summary>
     public void Again() { lock (_lock) { _none.Clear(); _ready.Clear(); _missing.Clear(); _queued.Clear(); _fetching.Clear(); _bytes = 0; Monitor.PulseAll(_lock); } }
 
-    // ---- From the internet ----
+    // ---- From the server or the internet ----
 
     private void Queue(Game g, bool first)
     {
@@ -171,15 +170,13 @@ internal sealed class Boxes : IDisposable
                 while (_wait()) await Task.Delay(1000, _end.Token);
                 if (Source(g) is { Url: { } url } s)
                 {
-                    using var answer = await Client.GetAsync(url, _end.Token);
-                    if (answer.StatusCode == HttpStatusCode.NotFound) await File.WriteAllBytesAsync(s.File, []);
-                    else
+                    if (await _shelf.Get(url).WaitAsync(_end.Token) is { } picture)
                     {
-                        answer.EnsureSuccessStatusCode();
-                        Keep(await answer.Content.ReadAsByteArrayAsync(_end.Token), s.File);
+                        Keep(picture, s.File);
                         there = true;
-                        _failed = 0;
                     }
+                    else await File.WriteAllBytesAsync(s.File, []);
+                    _failed = 0;
                 }
             }
             catch (OperationCanceledException) when (_end.IsCancellationRequested) { }

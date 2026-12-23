@@ -1,0 +1,145 @@
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Net.WebSockets;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using VibeCast.Core;
+using Xunit;
+
+namespace VibeCast.Retro.Tests;
+
+public sealed class ArtShelfTests : IDisposable
+{
+    /// <summary>A server that only keeps pictures.</summary>
+    internal sealed class Wall : IServer
+    {
+        public Dictionary<string, byte[]> Art { get; } = [];
+        public bool Old, Full, May = true, Online_ = true;
+        public int Asked, Read_;
+        public bool Joined => true;
+        public bool Online => Online_;
+        public string? Id => "WALL";
+        public string Title => "Wall";
+        public Person? Me => null;
+        public IReadOnlyList<Person> People => [];
+        public Party? Party => null;
+        public event Action? Changed;
+        public event Action<Live>? Heard { add { } remove { } }
+        public void Tell() => Changed?.Invoke();
+        public void Say(Live message) { }
+        public Task<T> Ask<T>(HttpMethod how, string path, object? body, CancellationToken ct)
+        {
+            Asked++;
+            if (Old) throw new ServerRefused(HttpStatusCode.NotFound, "The server answered 404.");
+            lock (Art) return Task.FromResult((T)(object)new ArtShelf.Index("r" + Art.Count, [.. Art.Keys], May));
+        }
+        public Task<Stream> Read(string path, long from, long? count, CancellationToken ct)
+        {
+            Read_++;
+            lock (Art) return Task.FromResult<Stream>(new MemoryStream(Art[path["v1/art/".Length..]]));
+        }
+        public async Task Write(string path, Stream from, CancellationToken ct)
+        {
+            if (Full) throw new ServerRefused(HttpStatusCode.InsufficientStorage, "No room");
+            var all = new MemoryStream();
+            await from.CopyToAsync(all, ct);
+            lock (Art) Art.Add(path["v1/art/".Length..], all.ToArray());
+        }
+        public Task<WebSocket> Open(string path, CancellationToken ct) => throw new NotSupportedException();
+    }
+
+    private readonly string _folder = Directory.CreateTempSubdirectory("retro-art").FullName;
+    public void Dispose() => Directory.Delete(_folder, true);
+
+    private static byte[] Picture(byte shade)
+    {
+        var e = new PngBitmapEncoder { Frames = { BitmapFrame.Create(BitmapSource.Create(4, 4, 96, 96, PixelFormats.Gray8, null, Enumerable.Repeat(shade, 16).ToArray(), 4)) } };
+        var to = new MemoryStream();
+        e.Save(to);
+        return to.ToArray();
+    }
+
+    private ArtShelf Shelf(Wall wall, string pc, Func<string, Task<byte[]?>> web, params Game[] games) =>
+        new(wall, Path.Combine(_folder, pc), () => true, () => false, _ => { }, web) { Gap = 0, Games = () => games };
+
+    private static Game Zelda => Facts.Of(GameSystem.Of("snes")!).Games.Keys.Select(k => Game.Example(GameSystem.Of("snes")!, k)).First(g => g.Title.Contains("Link to the Past") && ArtShelf.Of(g).Count == 2);
+
+    [Fact]
+    public async Task ItComesOverTheInternetOnlyOnceForAllPcs()
+    {
+        var (wall, asked) = (new Wall(), 0);
+        async Task<byte[]?> Web(string a) { Interlocked.Increment(ref asked); await Task.Delay(50); return Picture(1); }
+        using var one = Shelf(wall, "one", Web);
+        var both = await Task.WhenAll(one.Get("https://a/x.png"), one.Get("https://a/x.png"));
+        Assert.Equal(Picture(1), both[1]);
+        Assert.Equal(1, asked);
+        await one.Fill();
+        Assert.Equal([ArtShelf.Key("https://a/x.png")], wall.Art.Keys);
+        await one.Get("https://a/x.png");
+        Assert.Equal((1, 0), (asked, wall.Read_)); // It lies here.
+
+        using (var two = Shelf(wall, "two", Web)) Assert.Equal(Picture(1), await two.Get("https://a/x.png"));
+        Assert.Equal((1, 1), (asked, wall.Read_));
+        wall.Online_ = false;
+        using var later = Shelf(wall, "two", _ => throw new HttpRequestException("no internet"));
+        Assert.Equal(Picture(1), await later.Get("https://a/x.png"));
+    }
+
+    [Fact]
+    public async Task GamesOfTheServerGetTheirBoxAndLabel()
+    {
+        var wall = new Wall();
+        Assert.Equal(2, ArtShelf.Of(Zelda).Count);
+        using var shelf = Shelf(wall, "one", _ => Task.FromResult<byte[]?>(Picture(2)), Zelda);
+        shelf.Bring(["https://a/just copied.png"]);
+        await shelf.Fill();
+        Assert.Equal(ArtShelf.Of(Zelda).Append("https://a/just copied.png").Select(ArtShelf.Key).Order(), wall.Art.Keys.Order());
+        Assert.Equal((2, 2), shelf.Count());
+    }
+
+    [Fact]
+    public async Task WithoutAServerThatTakesThemAllIsAsBefore()
+    {
+        var (wall, asked) = (new Wall { Old = true }, 0);
+        Task<byte[]?> Web(string a) { asked++; return Task.FromResult<byte[]?>(a.EndsWith("none") ? null : Picture(3)); }
+        using (var old = Shelf(wall, "old", Web, Zelda))
+        {
+            Assert.NotNull(await old.Get("https://a/1"));
+            Assert.Null(await old.Get("https://a/none"));
+            await old.Fill();
+            Assert.Equal((2, 1), (asked, wall.Asked)); // It is not asked for each picture, and nothing is fetched for it.
+            Assert.Null(old.Count());
+            // It gets the new version, and what lies here goes there.
+            (wall.Old, wall.Online_) = (false, false);
+            wall.Tell();
+            wall.Online_ = true;
+            wall.Tell();
+            await old.Fill();
+            Assert.Equal(3, wall.Art.Count);
+        }
+        var guests = new Wall { May = false };
+        using (var guest = Shelf(guests, "guest", Web, Zelda)) { await guest.Get("https://a/1"); await guest.Fill(); }
+        Assert.Empty(guests.Art);
+        var full = new Wall { Full = true };
+        asked = 0;
+        using (var pc = Shelf(full, "full", Web, Zelda)) await pc.Fill();
+        Assert.Equal(1, asked); // It stops at the first one.
+    }
+
+    [Fact]
+    public async Task ABrokenPictureOnTheServerIsPassedBy()
+    {
+        var wall = new Wall();
+        wall.Art[ArtShelf.Key("https://a/x")] = Picture(4)[..40];
+        using var shelf = Shelf(wall, "one", _ => Task.FromResult<byte[]?>(Picture(5)));
+        Assert.Equal(Picture(5), await shelf.Get("https://a/x"));
+        await shelf.Fill();
+        Assert.Single(wall.Art);
+        // What can't be shown is neither kept nor sent.
+        using var odd = Shelf(wall, "odd", _ => Task.FromResult<byte[]?>([1, 2, 3]));
+        Assert.Equal(3, (await odd.Get("https://a/y"))!.Length);
+        await odd.Fill();
+        Assert.Single(wall.Art);
+    }
+}

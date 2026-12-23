@@ -77,6 +77,8 @@ The boxes and pictures come from [libretro-thumbnails](https://github.com/libret
 
 In the game room each cartridge has its real label and each disc its real print. They are cut out of the scans of the [LaunchBox Games Database](https://gamesdb.launchbox-app.com), and fetched for the games you come to. `tools/media.py` makes the lists that say which scan belongs to which game, and `src/Room/Stickers.cs` cuts them out. A game without a scan gets the middle of its box instead, and on the Master System its title on the red strip. The same setting turns them off.
 
+All of these pictures go through `src/ArtShelf.cs`. It looks on this PC first, in the folder `art` with the pictures as they came, then on the [VibeCast server](https://channelcat2.github.io/VibeCast/server.html), and only then on the internet. What had to come from there is brought to the server, so that no other PC fetches it again. Copying a game to the server brings its box and its label along, and those of games that lie there already are added bit by bit while nothing plays. Whoever may not add games to the server only gets pictures from it. An older server without pictures changes nothing.
+
 ### Boxes and manuals
 
 **Look at the box** and **Read the manual** are in the menu of a game, and on its page. In the game room both are real things there: the box comes off the shelf into your hand, and the booklet comes out of it. While you play, **Read the manual** in the menu holds it in front of the television, and the game waits.
@@ -86,7 +88,7 @@ In the game room each cartridge has its real label and each disc its real print.
 - Play/Pause or Menu takes the manual out of the box, Back closes it and puts the box back. With a mouse, click the sides to turn, click the middle to go closer, and right-click to go back.
 - A side that nobody scanned is made from what is known about the game. A game without a known manual says so. **One of your own** goes beside the game, as a PDF file with the same name, or into the folder of the game.
 
-The sides of the boxes come from the LaunchBox Games Database, and the manuals from the [Internet Archive](https://archive.org). No scan is in this plugin: each is fetched when somebody opens it, and kept, up to 300 MB of boxes and 1 GB of manuals. The setting for boxes and pictures turns this off too. `src/data/boxes` and `src/data/manuals` only say which scan belongs to which game, made by `tools/boxes.py` and `tools/manuals.py`. `src/Holding.cs` is what the buttons do, `src/Room/Hand.cs` how it looks in the room, `src/BoxScreen.cs` the page outside of it, and `src/Booklet.cs` cuts scans of open booklets into pages.
+The sides of the boxes come from the LaunchBox Games Database, and the manuals from the [Internet Archive](https://archive.org). No scan is in this plugin: each is fetched when somebody opens it, and kept, up to 1 GB of manuals, and 2 GB of boxes and all other pictures. The setting for boxes and pictures turns this off too. `src/data/boxes` and `src/data/manuals` only say which scan belongs to which game, made by `tools/boxes.py` and `tools/manuals.py`. `src/Holding.cs` is what the buttons do, `src/Room/Hand.cs` how it looks in the room, `src/BoxScreen.cs` the page outside of it, and `src/Booklet.cs` cuts scans of open booklets into pages.
 
 ### The game room
 

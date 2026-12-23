@@ -440,7 +440,8 @@ public sealed class PartsTests : IDisposable
         File.WriteAllBytes(file, new byte[0x8000]);
         var red = System.Windows.Media.Imaging.BitmapSource.Create(200, 300, 96, 96, System.Windows.Media.PixelFormats.Bgr32, null, Enumerable.Repeat(new byte[] { 0, 0, 255, 0 }, 60000).SelectMany(b => b).ToArray(), 800);
         using (var f = File.Create(Path.ChangeExtension(file, ".png"))) new System.Windows.Media.Imaging.PngBitmapEncoder { Frames = { System.Windows.Media.Imaging.BitmapFrame.Create(red) } }.Save(f);
-        using var boxes = new Boxes(_folder, new RetroSettings { Covers = false }, () => false, _ => { });
+        using var shelf = new ArtShelf(new ArtShelfTests.Wall(), _folder, () => false, () => false, _ => { }, _ => Task.FromResult<byte[]?>(null));
+        using var boxes = new Boxes(_folder, new RetroSettings { Covers = false }, shelf, () => false, _ => { });
         using var there = new ManualResetEventSlim();
         System.Windows.Media.Imaging.BitmapSource? got = null;
         boxes.Ready += (_, p) => { got = p; there.Set(); };

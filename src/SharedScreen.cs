@@ -41,15 +41,15 @@ internal sealed class SharedScreen : Screen
             _again = false;
             var s = _retro.Shared;
             // Looking at a thousand files takes a moment.
-            var (all, here, used, size, mine) = await Task.Run(() => { var (a, h) = s.Count(); return (a, h.Select(g => (Game: g, Size: s.Size(g))).OrderByDescending(g => g.Size).ToList(), s.Used(), a.Sum(s.Size), s.Mine()); });
+            var (all, here, used, size, mine, art) = await Task.Run(() => { var (a, h) = s.Count(); return (a, h.Select(g => (Game: g, Size: s.Size(g))).OrderByDescending(g => g.Size).ToList(), s.Used(), a.Sum(s.Size), s.Mine(), _retro.Shelf.Count()); });
             if (_closed) return;
-            _list.Fill(Items(s, all, here, used, size, mine).ToList(), Math.Max(0, _list.Index));
+            _list.Fill(Items(s, all, here, used, size, mine, art).ToList(), Math.Max(0, _list.Index));
             Explain();
         } while (_again);
         _filling = false;
     }
 
-    private IEnumerable<MenuItem> Items(Shared s, List<Game> all, List<(Game Game, long Size)> here, long used, long size, List<Game> mine)
+    private IEnumerable<MenuItem> Items(Shared s, List<Game> all, List<(Game Game, long Size)> here, long used, long size, List<Game> mine, (int There, int All)? art)
     {
         var set = _retro.Settings;
         void Now() { set.Save(); Fill(); }
@@ -68,6 +68,7 @@ internal sealed class SharedScreen : Screen
                 if (set.Shared)
                 {
                     yield return new("Add games to the server", () => _retro.Host.Open(new AddScreen(_retro)), Then.Open) { Icon = MenuIcons.Plus, Value = () => mine.Count == 0 ? "" : mine.Count == 1 ? "1 new" : $"{mine.Count:N0} new", Help = "Copies games from this PC to the server, one, many or all, so that everybody on it can play them. Yours stay where they are." };
+                    if (set.Covers && art is { All: > 0 } a) yield return new("Boxes and labels on the server", () => { }, Then.Stay) { Icon = MenuIcons.Film, Value = () => a.There == a.All ? "All there" : $"{a.There:N0} of {a.All:N0}", Help = "The server keeps the pictures of its games, so that every PC gets them from there and not from the internet. They go along with the games you add, and what is missing is added bit by bit while nothing plays." };
                     yield return new("Manage the games on the server", () => _retro.Host.Open(new ManageScreen(_retro)), Then.Open) { Icon = MenuIcons.Rows, Value = () => all.Count == 0 ? "" : Bytes(size), Help = "See everything that is there. Admins rename, replace and remove games." };
                 }
             }
