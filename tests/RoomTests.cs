@@ -56,7 +56,7 @@ public sealed class RoomTests
                 }
                 if (turns) continue;
                 var far = shelf.Places[(at.Index + shelf.Places.Count / 2) % shelf.Places.Count];
-                Assert.InRange(MathF.Abs(world.Box(far).At.X + world.Slid - far.At.X), 0, 0.06f);
+                Assert.InRange(MathF.Abs(world.Box(far).At.X + world.Past - far.At.X), 0, 0.06f);
             }
             Wait(4);
             Assert.InRange(MathF.Abs(world.Box(at).At.X - world.Camera().At.X), 0, 0.55f);
@@ -64,6 +64,60 @@ public sealed class RoomTests
             var seen = world.Camera();
             var to = world.Box(at).At - seen.At;
             Assert.True(to.Z < 0 && MathF.Abs(to.X) < -to.Z);
+        }
+    }
+
+    /// <summary>
+    /// However far a leap goes, it takes about as long. What is in sight never changes its place in a moment: from one picture to the next every box goes as far as
+    /// the others, also when somebody leaps on or back before the end, and at the end the wall is whole and in its order.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Looks))]
+    public void EveryLeapIsAsShort(string look)
+    {
+        var skin = Skin.Of(look);
+        foreach (var aspect in new[] { 16f / 9, 32f / 9 })
+        {
+            var shelf = new Shelf(Games(40), showcase: skin.Showcase);
+            var world = new World(null!, shelf, null!) { Wide = 0, Life = 0, Aspect = aspect, Skin = skin };
+            world.Look(shelf.Places[0]);
+            for (var i = 0; i < 400; i++) world.Step(1 / 60f);
+            var wide = 1.22f * World.Lens * aspect;
+            float From(Place p) => world.Box(p).At.X - world.LooksAt;
+            float Take(Place to, float most = 2)
+            {
+                var way = new List<float>();
+                var (before, went) = (world.Wall(wide + 1).ToList(), world.Went);
+                world.Look(to);
+                for (var t = 0f; t < most; t += 1 / 120f)
+                {
+                    world.Step(1 / 120f);
+                    var (now, on) = (world.Wall(wide + 1).ToList(), world.Went - went);
+                    Assert.InRange(MathF.Abs(on), 0, 24.1f / 120);
+                    Assert.Contains(now, b => MathF.Abs(b.X) < Plan.BayStep);
+                    foreach (var (bay, x) in now)
+                        if (MathF.Abs(x) < wide + Plan.BayStep / 2) Assert.True(before.Any(b => b.Bay == bay && MathF.Abs(b.X - x - on) < 0.004f), $"{bay} came out of nowhere at {x}, {t} s after a leap to {to.Index}");
+                    (before, went) = (now, world.Went);
+                    way.Add(went);
+                }
+                // When it was nearly there for good.
+                return (way.FindLastIndex(w => MathF.Abs(w - way[^1]) > 0.05f) + 2) / 120f;
+            }
+            var chance = new Random(5);
+            var times = new List<float>();
+            foreach (var far in new[] { 600, 60, shelf.Places.Count - 1, 3, 400, 0, 500 })
+            {
+                times.Add(Take(shelf.Places[Math.Min(far, shelf.Places.Count - 1)]));
+                for (var i = 0; i < 300; i++) world.Step(1 / 60f);
+                Assert.False(world.Leaping);
+                Assert.All(shelf.Places.Where(p => p.Bay == world.Focus!.Bay && p != world.Focus), p => Assert.InRange(MathF.Abs(world.Box(p).At.X - world.Box(world.Focus!).At.X), 0, 1.1f));
+            }
+            Assert.All(times, t => Assert.InRange(t, 0.1f, 0.75f));
+            // Many in a row, on and back, end at the last.
+            for (var i = 0; i < 40; i++) Take(shelf.Places[i % 5 == 4 ? 0 : chance.Next(shelf.Places.Count)], 0.02f + 0.3f * chance.NextSingle());
+            Take(shelf.Places[500]);
+            for (var i = 0; i < 400; i++) world.Step(1 / 60f);
+            Assert.InRange(MathF.Abs(From(shelf.Places[500])), 0, 0.12f);
         }
     }
 

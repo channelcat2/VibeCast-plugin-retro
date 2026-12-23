@@ -124,6 +124,8 @@ internal sealed class Pictures : ICovers, IDisposable
     public void Around(Shelf shelf, Place? focus)
     {
         if (focus is null || focus == _around) return;
+        // Whoever leaps there sees the boxes first.
+        var far = _around is { } was && Math.Abs(was.At.X - focus.At.X) > 1.5f;
         _around = focus;
         var tasks = new List<Task_>();
         var p = shelf.Places;
@@ -146,6 +148,7 @@ internal sealed class Pictures : ICovers, IDisposable
         // All boxes that can be seen from the side as well.
         tasks.AddRange(near.Take(Spines).Select(q => Of(q, What.Spine)));
         tasks.AddRange(near.Skip(70).Select(q => Of(q, What.Front)));
+        if (far) tasks.InsertRange(1, near.Take(48).Select(q => Of(q, What.Front)).Prepend(Of(focus, What.Label)));
         tasks = [.. tasks.DistinctBy(t => (t.Key, t.What))];
         _keep = [.. tasks.Select(t => (t.Key, t.What))];
         lock (_lock)
@@ -273,7 +276,7 @@ internal sealed class Pictures : ICovers, IDisposable
             var again = false;
             var round = 0;
             Ready? made = null;
-            var failed = false;
+            var (failed, nothing) = (false, false);
             var more = false; // What is there now is not the last of it.
             var wordsOnly = false; // The last try, with nothing that may be the cause.
             lock (_lock)
@@ -299,17 +302,22 @@ internal sealed class Pictures : ICovers, IDisposable
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException or FileFormatException or ArgumentException or InvalidOperationException or System.Runtime.InteropServices.COMException or OverflowException or AggregateException)
             {
                 failed = true;
-                _log($"the box of {t.Name} can't be painted ({t.What}): {(e.InnerException ?? e).GetType().Name}: {(e.InnerException ?? e).Message}");
+                if (nothing = e is NothingPainted) { if (Interlocked.Exchange(ref _dark, 1) == 0) _log("Windows paints nothing just now, as while the PC is locked. The boxes wait for it"); }
+                else _log($"the box of {t.Name} can't be painted ({t.What}): {(e.InnerException ?? e).GetType().Name}: {(e.InnerException ?? e).Message}");
             }
             finally
             {
+
                 lock (_lock)
                 {
                     var which = (t.Key, t.What);
                     _doing.Remove(which);
                     // The picture and the word that it is there go together. When the graphics card began anew meanwhile, it is painted once more.
                     var times = failed ? _failed.GetValueOrDefault(which).Times + 1 : 0;
-                    if (failed && round == _round) _failed[which] = (times, Environment.TickCount64 + 300 * times * times);
+                    // That is not the fault of this one, so it does not count.
+                    if (nothing) times = _failed.GetValueOrDefault(which).Times;
+                    if (failed && round == _round) _failed[which] = (times, Environment.TickCount64 + (nothing ? 2000 : 300 * times * times));
+                    if (!failed) _dark = 0;
                     if (round == _round && (!failed || times >= Tries))
                     {
                         if (made is not null) _ready.Enqueue(made);
@@ -413,11 +421,28 @@ internal sealed class Pictures : ICovers, IDisposable
 
     private Ready Front(Task_ t, BitmapSource? from, string? file, bool over)
     {
+        // One that is made of the cover, or only of words, is kept as well: reading it is many times as fast as making it, and a leap over the wall needs fifty at once.
+        if (t.What == What.Front && file is null)
+        {
+            file = Kept($"{Version}|front|{Print(from)}|{(from is null ? $"{t.Game!.Title}|{t.Game.Crc}|{t.Game.Console.Id}" : "")}|{t.Kit.Id}|{t.Kit.Cut}", ".front");
+            if (File.Exists(file) && Read(file, Renderer.CoverSize, Renderer.CoverSize) is { } kept) return new(t.Key, t.What, kept.Sizes, kept.Colour, over);
+        }
         var all = from is null ? PaintPlain(t.Game!, t.Kit) : Fitted(from, t.Kit);
         if (t.What == What.Cover) return new(t.Key, t.What, Shrink(all, Renderer.CoverSize, Renderer.CoverSize), default, over);
         var made = new Ready(t.Key, t.What, Sizes(all, Renderer.CoverSize, Renderer.CoverSize), from is null ? default : Main(from).Colour, over);
         if (file is not null) Keep(file, made.Colour, made.Sizes!);
         return made;
+    }
+
+    /// <summary>What tells one picture from another: its size and some of its lines.</summary>
+    internal static string Print(BitmapSource? of)
+    {
+        if (of is null) return "";
+        var wide = (of.PixelWidth * of.Format.BitsPerPixel + 7) / 8;
+        const int lines = 16;
+        var some = new byte[wide * lines];
+        for (var i = 0; i < lines; i++) of.CopyPixels(new Int32Rect(0, (int)((i + 0.5) * of.PixelHeight / lines), of.PixelWidth, 1), some, wide, i * wide);
+        return $"{of.PixelWidth}x{of.PixelHeight} {of.Format} {Convert.ToHexString(SHA256.HashData(some), 0, 12)}";
     }
 
     /// <summary>
@@ -481,7 +506,7 @@ internal sealed class Pictures : ICovers, IDisposable
     /// <summary>Gets the labels and the boxes of all the other games, one after another and those nearest to where one is first, so that they are there before anybody comes by.</summary>
     private void Ahead()
     {
-        var (seen, boxed) = (new HashSet<string>(), new HashSet<string>());
+        var (seen, boxed, made) = (new HashSet<string>(), new HashSet<string>(), new HashSet<string>());
         var (fetched, told, boxes, away, began) = (0, false, 0, 0, Environment.TickCount64);
         // One that can't be had now does not hold up the others. When several in a row can't, the site is left alone for a while.
         void Trouble() => Rest(++away < 3 ? Gap : Math.Max(Gap, Pause));
@@ -513,6 +538,21 @@ internal sealed class Pictures : ICovers, IDisposable
                 continue;
             }
             if (boxes > 0) { _log($"{boxes} boxes were fetched ahead"); boxes = 0; }
+            // Those that are made here are made now, so that nobody waits for them at the end of a leap.
+            if (Enumerable.Range(0, all.Count * 2).Select(n => at + (n % 2 == 0 ? n / 2 : -n / 2 - 1)).Where(i => i >= 0 && i < all.Count).Select(i => all[i]).FirstOrDefault(q => !made.Contains(q.Game.Id)) is { } plain)
+            {
+                made.Add(plain.Game.Id);
+                try
+                {
+                    if (Scan(plain.Game, BoxSide.Front) is null && new DriveInfo(Path.GetPathRoot(_folder)!).AvailableFreeSpace > Room && _load(plain.Game) is var cover && cover.Wait(5000))
+                    {
+                        Front(new(plain.Game.Id, What.Front, plain.Game, plain.Kit, plain.Game.Title), cover.Result, null, false);
+                        Rest(10);
+                    }
+                }
+                catch (Exception e) when (e is AggregateException or IOException or UnauthorizedAccessException or NotSupportedException or FileFormatException or ArgumentException or InvalidOperationException or System.Runtime.InteropServices.COMException or OverflowException) { } // It is made when somebody comes by.
+                continue;
+            }
             // Those that come slowly are the last.
             for (var (far, slowly) = (0, false); far < all.Count && next is null && !_end; (far, slowly) = !slowly && far == all.Count - 1 ? (0, true) : (far + 1, slowly))
                 foreach (var i in far == 0 ? [at] : new[] { at + far, at - far })
@@ -841,8 +881,13 @@ internal sealed class Pictures : ICovers, IDisposable
         return Ink.Pixels(v, n, n);
     }
 
+    /// <summary>While nobody is signed in at the screen, or it is locked, Windows leaves what is painted empty. That must neither be shown nor kept.</summary>
+    private sealed class NothingPainted() : InvalidOperationException("Windows painted nothing");
+    private int _dark;
+
     private static byte[][] Shrink(byte[] pixels, int w, int h)
     {
+        if (pixels.AsSpan().IndexOfAnyExcept((byte)0) < 0) throw new NothingPainted();
         var all = new List<byte[]> { pixels };
         while (w > 1 || h > 1)
         {

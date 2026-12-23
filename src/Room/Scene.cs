@@ -87,6 +87,8 @@ internal sealed class Scene : IDisposable
     /// <summary>Moving along the shelf is heard when moving through VibeCast is. In checks it always is, for they are silent.</summary>
     private static bool Moves => VibeCast.Sounds.Allowed() || Foley.Check;
     public void Look(Place at) => Do(() => { if (_way == Way.Shelf && _world is not null && _revealed && Moves) _ears?.Along(_focus, at); _focus = at; _touched = Environment.TickCount64; if (_way == Way.Shelf) _world?.Look(at); _pictures?.Around(_shelf!, at); });
+    /// <summary>Somebody may go there next, so its pictures are fetched already.</summary>
+    public void Ahead(Place at) => Do(() => { if (_way == Way.Shelf && _shelf is not null) _pictures?.Around(_shelf, at); });
     /// <summary>The filters that will be used, so that they are ready when a game starts.</summary>
     public Showing[] Warm { set => _warm = value; }
     private volatile Showing[] _warm = [];
@@ -562,7 +564,8 @@ internal sealed class Scene : IDisposable
             }
             else
             {
-                _pictures!.Take(r, seconds, _way == Way.Shelf ? 4 : 1);
+                // At the end of a leap everything is there, as if it had always been.
+                if (_world.Leaping) _pictures!.Take(r, seconds * 4, 12); else _pictures!.Take(r, seconds, _way == Way.Shelf ? 4 : 1);
                 _world.Fade = Math.Max(0, _world.Fade - seconds / (Short ? 0.3f : 0.45f));
                 _world.Wide = Math.Max(0, _world.Wide - seconds / 2.1f);
                 Direct(seconds);
