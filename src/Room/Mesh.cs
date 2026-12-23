@@ -351,10 +351,14 @@ internal readonly record struct Finish(uint Colour, float Rough, float Metal = 0
 
 internal static class Matters
 {
+    /// <summary>How many the shaders have places for, two for each in Finishes.</summary>
+    internal const int Room = 256;
+
     public static readonly Finish[] All = Make();
 
     private static Finish[] Make()
     {
+        if ((int)Matter.Count > Room) throw new InvalidOperationException("More materials than the shaders have places for, see Finishes in room.hlsl.");
         var all = new Finish[(int)Matter.Count];
         void Is(Matter m, Finish f) => all[(int)m] = f;
         Is(Matter.Wall, new(0x6F7B78, 0.72f, Kind: 14)); Is(Matter.Floor, new(0x6E5038, 0.45f, Kind: 12)); Is(Matter.Wood, new(0x7B5638, 0.42f, Kind: 2)); Is(Matter.DarkWood, new(0x523626, 0.48f, Kind: 2));

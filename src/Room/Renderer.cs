@@ -215,7 +215,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
             new InputElementDescription("POSITION", 0, Format.R32G32B32_Float, 0, 0), new InputElementDescription("NORMAL", 0, Format.R32G32B32_Float, 12, 0),
             new InputElementDescription("TEXCOORD", 0, Format.R32G32_Float, 24, 0), new InputElementDescription("TEXCOORD", 1, Format.R32_Float, 32, 0)], code);
         ID3D11Buffer Constants(int size) => device.CreateBuffer(new BufferDescription((uint)(size + 15 & ~15), BindFlags.ConstantBuffer, ResourceUsage.Dynamic, CpuAccessFlags.Write));
-        (_frame, _draw, _finishes, _panel) = (Constants(sizeof(FrameValues)), Constants(16), Constants(256 * 16), Constants(32));
+        (_frame, _draw, _finishes, _panel) = (Constants(sizeof(FrameValues)), Constants(16), Constants(Matters.Room * 2 * 16), Constants(32));
         _rooms = Constants(sizeof(RoomValues));
         _things = device.CreateBuffer(new BufferDescription((uint)(MostThings * sizeof(ObjectValues)), BindFlags.ShaderResource, ResourceUsage.Dynamic, CpuAccessFlags.Write, ResourceOptionFlags.BufferStructured, (uint)sizeof(ObjectValues)));
         _thingsView = device.CreateShaderResourceView(_things);
@@ -331,7 +331,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         _look = look;
         if (!same)
         {
-            var finish = stackalloc Vector4[256];
+            var finish = stackalloc Vector4[Matters.Room * 2];
             for (var i = 0; i < Matters.All.Length; i++)
             {
                 Finish Of(Era e) => e.Finishes.TryGetValue((Matter)i, out var f) ? f : Matters.All[i];
@@ -339,7 +339,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
                 finish[i * 2] = Vector4.Lerp(new(Linear(m.Colour), m.Rough), new(Linear(n.Colour), n.Rough), mix);
                 finish[i * 2 + 1] = new(Ease.Mix(m.Metal, n.Metal, mix), mix < 0.5f ? m.Kind : n.Kind, Ease.Mix(m.Grain, n.Grain, mix), Ease.Mix(m.Coat, n.Coat, mix));
             }
-            Write(_finishes, finish, 256 * 16);
+            Write(_finishes, finish, Matters.Room * 2 * 16);
         }
         // The light, from the one room to the other.
         var (ga, gb) = (Baker.For(a, look.End), Baker.For(b, look.End));
