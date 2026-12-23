@@ -140,7 +140,7 @@ internal sealed class Sheet : IDisposable
 /// <summary>Several large pictures of the same size, for looking at them from near by. They come in strips, so that none of them makes a movement stumble.</summary>
 internal sealed unsafe class Large : IDisposable
 {
-    public readonly int Width, Height;
+    public readonly int Width, Height, Count;
     public readonly ID3D11ShaderResourceView View;
     private readonly ID3D11Texture2D _texture;
     private readonly ID3D11ShaderResourceView[] _each;
@@ -149,7 +149,7 @@ internal sealed unsafe class Large : IDisposable
 
     public Large(ID3D11Device device, ID3D11DeviceContext context, int width, int height, int count)
     {
-        (Width, Height, _context) = (width, height, context);
+        (Width, Height, Count, _context) = (width, height, count, context);
         _texture = device.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm_SRgb, (uint)width, (uint)height, (uint)count, 0, BindFlags.ShaderResource | BindFlags.RenderTarget, miscFlags: ResourceOptionFlags.GenerateMips));
         _sizes = _texture.Description.MipLevels;
         View = device.CreateShaderResourceView(_texture);
@@ -557,6 +557,14 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
     /// <summary>The sides of the box in the hand, and the pages of its manual. Only there while somebody holds them.</summary>
     public Large? Sides { get; private set; }
     public Large? Pages { get; private set; }
+    /// <summary>All pages of the manual in small.</summary>
+    public Large? Small { get; private set; }
+    public void Little(int width, int height, int count)
+    {
+        if (Small is null ? width == 0 : Small.Width == width && Small.Height == height && Small.Count == count) return;
+        Small?.Dispose();
+        Small = width == 0 ? null : new Large(_device, _context, width, height, count);
+    }
     /// <summary>Makes room for them, or lets go of them with a width of 0.</summary>
     public void Room(bool pages, int width, int height, int count)
     {
@@ -772,6 +780,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         _context.PSSetShaderResource(10, _frontsView);
         _context.PSSetShaderResource(17, Sides?.View!);
         _context.PSSetShaderResource(18, Pages?.View!);
+        _context.PSSetShaderResource(19, Small?.View!);
         for (var i = 0; i < 3; i++) _context.PSSetShaderResource((uint)(11 + i), _gridViews[i]!);
         _context.PSSetShaderResource(14, _mirrors[1 - _newest].View);
         _context.PSSetShaderResource(15, _mirrors[_newest].View);
@@ -879,6 +888,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         Let();
         Sides?.Dispose();
         Pages?.Dispose();
+        Small?.Dispose();
         foreach (var p in _pixel.Values) p.Dispose();
         foreach (var m in _mirrors) m.Dispose();
         for (var i = 0; i < 3; i++) { _gridViews[i]?.Dispose(); _grids[i]?.Dispose(); }

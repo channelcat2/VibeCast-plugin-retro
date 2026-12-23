@@ -61,6 +61,7 @@ Texture2D<float4> Writing : register(t6);
 Texture2DArray<float4> Fronts : register(t10);
 Texture2DArray<float4> Sides : register(t17); // of the box in the hand: front, back, spine, and its top above its bottom
 Texture2DArray<float4> Pages : register(t18); // of its manual
+Texture2DArray<float4> Leaves : register(t19); // all pages of it in small
 Texture2D<float4> A : register(t7);
 Texture2D<float4> B : register(t8);
 SamplerState Smooth : register(s0);
@@ -897,6 +898,17 @@ float4 Solid(V v) : SV_Target
         // Paper, with a page printed on it as far as that is there. Where the leaves meet it gets darker.
         bool front = v.Matter == FRONTPAGE;
         float place = front ? o.Leaf.x : o.Leaf.y, in_ = front ? o.Held.x : o.Held.y;
+        // The large picture lies over the small one, and that over the picture of the game while it is a manual that nobody has seen.
+        float little = front ? o.Slots.x : o.Slots.y, there = front ? o.Slots.z : o.Slots.w;
+        if (front && o.Front.x >= 0 && o.More.z > 0 && max(there, in_) < 1)
+        {
+            float2 c = v.Uv - 0.5;
+            float shape = o.More.z / (o.More.x > 0 ? o.More.x : 1); // The middle of it, as large as it fits.
+            c *= shape < 1 ? float2(shape, 1) : float2(1, 1 / shape);
+            s.Colour = lerp(s.Colour, Fronts.Sample(Fine, float3(c + 0.5, o.Front.x)).rgb, o.Front.y);
+            if (o.Extra.x > 0) s.Colour = lerp(s.Colour, Sides.Sample(Fine, float3(c + 0.5, 0)).rgb, o.Extra.x);
+        }
+        if (little >= 0 && in_ < 1) s.Colour = lerp(s.Colour, Leaves.Sample(Fine, float3(v.Uv, little)).rgb, there);
         if (place >= 0) s.Colour = lerp(s.Colour, Pages.Sample(Fine, float3(v.Uv, place)).rgb, in_);
         s.Colour *= 1 - 0.38 * o.Held.z * exp(-(front ? v.Uv.x : 1 - v.Uv.x) * 22);
         s.Coat = 0.06;

@@ -28,7 +28,7 @@ internal sealed class Sheets : ISheets, IDisposable
     private readonly Thread _thread;
     private bool _end;
 
-    private sealed record Job(int Turn, bool IsPage, int Number, int Place, byte[] Pixels, int Width, int Height) { public int Done; }
+    private sealed record Job(int Turn, bool IsPage, int Number, int Place, byte[] Pixels, int Width, int Height, bool Small = false) { public int Done; }
     private readonly Queue<Job> _ready = new();
     private readonly Dictionary<int, Stack<byte[]>> _spare = [];
 
@@ -39,12 +39,14 @@ internal sealed class Sheets : ISheets, IDisposable
     private bool[] _sideDone = new bool[Faces];
     private Booklet? _pages;
     private readonly int[] _painted = new int[Places];
+    private bool[] _smallDone = [];
 
     // What the graphics card has. Only for the thread that draws.
     private Renderer? _on;
     private int _shownBox, _shownBook;
     private readonly float[] _sideIn = new float[Faces], _pageIn = new float[Places];
     private readonly int[] _pageAt = new int[Places];
+    private float[] _smallIn = [];
     private volatile bool _busy;
 
     public Sheets(Func<Game, BoxSide, Task<BitmapSource?>> scan, Func<Game, Task<BitmapSource?>> cover, Func<Game, Task<BitmapSource?>> scene, Action<string> log)
@@ -83,8 +85,8 @@ internal sealed class Sheets : ISheets, IDisposable
     {
         if (_pages == book) return;
         _pages?.Close();
-        if (book is not null) { var (w, h) = SizeOf(book.Shape); book.Ahead(w, h); }
-        (_pages, _leaf) = (book, 0);
+        if (book is not null) { var (w, h) = SizeOf(book.Shape); book.Drawn = Wake; book.Ahead(w, h); }
+        (_pages, _leaf, _smallDone) = (book, 0, new bool[book?.Count ?? 0]);
         _book++;
         Array.Fill(_painted, -1);
         _busy = true;
@@ -101,6 +103,15 @@ internal sealed class Sheets : ISheets, IDisposable
     public float Side(int which) => _shownBox == _box ? Ease.Soft(_sideIn[which]) : 0;
     public (int Place, float In) Page(int number) => _shownBook == _book && PlaceOf(number) is var p && _pageAt[p] == number ? (p, Ease.Soft(_pageIn[p])) : (-1, 0);
 
+    public (int Place, float In) Small(int number) => _shownBook == _book && number < _smallIn.Length && _smallIn[number] > 0 ? (number, Ease.Soft(_smallIn[number])) : (-1, 0);
+
+    /// <summary>The size of the small pictures: all of them together stay below 48 MB on the graphics card.</summary>
+    internal static (int W, int H) SmallOf(double shape, int count)
+    {
+        var all = Math.Min(280.0 * 280, 48e6 / 4 / 1.34 / Math.Max(1, count));
+        return (Math.Max(16, (int)(Math.Sqrt(all * shape) / 4) * 4), Math.Max(16, (int)(Math.Sqrt(all / shape) / 4) * 4));
+    }
+
     /// <summary>Brings on what was painted: some of it for each picture on the screen.</summary>
     public void Give(Renderer r, float seconds, int most = 3 << 20)
     {
@@ -114,17 +125,29 @@ internal sealed class Sheets : ISheets, IDisposable
                 _book++;
                 _sideDone = new bool[Faces];
                 Array.Fill(_painted, -1);
+                Array.Clear(_smallDone);
                 Monitor.PulseAll(_lock);
             }
             if (_shownBox != _box) { _shownBox = _box; Array.Clear(_sideIn); }
-            if (_shownBook != _book) { _shownBook = _book; Array.Fill(_pageAt, -1); Array.Clear(_pageIn); }
+            if (_shownBook != _book) { _shownBook = _book; Array.Fill(_pageAt, -1); Array.Clear(_pageIn); _smallIn = new float[_smallDone.Length]; }
             if (_held is null) r.Room(false, 0, 0, 0);
-            if (_pages is null) r.Room(true, 0, 0, 0);
+            if (_pages is null) { r.Room(true, 0, 0, 0); r.Little(0, 0, 0); }
             for (var i = 0; i < Faces; i++) if (_sideIn[i] > 0) _sideIn[i] = Math.Min(1, _sideIn[i] + seconds / 0.3f);
             for (var i = 0; i < Places; i++) if (_pageIn[i] > 0) _pageIn[i] = Math.Min(1, _pageIn[i] + seconds / 0.16f);
+            for (var i = 0; i < _smallIn.Length; i++) if (_smallIn[i] > 0) _smallIn[i] = Math.Min(1, _smallIn[i] + seconds / 0.12f);
             while (most > 0 && _ready.TryPeek(out var j))
             {
-                if (j.Turn == (j.IsPage ? _book : _box) && (!j.IsPage || (j.Number == 0 || Math.Abs(j.Number - _leaf * 2) <= Around)))
+                if (j.Small)
+                {
+                    if (j.Turn == _book && _pages is not null)
+                    {
+                        r.Little(j.Width, j.Height, _smallIn.Length);
+                        r.Small!.Give(j.Place, j.Pixels, 0, j.Height);
+                        most -= j.Pixels.Length;
+                        _smallIn[j.Place] = 0.001f;
+                    }
+                }
+                else if (j.Turn == (j.IsPage ? _book : _box) && (!j.IsPage || (j.Number == 0 || Math.Abs(j.Number - _leaf * 2) <= Around)))
                 {
                     r.Room(j.IsPage, j.Width, j.Height, j.IsPage ? Places : Faces);
                     if (j.IsPage && j.Done == 0) _pageAt[j.Place] = -1; // The one that was there before.
@@ -144,10 +167,10 @@ internal sealed class Sheets : ISheets, IDisposable
     }
 
     /// <summary>Whether something is still coming in.</summary>
-    public bool Rests { get { lock (_lock) return !_busy && _ready.Count == 0 && _sideIn.All(i => i is 0 or 1) && _pageIn.All(i => i is 0 or 1); } }
+    public bool Rests { get { lock (_lock) return !_busy && _ready.Count == 0 && _sideIn.All(i => i is 0 or 1) && _pageIn.All(i => i is 0 or 1) && _smallIn.All(i => i is 0 or 1); } }
 
     /// <summary>Everything that is there is there at once. For pictures of a moment.</summary>
-    public void AllIn() { for (var i = 0; i < Faces; i++) if (_sideIn[i] > 0) _sideIn[i] = 1; for (var i = 0; i < Places; i++) if (_pageIn[i] > 0) _pageIn[i] = 1; }
+    public void AllIn() { for (var i = 0; i < Faces; i++) if (_sideIn[i] > 0) _sideIn[i] = 1; for (var i = 0; i < Places; i++) if (_pageIn[i] > 0) _pageIn[i] = 1; for (var i = 0; i < _smallIn.Length; i++) if (_smallIn[i] > 0) _smallIn[i] = 1; }
 
     // ---- Painting ----
 
@@ -184,6 +207,12 @@ internal sealed class Sheets : ISheets, IDisposable
                         var (turn, book) = (_book, _pages!);
                         job = () => Paint(turn, book, n);
                     }
+                    else if (_pages is { } all && Array.FindIndex(_smallDone, d => !d) >= 0 && Next(all) is { } small)
+                    {
+                        _smallDone[small.Number] = true;
+                        var turn = _book;
+                        job = () => Little(turn, all, small.Number, small.Packed);
+                    }
                 }
                 if (job is null)
                 {
@@ -198,6 +227,30 @@ internal sealed class Sheets : ISheets, IDisposable
                 _log($"a picture of what is held can't be painted: {e.Message}");
             }
         }
+    }
+
+    /// <summary>The page nearest to the open ones that has no small picture yet, but is there.</summary>
+    private (int Number, byte[] Packed)? Next(Booklet book)
+    {
+        for (var off = 0; off <= _smallDone.Length; off++)
+            foreach (var n in (ReadOnlySpan<int>)[_leaf * 2 + off, _leaf * 2 - off])
+                if (n >= 0 && n < _smallDone.Length && !_smallDone[n] && book.Packed(n) is { } packed) return (n, packed);
+        return null;
+    }
+
+    private Job Little(int turn, Booklet book, int number, byte[] packed)
+    {
+        var (w, h) = SmallOf(book.Shape, book.Count);
+        var all = Room(w * h * 4);
+        if (packed.Length == 0) { Array.Fill(all, (byte)255); return new(turn, true, number, number, all, w, h, true); }
+        // Its packing lets it be read as a small one at once, without ever being large.
+        var b = new BitmapImage();
+        b.BeginInit();
+        (b.StreamSource, b.CacheOption, b.CreateOptions, b.DecodePixelWidth, b.DecodePixelHeight) = (new MemoryStream(packed), BitmapCacheOption.OnLoad, BitmapCreateOptions.IgnoreColorProfile, w, h);
+        b.EndInit();
+        BitmapSource plain = b.Format == PixelFormats.Bgr32 ? b : new FormatConvertedBitmap(b, PixelFormats.Bgr32, null, 0);
+        plain.CopyPixels(all, w * 4, 0);
+        return new(turn, true, number, number, all, w, h, true);
     }
 
     private byte[] Room(int size) { lock (_lock) return _spare.TryGetValue(size, out var s) && s.TryPop(out var b) ? b : new byte[size]; }

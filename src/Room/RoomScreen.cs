@@ -659,13 +659,13 @@ internal sealed class RoomScreen : Screen
         }
         if (!_retro.Papers.HasManual(p.Game)) { Without("No manual is available for this game.\nTo add one, put a PDF with the same name next to the game file."); return; }
         var stop = _fetch = new CancellationTokenSource();
-        var mine = ++_notes;
-        void Wait(string what) { if (!_closed && mine == _notes) _scene?.Say("note", what, NoteSize(what), unit => Note(unit, what)); }
+        // The box opens meanwhile, and the manual looks out of it as far as it has come in.
+        void Wait(double part) { if (_closed || _held != h || stop.IsCancellationRequested || h.Pages > 0 || !h.Reading) return; (h.Slow, h.Got) = (true, Math.Max(h.Got, part)); Show(); }
         try
         {
-            var got = _retro.Papers.Manual(p.Game, part => _retro.Host.Later(() => Wait($"Loading manual\u2026 {part * 100:0} %")), stop.Token);
+            var got = _retro.Papers.Manual(p.Game, part => _retro.Host.Later(() => Wait(part)), stop.Token);
             // One that was read before is there at once, and nothing has to be said.
-            if (await Task.WhenAny(got, Task.Delay(350)) != got) Wait("Loading manual\u2026");
+            if (await Task.WhenAny(got, Task.Delay(350)) != got) Wait(0);
             var book = await Booklet.Open(await got);
             if (_closed || _held != h || stop.IsCancellationRequested) return;
             _scene?.Read(book);
@@ -678,7 +678,6 @@ internal sealed class RoomScreen : Screen
             _retro.Host.Log($"the manual of {p.Game.Title}: {e.Message}");
             if (!_closed && _held == h) Without(e is System.IO.IOException ? e.Message : "Couldn't open this manual.");
         }
-        finally { if (!_closed && mine == _notes) { _notes++; _scene?.Say("note", null); } }
     }
 
     // ---- Playing ----

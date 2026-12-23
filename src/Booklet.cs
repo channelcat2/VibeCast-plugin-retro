@@ -249,7 +249,18 @@ internal sealed class Booklet
         }
     }
 
-    private Task<byte[]> Kept(int number) => _kept.TryGetValue(number, out var t) ? t : _kept[number] = Task.Run(() => Draw(number, _size.W, _size.H));
+    private Task<byte[]> Kept(int number)
+    {
+        if (_kept.TryGetValue(number, out var t)) return t;
+        t = _kept[number] = Task.Run(() => Draw(number, _size.W, _size.H));
+        t.ContinueWith(_ => Drawn?.Invoke(), TaskScheduler.Default);
+        return t;
+    }
+
+    /// <summary>Another page is ready, see <see cref="Packed"/>.</summary>
+    public Action? Drawn;
+    /// <summary>A page as a packed picture, if it is ready. Nothing in it for an empty one.</summary>
+    public byte[]? Packed(int number) { lock (_lock) return _kept.TryGetValue(number, out var t) && t.IsCompletedSuccessfully ? t.Result : null; }
 
     /// <summary>Nobody reads it any more.</summary>
     public void Close() { lock (_lock) { _closed = true; _kept.Clear(); } }

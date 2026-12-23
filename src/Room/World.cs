@@ -889,10 +889,12 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
             covers.Label(ref body, p);
             // Behind the box it would be seen from the other side.
             if (held ? H < 0.4f : !active || T <= OpenBox) things.Add(body with { Shape = set.Media, At = Beside(p, Math.Min(1, s.Now)).In(pose).Matrix });
+            // An open case has it in its tray.
+            if (held && M > 0 && p.Kit.Kind == BoxKind.Case) things.Add(body with { Shape = set.Media, At = p.Kit.Kept.In(pose).Matrix });
             if (active && T > OpenBox) things.Add(body with { Shape = set.Media, At = MediaAt(p, T).Matrix });
             if (active) Dust(motes, MediaAt(p, T), p.Kit);
         }
-        if (Focus is { } mine) ShowBook(things, mine, eye);
+        if (Focus is { } mine) ShowBook(things, motes, mine, eye);
         // What brings the games hangs over the one in focus, and goes up when that is taken.
         if (Focus is { } held_ && Math.Max(was.Claw, now.Claw) >= 0)
         {
@@ -926,7 +928,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
             var speed = new Vector3((r1 - 0.5f) * 0.9f + (r2 - 0.5f) * 0.5f, 0.25f + 0.65f * r4, 0.10f - 0.75f * r2);
             var at = from + speed * gone + new Vector3(0.010f * MathF.Sin(age * 5 + r1 * 9), -0.018f * age * age, 0.010f * MathF.Cos(age * 4 + r2 * 9));
             var u = age / life;
-            motes.Add(new() { At = at, Size = 0.0007f + 0.0016f * r4 * r4, Colour = new(1.0f, 0.88f, 0.70f), Strength = 0.75f * (1 - u) * Ease.Clamp(age * 14) });
+            motes.Add(new() { Along = 1, At = at, Size = 0.0007f + 0.0016f * r4 * r4, Colour = new(1.0f, 0.88f, 0.70f), Strength = 0.75f * (1 - u) * Ease.Clamp(age * 14) });
         }
     }
 

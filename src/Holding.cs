@@ -9,7 +9,8 @@ namespace VibeCast.Retro;
 /// <param name="Leaf">How many leaves of the manual lie at the left.</param>
 /// <param name="Pages">0 until the manual is there.</param>
 /// <param name="Shape">The width of a page by its height.</param>
-internal readonly record struct Hands(bool Reading, int Quarter, float Tilt, bool Near, float X, float Y, int Leaf, int Pages, float Shape);
+/// <param name="Got">How much of the manual has come in, to 1, while it is being loaded.</param>
+internal readonly record struct Hands(bool Reading, int Quarter, float Tilt, bool Near, float X, float Y, int Leaf, int Pages, float Shape, float Got = 0);
 
 /// <summary>
 /// What the buttons do with a box in the hand and with its manual. The same in the game room and on the ordinary pages, and with nothing about how
@@ -31,6 +32,9 @@ internal sealed class Holding(bool reading)
     public int Leaf { get; private set; }
     public int Pages { get; private set; }
     public double Shape { get; private set; } = 0.7;
+    /// <summary>How much of the manual has come in, and whether it takes so long that somebody would wonder.</summary>
+    public double Got;
+    public bool Slow;
     /// <summary>How wide the screen is by its height.</summary>
     public double Aspect = 16 / 9.0;
 
@@ -42,12 +46,12 @@ internal sealed class Holding(bool reading)
     /// <summary>From near by, not the whole height of a page is seen.</summary>
     private bool Tall => Sight.Of(Shape * 2, 1, Shape, Aspect).Tall;
 
-    public Hands Now => new(Reading, Quarter, Near ? 0 : Tilt, Near, Reading ? Near && Both ? X : 0 : Near ? X : 0, Near ? Y : 0, Leaf, Pages, (float)Shape);
+    public Hands Now => new(Reading, Quarter, Near ? 0 : Tilt, Near, Reading ? Near && Both ? X : 0 : Near ? X : 0, Near ? Y : 0, Leaf, Pages, (float)Shape, (float)Got);
 
     /// <summary>The manual is there.</summary>
     public void Bring(int pages, double shape) => (Pages, Shape, Leaf) = (pages, shape, Math.Min(Leaf, pages / 2));
     /// <summary>It can't be had: the box is held again.</summary>
-    public void Without() => (Reading, Near) = (false, false);
+    public void Without() => (Reading, Near, Got, Slow) = (false, false, 0, false);
 
     /// <summary>Such as "Page 4 and 5 of 28".</summary>
     public string Said => Seen switch
@@ -69,7 +73,7 @@ internal sealed class Holding(bool reading)
     private Did Close()
     {
         if (Alone) return Did.Away;
-        (Reading, Near) = (false, false);
+        (Reading, Near, Got, Slow) = (false, false, 0, false);
         return Did.Shut;
     }
 

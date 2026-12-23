@@ -18,7 +18,7 @@ internal sealed record Caption(string Key, Size Size, Func<double, DrawingVisual
         var mouse = InHand.With == Hand.Mouse;
         void Add(Nav does, string? key, string says) { if (key is not null) all.Add((does, key, says)); }
         var (sides, middle, back) = (mouse ? "Click the sides" : "\u2190  \u2192", mouse ? "Click the middle" : InHand.Name(Nav.Select), mouse ? "Right-click" : InHand.Name(Nav.Back));
-        if (h.Reading && h.Pages == 0) title = "";
+        if (h.Reading && h.Pages == 0) title = !h.Slow ? "" : h.Got > 0 ? $"Loading manual\u2026 {h.Got * 100:0} %" : "Loading manual\u2026";
         else if (h.Reading)
         {
             title = h.Said;
