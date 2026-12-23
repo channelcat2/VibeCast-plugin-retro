@@ -178,3 +178,78 @@ internal sealed class PlayStation : Kit
         yield return new(new Mesh().Put(new Mesh().Plate(Mesh.Round(0.0420f, 0.0110f, 0.0030f), 0.0200f, 0.0026f, Matter.PsxGrey), 0.0420f, 0.0150f, f + 0.0100f));
     }
 }
+
+/// <summary>The long flat black one with round sides. It draws the disc in through a slot, and its controller has a screen in it.</summary>
+internal sealed class WiiUKit : Kit
+{
+    public override string Id => WiiU.Id;
+    public override Vector3 Box => new(0.130f, 0.184f, 0.0145f);
+    public override BoxStyle Style => BoxStyle.Keep;
+    public override Matter Shell => Matter.WiiUCase;
+    public override Matter Under => Matter.WiiUCase;
+    public override uint Band => 0x0E8CC0;
+    public override Vector3 MediaSize => new(0.120f, 0.120f, 0.0014f);
+    public override bool Blown => false;
+    public override bool HasReset => false;
+
+    private const float W = 0.172f, D = 0.2685f, H = 0.0460f, Foot = 0.0020f, f = D / 2, SlotX = 0.0060f, SlotY = Foot + 0.0330f, ButtonsX = -0.0700f;
+    /// <summary>It is longer than the others, so it stands a little further back.</summary>
+    public override Pose At => new(0, Plan.TableY, -0.060f);
+    public override Pose Above => new(SlotX, 0.1500f, f + 0.1500f, -62);
+    public override Pose? Between => new(SlotX, SlotY, f + 0.0640f, -90);
+    public override Pose Slot => new(SlotX, SlotY, f - 0.0640f, -90);
+    public override (Vector3 At, Vector3 To) Close => (new(0.10f, 0.92f, 0.70f), new(0.005f, 0.560f, 0.04f));
+    public override Vector3 Button => new(ButtonsX, Foot + 0.0135f, f);
+
+    public override Mesh Media(Ink ink, string form, bool near) => new Mesh().Disc(0.0600f, 0.0075f, 0.0012f);
+    internal override void Tray(Mesh body, float floor) => PlayStation.Holder(body, 0.0600f, floor, Hub, Lining);
+
+    public override IEnumerable<Part> Console(Ink ink)
+    {
+        var m = new Mesh();
+        void Fill(float x0, float x1, float y0, float y1, float z0, float z1, Matter c, float r = 0, int steps = 1) => m.Block(new((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), new(x1 - x0, y1 - y0, z1 - z0), r, c, steps);
+        const float right = W / 2, roof = Foot + H, middle = Foot + H / 2;
+        foreach (var (x, z) in new[] { (-1, -1), (-1, 1), (1, -1), (1, 1) }) m.Block(new(x * 0.0600f, 0.0012f, z * 0.1080f), new(0.0140f, 0.0024f, 0.0140f), 0.0006f, Matter.Rubber, 1);
+        // Seen from the front its sides are round. The face is a piece of its own, with a seam behind it.
+        var line = Mesh.Round(W, H, 0.0170f, 10);
+        m.Put(new Mesh().Plate(line, D - 0.0200f, 0.0010f, Matter.Piano, 1), 0, middle, -0.0090f);
+        m.Put(new Mesh().Plate(Inset(line, 0.0006f), 0.0060f, 0.0004f, Matter.Hole, 1), 0, middle, f - 0.0180f);
+        m.Put(new Mesh().Plate(line, 0.0176f, 0.0022f, Matter.Piano, 4), 0, middle, f - 0.0088f);
+        // The slot, and the flap over the sockets for sticks and cards.
+        m.Put(new Mesh().Plate(Mesh.Round(0.1300f, 0.0056f, 0.0027f), 0.0010f, 0.0003f, Matter.NesBlack), SlotX, SlotY, f - 0.0002f);
+        m.Put(new Mesh().Plate(Mesh.Round(0.1266f, 0.0034f, 0.0016f), 0.0010f, 0.0001f, Matter.Hole), SlotX, SlotY, f);
+        m.Put(new Mesh().Plate(Mesh.Round(0.0826f, 0.0146f, 0.0026f), 0.0010f, 0.0001f, Matter.Hole), 0.0140f, Foot + 0.0140f, f - 0.0004f);
+        m.Put(new Mesh().Plate(Mesh.Round(0.0818f, 0.0138f, 0.0023f), 0.0012f, 0.0004f, Matter.Piano), 0.0140f, Foot + 0.0140f, f - 0.0002f);
+        Fill(0.0070f, 0.0210f, Foot + 0.0202f, Foot + 0.0209f, f - 0.0002f, f + 0.0005f, Matter.Hole);
+        // The red button that finds controllers.
+        m.Put(new Mesh().Turned(Matter.Hole, true, false, 24, (0.0028f, 0), (0.0028f, 0.0002f)), -0.0360f, Foot + 0.0140f, f);
+        m.Put(new Mesh().Turned(Matter.NesRed, true, false, 24, (0.0019f, 0), (0.0018f, 0.0005f), (0.0002f, 0.0006f)), -0.0360f, Foot + 0.0140f, f);
+        foreach (var (text, x, y) in new[] { ("SYNC", -0.0360f, 0.0074f), ("POWER", ButtonsX, 0.0062f), ("DISC", ButtonsX, 0.0397f), ("EJECT", ButtonsX, 0.0294f) }) ink.Write(m, text, 0xB6B8C0, new(x, Foot + y, f), X, Y, 0.0024f);
+        ink.Write(m, "Wii U", 0xAEB0B8, new(0.0700f, Foot + 0.0110f, f), X, Y, 0.0062f, true, "Bahnschrift");
+        // Its fan breathes through the right side and the edge of the roof.
+        for (var i = 0; i < 10; i++)
+        {
+            Fill(right - 0.0004f, right + 0.0003f, Foot + 0.0160f, Foot + 0.0195f, 0.0100f - i * 0.0062f, 0.0148f - i * 0.0062f, Matter.Hole);
+            Fill(right - 0.0004f, right + 0.0003f, Foot + 0.0215f, Foot + 0.0250f, 0.0100f - i * 0.0062f, 0.0148f - i * 0.0062f, Matter.Hole);
+            Fill(right - 0.0004f, right + 0.0003f, Foot + 0.0270f, Foot + 0.0305f, 0.0100f - i * 0.0062f, 0.0148f - i * 0.0062f, Matter.Hole);
+        }
+        for (var i = 0; i < 6; i++) foreach (var x in new[] { 0.0610f, 0.0655f }) Fill(x, x + 0.0030f, roof - 0.0002f, roof + 0.0002f, -0.0060f - i * 0.0090f, 0.0010f - i * 0.0090f, Matter.Hole);
+        yield return new(m);
+        // Two buttons at the left, one over the other: a flat one for the disc, and a round one for power with its lamp above.
+        var eject = new Mesh().Plate(Mesh.Round(0.0100f, 0.0052f, 0.0020f), 0.0010f, 0.0004f, Matter.NesBlack);
+        ink.Draw(eject, 100, 100, d => { d.DrawGeometry(Ink.Solid(0xC6C8D0), null, System.Windows.Media.Geometry.Parse("M50 16L86 58H14ZM14 68H86V82H14Z")); }, new(0, 0, 0.0006f), X, Y, 0.0034f);
+        yield return new(eject, a => Move(ButtonsX, Foot + 0.0345f, f + 0.0002f - 0.0004f * Ease.Clamp(4 * a.Lid * (1 - a.Lid))));
+        var power = Knob(0.0046f, 0.0010f, Matter.NesBlack);
+        ink.Draw(power, 100, 100, d =>
+        {
+            var pen = new System.Windows.Media.Pen(Ink.Solid(0xC6C8D0), 9);
+            d.DrawEllipse(null, pen, new(50, 54), 30, 30);
+            d.DrawLine(new System.Windows.Media.Pen(Ink.Solid(0x28282C), 28), new(50, 30), new(50, 14));
+            d.DrawLine(pen, new(50, 12), new(50, 48));
+        }, new(0, 0, 0.0012f), X, Y, 0.0050f);
+        yield return new(power, a => Move(ButtonsX, Foot + 0.0135f, f - 0.0006f * a.On));
+        yield return new(Furniture.Light(0.0009f, Matter.GlowBlue), _ => Move(ButtonsX, Foot + 0.0205f, f + 0.0002f)) { Led = true };
+        // Its controller has no cable.
+        yield return new(Grips.Slate(ink), _ => Matrix4x4.CreateRotationY(-0.16f) * Move(0.262f, 0.0140f, 0.105f)) { Pad = true };
+    }
+}

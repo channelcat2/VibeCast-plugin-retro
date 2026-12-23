@@ -87,6 +87,7 @@ internal sealed class Tunes(Random chance)
         ["ps3"] = [("jupiter", "Catherine"), ("fugue", "Catherine"), ("tell", "Catherine"), ("nocturne", "Eternal Sonata"), ("newworld", "Catherine"), ("funeral", "Catherine"), ("joy", "Peggle")],
         ["arcade"] = [("toccata", "Gyruss"), ("nachtmusik", "Mario Bros."), ("yankee", "Frogger"), ("susanna", "Kangaroo"), ("kalinka", "Tetris")],
         // No list says which games had any of them here. These are only well known.
+        ["wiiu"] = [("elise", ""), ("joy", ""), ("turca", ""), ("entertainer", ""), ("jingle", "")],
         ["dc"] = [("bumblebee", ""), ("mountainking", ""), ("danube", ""), ("jupiter", ""), ("spring", "")],
         ["dos"] = [("greensleeves", "King's Quest"), ("turkey", "King's Quest"), ("sailor", "King's Quest III"), ("swanlake", "Loom"), ("moonlight", "Thexder"), ("danube", "Elite"), ("valkyries", "Full Throttle"), ("mountainking", "Manic Miner"), ("marseillaise", "Civilization"), ("battlehymn", "Civilization"), ("joy", "Civilization"), ("cancan", "Lemmings"), ("turca", "Lemmings"), ("london", "Lemmings"), ("mountain", "Lemmings")],
         ["mac"] = [("toccata", "Dark Castle"), ("yankee", "The Oregon Trail"), ("swanlake", "Loom"), ("pachelbel", "Anyone for Cards?"), ("marseillaise", "Civilization"), ("battlehymn", "Civilization"), ("joy", "Civilization"), ("cancan", "Lemmings"), ("turca", "Lemmings"), ("london", "Lemmings"), ("mountain", "Lemmings")],

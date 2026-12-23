@@ -43,7 +43,7 @@ internal sealed class PadPlan
             Frame = c.Id switch
             {
                 "gb" => new(-6, -4, 312, 500), "gbc" => new(-6, -4, 312, 520), "nes" => new(0, 0, 760, 344), "sms" => new(0, 6, 760, 344), "snes" => new(0, -22, 760, 366), "genesis" => new(0, -4, 760, 428),
-                "gba" => new(0, 4, 760, 446), "gg" => new(0, 0, 760, 418), "n64" => new(20, 0, 720, 610), "xbox" => new(20, -36, 720, 574), "gc" => new(10, -56, 740, 604), "dc" => new(60, -8, 640, 636), "arcade" => new(8, -38, 744, 484), _ => new(8, -42, 744, 518),
+                "gba" => new(0, 4, 760, 446), "gg" => new(0, 0, 760, 418), "n64" => new(20, 0, 720, 610), "xbox" => new(20, -36, 720, 574), "gc" => new(10, -56, 740, 604), "dc" => new(60, -8, 640, 636), WiiU.Id => new(4, -34, 752, 446), "arcade" => new(8, -38, 744, 484), _ => new(8, -42, 744, 518),
             },
         };
         switch (c.Id)
@@ -62,6 +62,7 @@ internal sealed class PadPlan
             case "xbox": p.Xbox(); break;
             case "gc": p.Cube(); break;
             case "dc": p.Dream(); break;
+            case WiiU.Id: p.Slate(); break;
             case "arcade": p.Panel(); break;
             case "dos": case Mac.Id: p.Computer(); break;
             default: p.Snes(); break;
@@ -507,6 +508,30 @@ internal sealed class PadPlan
             Well(Disc(x, y, 20), well);
             Put(b, Disc(x, y, 16), c, Look.Rgb(0xB9BBC6), 13, new(x, y + 30));
         }
+    }
+
+    /// <summary>The one with a screen in it, which is drawn dark.</summary>
+    private void Slate()
+    {
+        var (shell, part, ink, well) = (Look.Rgb(0x26272C), Look.Rgb(0x36383F), Look.Rgb(0xC9CBD4), Look.Rgb(0x121316));
+        foreach (var (l, x) in new[] { (true, 112.0), (false, 648.0) })
+        {
+            Put(l ? Button.L2 : Button.R2, Cut(16, (x - 50, -26), (x + 50, -26), (x + 60, 40), (x - 60, 40)), Mix(part, White, 0.10), size: 20, at: new(x, -8), behind: true);
+            Put(l ? Button.L : Button.R, Cut(20, (x - 66, 12), (x + 66, 12), (x + 80, 90), (x - 80, 90)), part, size: 20, at: new(x, 27), behind: true);
+        }
+        Shell(Bar(14, 36, 732, 364, 104), shell);
+        Well(Bar(172, 94, 416, 244, 8), well);
+        Fill(Bar(184, 106, 392, 220, 4), Look.Rgb(0x23303A), Look.Rgb(0x0E1418), Dark(0.6));
+        Fill(Bar(300, 54, 160, 24, 6), Look.Rgb(0x101114), Look.Rgb(0x08090A));
+        Stick(false, 92, 126, 34, part, well, "L3");
+        Stick(true, 668, 126, 34, part, well, "R3");
+        Cross(92, 226, 32, 28, part, arrows: false);
+        Fill(Bar(74, 292, 36, 28, 4), part, Mix(part, Black, 0.3), Dark(0.5));
+        foreach (var (b, x, y) in new[] { (Button.X, 668.0, 190.0), (Button.A, 704, 226), (Button.B, 668, 262), (Button.Y, 632, 226) }) Put(b, Disc(x, y, 20), part, ink, 20);
+        Word(Button.Start, Disc(650, 306, 13), part, ink, 650, 332, 18);
+        Word(Button.Select, Disc(686, 306, 13), part, ink, 686, 332, 18);
+        Well(Disc(380, 368, 18), well);
+        Fill(Disc(380, 368, 14), part, Mix(part, Black, 0.3));
     }
 
     private void Panel()

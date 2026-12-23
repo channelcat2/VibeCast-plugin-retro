@@ -165,6 +165,44 @@ internal static class Grips
         return new Mesh().Put(m, Mesh.Lying);
     }
 
+    // ---- Wii U ----
+
+    /// <summary>A wide slate with a screen in its middle, the sticks high up at both ends and everything else below them.</summary>
+    public static Mesh Slate(Ink ink)
+    {
+        const float top = 0.0100f, x = 0.1030f;
+        var m = new Mesh().Plate(Mesh.Round(0.2550f, 0.1330f, 0.0360f, 14), 0.0200f, 0.0070f, Matter.Piano, 6);
+        // Where the hands hold it, its back is thicker.
+        foreach (var s in new[] { -1, 1 }) m.Put(new Mesh().Plate(Mesh.Round(0.0420f, 0.0900f, 0.0180f), 0.0100f, 0.0040f, Matter.PadBlack, 3), s * 0.0980f, 0.0020f, -0.0085f);
+        m.Put(new Mesh().Plate(Mesh.Round(0.1440f, 0.0850f, 0.0020f), 0.0004f, 0.0001f, Matter.Hole, 1), 0, 0.0010f, top);
+        m.Put(new Mesh().Plate(Mesh.Round(0.1370f, 0.0780f, 0.0008f), 0.0004f, 0.0001f, Matter.GbaGlass, 1), 0, 0.0010f, top + 0.0002f);
+        // Behind the dark strip above it is what the remote is aimed at, and in front of it the camera.
+        m.Put(new Mesh().Plate(Mesh.Round(0.0600f, 0.0090f, 0.0020f), 0.0004f, 0.0001f, Matter.Smoke, 1), 0, 0.0545f, top);
+        m.Put(new Mesh().Turned(Matter.GenGloss, true, false, 20, (0.0022f, 0), (0.0020f, 0.0004f)), 0, 0.0475f, top);
+        foreach (var s in new[] { -1, 1 })
+        {
+            m.Put(new Mesh().Turned(Matter.Hole, true, false, 40, (0.0125f, 0), (0.0123f, 0.0003f)), s * x, 0.0380f, top);
+            m.Put(Stick(0.0090f, 0.0100f, Matter.Rubber), s * x, 0.0380f, top);
+            m.Put(new Mesh().Plate(Mesh.Round(0.0560f, 0.0130f, 0.0060f), 0.0110f, 0.0040f, Matter.PadBlack, 3), Turn(-s * 0.32f) * Move(s * 0.0930f, 0.0600f, 0));
+        }
+        m.Put(Key(CrossOf(0.0230f, 0.0078f, 0.0010f), 0.0030f, 0.0010f, Matter.PadBlack), -x, 0.0085f, top);
+        m.Put(new Mesh().Plate(Mesh.Round(0.0110f, 0.0090f, 0.0012f), 0.0004f, 0.0001f, Matter.PsxDark, 1), -x, -0.0230f, top - 0.0001f);
+        m.Put(new Mesh().Plate(Mesh.Round(0.0102f, 0.0082f, 0.0010f), 0.0004f, 0.0001f, Matter.Piano, 1), -x, -0.0230f, top + 0.0001f);
+        foreach (var (dx, dy, t) in new[] { (1, 0, "A"), (0, -1, "B"), (0, 1, "X"), (-1, 0, "Y") })
+            m.Put(Button(0.0048f, 0.0032f, Matter.PadBlack, 0, 0.0004f), x + dx * 0.0112f, 0.0085f + dy * 0.0112f, top).Put(Say(ink, t, 0xC8CAD0, 0.0042f), x + dx * 0.0112f, 0.0085f + dy * 0.0112f, top + 0.0037f);
+        foreach (var (y, t, name) in new[] { (-0.0190f, "+", "START"), (-0.0330f, "−", "SELECT") })
+        {
+            m.Put(Button(0.0032f, 0.0016f, Matter.PadBlack), x, y, top).Put(Say(ink, t, 0xC8CAD0, 0.0044f), x, y, top + 0.0017f);
+            m.Put(Say(ink, name, 0x9A9CA4, 0.0020f), x, y - 0.0052f, top);
+        }
+        m.Put(Button(0.0052f, 0.0012f, Matter.PadBlack), 0, -0.0535f, top);
+        ink.Draw(m, 60, 60, d => d.DrawGeometry(Ink.Solid(0xC8CAD0), null, Geometry.Parse("M30 12L52 32H45V48H34V36H26V48H15V32H8Z")), new(0, -0.0535f, top + 0.0014f), X, Y, 0.0062f);
+        m.Put(Button(0.0030f, 0.0012f, Matter.PadBlack), 0.0480f, -0.0535f, top).Put(Say(ink, "TV", 0x54B8E8, 0.0026f), 0.0480f, -0.0535f, top + 0.0013f);
+        m.Put(Button(0.0030f, 0.0012f, Matter.PadBlack), 0.0610f, -0.0535f, top).Put(new Mesh().Turned(Matter.NesRed, true, false, 16, (0.0012f, 0), (0.0012f, 0.0002f)), 0.0610f, -0.0535f, top + 0.0012f);
+        m.Put(Say(ink, "Wii U", 0xAEB0B8, 0.0058f, true, "Bahnschrift"), -0.0560f, -0.0535f, top);
+        return new Mesh().Put(m, Mesh.Lying);
+    }
+
     // ---- Xbox ----
 
     /// <summary>Four buttons in colour, two small ones, and a jewel in the middle.</summary>
