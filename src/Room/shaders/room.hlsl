@@ -726,7 +726,7 @@ void Film(Object o, float3 own, bool card, inout Surface s)
         // Boards bow a little, and the lacquer on them has the skin of an orange.
         s.Coat = 0.75; CoatRough = 0.17;
         float seen = saturate(1.5 - far / 0.0011 * 1.5);
-        CoatWay = g * 0.030 + (float3(Noise(own * 900), Noise(own * 900 + 40), Noise(own * 900 + 80)) - 0.5) * 0.030 * seen;
+        CoatWay = g * 0.030 + (float3(Noise(own * 900), Noise(own * 900 + 40), Noise(own * 900 + 80)) - 0.5) * 0.010 * seen;
     }
     else if (o.Leaf.x > 2.5) { CoatRough = 0.045; CoatWay = g * 0.006; }
     else
@@ -785,7 +785,7 @@ float4 Solid(V v) : SV_Target
     {
         Bumps(s, v.Own, 0.00045, f1.z * 0.8);
         // The bare plastic of a case in the hand has a dull shine, broken by its grain.
-        if (o.Held.w > 0 && o.Held.w < 2.5) { s.Coat = max(s.Coat, 0.8); CoatRough = 0.32; CoatHeld = 1 - o.Front.w; CoatWay = (s.Normal - geo) * 0.7; }
+        if (o.Held.w > 0 && o.Held.w < 2.5) { s.Coat = max(s.Coat, 0.8); CoatRough = 0.32; CoatHeld = 1 - o.Front.w; CoatWay = (s.Normal - geo) * 0.22; }
     }
     else if (kind == 2)
     {
