@@ -58,6 +58,9 @@
         <member name="P:VibeCast.Avatar.Moved">
             <summary>It moves a lot right now, so it should be drawn often.</summary>
         </member>
+        <member name="P:VibeCast.Avatar.Waves">
+            <summary>It waves at whoever sits in front of the screen, so it should be turned to them.</summary>
+        </member>
         <member name="M:VibeCast.Avatar.Talk(System.Int32)">
             <summary>It says something for so long.</summary>
         </member>
