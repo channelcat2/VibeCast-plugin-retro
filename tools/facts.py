@@ -230,6 +230,8 @@ def tree(sha):
     return answer
 
 if ID == 'dos':
+    # A game for Windows that ScummVM plays, which src/Myst.cs knows by its files.
+    games['MYST'] = dict(n='Myst', d='Cyan', g='Adventure', y=1993, u=1)
     # The list knows few games that came on a CD, so more are known by name alone: those with a box in the collection, and those on Wikipedia.
     have = {plain(turned(title(g['n']))) for g in games.values()}
     have |= {plain(turned(title(n))) for b in re.findall(r'\ngame \((.*?)\n\)', open(f'{db}/dat/{SYSTEM}', encoding='utf8').read(), re.S) if 'Adult' in b for n in re.findall(r'\n\s*name "([^"]*)"', b)}

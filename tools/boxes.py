@@ -65,5 +65,9 @@ if __name__ == '__main__':
                     if best not in index: index[best] = len(every); every.append(best)
                 sides.append(-1 if best is None else index[best])
             if max(sides) >= 0: games[name] = sides
+        if ID == 'dos' and 'Myst' not in games: # It was for Windows, so only its box for the Macintosh is in these lists.
+            mac = [p for g in everything if g['system'] == 'mac' and 'Myst' in g['names'] for p in g['pictures']]
+            sides = [next((p[1] for p in sorted(p for p in mac if p[0][0] == side)), None) for side in 'fbs']
+            games['Myst'] = [-1 if s is None else (every.append(s), len(every) - 1)[1] for s in sides]
         size = write('boxes', ID, dict(source='LaunchBox Games Database', pictures=every, games=games))
         print(f"{ID}: of {len(names(ID))} versions {count['f']} have a front, {count['b']} a back, {count['s']} a spine, {size} KB")

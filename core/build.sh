@@ -207,6 +207,16 @@ flycast() { # Dreamcast. GPL 2 or later.
   keep flycast_libretro.dll
 }
 
+scummvm() { # Myst. GPL 3 or later.
+  get scummvm https://github.com/scummvm/scummvm.git 7d2709da5136866589f7602f5f5a7b17de03420e
+  # Places to go on at, buttons for a page and the map, a clock that stands still with the game, any letters in the names of folders, and no list of games.
+  git apply "$here/patches/scummvm.patch"
+  cd backends/platform/libretro
+  printf 'mohawk\nmyst\nmystme\n' > lite_engines.list
+  make $jobs platform=win BUILD_64BIT=1 LITE=1 USE_LIBCO=0 HAVE_OPENGL=0 USE_IMGUI=0 USE_MT32EMU=0 USE_FLUIDSYNTH=0 $tools AR="$cross-ar cru" LD=$cross-g++ RANLIB=$cross-ranlib
+  keep scummvm_libretro.dll
+}
+
 mame() { # Arcade. GPL 2 or later. Takes an hour or two, a compiler of version 13 or newer, and the headers of SDL 2 for mingw.
   get mame https://github.com/libretro/mame.git cc989eb6a2682f4f49ed968cfe24176714c933bf
   # The buttons for a coin and to start, held together, would end the game or open a menu of the emulator.
@@ -220,4 +230,4 @@ mame() { # Arcade. GPL 2 or later. Takes an hour or two, a compiler of version 1
   (cd "$here" && rm -f mame_libretro.zip && zip -9 -q mame_libretro.zip mame_libretro.dll && rm mame_libretro.dll)
 }
 
-for one in ${@:-bsnes mesen mgba blastem gearsystem mupen pcsx flycast mame}; do $one; done
+for one in ${@:-bsnes mesen mgba blastem gearsystem mupen pcsx flycast scummvm mame}; do $one; done

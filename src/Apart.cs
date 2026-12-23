@@ -54,7 +54,7 @@ internal sealed unsafe class Apart : Core
 
     /// <summary>The program that runs them, beside the emulators.</summary>
     private const string Player = "retro_player.exe";
-    public static bool Wants(string library) => Path.GetFileName(library) is var name && Mac.IsCore(name) || GameSystem.All.Any(s => s.Apart && s.Library == name);
+    public static bool Wants(string library) => Path.GetFileName(library) is var name && (Mac.IsCore(name) || name == Myst.Library) || GameSystem.All.Any(s => s.Apart && s.Library == name);
 
     private Apart(string player, string what, IReadOnlyDictionary<string, string> options, Device one, Device two)
     {

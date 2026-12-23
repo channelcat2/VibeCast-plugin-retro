@@ -16,7 +16,7 @@ internal static partial class Dos
     /// <summary>What it is called for the emulator, which names the file with everything the game wrote after it.</summary>
     private const string Name = "game", Written = Name + ".pure.zip";
     /// <summary>Raised when the program that starts a game is chosen in another way.</summary>
-    public const int Rules = 3;
+    public const int Rules = 4;
     private static readonly string[] Endings = [".exe", ".com", ".bat"];
     private static readonly string[] Images = [".cue", ".iso", ".chd", ".ins"];
     /// <summary>Cartridges and discs. With one of these, the programs beside it are tools for that.</summary>
@@ -49,6 +49,7 @@ internal static partial class Dos
     /// <param name="name">What the folder or the archive is called.</param>
     public static Found? Look(string name, IReadOnlyList<Piece> files)
     {
+        if (Myst.Look(files) is { } myst) return myst;
         var programs = files.Where(f => IsProgram(f.Path) && f.Size > 0).ToList();
         if (programs.Count == 0 || Foreign(files.Select(f => f.Path))) return null;
         var top = programs.Min(Deep);
@@ -140,7 +141,7 @@ internal static partial class Dos
         return Zip(path, zip);
     }
 
-    public static Found? Zip(string path, ZipArchive zip) => zip.Entries.Any(e => IsProgram(e.Name)) && !zip.Entries.Any(e => e.IsEncrypted)
+    public static Found? Zip(string path, ZipArchive zip) => zip.Entries.Any(e => IsProgram(e.Name) || Myst.IsData(e.Name)) && !zip.Entries.Any(e => e.IsEncrypted)
         ? Look(Path.GetFileNameWithoutExtension(path), [.. Pieces(zip)]) : null;
 
     private static IEnumerable<Piece> Pieces(ZipArchive zip) => zip.Entries.Where(e => e.Name.Length > 0).Select(e => new Piece(e.FullName.Replace('/', '\\'), e.Length, e.Open) { Crc = e.Crc32 });
@@ -149,13 +150,13 @@ internal static partial class Dos
     public static Found? Folder(string folder, IEnumerable<FileInfo> files) => Look(Path.GetFileName(folder), [.. Pieces(folder, files)]);
 
     /// <summary>
-    /// The folders that may be a game, with all their files: those nearest to the top that have a program in them themselves. The folder with all the
+    /// The folders that may be a game, with all their files: those nearest to the top that have a program in them themselves, or Myst. The folder with all the
     /// games is none.
     /// </summary>
     public static List<(string Folder, List<FileInfo> Files)> Folders(string root, IReadOnlyList<FileInfo> files)
     {
         root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
-        var with = files.Where(f => IsProgram(f.Name)).Select(f => f.DirectoryName!).Where(d => !d.Equals(root, StringComparison.OrdinalIgnoreCase)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var with = files.Where(f => IsProgram(f.Name) || Myst.IsData(f.Name)).Select(f => f.DirectoryName!).Where(d => !d.Equals(root, StringComparison.OrdinalIgnoreCase)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (with.Count == 0) return [];
         var all = new Dictionary<string, List<FileInfo>>(StringComparer.OrdinalIgnoreCase);
         foreach (var f in files)

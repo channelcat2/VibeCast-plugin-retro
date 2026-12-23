@@ -529,7 +529,7 @@ internal static class Fit
 
     /// <summary>Whether it is played with a controller that has sticks. Early games of the PlayStation don't answer to one.</summary>
     public static bool Sticks(Game g, GameSettings s) => g.Console.Sticks && (g.Console.Id != "psx" || s.Port1 switch { "sticks" => true, "pad" => false, _ => g.Fact is not { Sticks: null } });
-    public static Device First(Game g, GameSettings s) => g.Console.Id == Dos.Id ? s.Port1 switch { "keys" => Device.DosKeys, "mouse" => Device.DosMouse, "gravis" => Device.DosPad, "joystick" => Device.DosJoystick, _ => Device.Controller } : g.Console.Id == "psx" ? Sticks(g, s) ? Device.DualShock : Device.Controller : (s.Port1 ?? Port1(g)) == "mouse" ? Device.Mouse : Device.Controller;
+    public static Device First(Game g, GameSettings s) => Myst.Is(g) ? Device.Controller : g.Console.Id == Dos.Id ? s.Port1 switch { "keys" => Device.DosKeys, "mouse" => Device.DosMouse, "gravis" => Device.DosPad, "joystick" => Device.DosJoystick, _ => Device.Controller } : g.Console.Id == "psx" ? Sticks(g, s) ? Device.DualShock : Device.Controller : (s.Port1 ?? Port1(g)) == "mouse" ? Device.Mouse : Device.Controller;
     /// <param name="players">How many can play now. Two need no adapter, and a few games don't like one.</param>
     public static Device Second(Game g, GameSettings s, int players) => g.Console.Id == Dos.Id ? Device.Controller : g.Console != GameSystem.Snes ? First(g, s) : (s.Port2 ?? (Port2(g) == "multitap" && players < 3 ? "pad" : Port2(g))) switch
         { "mouse" => Device.Mouse, "multitap" => Device.Multitap, "scope" => Device.SuperScope, _ => Device.Controller };
@@ -560,7 +560,7 @@ internal static class Fit
 
     /// <param name="players">How many controllers there are.</param>
     /// <param name="intro">The PlayStation shows its own intro when it is turned on or reset.</param>
-    public static Dictionary<string, string> Options(Game g, GameSettings s, int players = 1, bool intro = false) => g.Console.Emulator switch
+    public static Dictionary<string, string> Options(Game g, GameSettings s, int players = 1, bool intro = false) => Myst.Is(g) ? Myst.Options(s) : g.Console.Emulator switch
     {
         "dosbox_pure" => new Dictionary<string, string>(SoundCard.For(s.Card, g.Cards.Contains(s.Card ?? "")).Select(o => KeyValuePair.Create(o.Key, o.Value)))
         {

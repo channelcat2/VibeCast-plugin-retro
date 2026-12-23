@@ -24,6 +24,7 @@ Add it under **Settings > Plugins**, which also adds the [video filters](https:/
 | PlayStation 3 | `.iso`, or a folder with `PS3_DISC.SFB` or `PARAM.SFO` in it, not inside `.zip` | RPCS3 |
 | Arcade | A `.zip` for each game, as MAME names them, such as `pacman.zip` | MAME |
 | DOS PC | A folder for each game, or a `.zip` or `.dosz` for each | DOSBox Pure |
+| Myst | Its folder, with `MYST.DAT` in it, or a `.zip` of it | ScummVM |
 | Macintosh | Disk images: `.dsk` `.img` `.image` `.dc42` `.hfv` `.hda` `.toast` `.cdr` `.iso` | Mini vMac |
 
 Games of the PlayStation can stay in their `.zip` and `.7z` files. Which of the two it is, its first bytes tell, not its name. They are listed without being unpacked. The first start of a game unpacks it, with a screen that says how far it is, and from then on it starts at once. Unpacked discs may take 20 GB, or what you choose under **Storage for unpacked discs**: those not played for the longest time go first. Several discs can be in one archive or in one each. Saves go by the game, so they are the same for a packed and an unpacked copy.
@@ -60,6 +61,16 @@ Each game is a folder with all its files, or a `.zip` file of that folder, in th
 - Quit the game in the game itself, and you are back in VibeCast. Leave it by the menu, and you continue from the same moment next time.
 
 The programs in a folder tell which game it is, by the list of libretro. Else its name does. See `src/Dos.cs`.
+
+### Myst
+
+Myst was made for Windows, but needs none: ScummVM plays it from the files of the game. Copy the folder of the installed game, or everything on its CD, into the folder with your games. The first edition for Windows, Myst: Masterpiece Edition and the 25th anniversary edition work, realMyst does not. It stands among the games for DOS.
+
+- **Controller**: the left stick or the cross moves the pointer, more slowly while the left shoulder button is held. The bottom button clicks, the right one skips a film, the left one drops a page, the top one shows the map of the Masterpiece Edition, and Start opens the options of the game.
+- **Remote**: the arrows move the pointer, OK clicks, Play/Pause holds and lets go, Page up skips a film and Page down opens the options.
+- When you go on later, you begin at the book of the age you were in, as in the game itself.
+
+See `src/Myst.cs`.
 
 ### Games for the Macintosh
 
@@ -206,6 +217,7 @@ GNU General Public License, version 3 or any later version. See [LICENSE](LICENS
   - [RPCS3](https://rpcs3.net) by the RPCS3 team, in the [version for libretro](https://github.com/WizzardSK/rpcs3-libretro) by WizzardSK, GPL-2.0.
   - [DOSBox Pure](https://codeberg.org/schelling/dosbox-pure) by Bernhard Schelling, made from [DOSBox](https://www.dosbox.com) by the DOSBox team, GPL-2.0-or-later.
   - [Mini vMac](https://www.gryphel.com/c/minivmac/) by Paul C. Pratt, made from vMac by Philip Cummins and others, version 36.04, GPL-2.0. `core/mac` has what makes it a library, under the same licence, and `core/build-heavy.ps1` its settings.
+  - [ScummVM](https://www.scummvm.org) by the ScummVM team, with only its engine for Myst, GPL-3.0-or-later.
   - [mGBA](https://github.com/libretro/mgba) by Jeffrey Pfau, [MPL-2.0](https://mozilla.org/MPL/2.0/).
 - `core/player/player.cpp`, the program that runs LRPS2, Dolphin, xemu, RPCS3 and Mini vMac, may also be used under version 2 of the GNU General Public License, which the last three want.
 - The files in `src/data` are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Names, makers, years, genres and players are from [libretro-database](https://github.com/libretro/libretro-database). The descriptions are the shortened beginnings of articles on [Wikipedia](https://en.wikipedia.org), by its authors. Each game's page names its article. For the Macintosh, makers, years and genres are from [Wikidata](https://www.wikidata.org) (CC0).

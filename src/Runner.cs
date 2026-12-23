@@ -266,7 +266,7 @@ internal sealed unsafe class Runner : IDisposable
             (Core.Unwanted, Core.Patience) = (() => _end, _session.Console.Patience);
             core = Core.Load(_session.Library, _session.Rom, _session.Saves, _session.System, _session.Options, _session.Port1, _session.Port2);
             if (core is null && _end) return;
-            if (core is null) { Failed?.Invoke(_session.Console.Id == "ps3" ? "Couldn't start this game. It may be damaged or encrypted. Encrypted games need a .dkey file with the same name in the same folder." : _session.Console.Id == "genesis" && Core.NeedsSvp(_session.Rom) ? "Virtua Racing isn't supported yet. Its cartridge has a special 3D chip." : Refused); return; }
+            if (core is null) { Failed?.Invoke(_session.Console.Id == "ps3" ? "Couldn't start this game. It may be damaged or encrypted. Encrypted games need a .dkey file with the same name in the same folder." : _session.Console.Id == "genesis" && Core.NeedsSvp(_session.Rom) ? "Virtua Racing isn't supported yet. Its cartridge has a special 3D chip." : Path.GetFileName(_session.Library) == Myst.Library ? "This edition of Myst isn't supported. The Windows versions work: the original, Masterpiece Edition and the 25th anniversary edition." : Refused); return; }
             if (_follow is { Two: true } && (twin = core.Twin(_session.Library, _session.Rom, _session.Saves, _session.System, _session.Options, _session.Port1, _session.Port2)) is null) { Failed?.Invoke("the game can't be started twice"); return; }
             core.Use();
             if (_follow is null && _session.Console.Id == Arcade.Id) Arcade.Settle(core, _session.Rom, _session.Saves);

@@ -144,6 +144,7 @@ internal sealed class Saves
     /// <param name="discs">Where its discs are, when they were unpacked.</param>
     public (string Rom, string Folder) Prepare(Game game, string data, IReadOnlyList<string>? discs = null, GameSettings? settings = null)
     {
+        if (Myst.Is(game)) { Directory.CreateDirectory(Folder); return (discs?[0] ?? Path.Combine(game.Path, game.Programs[0]), Folder); }
         if (game.Console.Id == Dos.Id) { Directory.CreateDirectory(Folder); return (Dos.Prepare(game, data, Folder, settings ?? new()), Folder); }
         var rom = discs?[0] ?? game.Path;
         Directory.CreateDirectory(Folder);

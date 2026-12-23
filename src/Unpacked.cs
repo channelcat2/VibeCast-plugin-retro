@@ -11,7 +11,7 @@ namespace VibeCast.Retro;
 internal sealed class CantUnpack(string why, Exception? from = null) : IOException(why, from);
 
 /// <summary>
-/// Discs that were unpacked to be played, each archive in a folder of its own. They stay for the next time, until others need the room. Saves
+/// Discs that were unpacked to be played, and Myst, each archive in a folder of its own. They stay for the next time, until others need the room. Saves
 /// are not here: they go by the game. An archive goes by its name, size and time, so it is the same one after its folder was moved.
 /// </summary>
 /// <param name="room">How many bytes they may take, or null for any number.</param>
@@ -27,8 +27,8 @@ internal sealed class Unpacked(string data, Func<long?> room, Action<string> log
     private sealed record Piece(string Name, long Size);
 
     /// <summary>All discs of a game as the emulator can read them, in their order.</summary>
-    private static List<string> Discs(Game g) => g.Discs.Count > 1 ? [.. g.Discs] : [g.Inside is { } i && g.Console.Discs ? Packed.At(g.Path, i) : g.Path];
-    public static bool Needs(Game g) => g.Console.Discs && Discs(g).Any(d => Packed.Inside(d) is not null);
+    private static List<string> Discs(Game g) => Myst.IsPacked(g) ? [Myst.Disc(g)] : g.Discs.Count > 1 ? [.. g.Discs] : [g.Inside is { } i && g.Console.Discs ? Packed.At(g.Path, i) : g.Path];
+    public static bool Needs(Game g) => Myst.IsPacked(g) || g.Console.Discs && Discs(g).Any(d => Packed.Inside(d) is not null);
 
     /// <summary>Unpacks what is not here yet, and says where the discs are.</summary>
     /// <param name="progress">How much is done, from 0 to 1. On any thread. It is not called when there is nothing to do.</param>
@@ -87,7 +87,9 @@ internal sealed class Unpacked(string data, Func<long?> room, Action<string> log
     /// <summary>The files that discs are made of. All of them have to be fine before one is written.</summary>
     private List<IArchiveEntry> Wanted(IArchive all, string archive)
     {
-        var files = Packed.Files(all).Where(Packed.IsPiece).ToList();
+        var files = Packed.Files(all);
+        // Myst needs all that is in there.
+        if (!files.Any(f => Myst.IsData(f.Key!))) files = [.. files.Where(Packed.IsPiece)];
         if (files.Any(f => f.IsEncrypted)) throw new CantUnpack($"{Path.GetFileName(archive)} is password-protected. Unpack it yourself and copy the files to your games folder.");
         if (files.Any(f => Shared.Place(_folder, f.Key!) is null)) throw Outside(archive);
         if (files.Count == 0 || files.Any(f => f.Size < 0) || files.DistinctBy(f => Shared.Place(_folder, f.Key!), StringComparer.OrdinalIgnoreCase).Count() < files.Count) throw Damaged(archive);

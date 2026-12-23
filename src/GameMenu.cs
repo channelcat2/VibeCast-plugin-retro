@@ -48,7 +48,7 @@ internal static class GameMenu
         if (Slots(saves).Any()) yield return new("Load save", () => r.Host.Open(new SavesScreen(r, g, saves, play)), Then.Leave) { Icon = MenuIcons.Update };
         if (Whose(r, g, changed) is { } whose) yield return whose;
         if (FromServer(r, g, changed) is { } server) yield return server;
-        yield return new("Game settings", () => { }) { Icon = MenuIcons.Settings, Help = "Picture, sound and console settings for this game.", Sub = () => [Filter(r, g, null), Sound(r, g, null, card: g.Console.Id == Dos.Id ? Card(r, g) : null), .. Settings(r, g, null)] };
+        yield return new("Game settings", () => { }) { Icon = MenuIcons.Settings, Help = "Picture, sound and console settings for this game.", Sub = () => [Filter(r, g, null), Sound(r, g, null, card: g.Console.Id == Dos.Id && !Myst.Is(g) ? Card(r, g) : null), .. Settings(r, g, null)] };
     }
 
     /// <summary>Brings a game of the VibeCast server here to stay, or takes it off this PC. Null for one's own.</summary>
@@ -289,7 +289,8 @@ internal static class GameMenu
         if (super || of.Id == "nes") yield return Choice("Overscan", MenuIcons.Full, "The top and bottom edges, which TVs didn't show. They are often empty or contain glitches.", [(false, "Hidden"), (true, "Shown")], () => s.AllLines == true, v => s.AllLines = v ? true : null);
         if (of.Id == "n64") yield return Choice("Black borders", MenuIcons.Full, "Crops the black borders that some games have. TVs didn't show them.", [(false, "Hidden"), (true, "Shown")], () => s.AllLines == true, v => s.AllLines = v ? true : null);
         yield return Choice("Volume", MenuIcons.Sound, "The volume of this game only.", [.. new[] { 25, 50, 75, 100, 125, 150, 200 }.Select(v => (v, $"{v} %"))], () => s.Volume ?? 100, v => s.Volume = v == 100 ? null : v);
-        if (of.Id == Dos.Id)
+        if (Myst.Is(g)) yield return Choice("Pointer speed", MenuIcons.Pad, "How fast the controller moves the pointer.", Myst.Speeds, () => s.Speed, v => s.Speed = v);
+        else if (of.Id == Dos.Id)
         {
             if (g.Programs.Count > 1) yield return Choice("Startup program", MenuIcons.Play, "The program that starts the game. Applies the next time you start the game.", [((string?)null, "Automatic: " + g.Programs[0]), .. g.Programs.Select(p => ((string?)p, p))], () => s.Program, v => s.Program = v);
             yield return Choice("CPU speed", MenuIcons.Chip, "Older games can run too fast on a newer PC, and newer games too slowly on an older one. Automatic uses the game's release year.",
