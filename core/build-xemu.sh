@@ -16,8 +16,6 @@ cp -a /opt/glslang/lib/*.a "$(dirname "$(${CROSSPREFIX}gcc -print-file-name=libk
 fi
 cd /work; [ -d xemu ] || git clone --quiet --filter=blob:none https://github.com/WizzardSK/xemu-libretro.git xemu
 cd xemu; git checkout -q bd8d32c7ca8e721abc2d362e17d90f4dea0a448b
-# With OpenGL the picture was taken before the game had handled the refresh, so it came one refresh late, or twice. Now it waits as it does with Vulkan.
-sed -i 's/^        GLuint tex = nv2a_get_framebuffer_surface();/        wait_for_vblank_handled();\n&/' ui/libretro.c; [ $(grep -c '^        wait_for_vblank_handled();' ui/libretro.c) = 1 ]
 ver=$(sed -n "s/^project('dsp56300', version: '\(.*\)')/\1/p" subprojects/dsp56300/meson.build); a=dsp56300-$ver-x86_64-pc-windows-gnu.tar.gz
 [ -f subprojects/dsp56300/$a ] || python3 -c "import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])" https://github.com/mborgerson/dsp56300/releases/download/v$ver/$a subprojects/dsp56300/$a
 export AR=$CROSSAR
