@@ -148,7 +148,7 @@ internal sealed class PlayScreen : Room.Running
             _retro.Pads.Sticks = Fit.Sticks(_game, settings);
             if (_lent is null && _retro.Settings.Hdr && _retro.Host.Hdr is { Supported: true, On: false }) { _hdr = true; await _retro.Host.UseHdr(true); }
             await _retro.Shared.Programs(_game.Console, _gone.Token);
-            if (await Task.Run(() => ConsoleFiles.Missing(_retro, _game.Console)) is { } missing) { Fail(missing); return; }
+            if (await Task.Run(() => ConsoleFiles.Missing(_retro, _game.Console) ?? Arcade.Missing(_game)) is { } missing) { Fail(missing); return; }
             // The others see at the same time how it is put into its console. Only what takes minutes to start is first waited for.
             if (_game.Console.Patience <= 60) Offer();
             if (_game.Inside is not null) _doing = ("Unpacking the game", null);
@@ -179,7 +179,7 @@ internal sealed class PlayScreen : Room.Running
             _ = runner.Mode(GameMenu.ModeOf(_retro, _game));
             runner.Shares = _sharing;
             if (_sharing?.Net is not null) Apply();
-            runner.Failed += why => _retro.Host.Later(() => Fail(why));
+            runner.Failed += why => _retro.Host.Later(() => Fail(_game.Console.Id == Arcade.Id && why == Runner.Refused ? Arcade.Refused(_game) : why));
             runner.Over += () => _retro.Host.Later(() => { if (_runner == runner) Quit(); });
             runner.MenuAsked += () => _retro.Host.Later(OpenMenu);
             runner.TooFast += () => _retro.Host.Later(() => { if (!_closed && _runner == runner) Say("No fast forward while everybody runs the game"); });

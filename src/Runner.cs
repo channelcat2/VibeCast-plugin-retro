@@ -64,6 +64,7 @@ internal sealed unsafe class Runner : IDisposable
     /// <summary>The first picture is there. On the game's thread, as are the others.</summary>
     public event Action? Started;
     public event Action<string>? Failed;
+    internal const string Refused = "This file is not a game that can be played, or it is damaged.";
     /// <summary>Somebody quit the game in the game itself, as those for computers can be.</summary>
     public event Action? Over;
     /// <summary>Somebody asked for the menu on a controller.</summary>
@@ -235,9 +236,10 @@ internal sealed unsafe class Runner : IDisposable
             (Core.Unwanted, Core.Patience) = (() => _end, _session.Console.Patience);
             core = Core.Load(_session.Library, _session.Rom, _session.Saves, _session.System, _session.Options, _session.Port1, _session.Port2);
             if (core is null && _end) return;
-            if (core is null) { Failed?.Invoke(_session.Console.Id == "ps3" ? "This game can't be started. It is damaged, or it is locked: then the key that belongs to it, a file ending with .dkey, has to lie beside it with the same name." : "This file is not a game that can be played, or it is damaged."); return; }
+            if (core is null) { Failed?.Invoke(_session.Console.Id == "ps3" ? "This game can't be started. It is damaged, or it is locked: then the key that belongs to it, a file ending with .dkey, has to lie beside it with the same name." : Refused); return; }
             if (_follow is { Two: true } && (twin = core.Twin(_session.Library, _session.Rom, _session.Saves, _session.System, _session.Options, _session.Port1, _session.Port2)) is null) { Failed?.Invoke("the game can't be started twice"); return; }
             core.Use();
+            if (_follow is null && _session.Console.Id == Arcade.Id) Arcade.Settle(core, _session.Rom, _session.Saves);
             _battery = _session.Memory is { } m ? new Battery(m, _log) : null;
             _battery?.Give(core);
             _audio = new Audio(_rate = core.SampleRate, _log);

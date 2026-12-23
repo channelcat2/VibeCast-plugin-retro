@@ -63,7 +63,7 @@ internal sealed class Art(IPluginHost host, RetroSettings settings, ArtShelf she
     public async Task<BitmapSource?> Cover(Game g, int width)
     {
         if (await Task.Run(() => Endings.Select(e => System.IO.Path.ChangeExtension(g.Path, e)).FirstOrDefault(File.Exists)) is { } own) return await Task.Run(() => Open(own, width));
-        return await Find(g, "Named_Boxarts", g.Fact?.Box, width);
+        return await Find(Papers.Cover(g), width);
     }
 
     /// <summary>A scan of its cartridge or its disc, as large as it is. Null when there is none. An <see cref="IOException"/> says that it may be there later.</summary>
@@ -85,13 +85,13 @@ internal sealed class Art(IPluginHost host, RetroSettings settings, ArtShelf she
         catch (Exception e) when (e is NotSupportedException or FileFormatException or ArgumentException or System.Runtime.InteropServices.COMException) { host.Log($"the scan of {g.Title} can't be read: {e.Message}"); return null; }
     }
 
-    public Task<BitmapSource?> Scene(Game g) => Find(g, "Named_Snaps", g.Fact?.Scene, 512);
-    public Task<BitmapSource?> Opening(Game g) => Find(g, "Named_Titles", g.Fact?.Opening, 512);
-    public Task<BitmapSource?> Logo(Game g) => Find(g, "Named_Logos", g.Fact?.Logo, 900);
+    public Task<BitmapSource?> Scene(Game g) => Find(Address(g.Console, "Named_Snaps", g.Fact?.Scene), 512);
+    public Task<BitmapSource?> Opening(Game g) => Find(Address(g.Console, "Named_Titles", g.Fact?.Opening), 512);
+    public Task<BitmapSource?> Logo(Game g) => Find(Address(g.Console, "Named_Logos", g.Fact?.Logo), 900);
 
-    private async Task<BitmapSource?> Find(Game g, string folder, int? number, int width)
+    private async Task<BitmapSource?> Find(string? url, int width)
     {
-        if (!settings.Covers || Address(g.Console, folder, number) is not { } url) return null;
+        if (!settings.Covers || url is null) return null;
         if (_shown.TryGetValue((url, width), out var weak) && weak.TryGetTarget(out var shown)) return shown;
         try
         {

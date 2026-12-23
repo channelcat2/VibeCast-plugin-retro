@@ -41,6 +41,11 @@
   </Target>
   <Target Name="Unpacked" AfterTargets="Unpack" BeforeTargets="AssignTargetPaths">
     <ItemGroup><Content Include="$(BaseIntermediateOutputPath)unpacked\rpcs3_libretro.dll" Link="rpcs3_libretro.dll" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
+    <ItemGroup><Content Include="$(BaseIntermediateOutputPath)unpacked\mame_libretro.dll" Link="mame_libretro.dll" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
+  </Target>
+  <Target Name="UnpackArcade" BeforeTargets="Unpacked" Inputs="..\core\mame_libretro.zip" Outputs="$(BaseIntermediateOutputPath)unpacked\mame_libretro.dll">
+    <Unzip SourceFiles="..\core\mame_libretro.zip" DestinationFolder="$(BaseIntermediateOutputPath)unpacked" OverwriteReadOnlyFiles="true" />
+    <Touch Files="$(BaseIntermediateOutputPath)unpacked\mame_libretro.dll" />
   </Target>
   <!-- The compiled shaders are in the repository, so that building needs no Windows SDK. With one, they are compiled again when they changed. -->
   <ItemDefinitionGroup><Shader><From>room</From></Shader></ItemDefinitionGroup>

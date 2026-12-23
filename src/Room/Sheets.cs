@@ -17,7 +17,7 @@ internal sealed class Sheets : ISheets, IDisposable
     private const int Places = Around + 1;
     private static int PlaceOf(int number) => number == 0 ? Around : number % Around;
     /// <summary>The longer side of a picture.</summary>
-    private const int Long = 2048;
+    private const int Long = 2160;
 
     private readonly Func<Game, BoxSide, Task<BitmapSource?>> _scan;
     private readonly Func<Game, Task<BitmapSource?>> _cover, _scene;
@@ -78,6 +78,8 @@ internal sealed class Sheets : ISheets, IDisposable
     private void Take(Booklet? book)
     {
         if (_pages == book) return;
+        _pages?.Close();
+        if (book is not null) { var (w, h) = SizeOf(book.Shape); book.Ahead(w, h); }
         (_pages, _leaf) = (book, 0);
         _book++;
         Array.Fill(_painted, -1);
@@ -317,5 +319,5 @@ internal sealed class Sheets : ISheets, IDisposable
         return v;
     }
 
-    public void Dispose() { lock (_lock) { _end = true; Monitor.PulseAll(_lock); } }
+    public void Dispose() { lock (_lock) { _end = true; _pages?.Close(); Monitor.PulseAll(_lock); } }
 }

@@ -109,6 +109,15 @@ internal static class Shots
                     using (var d = v.RenderOpen()) for (var i = 0; i < numbers.Count; i++) d.DrawImage(book.Page(numbers[i], wide, high).Result, new(i * (wide + 6), 0, wide, high));
                     time.Restart();
                     _ = book.Page(Math.Min(3, book.Count - 1), (int)(2048 * Math.Min(1, book.Shape)), (int)(2048 / Math.Max(1, book.Shape))).Result;
+                    var (bw, bh) = Sheets.SizeOf(book.Shape);
+                    book.Ahead(bw, bh);
+                    time.Restart();
+                    long third = 0;
+                    for (var i = 0; i < book.Count; i++) { _ = book.Page(i, bw, bh).Result; if (i == Math.Min(2, book.Count - 1)) third = time.ElapsedMilliseconds; }
+                    var ahead = time.ElapsedMilliseconds;
+                    time.Restart();
+                    _ = book.Page(book.Count / 2, bw, bh).Result;
+                    Console.WriteLine($"    the first three in {third} ms, all ahead in {ahead} ms, one that is ready in {time.ElapsedMilliseconds} ms");
                     Console.WriteLine($"{Path.GetFileName(f)}: {book.Count} pages, shape {book.Shape:0.00} {book.Said}, opened in {opened} ms, a large page in {time.ElapsedMilliseconds} ms");
                     using var o = File.Create(Path.Combine(folder, $"pages_{Path.GetFileNameWithoutExtension(f)}.png"));
                     var (across, png) = (numbers.Count * (wide + 6), new PngBitmapEncoder());
