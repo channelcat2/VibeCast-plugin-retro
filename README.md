@@ -24,8 +24,7 @@ Add it under **Settings > Plugins**, which also adds the [video filters](https:/
 | Xbox | `.iso` `.xiso`, not inside `.zip` | xemu |
 | PlayStation 3 | `.iso`, or a folder with `PS3_DISC.SFB` or `PARAM.SFO` in it, not inside `.zip` | RPCS3 |
 | Arcade | A `.zip` for each game, as MAME names them, such as `pacman.zip` | MAME |
-| DOS PC | A folder for each game, or a `.zip` or `.dosz` for each | DOSBox Pure |
-| Myst | Its folder, with `MYST.DAT` in it, or a `.zip` of it | ScummVM |
+| DOS PC | A folder for each game, or a `.zip` or `.dosz` for each. Myst for Windows is here too | DOSBox Pure, ScummVM for Myst |
 | Macintosh | Disk images: `.dsk` `.img` `.image` `.dc42` `.hfv` `.hda` `.toast` `.cdr` `.iso`, and StuffIt `.sit` | Mini vMac |
 
 Games of the PlayStation can stay in their `.zip` and `.7z` files. Which of the two it is, its first bytes tell, not its name. They are listed without being unpacked. The first start of a game unpacks it, with a screen that says how far it is, and from then on it starts at once. Unpacked discs may take 20 GB, or what you choose under **Storage for unpacked discs**: those not played for the longest time go first. Several discs can be in one archive or in one each. Saves go by the game, so they are the same for a packed and an unpacked copy.
@@ -63,7 +62,7 @@ Each game is a folder with all its files, or a `.zip` file of that folder, in th
 
 The programs in a folder tell which game it is, by the list of libretro. Else its name does. See `src/Dos.cs`.
 
-### Myst
+#### Myst
 
 Myst was made for Windows, but needs none: ScummVM plays it from the files of the game. Copy the folder of the installed game, or everything on its CD, into the folder with your games. The first edition for Windows, Myst: Masterpiece Edition and the 25th anniversary edition work, realMyst does not. It stands among the games for DOS.
 
