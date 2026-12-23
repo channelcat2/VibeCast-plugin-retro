@@ -28,13 +28,14 @@ SYSTEMS = {
     'gc': ('Nintendo - GameCube', ['List of GameCube games']),
     'xbox': ('Microsoft - Xbox', ['List of Xbox games']),
     'ps3': ('Sony - PlayStation 3', ['List of PlayStation 3 games (A–C)', 'List of PlayStation 3 games (D–I)', 'List of PlayStation 3 games (J–P)', 'List of PlayStation 3 games (Q–Z)']),
+    'dc': ('Sega - Dreamcast', ['List of Dreamcast games']),
     # Its games are known by the checksum of their program.
     'dos': ('DOS', ['Index of DOS games (0–9)'] + [f'Index of DOS games ({c})' for c in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ']),
 }
 NAME, LISTS = SYSTEMS[ID]
 SYSTEM = NAME + '.dat'
-DISCS = ID in ('psx', 'ps2', 'gc', 'xbox', 'ps3')  # Their games are known by the number on the disc, not by a checksum.
-NUMBER = r'\bserial "(?:DL-)?DOL-([A-Z0-9]{4})\b' if ID == 'gc' else r'\bserial "([A-Z0-9]{2}-\d{3})\b' if ID == 'xbox' else r'\bserial "([A-Z]{4}-\d{5})'
+DISCS = ID in ('psx', 'ps2', 'gc', 'xbox', 'ps3', 'dc')  # Their games are known by the number on the disc, not by a checksum.
+NUMBER = r'\bserial "(?:DL-)?DOL-([A-Z0-9]{4})\b' if ID == 'gc' else r'\bserial "([A-Z0-9]{2}-\d{3})\b' if ID == 'xbox' else r'\bserial "([^"]+)"' if ID == 'dc' else r'\bserial "([A-Z]{4}-\d{5})'
 
 
 def api(**q):
@@ -116,7 +117,8 @@ def read(folder):
         if ID == 'dos' and (re.search(r'rom \( name "?[^"]*\.im[ag]\b', block, re.I) or 'Adult' in block or re.search(r'\n\s*name "[^"]*[^\x00-\u024f\u2000-\u206f"]', block)): continue
         fields = dict((k, v.strip('"')) for k, v in re.findall(r'^\s*(\w+) ("[^\n]*"|\d+)\s*$', block, re.M))
         if DISCS:
-            for n in set(re.findall(NUMBER, block)): yield n, fields
+            # On a Dreamcast disc itself, the number has its parts in other places than on its case.
+            for n in {re.sub(r'^MK|\W', '', n) if ID == 'dc' else n for n in re.findall(NUMBER, block)}: yield n, fields
         else:
             for crc in re.findall(r'\bcrc ([0-9A-Fa-f]{8})', block): yield crc.upper(), fields
 
@@ -142,7 +144,7 @@ for folder, field, key in (('developer', 'developer', 'd'), ('publisher', 'publi
             if key in 'yu': value = int(value) if value.isdigit() else None
             if value: games[crc].setdefault(key, value)
 
-if ID in ('gc', 'xbox', 'ps3'):
+if ID in ('gc', 'xbox', 'ps3', 'dc'):
     # The database has only names for these. Makers and years are in the list on Wikipedia, kinds and some numbers of players in Wikidata (CC0). A game that
     # came out for the PlayStation 2 as well has as many players there, and the rest is written down here.
     KINDS = [('fighter', 'Fighting'), ('action role-playing', 'Role-playing'), ('role-playing', 'Role-playing'), ('fighting', 'Fighting'), ("beat 'em up", "Beat 'em up"), ('hack and slash', "Beat 'em up"), ("shoot 'em up", "Shoot 'em up"), ('shooter', 'Shooter'), ('racing', 'Racing'),
@@ -159,6 +161,12 @@ if ID in ('gc', 'xbox', 'ps3'):
         PLAYERS = {'Halo: Combat Evolved': 4, 'Halo 2': 4, 'Fable': 1, 'Ninja Gaiden': 1, 'Ninja Gaiden Black': 1, 'Jade Empire': 1, 'Star Wars: Knights of the Old Republic': 1, 'Panzer Dragoon Orta': 1, 'Jet Set Radio Future': 4,
                    'Project Gotham Racing': 4, 'Project Gotham Racing 2': 4, 'Forza Motorsport': 2, 'RalliSport Challenge': 4, 'RalliSport Challenge 2': 4, 'Crimson Skies: High Road to Revenge': 4, 'MechAssault': 2, 'Dead or Alive 3': 2, 'Dead or Alive Ultimate': 4,
                    'Fuzion Frenzy': 4, 'Psychonauts': 1, 'Conker: Live & Reloaded': 4, 'The Elder Scrolls III: Morrowind': 1}
+    if ID == 'dc':
+        PLAYERS = {'ChuChu Rocket!': 4, 'Crazy Taxi': 1, 'Crazy Taxi 2': 1, 'Sonic Adventure': 1, 'Sonic Adventure 2': 2, 'Soulcalibur': 2, 'Jet Set Radio': 1, 'Power Stone': 2, 'Power Stone 2': 4, 'Shenmue': 1, 'Shenmue II': 1, 'Skies of Arcadia': 1,
+                   'Phantasy Star Online': 1, 'Phantasy Star Online Ver. 2': 4, 'Virtua Tennis': 4, 'Virtua Tennis 2': 4, 'NFL 2K': 4, 'NFL 2K1': 4, 'NFL 2K2': 4, 'NBA 2K': 4, 'NBA 2K1': 4, 'NBA 2K2': 4, 'Samba de Amigo': 2, 'Space Channel 5': 1, 'Space Channel 5: Part 2': 2,
+                   'Marvel vs. Capcom: Clash of Super Heroes': 2, 'Marvel vs. Capcom 2: New Age of Heroes': 2, 'Ikaruga': 2, 'Rez': 1, 'Seaman': 1, 'Resident Evil – Code: Veronica': 1, 'Grandia II': 1, 'Ecco the Dolphin: Defender of the Future': 1, 'Metropolis Street Racer': 2,
+                   'Quake III Arena': 4, 'Unreal Tournament': 4, 'Toy Commander': 4, 'Re-Volt': 4, 'Sega Rally 2': 2, 'Daytona USA 2001': 2, 'The House of the Dead 2': 2, 'Typing of the Dead': 2, 'Zombie Revenge': 2, 'Dynamite Cop': 2, 'Dead or Alive 2': 4, 'Virtua Fighter 3tb': 2,
+                   "Tony Hawk's Pro Skater": 2, "Tony Hawk's Pro Skater 2": 2, 'Mr. Driller': 2, 'Puyo Puyo Fever': 2, 'Bomberman Online': 4, 'Wacky Races': 4, 'Sega Bass Fishing': 1, 'Confidential Mission': 2, 'Border Down': 1, 'Under Defeat': 2, 'Bangai-O': 1}
     if ID == 'ps3':
         PLAYERS = {'LittleBigPlanet': 4, 'LittleBigPlanet 2': 4, 'LittleBigPlanet Karting': 4, 'Uncharted: Drake\'s Fortune': 1, 'Uncharted 2: Among Thieves': 1, 'Uncharted 3: Drake\'s Deception': 2, 'The Last of Us': 1, 'God of War III': 1, 'God of War: Ascension': 1,
                    'Demon\'s Souls': 1, 'Dark Souls': 1, 'Metal Gear Solid 4: Guns of the Patriots': 1, 'Gran Turismo 5': 2, 'Gran Turismo 6': 2, 'Heavy Rain': 1, 'Infamous': 1, 'Infamous 2': 1, 'Resistance: Fall of Man': 4, 'Killzone 2': 1, 'Killzone 3': 2,
@@ -173,12 +181,12 @@ if ID in ('gc', 'xbox', 'ps3'):
             m = re.search(r'\{\{(?:hlist|ubl|plainlist|unbulleted list)[\s|*]*([^|}\n]+)', t, re.I)
             t = re.split(r'<br|\{\{', m[1] if m else t)[0].split('|')[-1].strip(" '\n")
             return t if 1 < len(t) < 60 else None
-        year = re.findall(r'\b(20[01]\d)\b', lines[2 if ID == 'ps3' else 3])
+        year = re.findall(r'\b(199[89]|20[01]\d)\b' if ID == 'dc' else r'\b(20[01]\d)\b', lines[2 if ID == 'ps3' else 3])
         article_ = re.search(r'\[\[([^\]|]+)', name[1])
         more[(article_ or name)[1]] = dict(d=cell(lines[1]), p=None if ID == 'ps3' else cell(lines[2]), y=int(min(year)) if year else None)
     answer = f'{cache}/wikidata_{ID}'
     if not os.path.exists(answer):
-        q = 'SELECT ?t ?max ?g WHERE { ?i wdt:P400 wd:' + {'gc': 'Q182172', 'xbox': 'Q132020', 'ps3': 'Q10683'}[ID] + ' . ?a schema:about ?i ; schema:isPartOf <https://en.wikipedia.org/> ; schema:name ?t . OPTIONAL { ?i wdt:P1873 ?max } OPTIONAL { ?i wdt:P136 ?gi . ?gi rdfs:label ?g . FILTER(lang(?g)="en") } }'
+        q = 'SELECT ?t ?max ?g WHERE { ?i wdt:P400 wd:' + {'gc': 'Q182172', 'xbox': 'Q132020', 'ps3': 'Q10683', 'dc': 'Q184198'}[ID] + ' . ?a schema:about ?i ; schema:isPartOf <https://en.wikipedia.org/> ; schema:name ?t . OPTIONAL { ?i wdt:P1873 ?max } OPTIONAL { ?i wdt:P136 ?gi . ?gi rdfs:label ?g . FILTER(lang(?g)="en") } }'
         with urllib.request.urlopen(urllib.request.Request('https://query.wikidata.org/sparql', urllib.parse.urlencode(dict(query=q)).encode(), {'User-Agent': 'retro-games-facts/1.0', 'Accept': 'application/sparql-results+json'}), timeout=90) as r: open(answer, 'wb').write(r.read())
     kinds = {}
     for x in json.load(open(answer, encoding='utf8'))['results']['bindings']:

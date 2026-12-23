@@ -11,9 +11,9 @@ from matching import ALSO
 PLATFORMS = {
     'snes': 'Super Nintendo Entertainment System', 'nes': 'Nintendo Entertainment System', 'gb': 'Nintendo Game Boy', 'gbc': 'Nintendo Game Boy Color', 'gba': 'Nintendo Game Boy Advance',
     'genesis': 'Sega Genesis', 'sms': 'Sega Master System', 'gg': 'Sega Game Gear', 'n64': 'Nintendo 64', 'psx': 'Sony Playstation', 'ps2': 'Sony Playstation 2', 'gc': 'Nintendo GameCube',
-    'xbox': 'Microsoft Xbox', 'ps3': 'Sony Playstation 3',
+    'xbox': 'Microsoft Xbox', 'ps3': 'Sony Playstation 3', 'dc': 'Sega Dreamcast',
 }
-DISCS = ('psx', 'ps2', 'gc', 'xbox', 'ps3')
+DISCS = ('psx', 'ps2', 'gc', 'xbox', 'ps3', 'dc')
 source, cache = sys.argv[1:3]
 wanted = sys.argv[3:] or list(PLATFORMS)
 here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

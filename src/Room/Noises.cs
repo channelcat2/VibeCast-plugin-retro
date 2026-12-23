@@ -18,6 +18,8 @@ internal sealed record Voice(string Box, string Media, string Way, float Size, s
         ["psx"] = new("jewel", "disc", "lid", 0.95f, "push", "push", "cd"), ["gc"] = new("case", "disc", "lid", 0.9f, "push", "push", "mini"),
         ["ps2"] = new("case", "disc", "tray", 1.1f, "soft", "soft", "dvd"), ["xbox"] = new("case", "disc", "tray", 1.4f, "soft", "soft", "disk"), ["ps3"] = new("case", "disc", "pull", 1.4f, "soft", "soft", "slot"),
         ["dos"] = new("carton", "floppy", "drive", 1.7f, "push", "push", "pc"),
+        ["arcade"] = new("case", "cart", "slot", 0.8f, "push", "push"),
+        ["dc"] = new("jewel", "disc", "lid", 0.9f, "push", "push", "giga"),
         ["mac"] = new("carton", "floppy", "drive", 1.2f, "push", "push", "floppy"),
     };
     /// <summary>A console that nobody thought of here still makes some sound.</summary>

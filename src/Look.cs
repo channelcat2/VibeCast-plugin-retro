@@ -119,13 +119,13 @@ internal sealed class Art(IPluginHost host, RetroSettings settings, ArtShelf she
         catch (Exception e) when (e is NotSupportedException or FileFormatException or ArgumentException or System.Runtime.InteropServices.COMException) { host.Log($"the scan of {g.Title} can't be read: {e.Message}"); return null; }
     }
 
-    public Task<BitmapSource?> Scene(Game g) => Find(g, "Named_Snaps", g.Fact?.Scene, 512);
-    public Task<BitmapSource?> Opening(Game g) => Find(g, "Named_Titles", g.Fact?.Opening, 512);
-    public Task<BitmapSource?> Logo(Game g) => Find(g, "Named_Logos", g.Fact?.Logo, 900);
+    public Task<BitmapSource?> Scene(Game g) => Find(Address(g.Console, "Named_Snaps", g.Fact?.Scene), 512);
+    public Task<BitmapSource?> Opening(Game g) => Find(Address(g.Console, "Named_Titles", g.Fact?.Opening), 512);
+    public Task<BitmapSource?> Logo(Game g) => Find(Address(g.Console, "Named_Logos", g.Fact?.Logo), 900);
 
-    private async Task<BitmapSource?> Find(Game g, string folder, int? number, int width)
+    private async Task<BitmapSource?> Find(string? url, int width)
     {
-        if (!settings.Covers || Address(g.Console, folder, number) is not { } url) return null;
+        if (!settings.Covers || url is null) return null;
         try { return await Load(url, width); }
         catch (Exception e) when (e is IOException or System.Net.Http.HttpRequestException or OperationCanceledException) { return null; }
     }

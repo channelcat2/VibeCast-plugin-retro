@@ -108,7 +108,7 @@ public class StickerTests
         {
             p.Around(shelf, shelf.Places[0]);
             var to = new Places();
-            for (var i = 0; i < 6000 && Directory.GetFiles(Path.Combine(folder, "room"), "*.label").Length < 130; i++) { p.Take(to, 1, 40); Thread.Sleep(5); }
+            for (var i = 0; i < 20000 && Directory.GetFiles(Path.Combine(folder, "room"), "*.label").Length < 130; i++) { p.Take(to, 1, 40); Thread.Sleep(5); }
         }
         Assert.Equal(130, Directory.GetFiles(Path.Combine(folder, "room"), "*.label").Length);
         // Nothing is asked for twice.

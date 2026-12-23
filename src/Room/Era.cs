@@ -71,7 +71,7 @@ internal sealed class Era
         // Late afternoon in a den: panels of wood, a thick carpet, and the sun through the blinds.
         new()
         {
-            Id = "80s", Systems = ["nes", "sms", "mac"],
+            Id = "80s", Systems = ["nes", "sms", "mac", "arcade"],
             Wall = new(1, 0xC9B78C, 0x9B7049, 0.98f), Floor = new(1, 0x8D6440, 0xB99462), Rug = new(1, 0xCDB07A, 0x7A4030),
             Sun = V(-0.74f, 0.385f, 0.56f), SunColour = V(3.3f, 2.35f, 1.42f), Through = 1, Slats = 0.056f, Soft = 0.0042f, Sky = V(2.8f, 2.2f, 1.6f), Lamp = V(0.55f, 0.36f, 0.19f), Ceiling = V(1.2f, 0.98f, 0.72f), Track = V(1.75f, 1.45f, 1.10f), Exposure = 1.30f,
             Finishes = new()

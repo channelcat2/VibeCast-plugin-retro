@@ -11,7 +11,7 @@ from matching import near, names, plain, tries, turned, write
 PLATFORMS = {
     'snes': 'Super Nintendo Entertainment System', 'nes': 'Nintendo Entertainment System', 'gb': 'Nintendo Game Boy', 'gbc': 'Nintendo Game Boy Color', 'gba': 'Nintendo Game Boy Advance',
     'genesis': 'Sega Genesis', 'sms': 'Sega Master System', 'gg': 'Sega Game Gear', 'n64': 'Nintendo 64', 'psx': 'Sony Playstation', 'ps2': 'Sony Playstation 2', 'gc': 'Nintendo GameCube',
-    'xbox': 'Microsoft Xbox', 'ps3': 'Sony Playstation 3', 'dos': 'MS-DOS',
+    'xbox': 'Microsoft Xbox', 'ps3': 'Sony Playstation 3', 'dos': 'MS-DOS', 'dc': 'Sega Dreamcast',
 }
 # Scans of a real box first, then those that somebody mended, then those that somebody drew anew.
 KINDS = {'Box - Front': 'f0', 'Box - Front - Reconstructed': 'f1', 'Fanart - Box - Front': 'f2', 'Box - Back': 'b0', 'Box - Back - Reconstructed': 'b1', 'Fanart - Box - Back': 'b2', 'Box - Spine': 's0'}

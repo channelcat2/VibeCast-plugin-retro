@@ -71,6 +71,12 @@ internal sealed record GameSystem(string Id, string Name, string Emulator, strin
             Sticks = true, Hands = false, Computer = true, Largest = 4L << 30, Colour = Look.Rgb(0xB8AE94),
             Buttons = Cross((Button.B, "Ctrl"), (Button.A, "Alt"), (Button.Y, "Shift"), (Button.X, "Space"), (Button.L, "1"), (Button.R, "2"), (Button.L2, "3"), (Button.R2, "4"), (Button.L3, "Keys"), (Button.R3, "F2"), (Button.Start, "Enter"), (Button.Select, "Esc")),
         },
+        // Its games are .zip files with names that the emulator knows, see Arcade. The ending is only for those that are looked at without a file.
+        new(Arcade.Id, "Arcade", "mame", "MAME", ".mame")
+        {
+            Players = 4, Sticks = true, Hands = false, Apart = true, Largest = 1L << 30, Patience = 90, Colour = Look.Rgb(0xE0457B),
+            Buttons = Cross((Button.B, "1"), (Button.A, "2"), (Button.Y, "3"), (Button.X, "4"), (Button.L, "5"), (Button.R, "6"), (Button.L2, "Brake"), (Button.R2, "Gas"), (Button.Start, "Start"), (Button.Select, "Coin")),
+        },
         new("nes", "Nintendo (NES)", "mesen", "Nintendo - Nintendo Entertainment System", ".nes", ".unf", ".unif") { Players = 4, Buttons = Two, Colour = Look.Rgb(0xC9423C) },
         // One of two emulators runs it, see Mac. The keys are pressed by the emulator itself. Nobody collected its boxes, so those of the same games for DOS are shown.
         new(Mac.Id, "Macintosh", "minivmac_ii", "DOS", ".dsk", ".img", ".image", ".dc42", ".hfv", ".hda", ".toast", ".cdr")
@@ -106,6 +112,12 @@ internal sealed record GameSystem(string Id, string Name, string Emulator, strin
             // The right stick is all four of the yellow buttons as well. The emulator has two of them on the shoulders, whose own work is elsewhere.
             Wires = new Dictionary<Button, Button> { [Button.L] = Button.Select, [Button.R] = Button.R2, [Button.L3] = Button.L, [Button.R3] = Button.R },
         },
+        // The emulator has a free starting program of its own. A disc is packed, or it is a few files that a .gdi lists.
+        new("dc", "Dreamcast", "flycast", "Sega - Dreamcast", ".gdi", ".chd", ".cdi", ".cue", ".m3u")
+        {
+            Players = 4, Sticks = true, Discs = true, Solid = true, Hands = false, Apart = true, Largest = 2L << 30, Colour = Look.Rgb(0xD9702E),
+            Buttons = Cross((Button.B, "A"), (Button.A, "B"), (Button.Y, "X"), (Button.X, "Y"), (Button.L2, "L"), (Button.R2, "R"), (Button.Start, "Start")),
+        },
         new("ps2", "PlayStation 2", "pcsx2", "Sony - PlayStation 2", ".iso", ".cso", ".zso", ".elf", ".chd", ".cue", ".m3u")
         {
             Players = 5, Sticks = true, Discs = true, Solid = true, Hands = false, Apart = true, Largest = 9L << 30, Colour = Look.Rgb(0x2F4FA8),
@@ -136,5 +148,5 @@ internal sealed record GameSystem(string Id, string Name, string Emulator, strin
     /// <summary>How large a file with this ending can be, or -1 when it is no game.</summary>
     public static long Room(string file) { var e = System.IO.Path.GetExtension(file).ToLowerInvariant(); return All.Where(s => s.Endings.Contains(e)).Select(s => s.Largest).DefaultIfEmpty(-1).Max(); }
     /// <summary>For sentences about the files that are found.</summary>
-    public static string Files => string.Join(", ", All.Select(s => $"{s.Name} ({(s.Id == Dos.Id ? "a folder or .zip" : s.Endings[0])})"));
+    public static string Files => string.Join(", ", All.Select(s => $"{s.Name} ({(s.Id == Dos.Id ? "a folder or .zip" : s.Id == Arcade.Id ? ".zip" : s.Endings[0])})"));
 }
