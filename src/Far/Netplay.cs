@@ -343,7 +343,7 @@ internal sealed class Following(GameSystem console, Func<Held[]> mine, Func<int[
         {
             _slow = _took / 120 > 0.95 / core.Fps ? _slow + 1 : 0;
             (_took, _steps) = (0, 0);
-            if (_slow >= 4) Lost?.Invoke("this PC is not fast enough for it");
+            if (_slow >= 4) Lost?.Invoke("this PC isn't fast enough");
         }
         return !core.Ended;
     }
@@ -454,7 +454,7 @@ internal sealed class Following(GameSystem console, Func<Held[]> mine, Func<int[
         }
         loud(true);
         (_old, _one, _two, _plugged) = (false, p.About.One, p.About.Two, true);
-        if (!there) { Lost?.Invoke("the game could not be brought to the same place"); return false; }
+        if (!there) { Lost?.Invoke("the game couldn't be synchronized"); return false; }
         (_sure, _begins, _next, _wrong, _skip, _hold, _jumped) = (place.Frame, place.Frame, twin is null ? -1 : Math.Max(_next, place.Frame), true, 0, 0, 0);
         if (_next > place.Frame + Ring / 2) _next = place.Frame;
         lock (_gate) foreach (var old in _truths.Keys.Where(f => f < place.Frame).ToList()) _truths.Remove(old);
@@ -485,7 +485,7 @@ internal sealed class Following(GameSystem console, Func<Held[]> mine, Func<int[
         var now = Environment.TickCount64;
         if (_misses == 0 || now - _missed > 60_000) (_misses, _missed) = (0, now);
         Done = Done with { Misses = Done.Misses + 1 };
-        if (++_misses >= 4) Lost?.Invoke("the game did not stay the same on both PCs");
+        if (++_misses >= 4) Lost?.Invoke("the game went out of sync");
         else Again();
     }
 

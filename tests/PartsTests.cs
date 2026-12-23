@@ -570,7 +570,7 @@ public sealed class PartsTests : IDisposable
     {
         VideoFilter[] all = [new Pretend("a", "Office, dim")];
         string Name(FilterChoice c, bool only = false) => GameMenu.FilterName(all, c, only: only);
-        Assert.Equal(("Plain", "Plain"), (Name(new()), Name(new(), true)));
+        Assert.Equal(("Off", "Off"), (Name(new()), Name(new(), true)));
         Assert.Equal(("A", "A"), (Name(new() { Filter = "a" }), Name(new() { Filter = "a" }, true)));
         Assert.Equal(("A, Office, dim", "Office, dim"), (Name(new() { Filter = "a", Preset = "Office, dim" }), Name(new() { Filter = "a", Preset = "Office, dim" }, true)));
     }
@@ -579,13 +579,13 @@ public sealed class PartsTests : IDisposable
     public void GoesThroughFiltersAndPresets()
     {
         var now = new FilterChoice { Filter = "a", Preset = "two", Values = { ["x"] = 3 } };
-        var s = new FilterSteps([new Pretend("a", "one", "two", "three"), new Pretend("b")], () => now, c => now = c, "Plain");
+        var s = new FilterSteps([new Pretend("a", "one", "two", "three"), new Pretend("b")], () => now, c => now = c, "Off");
         Assert.Equal((1, 3, "A", "two, adjusted"), (s.At, s.Count, s.Name, s.PresetName));
         s.Filter(1);
         Assert.Equal(("b", 0), (now.Filter, s.PresetCount));
         s.Preset(1); // Has none, so nothing happens.
         s.Filter(1);
-        Assert.Equal(((string?)null, "Plain", 0), (now.Filter, s.Name, s.At));
+        Assert.Equal(((string?)null, "Off", 0), (now.Filter, s.Name, s.At));
         s.Filter(1); // Round again, and as it was left.
         Assert.Equal(("a", "two", 3.0), (now.Filter, now.Preset, now.Values["x"]));
         s.Preset(1);
@@ -657,7 +657,7 @@ public class PadNameTests
         Assert.Equal("Create", ps5.BackName);
         Assert.Equal("Options", ps5.StartName);
         Assert.Equal("Hold the − button for the menu", MenuButton.Say(MenuButton.Back, GameSystem.Snes, new Pads.Pretended(2)));
-        Assert.Equal("Lower button", new Pads.Pretended(3).Say(Button.B)); // Nobody knows what is printed on this one.
+        Assert.Equal("Bottom button", new Pads.Pretended(3).Say(Button.B)); // Nobody knows what is printed on this one.
     }
 
     [Fact]
@@ -716,7 +716,7 @@ public class PadNameTests
         pad.Own["snes"] = new(Pad.Usual.Where(u => u.Key != Button.Fast)) { [Button.L] = [Pad.OtherIn] };
         Assert.Equal([Pad.RightTrigger], pad.InputsOf(Button.Fast));
         pad.Own["snes"][Button.R] = [Pad.RightTrigger];
-        Assert.Equal("not bound", pad.Say(Button.Fast));
+        Assert.Equal("not assigned", pad.Say(Button.Fast));
     }
 
     [Fact]

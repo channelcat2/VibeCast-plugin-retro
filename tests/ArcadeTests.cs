@@ -50,7 +50,7 @@ public sealed class ArcadeTests(ITestOutputHelper say) : IDisposable
         File.Delete(At("neogeo.zip"));
         File.Delete(At("kinst/kinst.chd"));
         Assert.Contains("neogeo.zip", Arcade.Missing(games["mslug.zip"]));
-        Assert.Contains("folder with the name kinst", Arcade.Missing(games["kinst.zip"]));
+        Assert.Contains("folder named kinst", Arcade.Missing(games["kinst.zip"]));
     }
 
     /// <summary>With real games: RETRO_ARCADE names a folder with them, and RETRO_SHOTS one for pictures. RETRO_ONLY picks some.</summary>

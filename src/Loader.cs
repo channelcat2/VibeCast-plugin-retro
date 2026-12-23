@@ -61,7 +61,7 @@ internal sealed class Loader : FrameworkElement
     /// <summary>Draws one that nobody sees, so that the next one is there at once.</summary>
     public static void Warm()
     {
-        var l = new Loader("Retro games", () => ("Opening the game room", null), []) { Scale = () => 1 };
+        var l = new Loader("Retro games", () => ("Opening game room", null), []) { Scale = () => 1 };
         l.Measure(new(1920, 1080));
         l.Arrange(new(0, 0, 1920, 1080));
     }

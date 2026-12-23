@@ -76,7 +76,7 @@ internal sealed class LibraryScreen : Screen
         _consoles = _chips.Add("All consoles", Consoles, 21);
         _swap = _chips.Add("", around.Swap, 21);
         ShowSwap();
-        _chips.Add("Go to a letter", Letters, 21);
+        _chips.Add("Jump to letter", Letters, 21);
         _padChip = _chips.Add("Controllers", () => _retro.Host.Open(new PadsScreen(_retro)), 21);
         _chips.Add("Settings", () => _retro.Host.ShowSettings(_retro.Host.Manifest.Name), 21);
         var left = new StackPanel { Orientation = Orientation.Horizontal, Children = { name, _chips } };
@@ -147,9 +147,9 @@ internal sealed class LibraryScreen : Screen
             Empty();
             _back.Show(Task.FromResult<BitmapSource?>(null));
             _all = [];
-            if (lib.Looking || !lib.Looked) Say("Looking for games…", null);
-            else if (_retro.Settings.Folder is null) Say("Where are your games?", $"Choose one folder for all consoles. Games are found in it, in folders inside it and in .zip files: {GameSystem.Files}.", _retro.Shared.Joined ? ["Choose the folder"] : ["Choose the folder", "Connect to a server"]);
-            else Say(lib.Problem is null ? "No games in this folder" : "The folder can't be opened", lib.Problem ?? $"There is no game that can be played in {_retro.Settings.Folder}, nor in the folders inside it. These are found: {GameSystem.Files}.", "Choose another folder", "Look again");
+            if (lib.Looking || !lib.Looked) Say("Searching for games…", null);
+            else if (_retro.Settings.Folder is null) Say("Choose your games folder", $"Choose one folder for all consoles. VibeCast also searches its subfolders and .zip files. Supported files: {GameSystem.Files}.", _retro.Shared.Joined ? ["Choose folder"] : ["Choose folder", "Connect to a server"]);
+            else Say(lib.Problem is null ? "No games found" : "Couldn't open the folder", lib.Problem ?? $"No supported games were found in {_retro.Settings.Folder} or its subfolders. Supported files: {GameSystem.Files}.", "Change folder", "Refresh");
             return;
         }
         _message.Child = null;
@@ -171,10 +171,10 @@ internal sealed class LibraryScreen : Screen
             foreach (var s in GameSystem.All) Shelf(s.Name, games.Where(g => g.Console == s).OrderByDescending(g => g.Fact?.Text is not null).ThenByDescending(g => g.Fact?.Box is not null).Take(40));
         else if (games.Count > columns * 2)
         {
-            Shelf("For three or more", games.Where(g => g.Players > 2));
+            Shelf("Multiplayer (3+ players)", games.Where(g => g.Players > 2));
             foreach (var genre in games.Where(g => g.Fact?.Genre is not null).GroupBy(g => g.Fact!.Genre!).Where(g => g.Count() >= 4).OrderByDescending(g => g.Count()).Take(8)) Shelf(genre.Key, genre);
         }
-        for (var i = 0; i < games.Count; i += columns) lines.Add(new(i == 0 ? $"All {(of is null ? "" : of.Name + " ")}games, {games.Count} in all" : null, games.GetRange(i, Math.Min(columns, games.Count - i))));
+        for (var i = 0; i < games.Count; i += columns) lines.Add(new(i == 0 ? $"All {(of is null ? "" : of.Name + " ")}games, {games.Count} total" : null, games.GetRange(i, Math.Min(columns, games.Count - i))));
         // Mostly nothing has changed, and then everything stays as it is.
         var filled = $"{ActualWidth}x{ActualHeight} {_retro.Settings.Covers} {theirs} " + string.Join('|', lines.Select(l => $"{l.Heading}:{string.Join(',', l.Games.Select(g => g.Id + (Of(g)?.Favourite == true ? "*" : "")))}"));
         if (filled == _filled) return;
@@ -214,7 +214,7 @@ internal sealed class LibraryScreen : Screen
     private void Say(string title, string? detail, params string[] actions)
     {
         var chips = new ChipRow { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 34, 0, 0), Active = !_onChips };
-        foreach (var a in actions) chips.Add(a, () => { if (a == "Connect to a server") _retro.Host.ShowSettings("Server"); else if (a == "Look again") _ = _retro.Library.Look(_retro.Settings.Folder); else _retro.Host.Open(new FolderScreen(_retro)); });
+        foreach (var a in actions) chips.Add(a, () => { if (a == "Connect to a server") _retro.Host.ShowSettings("Server"); else if (a == "Refresh") _ = _retro.Library.Look(_retro.Settings.Folder); else _retro.Host.Open(new FolderScreen(_retro)); });
         chips.Clicked += () => ToChips(false);
         var icon = MenuIcons.Draw(MenuIcons.Pad, 150, Ui.PanelHigh, 1.1);
         icon.HorizontalAlignment = HorizontalAlignment.Center;
@@ -283,7 +283,7 @@ internal sealed class LibraryScreen : Screen
     /// <summary>To the next part of the page, and among all games to the next letter.</summary>
     private void Leap(int way)
     {
-        var first = _all.FindIndex(l => l.Heading?.EndsWith(" in all") == true);
+        var first = _all.FindIndex(l => l.Heading?.EndsWith(" total") == true);
         if (_line < first || (way < 0 && _line == first && _all[_line].At == 0)) { Go(Math.Clamp(_line + way, 0, _all.Count - 1)); return; }
         var games = _games;
         if (Current is not { } now) return;
@@ -300,7 +300,7 @@ internal sealed class LibraryScreen : Screen
 
     private void ToGame(int at)
     {
-        var first = _all.FindIndex(l => l.Heading?.EndsWith(" in all") == true);
+        var first = _all.FindIndex(l => l.Heading?.EndsWith(" total") == true);
         var columns = _all[first].Games.Count;
         (_line, _all[Math.Min(_all.Count - 1, first + at / columns)].At) = (Math.Min(_all.Count - 1, first + at / columns), at % columns);
     }
@@ -316,7 +316,7 @@ internal sealed class LibraryScreen : Screen
 
     public override void OnLetter(char c) => ToLetter(char.ToUpperInvariant(c));
 
-    private void Letters() => _retro.Host.ShowMenu(() => _games.GroupBy(g => g.Letter).Select(l => new MenuItem(l.Key.ToString(), () => ToLetter(l.Key), Current: Current?.Letter == l.Key) { Value = () => l.Count().ToString() }), "Go to a letter");
+    private void Letters() => _retro.Host.ShowMenu(() => _games.GroupBy(g => g.Letter).Select(l => new MenuItem(l.Key.ToString(), () => ToLetter(l.Key), Current: Current?.Letter == l.Key) { Value = () => l.Count().ToString() }), "Jump to letter");
 
     private void Consoles() => _retro.Host.ShowMenu(() =>
     {
@@ -325,7 +325,7 @@ internal sealed class LibraryScreen : Screen
         return GameSystem.All.Select(s => (System: s, Count: games.Count(g => g.Console == s))).Where(s => s.Count > 0)
             .Select(s => new MenuItem(s.System.Name, () => Turn(s.System.Id), Current: _several && _retro.Settings.Shown == s.System.Id) { Icon = MenuIcons.Pad, Value = () => s.Count.ToString() })
             .Prepend(new("All consoles", () => Turn(null), Current: !_several || _retro.Settings.Shown is null) { Icon = MenuIcons.Rows, Value = () => games.Count.ToString() }).Concat(_retro.Theirs.Turn is { } turn ? [turn] : []);
-    }, "Which console");
+    }, "Console");
 
     private void ToChips(bool on)
     {

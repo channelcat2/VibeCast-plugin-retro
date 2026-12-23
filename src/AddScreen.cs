@@ -56,7 +56,7 @@ internal sealed class AddScreen : ListPage
     internal async void Take(List<string> from)
     {
         var turn = ++_turn;
-        (_from, _looking, _new, _there) = (from, "Looking for games…", [], []);
+        (_from, _looking, _new, _there) = (from, "Searching for games…", [], []);
         _chosen.Clear();
         if (Place is not null) Enter(null); else Fill(0);
         _ = Ask();
@@ -98,44 +98,44 @@ internal sealed class AddScreen : ListPage
     {
         if (Copy.All.Count > 0)
             yield return new(Copy.Over ? "Copied games" : "Copying now", () => Retro.Host.Open(new CopyScreen(Retro)), Then.Open)
-                { Icon = MenuIcons.Folder, Value = () => Copy.Over ? CopyScreen.Result(Copy) : $"{Copy.Share:P0}", Progress = () => Copy.Over ? null : Copy.Share, Help = Copy.Over ? CopyScreen.Details(Copy) : "How far it is and how long it takes. What you choose here comes after it." };
+                { Icon = MenuIcons.Folder, Value = () => Copy.Over ? CopyScreen.Result(Copy) : $"{Copy.Share:P0}", Progress = () => Copy.Over ? null : Copy.Share, Help = Copy.Over ? CopyScreen.Details(Copy) : "View progress. Games you choose here are added to the queue." };
         var may = _room is { Add: true };
         if (_looking is null && _new.Count > 0 && may)
         {
             var (all, chosen) = (Games.ToList(), _new.Values.Where(p => _chosen.Contains(p.Id)).ToList());
-            if (all.Count > 0) yield return new("Copy everything new", () => Sure(all), Then.Stay) { Icon = MenuIcons.Folder, Value = () => $"{Count(all.Count)}, {About(all)}", Help = "All games here that the server does not have. " + Room() };
+            if (all.Count > 0) yield return new("Copy all new games", () => Sure(all), Then.Stay) { Icon = MenuIcons.Folder, Value = () => $"{Count(all.Count)}, {About(all)}", Help = "All games that aren't on the server yet. " + Room() };
             // Always there, so that the lines below stay where they are while one chooses.
-            yield return new("Copy what you chose", () => { if (chosen.Count > 0) Sure(chosen); }, Then.Stay) { Icon = MenuIcons.Check, Value = () => chosen.Count == 0 ? "Nothing yet" : $"{chosen.Count:N0} chosen, {About(chosen)}", Help = "Choose consoles or single games below. " + Room() };
+            yield return new("Copy selected", () => { if (chosen.Count > 0) Sure(chosen); }, Then.Stay) { Icon = MenuIcons.Check, Value = () => chosen.Count == 0 ? "None selected" : $"{chosen.Count:N0} chosen, {About(chosen)}", Help = "Select consoles or individual games below. " + Room() };
             yield return MenuItem.Heading("Choose");
             foreach (var g in all.GroupBy(p => p.Console).OrderBy(g => g.Key.Name))
             {
                 var (n, there) = (g.Count(p => _chosen.Contains(p.Id)), _there.Count(t => t.Console == g.Key));
-                yield return new(g.Key.Name, () => Enter(g.Key.Id), Then.Stay) { Icon = MenuIcons.Pad, Value = () => (n > 0 ? $"{n:N0} chosen of {g.Count():N0}" : Count(g.Count())) + $", {Sum(g)}", Adjust = way => Choose(g, way > 0),
-                    Help = "OK shows them one by one. Right chooses all, and Left none." + (there == 0 ? "" : $" The server has {there:N0} more that are here too.") };
+                yield return new(g.Key.Name, () => Enter(g.Key.Id), Then.Stay) { Icon = MenuIcons.Pad, Value = () => (n > 0 ? $"{n:N0} of {g.Count():N0} selected" : Count(g.Count())) + $", {Sum(g)}", Adjust = way => Choose(g, way > 0),
+                    Help = "Press OK to view games. Right selects all, Left selects none." + (there == 0 ? "" : $" {there:N0} more are already on the server.") };
             }
-            if (Of(Programs) is { Count: > 0 } programs) yield return new(Shared.SystemFolder, () => Enter(Programs), Then.Stay) { Icon = MenuIcons.Chip, Value = () => $"{programs.Count}", Help = "What some consoles need to start, such as the BIOS of a PlayStation 2. With them on the server, no PC needs its own." };
+            if (Of(Programs) is { Count: > 0 } programs) yield return new(Shared.SystemFolder, () => Enter(Programs), Then.Stay) { Icon = MenuIcons.Chip, Value = () => $"{programs.Count}", Help = "Files that some consoles need, such as the PlayStation 2 BIOS. Once they're on the server, all PCs can use them." };
         }
         else if (_looking is null)
-            yield return new(_room is { Add: false } ? "You can't add games to this server" : _room is null ? "Try again" : _from.Count == 0 ? "Choose where your games are" : _there.Count > 0 ? "The server has all of these" : "No games found here", () => _ = Ask(), Then.Stay)
-                { Icon = MenuIcons.About, Help = _room is { Add: false } ? "Its admins decide who may. They find that under Settings > VibeCast > Server." : _why ?? (_there.Count > 0 ? $"{Count(_there.Count)} here, and nothing new among them." : "Games are found by the ending of their files, also in .zip files and in folders inside the folder.") };
-        yield return MenuItem.Heading(_from.Count == 0 ? "Where from" : _from.Count == 1 ? $"From {_from[0]}" : $"From {_from.Count} files and folders");
-        if (Retro.Settings.Folder is { } own && _from is not [var one] || Retro.Settings.Folder is { } o && _from is [var other] && other != o) yield return new("The folder with your games", () => Take([Retro.Settings.Folder!]), Then.Stay) { Icon = MenuIcons.Home, Help = Retro.Settings.Folder };
-        yield return new("Another folder or drive", () => Retro.Host.Open(new FolderScreen(Retro, "Which games shall be copied?", f => Take([f]))), Then.Open) { Icon = MenuIcons.Folder, Help = "Such as a USB drive, or the games of another program. Files and folders can also be dropped on this page with the mouse." };
+            yield return new(_room is { Add: false } ? "You don't have permission to add games" : _room is null ? "Try again" : _from.Count == 0 ? "Choose your games folder" : _there.Count > 0 ? "All games are already on the server" : "No games found here", () => _ = Ask(), Then.Stay)
+                { Icon = MenuIcons.About, Help = _room is { Add: false } ? "Ask an admin for permission. Admins can change this in Settings > VibeCast > Server." : _why ?? (_there.Count > 0 ? $"{Count(_there.Count)} found, none of them new." : "VibeCast also searches subfolders and .zip files.") };
+        yield return MenuItem.Heading(_from.Count == 0 ? "Source" : _from.Count == 1 ? $"From {_from[0]}" : $"From {_from.Count} files and folders");
+        if (Retro.Settings.Folder is { } own && _from is not [var one] || Retro.Settings.Folder is { } o && _from is [var other] && other != o) yield return new("Your games folder", () => Take([Retro.Settings.Folder!]), Then.Stay) { Icon = MenuIcons.Home, Help = Retro.Settings.Folder };
+        yield return new("Choose another folder", () => Retro.Host.Open(new FolderScreen(Retro, "Choose games to copy", f => Take([f]))), Then.Open) { Icon = MenuIcons.Folder, Help = "For example, a USB drive. You can also drag files and folders onto this page." };
     }
 
-    private string Room() => _room is { } r ? $"The server has {SharedScreen.Bytes(r.Free)} of room." : "";
+    private string Room() => _room is { } r ? $"The server has {SharedScreen.Bytes(r.Free)} free." : "";
 
     private IEnumerable<MenuItem> Inside(string place)
     {
         var all = Of(place);
         var every = all.All(p => _chosen.Contains(p.Id));
         var chosen = _new.Values.Where(p => _chosen.Contains(p.Id)).ToList();
-        var so = chosen.Count == 0 ? "" : $"Chosen so far: {chosen.Count:N0}, {About(chosen)}.";
-        yield return new(every ? "Choose none" : "Choose all", () => Choose(all, !every), Then.Stay) { Icon = MenuIcons.Check, Value = () => $"{all.Count(p => _chosen.Contains(p.Id)):N0} of {all.Count:N0}", Help = "Back returns to the consoles, where you copy what you chose." };
+        var so = chosen.Count == 0 ? "" : $"Selected: {chosen.Count:N0}, {About(chosen)}.";
+        yield return new(every ? "Select none" : "Select all", () => Choose(all, !every), Then.Stay) { Icon = MenuIcons.Check, Value = () => $"{all.Count(p => _chosen.Contains(p.Id)):N0} of {all.Count:N0}", Help = "Press Back to return to the consoles and copy your selection." };
         foreach (var p in all) yield return new(p.Title, () => Choose([p], !_chosen.Contains(p.Id)), Then.Stay)
             { On = () => _chosen.Contains(p.Id), Value = () => Sum([p]), Help = $"{Path.GetFileName(p.Files[^1].From)}. {so}" };
         if (_there.Where(g => g.Console.Id == place).ToList() is not { Count: > 0 } there) yield break;
-        yield return MenuItem.Heading("On the server already");
+        yield return MenuItem.Heading("Already on the server");
         foreach (var g in there) yield return new(g.Title, () => { }, Then.Stay) { Icon = MenuIcons.Check };
     }
 
@@ -150,8 +150,8 @@ internal sealed class AddScreen : ListPage
         var size = what.Sum(p => p.Size) + (Copy.Total - Copy.Copied);
         var fits = _room is { } r && size <= r.Free;
         Retro.Host.ShowMenu(() => fits
-            ? [new(what.Count == 1 ? $"Copy {what[0].Title}" : $"Copy all {what.Count:N0}", () => { _ = Shared.Send(what); if (Copy.All.Count > 0) Retro.Host.Open(new CopyScreen(Retro)); }) { Icon = MenuIcons.Check, Value = () => About(what), Help = $"Everybody who is connected to {Shared.Title} can play them then. You can go on using VibeCast, and a note says when it is done." }, new("Not now", () => { }) { Icon = MenuIcons.Previous }]
-            : [new("Choose fewer", () => { }) { Icon = MenuIcons.Previous, Help = $"This needs {SharedScreen.Bytes(size)}. {Room()}" }], fits ? "Copy to the server" : "Not enough room");
+            ? [new(what.Count == 1 ? $"Copy {what[0].Title}" : $"Copy all {what.Count:N0}", () => { _ = Shared.Send(what); if (Copy.All.Count > 0) Retro.Host.Open(new CopyScreen(Retro)); }) { Icon = MenuIcons.Check, Value = () => About(what), Help = $"Everyone connected to {Shared.Title} can then play them. You can keep using VibeCast while games are copied." }, new("Cancel", () => { }) { Icon = MenuIcons.Previous }]
+            : [new("Change selection", () => { }) { Icon = MenuIcons.Previous, Help = $"This needs {SharedScreen.Bytes(size)}. {Room()}" }], fits ? "Copy to the server" : "Not enough space");
     }
 
     public override void OnShown() => Fill();

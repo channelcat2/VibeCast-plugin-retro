@@ -84,7 +84,7 @@ internal sealed class SaveSync : IDisposable
 
     /// <summary>What somebody should know about the saves of a game, such as that somebody else plays with them now.</summary>
     public string? News(Game g) => _news.GetValueOrDefault(g.Id)
-        ?? (Together(g) && _server.People.FirstOrDefault(p => p.Online && p.Id != Me && p.Doing == Doing(g)) is { } other ? $"{other.Name} is playing it right now, also with everybody's saves." : null);
+        ?? (Together(g) && _server.People.FirstOrDefault(p => p.Online && p.Id != Me && p.Doing == Doing(g)) is { } other ? $"{other.Name} is playing this game with the shared saves right now." : null);
 
     private static string Doing(Game g) => "Playing " + (g.Title.Length > 60 ? g.Title[..60].Trim() : g.Title);
 
@@ -316,7 +316,7 @@ internal sealed class SaveSync : IDisposable
             if (name != Cartridge && Slots().FirstOrDefault(s => s != "auto" && !File.Exists(saves.File(s)) && !far.ContainsKey(s + ".state") && !known.ContainsKey(s + ".state")) is { } free)
             {
                 saves.Move(SlotOf(name), free);
-                _news[g.Id] = $"{there.By} went on from here in the meantime. {(name == "auto.state" ? "Your place" : $"Your slot {SlotOf(name)}")} is in slot {free} now.";
+                _news[g.Id] = $"{there.By} saved newer progress. {(name == "auto.state" ? "Your automatic save" : $"Your slot {SlotOf(name)}")} was moved to slot {free}.";
                 return;
             }
             // What the cartridge remembers is in the place as well, so this is only to be safe.

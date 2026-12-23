@@ -53,7 +53,7 @@ internal sealed class Scene : IDisposable
     private volatile bool _revealed;
 
     /// <summary>What it is doing before that, and how much of it is done.</summary>
-    public (string What, double? Share) Doing => _renderer is null ? (_models is null ? "Setting up the consoles" : "Turning on the lights", null) : ("Putting your games on the shelf", _pictures?.First);
+    public (string What, double? Share) Doing => _renderer is null ? (_models is null ? "Setting up the consoles" : "Turning on the lights", null) : ("Adding your games to the shelf", _pictures?.First);
 
     public Scene(nint window, bool hdr, string data, Func<Game, Task<BitmapSource?>> cover, Func<Game, Task<BitmapSource?>> scan, Func<Game, BoxSide, Task<BitmapSource?>> side, Sheets sheets, Func<bool> busy, Action<string> log)
     {

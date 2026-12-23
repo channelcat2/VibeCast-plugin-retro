@@ -15,7 +15,7 @@ internal sealed class FolderScreen : Screen
     private readonly Action<string>? _use;
 
     /// <param name="use">What happens with the folder. Without it, it becomes the one with the games.</param>
-    public FolderScreen(Retro retro, string title = "Where are your games?", Action<string>? use = null)
+    public FolderScreen(Retro retro, string title = "Choose your games folder", Action<string>? use = null)
     {
         (_retro, _use) = (retro, use);
         Background = Ui.Background;
@@ -45,20 +45,20 @@ internal sealed class FolderScreen : Screen
     private async void Show(string? folder, string? from)
     {
         var turn = ++_turn;
-        _where.Text = "Looking…";
+        _where.Text = "Loading…";
         // A sleeping drive or another computer may take its time.
         var (inside, games, why) = await Task.Run(() => folder is null ? (Places().ToList(), 0, null) : Read(folder));
         if (turn != _turn) return;
         _folder = folder;
-        _where.Text = why ?? folder ?? "Choose the place, then the folder. Folders inside it are searched too.";
+        _where.Text = why ?? folder ?? "Choose a location, then a folder. Subfolders are included.";
         var items = new List<MenuItem>();
         if (folder is not null)
         {
-            items.Add(new("Use this folder", () => Use(folder)) { Icon = MenuIcons.Check, Value = () => games == 0 ? "" : games == 1 ? "1 game here" : $"{games} games here" });
-            items.Add(new("Up", Up) { Icon = MenuIcons.Previous });
+            items.Add(new("Use this folder", () => Use(folder)) { Icon = MenuIcons.Check, Value = () => games == 0 ? "" : games == 1 ? "1 game" : $"{games} games" });
+            items.Add(new("Parent folder", Up) { Icon = MenuIcons.Previous });
         }
         items.AddRange(inside.Select(p => new MenuItem(p.Name, () => Show(p.Path, null)) { Icon = p.Icon }));
-        if (folder is null) items.Add(new("Choose with the mouse", Browse) { Icon = MenuIcons.Screen });
+        if (folder is null) items.Add(new("Browse…", Browse) { Icon = MenuIcons.Screen });
         _list.Fill(items, from is null ? 0 : Math.Max(0, items.FindIndex(i => i.Label == Path.GetFileName(from.TrimEnd('\\')))));
     }
 
@@ -71,14 +71,14 @@ internal sealed class FolderScreen : Screen
             return (all.EnumerateDirectories().Where(d => (d.Attributes & hidden) == 0).OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase).Select(d => (d.Name, d.FullName, MenuIcons.Folder)).ToList(),
                 all.EnumerateFiles().Count(f => Library.IsGame(f.Name) || f.Extension.Equals(".zip", StringComparison.OrdinalIgnoreCase)), null);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ([], 0, "This folder can't be opened."); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ([], 0, "Couldn't open this folder."); }
     }
 
     private void Up() { if (_folder is { } f) Show(Path.GetDirectoryName(f.TrimEnd('\\')), f); }
 
     private void Browse()
     {
-        var d = new Microsoft.Win32.OpenFolderDialog { Title = "The folder with your games" };
+        var d = new Microsoft.Win32.OpenFolderDialog { Title = "Your games folder" };
         if (d.ShowDialog(_retro.Host.Window) == true) Use(d.FolderName);
     }
 

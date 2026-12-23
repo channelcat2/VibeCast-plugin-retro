@@ -50,7 +50,7 @@ internal sealed class Booklet
             return new(bytes, file, pages, ShapeOf(shapes, pages)) { Said = $"{(folded ? "folded " : "")}{string.Join(' ', shapes.GroupBy(s => Math.Round(s, 2)).Select(s => $"{s.Key}x{s.Count()}"))}" };
         }
         // What Windows says when a file is damaged or locked has many types.
-        catch (Exception e) when (e is not IOException) { throw new IOException("The scan of this manual can't be read.", e); }
+        catch (Exception e) when (e is not IOException) { throw new IOException("Couldn't open this manual.", e); }
     }
 
     private static async Task<PdfDocument> Load(byte[] bytes)
@@ -237,7 +237,7 @@ internal sealed class Booklet
             await made.GetInputStreamAt(0).ReadAsync(all.AsBuffer(), (uint)all.Length, InputStreamOptions.None).AsTask().ConfigureAwait(false);
             return all;
         }
-        catch (Exception e) when (e is not IOException) { throw new IOException("A page of this manual can't be read.", e); }
+        catch (Exception e) when (e is not IOException) { throw new IOException("Couldn't open a page of this manual.", e); }
         finally { if (file is not null) _files.Add(file); _free.Release(); }
     }
 

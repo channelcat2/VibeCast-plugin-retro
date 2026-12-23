@@ -31,7 +31,7 @@ internal sealed class SavesScreen : Screen
     public SavesScreen(Retro retro, Game game, Saves saves, Func<string, Task<bool>> save, Action saved) : this(retro, game, saves)
     {
         (_save, _saved) = (save, saved);
-        Build(game, "Save your game", "Choose a slot. The game goes on right after.");
+        Build(game, "Save game", "Choose a slot. The game resumes after saving.");
     }
 
     /// <summary>To go to a save.</summary>
@@ -39,7 +39,7 @@ internal sealed class SavesScreen : Screen
     public SavesScreen(Retro retro, Game game, Saves saves, Action<string> load, bool running = false) : this(retro, game, saves)
     {
         (_load, _running) = (load, running);
-        Build(game, "Load a save", "Choose where you want to play on. The newest is first.");
+        Build(game, "Load save", "Choose a save to load. Newest first.");
     }
 
     private SavesScreen(Retro retro, Game game, Saves saves) => (_retro, _game, _saves) = (retro, game, saves);
@@ -50,7 +50,7 @@ internal sealed class SavesScreen : Screen
         var back = new Backdrop();
         back.Show(_retro.Art.Scene(game));
         Children.Add(back);
-        var all = Ui.Stack(Ui.Label(title + (_retro.Saves.Together(game) ? $"  ·  everybody's on {_retro.Saves.Title}" : ""), 46, bold: true).Margin(8, 0, 0, 4), Ui.Label(what, 23, Ui.Dim).Margin(8, 0, 0, 26), _grid, _hint.Margin(8, 4, 0, 0));
+        var all = Ui.Stack(Ui.Label(title + (_retro.Saves.Together(game) ? $"  ·  shared on {_retro.Saves.Title}" : ""), 46, bold: true).Margin(8, 0, 0, 4), Ui.Label(what, 23, Ui.Dim).Margin(8, 0, 0, 26), _grid, _hint.Margin(8, 4, 0, 0));
         (all.VerticalAlignment, all.HorizontalAlignment) = (VerticalAlignment.Center, HorizontalAlignment.Center);
         Children.Add(new Viewbox { Child = all, StretchDirection = StretchDirection.DownOnly, Margin = new Thickness(60, 40, 60, 40) });
         InHand.While(this, () => { if (!_busy) Paint(); });
@@ -85,7 +85,7 @@ internal sealed class SavesScreen : Screen
             if (when is not null) filled.Add((slot, ring));
             _grid.Children.Add(box);
         }
-        if (_all.Count == 0) _grid.Children.Add(Ui.Label("There are no saves of this game yet. While you play, open the menu and choose Save.", 26).Margin(8, 30, 0, 30));
+        if (_all.Count == 0) _grid.Children.Add(Ui.Label("No saves yet. To save, open the menu while you play.", 26).Margin(8, 30, 0, 30));
         _at = Math.Clamp(_at, 0, Math.Max(0, _all.Count - 1));
         Paint();
         Draw(filled);
@@ -136,14 +136,14 @@ internal sealed class SavesScreen : Screen
         if (_save is not null)
             _retro.Host.ShowMenu(() =>
             [
-                new("Replace it", () => Save(slot)) { Icon = MenuIcons.Save, Help = $"What was saved in {Called(slot)} is gone then." },
-                new("Keep it", () => { }) { Icon = MenuIcons.Leave, Help = "Choose another slot." },
-            ], $"{Called(slot)} is already used");
+                new("Replace", () => Save(slot)) { Icon = MenuIcons.Save, Help = $"The save in {Called(slot)} will be overwritten." },
+                new("Cancel", () => { }) { Icon = MenuIcons.Leave, Help = "Choose another slot." },
+            ], $"Replace {Called(slot)}?");
         else if (_running)
             _retro.Host.ShowMenu(() =>
             [
-                new("Load it", () => _load!(slot), Then.Leave) { Icon = MenuIcons.Update, Help = "What you did since your last save is lost." },
-                new("Don't load", () => { }) { Icon = MenuIcons.Leave },
+                new("Load", () => _load!(slot), Then.Leave) { Icon = MenuIcons.Update, Help = "Unsaved progress will be lost." },
+                new("Cancel", () => { }) { Icon = MenuIcons.Leave },
             ], $"Load {Called(slot)}?");
         else _load!(slot);
     }
@@ -154,7 +154,7 @@ internal sealed class SavesScreen : Screen
         _busy = true;
         var done = await _save!(slot);
         Fill();
-        _hint.Text = done ? $"✓ Saved in {Called(slot)}" : "It could not be saved. Is the disk full?";
+        _hint.Text = done ? $"✓ Saved in {Called(slot)}" : "Couldn't save. Check that the drive isn't full.";
         (_hint.Foreground, _hint.FontWeight) = (done ? Ui.Accent : Ui.Danger, FontWeights.SemiBold);
         if (done && _all.Find(a => a.Slot == slot).Name is { } name) (name.Text, name.Foreground) = ("✓ Saved", Ui.Accent);
         await Task.Delay(done ? 1100 : 3000);
@@ -170,13 +170,13 @@ internal sealed class SavesScreen : Screen
     private void More(string slot)
     {
         if (_load is null || !_retro.Saves.Offers(_game)) { if (slot != "auto") Delete(slot); return; }
-        var to = _retro.Saves.Together(_game) ? "your own saves" : "everybody's saves";
+        var to = _retro.Saves.Together(_game) ? "your personal saves" : "shared saves";
         _retro.Host.ShowMenu(() => new MenuItem[]
         {
-            new($"Copy it to {to}", () => Give(slot, to)) { Icon = MenuIcons.Folder, Help = _retro.Saves.Together(_game) ? "You can play on from here by yourself then." : $"Everybody on {_retro.Saves.Title} can play on from here then. Yours stays as it is." },
-            new("Delete it", () => Delete(slot)) { Icon = MenuIcons.Trash },
-            new("Nothing", () => { }) { Icon = MenuIcons.Leave },
-        }.Where(i => slot != "auto" || i.Label != "Delete it"), Called(slot));
+            new($"Copy to {to}", () => Give(slot, to)) { Icon = MenuIcons.Folder, Help = _retro.Saves.Together(_game) ? "Continue from here in your personal saves." : $"Everyone on {_retro.Saves.Title} can continue from here. Your own save is kept." },
+            new("Delete", () => Delete(slot)) { Icon = MenuIcons.Trash },
+            new("Cancel", () => { }) { Icon = MenuIcons.Leave },
+        }.Where(i => slot != "auto" || i.Label != "Delete"), Called(slot));
     }
 
     private async void Give(string slot, string to)
@@ -185,7 +185,7 @@ internal sealed class SavesScreen : Screen
         _hint.Text = "Copying…";
         var free = await _retro.Saves.Give(_game, slot);
         if (_closed) return;
-        _hint.Text = free is null ? $"It could not be copied. Is there an empty slot in {to}?" : $"✓ It is in {Called(free)} of {to}";
+        _hint.Text = free is null ? $"Couldn't copy. Check that {to} have an empty slot." : $"✓ Copied to {Called(free)} in {to}";
         (_hint.Foreground, _hint.FontWeight) = (free is null ? Ui.Danger : Ui.Accent, FontWeights.SemiBold);
         await Task.Delay(2200);
         (_hint.Foreground, _hint.FontWeight, _busy) = (Ui.Dim, FontWeights.Normal, false);
@@ -194,8 +194,8 @@ internal sealed class SavesScreen : Screen
 
     private void Delete(string slot) => _retro.Host.ShowMenu(() =>
     [
-        new("Delete it", () => { _saves.Delete(slot); Fill(); _ = _retro.Saves.Sync(_game); }) { Icon = MenuIcons.Trash, Help = "It can't be brought back." },
-        new("Keep it", () => { }) { Icon = MenuIcons.Leave },
+        new("Delete", () => { _saves.Delete(slot); Fill(); _ = _retro.Saves.Sync(_game); }) { Icon = MenuIcons.Trash, Help = "This can't be undone." },
+        new("Cancel", () => { }) { Icon = MenuIcons.Leave },
     ], $"Delete {Called(slot)}?");
 
     public override bool OnNav(Nav key)

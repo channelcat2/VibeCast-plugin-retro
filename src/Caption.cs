@@ -22,16 +22,16 @@ internal sealed record Caption(string Key, Size Size, Func<double, DrawingVisual
         else if (h.Reading)
         {
             title = h.Said;
-            if (h.Near && !mouse) Add(Nav.Down, "\u2191  \u2193", "Read on"); else Add(Nav.Right, sides, "Turn the page");
+            if (h.Near && !mouse) Add(Nav.Down, "\u2191  \u2193", "Next page"); else Add(Nav.Right, sides, "Turn the page");
             Add(Nav.Select, middle, h.Near ? "Whole page" : "Zoom in");
         }
         else
         {
-            if (h.Near && !mouse) Add(Nav.Down, "\u2190 \u2191 \u2193 \u2192", "Look around"); else Add(Nav.Right, sides, "Turn it");
+            if (h.Near && !mouse) Add(Nav.Down, "\u2190 \u2191 \u2193 \u2192", "Move"); else Add(Nav.Right, sides, "Rotate");
             Add(Nav.Select, middle, h.Near ? "Zoom out" : "Zoom in");
             if (manual) { var key = InHand.Name(Nav.PlayPause) is null || mouse ? Nav.Menu : Nav.PlayPause; Add(key, mouse ? "Wheel" : InHand.Name(key), "Manual"); }
         }
-        Add(Nav.Back, back, h.Near ? "Zoom out" : h.Reading ? h.Alone ? "Close it" : "To the box" : "Put it back");
+        Add(Nav.Back, back, h.Near ? "Zoom out" : h.Reading ? h.Alone ? "Close" : "Back to box" : "Put back");
         // Twice the same would only take room.
         if (h.Near) all.RemoveAll(k => k.Does == Nav.Back);
         return Made(title, all);
@@ -42,7 +42,7 @@ internal sealed record Caption(string Key, Size Size, Func<double, DrawingVisual
     public static Caption Of(bool reset)
     {
         var mouse = InHand.With == Hand.Mouse;
-        List<(Nav Does, string? Key, string Says)> all = [(Nav.Select, mouse ? "Click" : InHand.Name(Nav.Select), reset ? "Press Reset" : "Turn it off and on"), (Nav.Back, mouse ? "Right-click" : InHand.Name(Nav.Back), "Leave it")];
+        List<(Nav Does, string? Key, string Says)> all = [(Nav.Select, mouse ? "Click" : InHand.Name(Nav.Select), reset ? "Press Reset" : "Turn off and on"), (Nav.Back, mouse ? "Right-click" : InHand.Name(Nav.Back), "Cancel")];
         return Made("", [.. all.Where(k => k.Key is not null)]);
     }
 

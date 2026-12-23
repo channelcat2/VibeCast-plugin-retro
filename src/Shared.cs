@@ -234,8 +234,8 @@ internal sealed partial class Shared : IDisposable
     {
         ServerRefused => e.Message,
         NoRoom => e.Message,
-        HttpRequestException or OperationCanceledException or System.Net.Sockets.SocketException => "This game is on the VibeCast server, which does not answer. Check that it is on, and try again.",
-        _ => "This game could not be fetched from the VibeCast server: " + e.Message,
+        HttpRequestException or OperationCanceledException or System.Net.Sockets.SocketException => "The VibeCast server isn't responding. Check that it's on, then try again.",
+        _ => "Couldn't download this game from the VibeCast server: " + e.Message,
     };
 
     internal sealed class NoRoom(string why) : IOException(why);
@@ -294,7 +294,7 @@ internal sealed partial class Shared : IDisposable
         {
             if (Has(path, file)) return;
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            if (new DriveInfo(Path.GetPathRoot(path)!).AvailableFreeSpace < file.Size + (1L << 30)) throw new NoRoom("This PC has no room left for this game.");
+            if (new DriveInfo(Path.GetPathRoot(path)!).AvailableFreeSpace < file.Size + (1L << 30)) throw new NoRoom("This PC doesn't have enough free space for this game.");
             // What came before a connection broke is not fetched again, as long as it is still the same file there.
             var part = $"{path}.{file.Time:x}.part";
             for (var tries = 0; ; tries++)
@@ -322,7 +322,7 @@ internal sealed partial class Shared : IDisposable
                             if (Slow is { } slow) await Task.Delay((int)(n * 1000L / slow), ct).ConfigureAwait(false);
                         }
                     }
-                    if (to.Length != file.Size) throw new HttpRequestException("The file did not arrive whole");
+                    if (to.Length != file.Size) throw new HttpRequestException("The download is incomplete");
                     break;
                 }
                 catch (Exception e) when (tries < (_server.Online ? 2 : 0) && !ct.IsCancellationRequested && e is HttpRequestException or IOException and not NoRoom or OperationCanceledException) { ct.ThrowIfCancellationRequested(); if (tries >= 2) throw; await Task.Delay(1000 << tries, ct).ConfigureAwait(false); }
@@ -471,7 +471,7 @@ internal sealed partial class Shared : IDisposable
                 await task;
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
-            catch (Exception e) { Problem = e is HttpRequestException ? $"{what} stopped, since the VibeCast server does not answer. Start it again when it does, and it goes on from there." : what == "Copying" && e is not ServerRefused ? "Copying stopped: " + e.Message : Why(e); _log($"{title(all[i])}: {e.Message}"); break; }
+            catch (Exception e) { Problem = e is HttpRequestException ? $"{what} stopped because the VibeCast server isn't responding. Start again later to continue where it stopped." : what == "Copying" && e is not ServerRefused ? "Copying stopped: " + e.Message : Why(e); _log($"{title(all[i])}: {e.Message}"); break; }
         }
         if (last is not null) await last();
         (Working, _work) = (null, null);

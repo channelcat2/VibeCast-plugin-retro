@@ -216,7 +216,7 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
 
     private static string Sentence(Game g)
     {
-        if (g.Fact is not { } f) return g.Console.Discs ? "This disc is not in the list of known games, so nothing is known about it." : "This game is not in the list of known games, so nothing is known about it.";
+        if (g.Fact is not { } f) return g.Console.Discs ? "No information is available for this disc." : "No information is available for this game.";
         var kind = f.Genre is { } x ? $"{(x[0] is 'A' or 'E' ? "An" : "A")} {x.ToLowerInvariant()} game" : "A game";
         var by = f.Developer ?? f.Publisher;
         return kind + (by is null ? "" : $" by {by}") + (f.Year is null ? "" : $", from {f.Year}") + ".";
@@ -298,7 +298,7 @@ internal sealed class Library(string data, Action<string> log)
     private (List<Game>, string?) Search(string? folder)
     {
         string? problem = null;
-        if (Only is null && folder is not null && !Directory.Exists(folder)) (folder, problem) = (null, "The folder with the games is not there. If it is on another drive or computer, check that it is connected.");
+        if (Only is null && folder is not null && !Directory.Exists(folder)) (folder, problem) = (null, "The games folder wasn't found. If it's on another drive or computer, check that it's connected.");
         try { if (_files.Count == 0 && File.Exists(_known)) _files = JsonSerializer.Deserialize<Dictionary<string, Known>>(File.ReadAllText(_known)) ?? []; }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { }
         var now = new Dictionary<string, Known>(StringComparer.OrdinalIgnoreCase);
@@ -329,7 +329,7 @@ internal sealed class Library(string data, Action<string> log)
                         games.TryAdd(k.Crc, Made(place, k));
                         taken.UnionWith(inside.Select(f => f.FullName));
                     }
-                    catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException) { log($"{place} can't be read: {e.Message}"); }
+                    catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException) { log($"Couldn't read {place}: {e.Message}"); }
                 if (taken.Count > 0) files.RemoveAll(f => taken.Contains(f.FullName));
             }
             Examine(files);
@@ -347,10 +347,10 @@ internal sealed class Library(string data, Action<string> log)
                     if (GameSystem.OfFile(file.Name)?.Discs == true || k.Packs is { Count: > 0 }) { discs.AddRange(Found(file.FullName, k)); continue; }
                     games.TryAdd(k.Crc, Made(file.FullName, k));
                 }
-                catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException) { log($"{file.Name} can't be read: {e.Message}"); }
+                catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException) { log($"Couldn't read {file.Name}: {e.Message}"); }
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { problem = $"The folder can't be read: {e.Message}"; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { problem = $"Couldn't read the folder: {e.Message}"; }
         var (twice, theirs) = (new HashSet<string>(), new List<(string Path, Known Known)>());
         foreach (var (path, k) in Shared?.Games(_files) ?? [])
         {

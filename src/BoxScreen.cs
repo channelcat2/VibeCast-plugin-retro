@@ -264,12 +264,12 @@ internal sealed class BoxScreen : Screen
             Note(why, true);
             Show();
         }
-        if (!_retro.Papers.HasManual(_game)) { Without("There is no manual in this box: no scan of it is known.\nYou can put one of your own beside the game, as a PDF file with the same name."); return; }
+        if (!_retro.Papers.HasManual(_game)) { Without("No manual is available for this game.\nTo add one, put a PDF with the same name next to the game file."); return; }
         var stop = _fetch = CancellationTokenSource.CreateLinkedTokenSource(_gone.Token);
         try
         {
-            var got = _retro.Papers.Manual(_game, part => _retro.Host.Later(() => { if (_pages is null && !stop.IsCancellationRequested) Note($"Getting the manual… {part * 100:0} %"); }), stop.Token);
-            if (await Task.WhenAny(got, Task.Delay(350)) != got && !stop.IsCancellationRequested) Note("Getting the manual…");
+            var got = _retro.Papers.Manual(_game, part => _retro.Host.Later(() => { if (_pages is null && !stop.IsCancellationRequested) Note($"Loading manual… {part * 100:0} %"); }), stop.Token);
+            if (await Task.WhenAny(got, Task.Delay(350)) != got && !stop.IsCancellationRequested) Note("Loading manual…");
             var book = await Booklet.Open(await got);
             if (_closed || stop.IsCancellationRequested) return;
             _pages = book;
@@ -285,7 +285,7 @@ internal sealed class BoxScreen : Screen
         catch (Exception e) when (e is IOException or System.Runtime.InteropServices.COMException or ArgumentException or InvalidOperationException or UnauthorizedAccessException)
         {
             _retro.Host.Log($"the manual of {_game.Title}: {e.Message}");
-            if (!_closed) Without(e is IOException ? e.Message : "This manual can't be read.");
+            if (!_closed) Without(e is IOException ? e.Message : "Couldn't open this manual.");
         }
     }
 

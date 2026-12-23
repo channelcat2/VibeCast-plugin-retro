@@ -131,7 +131,7 @@ public sealed class SaveSyncTests : IDisposable
         ben.Ended(_game);
         await ben.Sync(_game);
         Assert.Equal((2, 3), (Mark(ben, "auto"), Mark(ben, "1")));
-        Assert.Contains("Ann went on from here", ben.News(_game));
+        Assert.Contains("Ann saved newer progress", ben.News(_game));
         await ann.Sync(_game);
         Assert.Equal((2, 3), (Mark(ann, "auto"), Mark(ann, "1")));
 

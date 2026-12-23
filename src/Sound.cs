@@ -22,15 +22,15 @@ internal sealed record SoundFilter(string Id, string Name, string Help)
 
     public static IReadOnlyList<SoundFilter> All { get; } =
     [
-        new("stereo", "Stereo television", "The two loudspeakers of a good television, close together.") { Low = 85, High = 12500, Width = 0.55, Drive = 0.4, Rings = [(150, 1, 4), (3000, 0.8, 2.5)], Walls = [(1.7, 0.12)] },
-        new("tv", "Living room television", "One loudspeaker in a plastic case.") { Low = 130, High = 9000, Width = 0, Drive = 0.8, Rings = [(210, 1.4, 5), (2600, 0.9, 4)], Walls = [(2.3, 0.2), (4.1, 0.1)] },
-        new("portable", "Old portable television", "A tiny loudspeaker that rattles a little.") { Low = 300, High = 4800, Width = 0, Drive = 2.2, Rings = [(950, 1.2, 7), (3100, 2, 4)], Walls = [(1.3, 0.25)], Hiss = 0.0015 },
-        new("arcade", "Arcade cabinet", "A big loudspeaker in a wooden box: deep, loud and a little hollow.") { Low = 60, High = 7500, Width = 0, Drive = 1.6, Rings = [(115, 1.1, 6), (1900, 1, 3)], Walls = [(3.1, 0.3), (6.7, 0.2), (11.3, 0.12)] },
-        new("computer", "Computer speakers", "Small boxes beside a monitor, clear but without depth.") { Low = 170, High = 13000, Drive = 0.4, Rings = [(320, 1, 3), (4200, 1, 3)] },
-        new("handheld", "Handheld", "The little loudspeaker of a handheld.") { Low = 480, High = 7500, Width = 0, Drive = 1.8, Rings = [(1500, 1, 5), (4000, 2, 4)] },
-        new("tape", "Video tape", "The sound of a tape: dull, with some hiss, and never quite at the same speed.") { Low = 70, High = 8000, Width = 0.7, Drive = 0.9, Rings = [(110, 1, 2)], Wow = 0.6, Hiss = 0.003 },
-        new("film", "Old film", "The narrow sound of an old film in the cinema.") { Low = 150, High = 5200, Width = 0, Drive = 1.3, Rings = [(1400, 0.8, 4)], Walls = [(17, 0.14), (31, 0.09)], Wow = 0.35, Hiss = 0.003 },
-        new("night", "Late night", "Loud parts are quieter and quiet ones louder, with less bass for the neighbours.") { Low = 110, High = 16000, Level = 0.7 },
+        new("stereo", "Stereo TV", "Two speakers of a good TV, close together.") { Low = 85, High = 12500, Width = 0.55, Drive = 0.4, Rings = [(150, 1, 4), (3000, 0.8, 2.5)], Walls = [(1.7, 0.12)] },
+        new("tv", "Living room TV", "A single speaker in a plastic case.") { Low = 130, High = 9000, Width = 0, Drive = 0.8, Rings = [(210, 1.4, 5), (2600, 0.9, 4)], Walls = [(2.3, 0.2), (4.1, 0.1)] },
+        new("portable", "Portable TV", "A tiny speaker with a slight rattle.") { Low = 300, High = 4800, Width = 0, Drive = 2.2, Rings = [(950, 1.2, 7), (3100, 2, 4)], Walls = [(1.3, 0.25)], Hiss = 0.0015 },
+        new("arcade", "Arcade cabinet", "A large speaker in a wooden cabinet: deep, loud and slightly hollow.") { Low = 60, High = 7500, Width = 0, Drive = 1.6, Rings = [(115, 1.1, 6), (1900, 1, 3)], Walls = [(3.1, 0.3), (6.7, 0.2), (11.3, 0.12)] },
+        new("computer", "Computer speakers", "Small desktop speakers, clear but with little bass.") { Low = 170, High = 13000, Drive = 0.4, Rings = [(320, 1, 3), (4200, 1, 3)] },
+        new("handheld", "Handheld", "The small speaker of a handheld.") { Low = 480, High = 7500, Width = 0, Drive = 1.8, Rings = [(1500, 1, 5), (4000, 2, 4)] },
+        new("tape", "VHS tape", "Muffled sound with hiss and slight speed changes.") { Low = 70, High = 8000, Width = 0.7, Drive = 0.9, Rings = [(110, 1, 2)], Wow = 0.6, Hiss = 0.003 },
+        new("film", "Old film", "The narrow sound of an old film.") { Low = 150, High = 5200, Width = 0, Drive = 1.3, Rings = [(1400, 0.8, 4)], Walls = [(17, 0.14), (31, 0.09)], Wow = 0.35, Hiss = 0.003 },
+        new("night", "Night mode", "Makes loud parts quieter and quiet parts louder, with less bass.") { Low = 110, High = 16000, Level = 0.7 },
     ];
 
     public const string Off = "off", Match = "match";

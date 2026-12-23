@@ -158,7 +158,7 @@ internal sealed class Crowd(Retro retro)
     {
         var name = Line(p?.Name ?? side.Name, 21, true);
         (name.TextAlignment, name.HorizontalAlignment, name.MaxWidth) = (TextAlignment.Left, HorizontalAlignment.Left, Wide - 82);
-        var what = Line("Looks on", 16, false, Ui.Dim);
+        var what = Line("Watching", 16, false, Ui.Dim);
         what.HorizontalAlignment = HorizontalAlignment.Left;
         var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), Children = { name, what } };
         return new Border { Width = Wide, Height = Low, Background = Ground, CornerRadius = new CornerRadius(22), Child = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 0, 8, 0), Children = { FaceOf(side, p, 52), words } } };
@@ -166,7 +166,7 @@ internal sealed class Crowd(Retro retro)
 
     private static FrameworkElement More(int people)
     {
-        var text = Line($"{people} more look on", 19, false, Ui.Dim);
+        var text = Line($"{people} more watching", 19, false, Ui.Dim);
         text.VerticalAlignment = VerticalAlignment.Center;
         return new Border { Width = Wide, Height = Low, Background = Ground, CornerRadius = new CornerRadius(22), Child = text };
     }

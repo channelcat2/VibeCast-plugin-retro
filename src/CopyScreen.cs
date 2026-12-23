@@ -64,11 +64,11 @@ internal sealed class CopyScreen : ListPage
         _share.Text = $"{Math.Floor(c.Share * 100):0}%";
         _whole.Set(c.Share);
         var of = $"{SharedScreen.Bytes(c.Copied)} of {SharedScreen.Bytes(c.Total)}, {done:N0} of {Count(c.All.Count)}";
-        if (c.All.Count == 0) (_share.Text, _left.Text, _much.Text) = ("", "Nothing is being copied", "Choose games under Add games to the server.");
+        if (c.All.Count == 0) (_share.Text, _left.Text, _much.Text) = ("", "No games are being copied", "To copy games, choose Add games to the server.");
         else if (c.Over) (_left.Text, _much.Text) = (Result(c), Details(c, true));
         else if (c.Paused) (_left.Text, _much.Text) = (c.Problem is null ? "Paused" : "Stopped", of);
         else if (!c.Running) (_left.Text, _much.Text) = ("Waiting for the server", of);
-        else (_left.Text, _much.Text) = (c.Away ? "Waiting for the server to come back" : c.Left is { } t ? Upper(Copying.Say(t)) + " left" : "Finding out how long it takes", of + (c.Speed is { } s && !c.Away ? $", {SharedScreen.Bytes((long)s)} a second" : ""));
+        else (_left.Text, _much.Text) = (c.Away ? "Waiting for the server" : c.Left is { } t ? Upper(Copying.Say(t)) + " left" : "Calculating time left", of + (c.Speed is { } s && !c.Away ? $", {SharedScreen.Bytes((long)s)}/s" : ""));
         (_one.Text, _oneMuch.Text) = c.Now is { } now ? (now.What.Title, $"{SharedScreen.Bytes(c.Part)} of {SharedScreen.Bytes(now.What.Size)}") : ("", "");
         _part.Set(c.Now is { } n && n.What.Size > 0 ? (double)c.Part / n.What.Size : 0);
         _part.Visibility = c.Now is null ? Visibility.Hidden : Visibility.Visible;
@@ -82,14 +82,14 @@ internal sealed class CopyScreen : ListPage
     internal static string Result(Copying c)
     {
         var (done, not) = (c.All.Count(i => i.Done), c.All.Count(i => i.Why is not null));
-        return done == 0 ? not == 1 ? $"{c.All[0].What.Title} was not copied" : $"None of {Count(not)} was copied"
-            : not > 0 ? $"{done:N0} of {Count(done + not)} copied" : done == 1 ? $"{c.All.First(i => i.Done).What.Title} is copied" : $"All {Count(done)} are copied";
+        return done == 0 ? not == 1 ? $"Couldn't copy {c.All[0].What.Title}" : $"Couldn't copy {Count(not)}"
+            : not > 0 ? $"{done:N0} of {Count(done + not)} copied" : done == 1 ? $"{c.All.First(i => i.Done).What.Title} copied" : $"{Count(done)} copied";
     }
 
     internal static string Details(Copying c, bool here = false)
     {
         var size = c.All.Where(i => i.Done).Sum(i => i.What.Size);
-        return size == 0 ? here ? "The list below says why." : "VibeCast's menu, under Games were copied, shows why." : $"{SharedScreen.Bytes(size)} in {Copying.Say(c.Took).Replace("about ", "")}.{(c.All.Any(i => i.Why is not null) ? " Some were left out." : " Everybody on the server can play them now.")}";
+        return size == 0 ? here ? "See the list below for details." : "For details, open Games copied in the VibeCast menu." : $"{SharedScreen.Bytes(size)} in {Copying.Say(c.Took).Replace("about ", "")}.{(c.All.Any(i => i.Why is not null) ? " Some games were skipped." : " Everyone on the server can play them now.")}";
     }
 
     protected override string? Said => Copy.Running || Copy.Problem is null ? null : Copy.Problem;
@@ -101,32 +101,32 @@ internal sealed class CopyScreen : ListPage
         var waiting = c.All.Where(i => i.Waits).ToList();
         if (c.Running)
         {
-            yield return new("Pause", c.Pause, Then.Stay) { Icon = MenuIcons.Pause, Help = c.Gentle ? "Something is playing, so it goes slowly for now." : "You can leave this page. Copying goes on while you watch or play, also after VibeCast was closed, and a note says when it is done." };
-            yield return new("Stop", Stop, Then.Stay) { Icon = MenuIcons.Stop, Help = "Leaves out all that has not arrived yet. What is there stays." };
+            yield return new("Pause", c.Pause, Then.Stay) { Icon = MenuIcons.Pause, Help = c.Gentle ? "Copying is slower while something is playing." : "You can leave this page. Copying continues in the background, and resumes if you close VibeCast." };
+            yield return new("Stop", Stop, Then.Stay) { Icon = MenuIcons.Stop, Help = "Cancels the remaining games. Games already copied stay on the server." };
         }
         else if (waiting.Count > 0)
         {
-            yield return new("Go on", () => _ = c.Go(), Then.Stay) { Icon = MenuIcons.Play, Help = "Goes on where it was." };
-            yield return new("Stop", Stop, Then.Stay) { Icon = MenuIcons.Stop, Help = "Leaves out all that has not arrived yet. What is there stays." };
+            yield return new("Resume", () => _ = c.Go(), Then.Stay) { Icon = MenuIcons.Play, Help = "Continues where it stopped." };
+            yield return new("Stop", Stop, Then.Stay) { Icon = MenuIcons.Stop, Help = "Cancels the remaining games. Games already copied stay on the server." };
         }
         else
         {
-            if (c.All.Any(i => i.Why is not null)) yield return new("Try the others again", () => _ = c.Again(), Then.Stay) { Icon = MenuIcons.Reload, Help = "Copies those that were left out once more." };
-            yield return new("Done", () => { c.Clear(); Retro.Host.CloseScreen(); }, Then.Stay) { Icon = MenuIcons.Check, Help = "Back to where you came from." };
+            if (c.All.Any(i => i.Why is not null)) yield return new("Retry skipped games", () => _ = c.Again(), Then.Stay) { Icon = MenuIcons.Reload, Help = "Tries to copy the skipped games again." };
+            yield return new("Done", () => { c.Clear(); Retro.Host.CloseScreen(); }, Then.Stay) { Icon = MenuIcons.Check, Help = "Closes this page." };
         }
         if (c.All.Where(i => i.Why is not null).ToList() is { Count: > 0 } not)
         {
-            yield return MenuItem.Heading($"Left out: {not.Count:N0}");
+            yield return MenuItem.Heading($"Skipped: {not.Count:N0}");
             foreach (var i in not) yield return new(i.What.Title, () => { }, Then.Stay) { Icon = MenuIcons.About, Value = () => i.What.Console.Name, Help = i.Why };
         }
         waiting.RemoveAll(i => i == c.Now);
         if (waiting.Count == 0) yield break;
-        yield return MenuItem.Heading($"Still to come: {Count(waiting.Count)}");
+        yield return MenuItem.Heading($"Waiting: {Count(waiting.Count)}");
         foreach (var i in waiting.Take(Next)) yield return new(i.What.Title, () => { }, Then.Stay) { Icon = MenuIcons.Pad, Value = () => SharedScreen.Bytes(i.What.Size), Help = i.What.Console.Name };
         if (waiting.Count > Next) yield return new($"And {waiting.Count - Next:N0} more", () => { }, Then.Stay) { Icon = MenuIcons.Rows };
     }
 
-    private void Stop() => Retro.Host.ShowMenu(() => [new("Stop copying", Copy.Stop) { Icon = MenuIcons.Stop, Help = "What has arrived stays on the server. The rest can be copied later." }, new("Go on copying", () => { }) { Icon = MenuIcons.Play }], "Copying");
+    private void Stop() => Retro.Host.ShowMenu(() => [new("Stop copying", Copy.Stop) { Icon = MenuIcons.Stop, Help = "Games already copied stay on the server. You can copy the rest later." }, new("Keep copying", () => { }) { Icon = MenuIcons.Play }], "Copying");
 
     public override void OnShown() { _open = this; Fill(); Tell(); }
     public override void Close() { base.Close(); if (_open == this) _open = null; Copy.Changed -= OnCopy; }
@@ -138,7 +138,7 @@ internal sealed class CopyScreen : ListPage
     {
         var c = r.Shared.Copy;
         if (c.All.Count == 0) yield break;
-        yield return new(c.Over ? "Games were copied" : "Copying games", () => { })
+        yield return new(c.Over ? "Games copied" : "Copying games", () => { })
         {
             Icon = MenuIcons.Folder, Help = c.Over ? Result(c) + ". " + Details(c) : c.Problem ?? $"{SharedScreen.Bytes(c.Copied)} of {SharedScreen.Bytes(c.Total)} are on the server.",
             Value = () => c.Over ? "" : c.Paused ? $"{c.Share:P0}, paused" : c.Left is { } t ? $"{c.Share:P0}, {Copying.Say(t)} left" : $"{c.Share:P0}", Progress = () => c.Over ? null : c.Share,
@@ -149,10 +149,10 @@ internal sealed class CopyScreen : ListPage
     private static IEnumerable<MenuItem> Inside(Retro r, Copying c)
     {
         if (c.Running) yield return new("Pause", c.Pause) { Icon = MenuIcons.Pause, Help = c.Now is { } now ? $"Now: {now.What.Title}." : null };
-        else if (!c.Over) yield return new("Go on", () => _ = c.Go()) { Icon = MenuIcons.Play, Help = "Goes on where it was." };
+        else if (!c.Over) yield return new("Resume", () => _ = c.Go()) { Icon = MenuIcons.Play, Help = "Continues where it stopped." };
         // The page lies under a film or a game, and nothing that plays should have to end for it.
-        if (!r.Host.Playing) yield return new("Show everything", () => r.Host.Open(new CopyScreen(r)), Then.Leave) { Icon = MenuIcons.Rows, Help = "Each game, how fast it goes and what is still to come." };
-        else yield return new("Show everything", () => { }) { Icon = MenuIcons.Rows, Help = "Leave what is playing first. Then this shows each game, and what is still to come." };
-        if (c.Over) yield return new("Remove from the menu", c.Clear) { Icon = MenuIcons.Check };
+        if (!r.Host.Playing) yield return new("View details", () => r.Host.Open(new CopyScreen(r)), Then.Leave) { Icon = MenuIcons.Rows, Help = "Shows each game, the speed and what's left." };
+        else yield return new("View details", () => { }) { Icon = MenuIcons.Rows, Help = "Stop playback first to view details." };
+        if (c.Over) yield return new("Dismiss", c.Clear) { Icon = MenuIcons.Check };
     }
 }

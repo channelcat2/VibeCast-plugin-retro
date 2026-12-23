@@ -59,7 +59,7 @@ internal sealed class PadDrawing : FrameworkElement
 internal sealed class PadsScreen : Screen
 {
     private static readonly (Button Button, string Place)[] Places =
-        [(Button.B, "The lowest of the four"), (Button.A, "The one at the right"), (Button.Y, "The one at the left"), (Button.X, "The one at the top"), (Button.L, "Left shoulder"), (Button.R, "Right shoulder"), (Button.L2, "Left trigger"), (Button.R2, "Right trigger"), (Button.L3, "The left stick, pressed in"), (Button.R3, "The right stick, pressed in"), (Button.Start, ""), (Button.Select, ""), (Button.Up, ""), (Button.Down, ""), (Button.Left, ""), (Button.Right, "")];
+        [(Button.B, "Bottom button"), (Button.A, "Right button"), (Button.Y, "Left button"), (Button.X, "Top button"), (Button.L, "Left shoulder"), (Button.R, "Right shoulder"), (Button.L2, "Left trigger"), (Button.R2, "Right trigger"), (Button.L3, "Left stick press"), (Button.R3, "Right stick press"), (Button.Start, ""), (Button.Select, ""), (Button.Up, ""), (Button.Down, ""), (Button.Left, ""), (Button.Right, "")];
     private const string Fast = "Fast forward";
     private const int Patience = 8;
     private enum Row { Console, Pad, All, Button, Usual, Player, Menu, Kind, Heading }
@@ -145,23 +145,23 @@ internal sealed class PadsScreen : Screen
         var all = _retro.Pads.All;
         if (_pad is null || !all.Contains(_pad)) _pad = all.FirstOrDefault();
         var gone = _binding is { } b && !all.Contains(b.Pad);
-        _count.Text = all.Count switch { 0 => "No controller is connected", 1 => "1 controller is connected", var n => $"{n} controllers are connected" } + (_console is { } c ? c.Players == 1 ? $". The {c.Name} is for one." : $". {c.Name} games take up to {c.Players}." : ".");
+        _count.Text = all.Count switch { 0 => "No controllers connected", 1 => "1 controller connected", var n => $"{n} controllers connected" } + (_console is { } c ? c.Players == 1 ? $". {c.Name} games are single-player." : $". {c.Name} games support up to {c.Players} players." : ".");
         var (was, first) = (At, _rows.Count == 0);
         List<(Row, Button)> rows = [];
         List<MenuItem> items = [];
         void Add(MenuItem item, Row row, Button button = default) { items.Add(item); rows.Add((row, button)); }
-        Add(new("Buttons for", () => { }, Then.Stay) { Icon = MenuIcons.Settings, Value = () => _console?.Name ?? "Every console", Adjust = Other }, Row.Console);
+        Add(new("Buttons for", () => { }, Then.Stay) { Icon = MenuIcons.Settings, Value = () => _console?.Name ?? "All consoles", Adjust = Other }, Row.Console);
         Add(_pad is null ? new("Connect a controller", () => { }, Then.Stay) { Icon = MenuIcons.Plus }
             : new("Controller", () => { }, Then.Stay) { Icon = MenuIcons.Pad, Value = () => (_pad.Title is { Length: > 26 } name ? name[..25] + "…" : _pad.Title) + (_pad.Battery is { } full ? $" · {full} %" : ""), Adjust = all.Count > 1 ? Next : null }, Row.Pad);
         Add(new("Assign all buttons", () => Begin(_order, true)) { Icon = MenuIcons.Restart }, Row.All);
         Add(MenuItem.Heading("Buttons"), Row.Heading);
         foreach (var o in _order.Append(Button.Fast))
-            Add(new(Called(o), () => Begin([o])) { Value = () => _binding?.Asked == o ? "Press it now …" : _pad?.Say(o) ?? "" }, Row.Button, o);
-        Add(new("Back to the usual", Usual) { Icon = MenuIcons.Check }, Row.Usual);
+            Add(new(Called(o), () => Begin([o])) { Value = () => _binding?.Asked == o ? "Press a button…" : _pad?.Say(o) ?? "" }, Row.Button, o);
+        Add(new("Reset to defaults", Usual) { Icon = MenuIcons.Check }, Row.Usual);
         Add(MenuItem.Heading("Controller"), Row.Heading);
         if (_pad is not null) Add(new("Player", () => { }, Then.Stay) { Icon = MenuIcons.Person, Value = () => (_pad.Player + 1).ToString(), Adjust = way => _retro.Pads.Seat(_pad, (_pad.Player + way + 5) % 5) }, Row.Player);
-        Add(new("Menu in a game", () => { }, Then.Stay) { Icon = MenuIcons.Play, Value = () => MenuButton.Ways.FirstOrDefault(w => w.Id == _retro.Settings.MenuWith).Name ?? "", Adjust = Way }, Row.Menu);
-        if (_pad is not null) Add(new("Another controller?", () => _retro.Host.ShowSettings("Controllers")) { Icon = MenuIcons.Pad, Value = () => PadPicture.NameOf(_pad.Style) }, Row.Kind);
+        Add(new("Game menu button", () => { }, Then.Stay) { Icon = MenuIcons.Play, Value = () => MenuButton.Ways.FirstOrDefault(w => w.Id == _retro.Settings.MenuWith).Name ?? "", Adjust = Way }, Row.Menu);
+        if (_pad is not null) Add(new("Controller type", () => _retro.Host.ShowSettings("Controllers")) { Icon = MenuIcons.Pad, Value = () => PadPicture.NameOf(_pad.Style) }, Row.Kind);
         _filling = true;
         _rows = rows;
         _list.Fill(items, first ? 0 : Math.Max(0, rows.IndexOf(was) is >= 0 and var same ? same : rows.FindIndex(r => r.Item1 == Row.Console)));
@@ -197,10 +197,10 @@ internal sealed class PadsScreen : Screen
     {
         if (_pad is null) { About(); return; }
         _retro.Pads.Bind(_pad, null);
-        _hint.Text = _said = "Every button is where it usually is again.";
+        _hint.Text = _said = "All buttons were reset to defaults.";
     }
 
-    private string Everywhere => _console is null ? "It goes for every console, except where one has buttons of its own." : $"It is only for the {_console.Name}.";
+    private string Everywhere => _console is null ? "This applies to all consoles without custom buttons." : $"This applies to the {_console.Name} only.";
 
     /// <summary>What is said about the highlighted line.</summary>
     private void About()
@@ -210,24 +210,24 @@ internal sealed class PadsScreen : Screen
         var (row, button) = At;
         (_title.Text, _hint.Text) = row switch
         {
-            Row.Menu => ("Menu in a game", _retro.Settings.MenuWith switch
+            Row.Menu => ("Game menu button", _retro.Settings.MenuWith switch
             {
-                MenuButton.Back => "Hold the small button left of the middle for a moment: View, Create, Share or −. A short press is Select, as always.",
-                MenuButton.Trigger => "Press the left trigger. For consoles that have one themselves, hold Back.",
-                MenuButton.Stick => "Press the right stick in. For consoles that have one themselves, hold Back.",
-                _ => "Hold Start and Select together.",
-            } + " Start and Select together always work too, and Esc on a keyboard."),
-            Row.Console => (_console?.Name ?? "Every console", "Left and Right show another console. " + (_console is null ? "What you assign here goes for all of them, except where a console has buttons of its own." : "What you assign now is only for this one.")
-                + (_console is not { } c ? "" : c.Computer ? " These are the keys most games start with. For many known games the emulator chooses fitting ones itself, and its own page for the controller, behind On-screen keyboard in the menu of a game, changes them for one game."
-                    : c.Id == "n64" ? " The left stick is its stick, and the right one all four yellow C buttons." : c.Sticks ? " Both sticks are its sticks, in games that know them. In the others the left one is the cross." : "")),
-            _ when _pad is null => ("Any controller will do", "Plug it in with a cable, or pair it in the Bluetooth settings of Windows. On a keyboard: arrows, Z is B, X is A, A is Y, S is X, Q and W are L and R, Enter is Start and Space is Select."),
-            Row.Pad => (_pad.Title, "Press its buttons to try them. They light up on the drawing." + (_retro.Pads.Count > 1 ? " Left and Right choose another controller." : "") + (_pad.Battery is < 20 and var low ? $" Its battery is at {low} %." : "")),
-            Row.All => ("Assign all buttons", (!_pad.Known && _pad.Bound.Count == 0 ? "This controller is not known yet, so its buttons have to be assigned once. " : "") + InHand.Say("Press OK, and then each button once, as the drawing asks for it. ") + Everywhere),
-            Row.Button when button == Button.Fast => (Fast, "Hold it, and the game goes faster. A button that a console needs itself stays with that console. " + InHand.Say("Press OK, and then the button you want.")),
-            Row.Button => (Called(button), $"{(Places.First(p => p.Button == button).Place is { Length: > 0 } place ? place + ". " : "")}Now: {_pad.Say(button)}. " + InHand.Say("Press OK, and then the button you want. ") + Everywhere),
-            Row.Usual => ("Back to the usual", _console is null ? "Every button where it lies on the controller. For all controllers of this kind." : $"The {_console.Name} then has the same buttons as every console."),
-            Row.Player => ($"Player {_pad.Player + 1}", "Left and Right. Whoever has that place now changes with this one."),
-            Row.Kind => (_pad.Title, "An 8BitDo adapter doesn't say what is paired with it. Say which one it is, and its picture and button names are shown."),
+                MenuButton.Back => "Hold View, Create, Share or − to open the menu. A short press is still Select.",
+                MenuButton.Trigger => "Press the left trigger. On consoles that use it, hold Back instead.",
+                MenuButton.Stick => "Press the right stick. On consoles that use it, hold Back instead.",
+                _ => "Hold Start and Select together to open the menu.",
+            } + " You can also always hold Start and Select, or press Esc on a keyboard."),
+            Row.Console => (_console?.Name ?? "All consoles", "Left and Right change the console. " + (_console is null ? "Buttons you assign apply to all consoles without custom buttons." : "Buttons you assign apply to this console only.")
+                + (_console is not { } c ? "" : c.Computer ? " These are the default keys. For many games the emulator chooses suitable keys. To change them for one game, open On-screen keyboard in the game menu."
+                    : c.Id == "n64" ? " The left stick is the control stick, and the right stick works as the C buttons." : c.Sticks ? " Both sticks work in games that support them. In other games, the left stick works as the D-pad." : "")),
+            _ when _pad is null => ("All controllers are supported", "Connect it with a cable or pair it in Windows Bluetooth settings. Keyboard controls: arrow keys, Z = B, X = A, A = Y, S = X, Q = L, W = R, Enter = Start, Space = Select."),
+            Row.Pad => (_pad.Title, "Press buttons to test them. They light up in the picture." + (_retro.Pads.Count > 1 ? " Left and Right change the controller." : "") + (_pad.Battery is < 20 and var low ? $" Battery: {low}%." : "")),
+            Row.All => ("Assign all buttons", (!_pad.Known && _pad.Bound.Count == 0 ? "This controller isn't recognized, so you need to assign its buttons once. " : "") + InHand.Say("Press OK, then press each button as it's highlighted in the picture. ") + Everywhere),
+            Row.Button when button == Button.Fast => (Fast, "Hold the button to fast forward. Consoles that use this button keep it. " + InHand.Say("Press OK, then press the new button.")),
+            Row.Button => (Called(button), $"{(Places.First(p => p.Button == button).Place is { Length: > 0 } place ? place + ". " : "")}Assigned to: {_pad.Say(button)}. " + InHand.Say("Press OK, then press the new button. ") + Everywhere),
+            Row.Usual => ("Reset to defaults", _console is null ? "Resets all buttons for controllers of this type." : $"The {_console.Name} then uses the same buttons as all consoles."),
+            Row.Player => ($"Player {_pad.Player + 1}", "Left and Right change the player. The controllers swap places."),
+            Row.Kind => (_pad.Title, "8BitDo adapters don't report the connected controller. Choose its type to show the right picture and button names."),
             _ => ("", ""),
         };
     }
@@ -273,7 +273,7 @@ internal sealed class PadsScreen : Screen
         if (_binding is not { Asked: { } b } now) return;
         _seconds = Remaining;
         _title.Text = $"Press the button for {(b == Button.Fast ? "fast forward" : Called(b))}";
-        _hint.Text = $"On {now.Pad.Title}. Without a press it stays as it is, in {_seconds} s." + (_all ? $" {now.Left} to go." : "") + "\nBack on a remote or Esc on a keyboard stops, and nothing changes." + (_all ? " Down skips this one." : "");
+        _hint.Text = $"On {now.Pad.Title}. Cancels in {_seconds} s if you don't press a button." + (_all ? $" {now.Left} left." : "") + "\nPress Back on a remote or Esc on a keyboard to cancel." + (_all ? " Press Down to skip." : "");
     }
 
     private void End(string? why)
@@ -320,12 +320,12 @@ internal sealed class PadsScreen : Screen
         Sounds.Play(Cue.Select);
         _since = Environment.TickCount64;
         if (b.Asked is not null) { Follow(); return; }
-        if (!_all && !pressed) { End("Nothing was pressed, so it stays as it is."); return; }
+        if (!_all && !pressed) { End("No button was pressed. Nothing was changed."); return; }
         var before = _order.ToDictionary(o => o, b.Pad.Say);
         _retro.Pads.Bind(b.Pad, b.Bound);
         var others = _order.Where(o => o != asked && b.Pad.Say(o) != before[o]).Select(Called).ToList();
-        End(_all ? "All done. Press its buttons to try them."
-            : $"It is {b.Pad.Say(asked!.Value)} now." + (others.Count > 0 ? $" {string.Join(" and ", others)} changed places with it." : "") + " Press it to try.");
+        End(_all ? "All buttons assigned. Press buttons to test them."
+            : $"Assigned to {b.Pad.Say(asked!.Value)}." + (others.Count > 0 ? $" {string.Join(" and ", others)} swapped with it." : "") + " Press it to test.");
     }
 
     public override bool OnNav(Nav key)
@@ -333,7 +333,7 @@ internal sealed class PadsScreen : Screen
         if (_binding is { } b)
         {
             // These come from a remote or a keyboard, for the controller is listened to.
-            if (key is Nav.Back) End("Nothing was changed.");
+            if (key is Nav.Back) End("No changes made.");
             else if (key is Nav.Down && _all) { var asked = b.Asked; b.Skip(); Went(b, asked, false); }
             else if (key is Nav.Up or Nav.Down && !_all) { End(null); _list.OnNav(key); }
             return true;
@@ -344,7 +344,7 @@ internal sealed class PadsScreen : Screen
     public override bool OnEscape()
     {
         if (_binding is null) return false;
-        End("Nothing was changed.");
+        End("No changes made.");
         return true;
     }
 }

@@ -214,7 +214,7 @@ internal sealed class Borrowing(IReadOnlyList<Loan> files, string folder)
         finally { lock (_gate) { foreach (var f in _open) f?.Dispose(); _open = new FileStream?[files.Count]; } }
     }, ct);
 
-    internal sealed class Full() : IOException("This PC has no room left for this game.");
+    internal sealed class Full() : IOException("This PC doesn't have enough free space for this game.");
 }
 
 /// <summary>The games that were lent to this PC. They are here for as long as the party lasts, and nobody finds them among one's own.</summary>

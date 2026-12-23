@@ -242,7 +242,7 @@ internal sealed class Sheets : ISheets, IDisposable
         if (side == BoxSide.Spine && scan is not null && SpineIn(scan, kit) is { } real) return Whole(real, w, h, kit.SpineShape);
         var cover = coverOf();
         var (colour, light) = cover is null ? (Pictures.Plain(g.Crc), false) : Pictures.Main(cover);
-        if (side == BoxSide.Back) return PaintBack(g, kit, w, h, sceneOf(), colour, light, away ? "The scan of the back can't be fetched right now." : "Nobody has scanned the back of this box yet.");
+        if (side == BoxSide.Back) return PaintBack(g, kit, w, h, sceneOf(), colour, light, away ? "Couldn't load the back of the box. Try again later." : "No image of the back is available.");
         const int sharp = 3;
         var spine = Pictures.PaintSpine(g, kit, cover, colour, light, sharp);
         var b = BitmapSource.Create(Renderer.SpineW * sharp, Renderer.SpineH * sharp, 96, 96, PixelFormats.Pbgra32, null, spine, Renderer.SpineW * sharp * 4);

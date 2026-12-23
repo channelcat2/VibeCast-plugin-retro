@@ -96,7 +96,7 @@ internal sealed class RoomScreen : Screen
     }
 
     /// <summary>What it is doing until it can be seen.</summary>
-    public (string, double?) Doing => _scene?.Doing ?? ("Opening the game room", null);
+    public (string, double?) Doing => _scene?.Doing ?? ("Opening game room", null);
 
     /// <summary>The light goes on.</summary>
     public void Reveal()
@@ -484,9 +484,9 @@ internal sealed class RoomScreen : Screen
     {
         if (_focus is not { } at || _shelf is not { } shelf) yield break;
         foreach (var i in GameMenu.For(_retro, at.Game, () => Fill(), Play, null, Take)) yield return i;
-        yield return MenuItem.Heading("The room");
-        yield return new("Jump to", () => { }) { Icon = MenuIcons.Rows, Value = () => at.Section == Section.Console ? at.Game.Console.Name : shelf.Bays[at.Bay].Name, Help = "A console, a letter, your favourites or recent games.", Sub = () => Places(shelf, at) };
-        yield return new("Room theme", () => { }) { Icon = MenuIcons.Screen, Value = () => _scene?.Skin.Name ?? "", Help = _around.SwapKey is { } key ? $"Shortcut: {key}" : "Changes how the game room looks, or switches to a list.", Sub = AllLooks };
+        yield return MenuItem.Heading("Game room");
+        yield return new("Jump to", () => { }) { Icon = MenuIcons.Rows, Value = () => at.Section == Section.Console ? at.Game.Console.Name : shelf.Bays[at.Bay].Name, Help = "Jump to a console, a letter, favourites or recent games.", Sub = () => Places(shelf, at) };
+        yield return new("Room theme", () => { }) { Icon = MenuIcons.Screen, Value = () => _scene?.Skin.Name ?? "", Help = _around.SwapKey is { } key ? $"Shortcut: {key}" : "Change the look of the game room or switch to list view.", Sub = AllLooks };
         yield return new("Controllers", () => _retro.Host.Open(new PadsScreen(_retro)), Then.Leave) { Icon = MenuIcons.Pad };
         yield return new("Settings", () => _retro.Host.ShowSettings(_retro.Host.Manifest.Name), Then.Leave) { Icon = MenuIcons.Settings };
     }
@@ -657,15 +657,15 @@ internal sealed class RoomScreen : Screen
             if (_play is null) Show(); else LetGo();
             SayNote(why);
         }
-        if (!_retro.Papers.HasManual(p.Game)) { Without("There is no manual in this box: no scan of it is known.\nYou can put one of your own beside the game, as a PDF file with the same name."); return; }
+        if (!_retro.Papers.HasManual(p.Game)) { Without("No manual is available for this game.\nTo add one, put a PDF with the same name next to the game file."); return; }
         var stop = _fetch = new CancellationTokenSource();
         var mine = ++_notes;
         void Wait(string what) { if (!_closed && mine == _notes) _scene?.Say("note", what, NoteSize(what), unit => Note(unit, what)); }
         try
         {
-            var got = _retro.Papers.Manual(p.Game, part => _retro.Host.Later(() => Wait($"Getting the manual\u2026 {part * 100:0} %")), stop.Token);
+            var got = _retro.Papers.Manual(p.Game, part => _retro.Host.Later(() => Wait($"Loading manual\u2026 {part * 100:0} %")), stop.Token);
             // One that was read before is there at once, and nothing has to be said.
-            if (await Task.WhenAny(got, Task.Delay(350)) != got) Wait("Getting the manual\u2026");
+            if (await Task.WhenAny(got, Task.Delay(350)) != got) Wait("Loading manual\u2026");
             var book = await Booklet.Open(await got);
             if (_closed || _held != h || stop.IsCancellationRequested) return;
             _scene?.Read(book);
@@ -676,7 +676,7 @@ internal sealed class RoomScreen : Screen
         catch (Exception e) when (e is System.IO.IOException or System.Runtime.InteropServices.COMException or ArgumentException or InvalidOperationException or UnauthorizedAccessException)
         {
             _retro.Host.Log($"the manual of {p.Game.Title}: {e.Message}");
-            if (!_closed && _held == h) Without(e is System.IO.IOException ? e.Message : "This manual can't be read.");
+            if (!_closed && _held == h) Without(e is System.IO.IOException ? e.Message : "Couldn't open this manual.");
         }
         finally { if (!_closed && mine == _notes) { _notes++; _scene?.Say("note", null); } }
     }

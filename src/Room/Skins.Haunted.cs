@@ -5,7 +5,7 @@ namespace VibeCast.Retro.Room;
 internal static partial class Skins
 {
     /// <summary>Where every game of fear begins.</summary>
-    private static Skin Haunted() => One("Haunted night", "A graveyard in the fog under a full moon, with ghosts, bats, pumpkins, and an old house where somebody is still awake.", new()
+    private static Skin Haunted() => One("Haunted night", "A graveyard in the fog under a full moon, with ghosts, bats, pumpkins, and an old house where someone is still awake.", new()
     {
         Id = "haunted", Systems = [], Wall = None, Floor = new(0, 0x23261A, 0x23261A), Rug = None, Own = "Haunted",
         Sun = Vector3.Normalize(new(-0.40f, 0.72f, 0.50f)), SunColour = V(1.05f, 1.25f, 1.15f), Lamp = V(0.95f, 0.36f, 0.05f), Ceiling = default, Track = V(1.05f, 1.18f, 1.05f), Strip = V(1.05f, 0.48f, 0.10f), Exposure = 1.12f,

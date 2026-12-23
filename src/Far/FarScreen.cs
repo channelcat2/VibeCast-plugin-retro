@@ -61,7 +61,7 @@ internal sealed class FarScreen : Room.Running
     /// <summary>How the games of others are drawn here, for a console.</summary>
     public static Showing LookOf(Retro retro, GameSystem console) => PlayScreen.ShowingOf(retro, new($"far/{console.Id}", "", null, 0, 0) { Console = console });
     private Game Stand(GameSystem console) => new($"far/{console.Id}", "", null, 0, 0) { Console = console, Title = _item.Title };
-    private string Host => _retro.Host.Server.People.FirstOrDefault(p => p.Id == _item.By)?.Name ?? "Somebody";
+    private string Host => _retro.Host.Server.People.FirstOrDefault(p => p.Id == _item.By)?.Name ?? "Someone";
     public override bool Busy => !_closed;
 
     private async void Start()
@@ -210,25 +210,25 @@ internal sealed class FarScreen : Room.Running
             _retro.Host.Log($"{_item.Title} is streamed from now on: {reason}");
             Streamed(reason);
             Say();
-            _retro.Host.Tell("The game is streamed from now on", $"Netplay stopped: {reason}.", MenuIcons.About);
+            _retro.Host.Tell("Switched to streaming", $"Netplay stopped: {reason}.", MenuIcons.About);
         });
     }
 
     /// <summary>What to say while it is streamed only because the game is not here yet.</summary>
-    private string Coming() => _part < 0 ? "the game is still being fetched" : $"the game is on its way to this PC, {Math.Floor(_part * 100):0} % is here";
+    private string Coming() => _part < 0 ? "the game is still downloading" : $"the game is downloading, {Math.Floor(_part * 100):0}%";
 
     /// <summary>The same game with the same emulator, or why it can't be had. The reason stands in the middle of a sentence.</summary>
     private async Task<(Session? Session, string? Why)> Ready(NetGame net, GameSystem console, CancellationToken ct)
     {
         try
         {
-            if (!Netplay.Knows(console)) return (null, "netplay does not work for this console");
+            if (!Netplay.Knows(console)) return (null, "this console doesn't support netplay");
             var library = _retro.Library;
             if (!library.Looked) await library.Look(_retro.Settings.Folder);
             await _retro.Shared.Programs(console, ct);
             var (programs, data, system, hdr, sound) = (_retro.Host.Folder, _retro.Host.Data, ConsoleFiles.Folder(_retro, console), _retro.Host.Hdr.On, GameMenu.SoundNow(_retro, _game));
             var file = System.IO.Path.Combine(programs, console.Library);
-            if (await Task.Run(() => Netplay.Mark(file, console, system), ct) != net.Mark) return (null, console.Id == "psx" ? "the emulator or the console's starting program is another one here" : "the emulator is another version here");
+            if (await Task.Run(() => Netplay.Mark(file, console, system), ct) != net.Mark) return (null, console.Id == "psx" ? "the emulator or BIOS is different on this PC" : "the emulator version is different on this PC");
             var game = library.Games.FirstOrDefault(g => g.Id == net.Id && g.Console == console);
             if (_far is not { } far) return (null, "the game was left");
             // The server is asked first, so that the host's line has nothing more to carry.
@@ -245,7 +245,7 @@ internal sealed class FarScreen : Room.Running
                 }
             if (game is null)
             {
-                if (far.Info?.Lends is not { } lends) return (null, "this PC does not have the game");
+                if (far.Info?.Lends is not { } lends) return (null, "the game isn't on this PC");
                 (_served, _part) = (false, 0);
                 game = await _retro.Borrowed.Get(net, console, lends, far.Send, take => far.Lent = take, p => _part = p, ct);
             }
@@ -261,9 +261,9 @@ internal sealed class FarScreen : Room.Running
                 return (new Session(console, null, 0, file, rom, saves, system, Netplay.Options(console, Fit.Options(game, new() { Sharper = s.Sharper })), Fit.First(game, new()), Device.Controller, hdr, s.Volume ?? 100, sound, Edges: edges, Unswept: Fit.Unswept(game)), null);
             }, ct);
         }
-        catch (Exception e) when (e is Borrowing.Full or Shared.NoRoom) { return (null, "this PC has no room left for the game"); }
-        catch (OperationCanceledException) { return (null, "the game could not be fetched"); }
-        catch (Exception e) when (Shared.IsTrouble(e) || e is System.IO.InvalidDataException) { _retro.Host.Log($"no netplay: {e.Message}"); return (null, "the game could not be fetched"); }
+        catch (Exception e) when (e is Borrowing.Full or Shared.NoRoom) { return (null, "this PC doesn't have enough free space"); }
+        catch (OperationCanceledException) { return (null, "the game couldn't be downloaded"); }
+        catch (Exception e) when (Shared.IsTrouble(e) || e is System.IO.InvalidDataException) { _retro.Host.Log($"no netplay: {e.Message}"); return (null, "the game couldn't be downloaded"); }
         catch (Exception e) { _retro.Host.Log($"no netplay: {e}"); return (null, "something went wrong"); }
     }
 
@@ -293,10 +293,10 @@ internal sealed class FarScreen : Room.Running
     private void Say()
     {
         var info = _far?.Info;
-        _note.Text = _gone ? $"{Host} has ended the game.\n\n{InHand.Say("Press Back.")}"
-            : info is { Paused: true } ? $"{Host} has paused {_item.Title}" : $"Joining {Host}'s game\n{_item.Title}";
+        _note.Text = _gone ? $"{Host} ended the game.\n\n{InHand.Say("Press Back.")}"
+            : info is { Paused: true } ? $"{Host} paused {_item.Title}" : $"Joining {Host}'s game\n{_item.Title}";
         // The window of the game lies over the page, so once there is a picture the words are drawn into it.
-        var over = _far?.Connected == false ? $"The connection to {Host}'s game broke. Trying again" : info?.Paused == true ? $"{Host} has paused the game" : null;
+        var over = _far?.Connected == false ? $"Connection to {Host} lost. Reconnecting" : info?.Paused == true ? $"{Host} paused the game" : null;
         if (over != _over && _far is { } f)
         {
             f.Says = (_over = over) is null ? null : PlayScreen.Drawn(this, over!, null);
@@ -340,30 +340,30 @@ internal sealed class FarScreen : Room.Running
 
     private IEnumerable<MenuItem> Items()
     {
-        yield return new("Go on", () => { }) { Icon = MenuIcons.Play, Help = _runner is null ? $"The game runs at {Host}'s and goes on while this menu is open." : "The game goes on while this menu is open." };
-        yield return new("Leave the game", Out, _leave is null ? Then.Leave : Then.Close) { Icon = MenuIcons.Leave, Help = "The others go on. You stay in the party, and can come back through Party." };
-        yield return new("Leave the party", () => { ShareMenu.Ask(_retro, new(PartyDo.Leave)); Out(); }, _leave is null ? Then.Leave : Then.Close) { Icon = MenuIcons.Leave, Help = "Leaves the game too. The others go on without you." };
+        yield return new("Resume", () => { }) { Icon = MenuIcons.Play, Help = _runner is null ? $"The game keeps running while this menu is open." : "The game keeps running while this menu is open." };
+        yield return new("Leave game", Out, _leave is null ? Then.Leave : Then.Close) { Icon = MenuIcons.Leave, Help = "You stay in the party and can rejoin from Party." };
+        yield return new("Leave party", () => { ShareMenu.Ask(_retro, new(PartyDo.Leave)); Out(); }, _leave is null ? Then.Leave : Then.Close) { Icon = MenuIcons.Leave, Help = "You also leave the game." };
         if (_far is { } f)
         {
-            yield return new("You play as", () => { }, Then.Stay) { Icon = MenuIcons.Pad, Value = () => Mine(f), Help = $"{Host} chooses who plays with which controller." };
-            yield return new("Who plays", () => { }) { Icon = MenuIcons.People, Sub = () => Everybody(f), Value = () => $"{f.Info?.Seats.Count(s => s.Player >= 0) ?? 0}" };
+            yield return new("You are", () => { }, Then.Stay) { Icon = MenuIcons.Pad, Value = () => Mine(f), Help = $"{Host} assigns the players." };
+            yield return new("Players", () => { }) { Icon = MenuIcons.People, Sub = () => Everybody(f), Value = () => $"{f.Info?.Seats.Count(s => s.Player >= 0) ?? 0}" };
         }
         yield return ShareMenu.Beside(_retro, Beside);
         yield return GameMenu.Filter(_retro, _game, Refresh);
         yield return GameMenu.Sound(_retro, _game, Refresh);
         yield return new("Assign buttons", () => _retro.Host.Open(new PadsScreen(_retro, _game.Console)), Then.Leave) { Icon = MenuIcons.Settings };
-        if (_runner is not null) yield return new("Netplay", () => { }, Then.Stay) { Icon = MenuIcons.About, Value = () => "On", Help = $"The game runs on this PC too, and only the buttons go between you and {Host}." };
-        else if (_net is not null && _why is { } why) yield return new("Netplay", () => { }, Then.Stay) { Icon = MenuIcons.About, Value = () => _part < 0 ? "Streamed" : $"Getting the game, {Math.Floor(_part * 100):0} %", Help = _part < 0 ? $"The picture comes from {Host}, because {why}." : _served ? $"The game is on its way to this PC from the VibeCast server. Until it is here you see {Host}'s picture, and then it goes on by itself." : $"{Host}'s game is on its way to this PC. Until it is here you see {Host}'s picture, and then it goes on by itself. It is removed again when the party is over." };
-        if (_runner is null && _far is { Delay: > 0 } d) yield return new("From button to picture", () => { }, Then.Stay) { Icon = MenuIcons.About, Value = () => $"{d.Delay} ms", Help = "How long it takes until you see what you pressed. Under 80 feels like at home. The way over the internet is most of it, and a cable helps more than Wi-Fi." };
+        if (_runner is not null) yield return new("Netplay", () => { }, Then.Stay) { Icon = MenuIcons.About, Value = () => "On", Help = $"The game runs on both PCs. Only button presses are sent." };
+        else if (_net is not null && _why is { } why) yield return new("Netplay", () => { }, Then.Stay) { Icon = MenuIcons.About, Value = () => _part < 0 ? "Streamed" : $"Downloading, {Math.Floor(_part * 100):0} %", Help = _part < 0 ? $"The game is streamed from {Host} because {why}." : _served ? $"The game is downloading from the VibeCast server. You see {Host}'s stream until it's ready." : $"The game is downloading from {Host}. You see {Host}'s stream until it's ready. The download is deleted when the party ends." };
+        if (_runner is null && _far is { Delay: > 0 } d) yield return new("Input lag", () => { }, Then.Stay) { Icon = MenuIcons.About, Value = () => $"{d.Delay} ms", Help = "The time between a button press and seeing it on screen. Under 80 ms feels responsive. A wired connection helps." };
     }
 
-    private static string Mine(Joining f) => string.Join(", ", f.Mine.Select(s => s.Player < 0 ? "You look on" : $"Player {s.Player + 1}").Distinct()) is { Length: > 0 } s ? s : "You look on";
+    private static string Mine(Joining f) => string.Join(", ", f.Mine.Select(s => s.Player < 0 ? "Watching" : $"Player {s.Player + 1}").Distinct()) is { Length: > 0 } s ? s : "Watching";
 
     private IEnumerable<MenuItem> Everybody(Joining f)
     {
-        yield return new(Host, () => { }, Then.Stay) { Icon = MenuIcons.Person, Value = () => "Runs the game" };
+        yield return new(Host, () => { }, Then.Stay) { Icon = MenuIcons.Person, Value = () => "Host" };
         foreach (var s in f.Info?.Seats ?? [])
-            yield return new(s.Person, () => { }, Then.Stay) { Icon = MenuIcons.Person, Value = () => s.Player < 0 ? "Looks on" : $"Player {s.Player + 1}", Help = s.Title };
+            yield return new(s.Person, () => { }, Then.Stay) { Icon = MenuIcons.Person, Value = () => s.Player < 0 ? "Watching" : $"Player {s.Player + 1}", Help = s.Title };
     }
 
     public override void OnShown()

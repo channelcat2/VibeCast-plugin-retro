@@ -131,7 +131,7 @@ internal sealed unsafe class Apart : Core
         }
         if (which != 0)
         {
-            if (order != Order.Close && !(order == Order.Load && Unwanted?.Invoke() == true)) OnTrouble?.Invoke(which == 1 ? $"The emulator's program ended ({_process.ExitCode:X8})." : $"The emulator does not answer ({order}).");
+            if (order != Order.Close && !(order == Order.Load && Unwanted?.Invoke() == true)) OnTrouble?.Invoke(which == 1 ? $"The emulator's program ended ({_process.ExitCode:X8})." : $"The emulator isn't responding ({order}).");
             Ended = true;
             return false;
         }

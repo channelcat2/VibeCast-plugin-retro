@@ -218,11 +218,11 @@ public class HoldingTests
     public void ItIsSaidWhichPagesAreOpen()
     {
         var h = Book(4);
-        Assert.Equal("The front", h.Said);
+        Assert.Equal("Front", h.Said);
         h.Press(Nav.Right);
         Assert.Equal("Page 2 and 3 of 4", h.Said);
         h.Press(Nav.PageDown);
-        Assert.Equal("The back", h.Said);
+        Assert.Equal("Back", h.Said);
         Assert.Equal(Holding.Did.Nothing, h.Press(Nav.Right));
     }
 }
