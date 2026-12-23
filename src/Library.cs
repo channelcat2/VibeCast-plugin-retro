@@ -126,6 +126,8 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
     public string File => Console.Id == Dos.Id && !Packed.Is(Path) ? System.IO.Path.GetFileName(Path) : System.IO.Path.GetFileNameWithoutExtension(Inside ?? Path);
     /// <summary>For DOS, what can be started, the likely one first.</summary>
     public IReadOnlyList<string> Programs { get; init; } = [];
+    /// <summary>For DOS, see <see cref="Dos.Found"/>.</summary>
+    public IReadOnlyList<string> Cards { get; init; } = [];
     /// <summary>It is a folder with files of any kind, or a file that the server doesn't take.</summary>
     public bool Stays => Shared.IsFolder(Path) || Console.Id == Dos.Id && !Path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase);
     public Fact? Fact { get; init; }
@@ -236,6 +238,7 @@ internal sealed class Library(string data, Action<string> log)
         public List<Packed.Disc>? Packs { get; init; }
         /// <summary>For DOS, see <see cref="Dos.Found"/>.</summary>
         public List<string>? Programs { get; init; }
+        public List<string>? Cards { get; init; }
         /// <summary>For DOS, by which rules the programs were put in order. Under older ones the game is looked at again.</summary>
         public int Rules { get; init; }
         public bool Old => System == Dos.Id && Rules != Dos.Rules;
@@ -353,9 +356,9 @@ internal sealed class Library(string data, Action<string> log)
     }
 
     private static Game Made(string path, Known k) => k.System != Dos.Id ? Game.Of(path, k.Inside, k.Crc, k.Length)
-        : Game.Of(path, null, k.Crc, k.Length, k.Serial, null, GameSystem.Of(Dos.Id), Packed.Is(path) || path.EndsWith(".dosz", StringComparison.OrdinalIgnoreCase) ? Path.GetFileNameWithoutExtension(path) : Path.GetFileName(path)) with { Programs = k.Programs ?? [] };
+        : Game.Of(path, null, k.Crc, k.Length, k.Serial, null, GameSystem.Of(Dos.Id), Packed.Is(path) || path.EndsWith(".dosz", StringComparison.OrdinalIgnoreCase) ? Path.GetFileNameWithoutExtension(path) : Path.GetFileName(path)) with { Programs = k.Programs ?? [], Cards = k.Cards ?? [] };
 
-    private static Known Made(Dos.Found? f) => f is null ? new(0, 0, 0, null, 0) { Packs = [] } : new(0, 0, f.Sum, null, Math.Max(1, f.Length), f.Fact, Dos.Id) { Packs = [], Programs = f.Programs, Rules = Dos.Rules };
+    private static Known Made(Dos.Found? f) => f is null ? new(0, 0, 0, null, 0) { Packs = [] } : new(0, 0, f.Sum, null, Math.Max(1, f.Length), f.Fact, Dos.Id) { Packs = [], Programs = f.Programs, Cards = f.Cards, Rules = Dos.Rules };
 
     /// <summary>A folder with programs, which is looked at again when a file in it is another one.</summary>
     private Known? Folder(string folder, List<FileInfo> files)

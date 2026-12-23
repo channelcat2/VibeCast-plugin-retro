@@ -7,6 +7,7 @@ namespace VibeCast.Retro;
 /// <summary>What was chosen for one game. Null everywhere means what fits the game by itself.</summary>
 internal sealed class GameSettings
 {
+    public GameSettings Copy() => (GameSettings)MemberwiseClone();
     public FilterChoice? Filter { get; set; }
     /// <summary>"off", "match" for the sound that belongs to the picture, or the name of a sound filter.</summary>
     public string? Sound { get; set; }

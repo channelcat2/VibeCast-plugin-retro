@@ -36,6 +36,25 @@ internal sealed record SoundCard(string Id, string Name, string Help, params (st
         _ => true,
     };
 
+    /// <summary>What is missing for a card that isn't ready.</summary>
+    public static string Missing(string id) => id == "mt32" ? $"The MT-32 was a computer of its own, and VibeCast can't bring its program along. If you have it, put its files {Roland} and {Sounds} into the folder with your games."
+        : "Windows on this PC doesn't have its instruments.";
+
+    // ---- In a saved place ----
+
+    private static ReadOnlySpan<byte> Sign => "\0VibeCast card "u8;
+    /// <summary>Notes the card in a saved place. A game that goes on from there looks for the one it began with.</summary>
+    public static byte[] Mark(byte[] state, string? card) => state.Length == 0 || Of(card) is null ? state : [.. state, .. Sign, .. System.Text.Encoding.ASCII.GetBytes(card!)];
+    /// <summary>The place as the emulator gave it, and the card in the PC then.</summary>
+    public static (byte[] State, string? Card) Unmark(byte[] state)
+    {
+        var from = Math.Max(0, state.Length - 32);
+        var at = state.AsSpan(from).LastIndexOf(Sign);
+        return at < 0 || Of(System.Text.Encoding.ASCII.GetString(state, from + at + Sign.Length, state.Length - from - at - Sign.Length)) is not { } card ? (state, null) : (state[..(from + at)], card.Id);
+    }
+
+    // ---- What they need ----
+
     /// <summary>Makes what a card needs, before a game starts with it.</summary>
     public static void Prepare(string? id, string folder, Action<string> log)
     {

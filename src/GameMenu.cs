@@ -1,3 +1,4 @@
+using System.IO;
 using VibeCast.Core;
 namespace VibeCast.Retro;
 
@@ -44,6 +45,7 @@ internal static class GameMenu
         yield return Filter(r, g, null);
         yield return Sound(r, g, null);
         yield return Mode(r, g, null);
+        if (g.Console.Id == Dos.Id) yield return Card(r, g);
         yield return new("Settings of this game", () => { }) { Icon = MenuIcons.Settings, Sub = () => Settings(r, g, null) };
     }
 
@@ -131,6 +133,50 @@ internal static class GameMenu
                     { Icon = MenuIcons.Check, Help = "Every game gets this mode, except those that have one of their own.", Value = () => r.Settings.Games.GetValueOrDefault(g.Id)?.Settings.Mode is null ? "It is" : "" }),
         };
     }
+
+    /// <summary>The sound card in the PC of a game for DOS.</summary>
+    /// <param name="inside">The one in the PC that runs. Null when none does.</param>
+    /// <param name="again">Turns that PC on again, with the card that is chosen.</param>
+    public static MenuItem Card(Retro r, Game g, Func<string?>? inside = null, Action? again = null)
+    {
+        string? Now() => r.Settings.Games.GetValueOrDefault(g.Id)?.Settings.Card;
+        void Set(string? to) { r.Settings.Of(g).Settings.Card = to; r.Settings.Save(); }
+        var folder = ConsoleFiles.Folder(r, g.Console);
+        MenuItem One(SoundCard c, string more = "") => new(c.Name, () => Set(c.Id), Then.Stay, Now() == c.Id)
+        {
+            Radio = true, Value = () => SoundCard.Ready(c.Id, folder) ? "" : c.Id == "mt32" ? "Needs two files" : "Not on this PC",
+            Help = SoundCard.Ready(c.Id, folder) ? c.Help + more : SoundCard.Missing(c.Id),
+        };
+        IEnumerable<MenuItem> All()
+        {
+            if (!SoundCard.Ready("mt32", folder)) _ = Task.Run(() => FindCard(r));
+            yield return new("Automatic", () => Set(null), Then.Stay, Now() is null) { Radio = true, Help = "The best one that the game asks for when it starts, and a Sound Blaster 16 when it doesn't ask." };
+            var asked = SoundCard.All.Where(c => g.Cards.Contains(c.Id) || c.Id == "sbpro" && g.Cards.Contains("sb")).ToList();
+            if (asked.Count > 0) yield return MenuItem.Heading("The game asks for these");
+            foreach (var c in asked) yield return One(c);
+            if (asked.Count > 0) yield return MenuItem.Heading("Others");
+            foreach (var c in SoundCard.All.Except(asked)) yield return One(c, asked.Count > 0 ? " This game doesn't ask for it, so it may stay silent." : " Some games have to be told in their own setup.");
+            if (again is not null)
+            {
+                yield return MenuItem.Heading("When it counts");
+                yield return new("Start the game again with it", again, Then.Close) { Icon = MenuIcons.Restart, Value = () => inside?.Invoke() == Now() ? "It is in" : "", Help = "Else it counts the next time the game begins. What the game itself has saved stays. The rest is lost." };
+            }
+            else if (Dos.Setup(g) is { } setup)
+            {
+                yield return MenuItem.Heading("In the game");
+                yield return new("Set up its sound", () => r.Host.Open(new PlayScreen(r, g, null) { Program = setup }), Then.Leave) { Icon = MenuIcons.Settings, Value = () => Path.GetFileName(setup), Help = "Starts the program that came with the game for that. What you choose there stays, and your saves too." };
+            }
+        }
+        return new("Sound card", () => { }) { Icon = MenuIcons.Chip, Sub = All, Value = () => SoundCard.Of(Now())?.Name ?? "Automatic", Help = "What makes music and noises in the PC. It counts when the game begins: a place you continue from has the card it was saved with." };
+    }
+
+    /// <summary>Looks among the games for DOS on this PC for the files of the MT-32, which some bring along.</summary>
+    internal static bool FindCard(Retro r)
+    {
+        var dos = GameSystem.Of(Dos.Id)!;
+        lock (Finding) return SoundCard.Find(ConsoleFiles.Folder(r, dos), r.Settings.Folder, r.Library.Games.Where(g => g.Console == dos && File.Exists(g.Path)).Select(g => g.Path), r.Host.Log);
+    }
+    private static readonly Lock Finding = new();
 
     private static void SetFilter(Retro r, Game g, FilterChoice? c, Action? changed) { r.Settings.Of(g).Settings.Filter = c; r.Settings.Save(); changed?.Invoke(); }
 
@@ -274,7 +320,7 @@ internal static class GameMenu
             [((string?)null, Fit.Port1(g) == "mouse" ? "Automatic: mouse" : "Automatic: controller"), ("pad", "Controller"), ("mouse", "Mouse")], () => s.Port1, v => s.Port1 = v);
         if (super) yield return Choice("Second port", MenuIcons.Pad, "Automatic plugs in the adapter for five players as soon as three controllers are there. The Super Scope aims with the mouse or a stick.",
             [((string?)null, tap), ("pad", "Controller"), ("multitap", "Five players"), ("mouse", "Mouse"), ("scope", "Super Scope")], () => s.Port2, v => s.Port2 = v);
-        yield return new("Everything as it was made", () => { r.Settings.Of(g).Settings = new() { Filter = s.Filter, Sound = s.Sound, Mode = s.Mode }; Now(); }, Then.Close) { Icon = MenuIcons.Restart, Help = "Forgets what was changed for this game. The filters and the sound mode stay." };
+        yield return new("Everything as it was made", () => { r.Settings.Of(g).Settings = new() { Filter = s.Filter, Sound = s.Sound, Mode = s.Mode, Card = s.Card }; Now(); }, Then.Close) { Icon = MenuIcons.Restart, Help = of.Id == Dos.Id ? "Forgets what was changed for this game. The filters, the sound mode and the sound card stay." : "Forgets what was changed for this game. The filters and the sound mode stay." };
     }
 
     /// <summary>Who plays with which controller.</summary>
