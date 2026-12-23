@@ -56,7 +56,7 @@ internal sealed class ArtShelf : IDisposable
     private string Place(string key) => Path.Combine(_folder, key);
 
     /// <summary>The box of a game, and the label of its cartridge or the print of its disc.</summary>
-    public static List<string> Of(Game g) => [.. new[] { Art.Address(g.Console, "Named_Boxarts", g.Fact?.Box), Room.Stickers.Address(g) }.OfType<string>()];
+    public static List<string> Of(Game g) => [.. new[] { Papers.Cover(g), Room.Stickers.Address(g) }.OfType<string>()];
 
     private void OnServer()
     {

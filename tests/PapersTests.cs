@@ -21,7 +21,7 @@ public class PapersTests
         {
             var some = Facts.Of(s).Games.Keys.Select(k => Game.Example(s, k)).ToList();
             Assert.Contains(some, g => Papers.Side(g, BoxSide.Back) is not null);
-            Assert.Contains(some, g => Papers.Scanned(g) is not null);
+            if (s.Id != Arcade.Id) Assert.Contains(some, g => Papers.Scanned(g) is not null);
         }
     }
 

@@ -41,6 +41,9 @@ internal sealed class Papers(string data, RetroSettings settings, Action<string>
         return JsonSerializer.Deserialize<T>(open)!;
     })).Value;
 
+    /// <summary>What is shown as the box of a game. The first collection has few leaflets of arcade games, so another one stands in for it there.</summary>
+    public static string? Cover(Game g) => Art.Address(g.Console, "Named_Boxarts", g.Fact?.Box) ?? (g.Console.Id is Arcade.Id or "dc" ? Side(g, BoxSide.Front) : null);
+
     /// <summary>Where the scan of a side of its box is, or null when there is none.</summary>
     public static string? Side(Game g, BoxSide side) => g.Fact is { } f && List<Boxes>("boxes." + g.Console.Id) is var all && all.Games.TryGetValue(f.Name, out var three) && three[(int)side] is >= 0 and var n
         ? "https://images.launchbox-app.com/" + Uri.EscapeDataString(all.Pictures[n]) : null;
