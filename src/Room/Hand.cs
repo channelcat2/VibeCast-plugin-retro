@@ -26,8 +26,7 @@ internal sealed partial class World
     /// <summary>How far the box has been opened to look into it, whatever is taken out of it then.</summary>
     public float O;
     /// <summary>Its manual lies there from then on when a box was open already.</summary>
-    private const float Ready = 0.56f, Shines = 3.0f;
-    private float _since;
+    private const float Ready = 0.56f;
     private float Peeping => Ease.Soft(O);
     /// <summary>It is open, and stays so.</summary>
     private bool Standing => O >= 1 && Hands is { Open: true };
@@ -72,7 +71,7 @@ internal sealed partial class World
         get
         {
             var a = Aim;
-            return Free && Hands is null || Hands is not null && (Over || H >= 1) && (Reads ? M >= Full && _held.Pages > 0 && _form.Rests(ShapeFor(_held)) : M <= 0) && Settles && (Hands is { Open: true } ? O >= 1 && _since >= Shines : O <= 0) && _yaw.Rests(a.Yaw) && _tilt.Rests(a.Tilt) && _near.Rests(a.Near) && _panX.Rests(a.X) && _panY.Rests(a.Y) && _leaf.Rests(a.Leaf);
+            return Free && Hands is null || Hands is not null && (Over || H >= 1) && (Reads ? M >= Full && _held.Pages > 0 && _form.Rests(ShapeFor(_held)) : M <= 0) && Settles && (Hands is { Open: true } ? O >= 1 : O <= 0) && _yaw.Rests(a.Yaw) && _tilt.Rests(a.Tilt) && _near.Rests(a.Near) && _panX.Rests(a.X) && _panY.Rests(a.Y) && _leaf.Rests(a.Leaf);
         }
     }
 
@@ -98,7 +97,6 @@ internal sealed partial class World
         if (Hands is { Open: true } && !Over ? ready || O > 0 : false) O = Math.Min(1, O + seconds / 0.60f);
         // What is out of it has to be back before.
         else if (M <= Ready && C <= Begins || M >= 0.60f || C >= LidUp) O = Math.Max(0, O - seconds / 0.50f);
-        _since = O >= 1 ? Math.Min(Shines, _since + seconds) : 0;
         // From a box that is open already it comes at once, and nothing closes when it is back.
         if (Reads && (Over || ready || M > 0))
         {

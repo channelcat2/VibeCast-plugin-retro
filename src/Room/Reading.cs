@@ -91,7 +91,7 @@ internal sealed partial class World
 
     // ---- What is seen ----
 
-    private void ShowBook(List<Thing> things, List<Mote> motes, Place p, in Eye eye)
+    private void ShowBook(List<Thing> things, Place p, in Eye eye)
     {
         // In an open box it is seen too, when the game has one.
         if (M <= 0 && !((Peeping > 0 || C > 0) && _held.Manual && !Over)) return;
@@ -125,36 +125,6 @@ internal sealed partial class World
             (leaf.Picked, leaf.NoShadow, leaf.Held, leaf.Leaf) = (1, under >= 1, new(la.In, lb.In, Math.Max(right * left, 0), 3), new(la.Place, lb.Place, from, to - from));
             (leaf.Cover, leaf.Spine, leaf.CoverIn, leaf.SpineIn) = (sa.Place, sb.Place, sa.In, sb.In);
             things.Add(leaf);
-        }
-        if (!Over) Gleam(motes, p, eye);
-    }
-
-    /// <summary>What was shut in for so long shines when the box is opened: specks of golden dust float up out of it.</summary>
-    private void Gleam(List<Mote> motes, Place p, in Eye eye)
-    {
-        // Of a box that stays open, only for a while.
-        var much = Math.Max(Ease.Soft(M, 0.16f, 0.52f) * (1 - Ease.Soft(M, Opened + 0.50f, Taken - 0.05f)) * (1 - Peeping), Ease.Soft(Peeping, 0.2f, 1) * (1 - Ease.Soft(_since, 1.2f, Shines)));
-        if (much <= 0) return;
-        var (k, box) = (p.Kit, Parted(p.Kit, eye, Apart, Math.Max(0.35f * GoneOf(M), Sunk(p.Kit, C))));
-        var (half, up) = (k.Box / 2, Vector3.Transform(Vector3.UnitY, Before(eye, 1, 0, 0).Turn));
-        var chance = new Random(11);
-        for (var i = 0; i < 90; i++)
-        {
-            var (r0, r1, r2, r3, r4) = ((float)chance.NextDouble(), (float)chance.NextDouble(), (float)chance.NextDouble(), (float)chance.NextDouble(), (float)chance.NextDouble());
-            // Each comes up again and again, and nobody sees where it begins.
-            var u = (Clock * (0.26f + 0.22f * r3) + r0) % 1;
-            var (a, b) = ((r1 - 0.5f) * 1.7f, (r2 - 0.5f) * 1.5f);
-            var (from, along) = k.Style switch
-            {
-                BoxStyle.Top => (new Vector3(a * half.X, half.Y, b * half.Z), new Vector3(a * 0.020f, 0.085f, 0.030f * r4)),
-                BoxStyle.End => (new Vector3(half.X, a * half.Y, b * half.Z), new Vector3(0.080f, a * 0.020f, 0.030f * r4)),
-                _ => (new Vector3(a * half.X, b * half.Y, 0), new Vector3(a * 0.015f, b * 0.015f, 0.060f)),
-            };
-            var way = (1 - MathF.Exp(-2.2f * u)) / 0.89f;
-            var at = Vector3.Transform(from + along * way * (0.5f + 0.8f * r4), box.Turn) + box.At + up * (0.030f * u * u);
-            at += new Vector3(0.004f * MathF.Sin(Clock * 1.3f + r1 * 9), 0, 0.004f * MathF.Cos(Clock * 1.1f + r2 * 9));
-            var glint = 0.65f + 0.35f * MathF.Sin(Clock * (2 + 4 * r2) + r3 * 9);
-            motes.Add(new() { Along = 1, At = at, Size = 0.0005f + 0.0013f * r4 * r4 * r4, Colour = new(1.0f, 0.78f, 0.42f), Strength = 1.5f * much * glint * MathF.Sin(MathF.PI * MathF.Sqrt(u)) });
         }
     }
 }
