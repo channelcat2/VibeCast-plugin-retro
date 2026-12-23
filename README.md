@@ -94,14 +94,14 @@ All of these pictures go through `src/ArtShelf.cs`. It looks on this PC first, i
 
 ### Boxes and manuals
 
-**Look at the box** and **Read the manual** are in the menu of a game, and on its page. In the game room both are real things there: the box comes off the shelf into your hand, and the booklet comes out of it. While you play, **Read the manual** in the menu holds it in front of the television, and the game waits.
+**Look at the box** and **Read the manual** are in the menu of a game, and on its page. In the game room, a button for the box is right under the game you are at: the right trigger on a controller, Fast forward on a remote, F4 on a keyboard, or a click. The keys do the same in the list. In the room both are real things there: the box comes off the shelf into your hand, and the booklet comes out of it. While you play, **Read the manual** in the menu holds it in front of the television, and the game waits.
 
 - Left and Right turn the box round to its side and its back, or turn a page. Up and Down tip the box. Page up and down turn four leaves of a manual.
-- OK goes closer and farther. From near by, the arrows look around on a box, and Down alone reads a manual from its first page to its last.
+- OK zooms in and out. From near by, the arrows look around on a box, and Down alone reads a manual from its first page to its last.
 - Play/Pause or Menu takes the manual out of the box, Back closes it and puts the box back. With a mouse, click the sides to turn, click the middle to go closer, and right-click to go back.
 - A side that nobody scanned is made from what is known about the game. A game without a known manual says so. **One of your own** goes beside the game, as a PDF file with the same name, or into the folder of the game.
 
-The sides of the boxes come from the LaunchBox Games Database, and the manuals from the [Internet Archive](https://archive.org). No scan is in this plugin: each is fetched when somebody opens it, and kept, up to 1 GB of manuals, and 2 GB of boxes and all other pictures. The setting for boxes and pictures turns this off too. `src/data/boxes` and `src/data/manuals` only say which scan belongs to which game, made by `tools/boxes.py` and `tools/manuals.py`. `src/Holding.cs` is what the buttons do, `src/Room/Hand.cs` how it looks in the room, `src/BoxScreen.cs` the page outside of it, and `src/Booklet.cs` cuts scans of open booklets into pages.
+The sides of the boxes come from the LaunchBox Games Database, and the manuals from the [Internet Archive](https://archive.org). No scan is in this plugin: each is fetched when somebody opens it, and kept, up to 1 GB of manuals, and 2 GB of boxes and all other pictures. As soon as a manual opens, all its pages are made ready (`Booklet.Ahead`), because drawing a sharp one can take half a second. The setting for boxes and pictures turns this off too. `src/data/boxes` and `src/data/manuals` only say which scan belongs to which game, made by `tools/boxes.py` and `tools/manuals.py`. `src/Holding.cs` is what the buttons do, `src/Room/Hand.cs` how it looks in the room, `src/BoxScreen.cs` the page outside of it, and `src/Booklet.cs` cuts scans of open booklets into pages.
 
 ### The game room
 

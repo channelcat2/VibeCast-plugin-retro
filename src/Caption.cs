@@ -23,15 +23,15 @@ internal sealed record Caption(string Key, Size Size, Func<double, DrawingVisual
         {
             title = h.Said;
             if (h.Near && !mouse) Add(Nav.Down, "\u2191  \u2193", "Read on"); else Add(Nav.Right, sides, "Turn the page");
-            Add(Nav.Select, middle, h.Near ? "Whole page" : "Closer");
+            Add(Nav.Select, middle, h.Near ? "Whole page" : "Zoom in");
         }
         else
         {
             if (h.Near && !mouse) Add(Nav.Down, "\u2190 \u2191 \u2193 \u2192", "Look around"); else Add(Nav.Right, sides, "Turn it");
-            Add(Nav.Select, middle, h.Near ? "Farther" : "Closer");
+            Add(Nav.Select, middle, h.Near ? "Zoom out" : "Zoom in");
             if (manual) { var key = InHand.Name(Nav.PlayPause) is null || mouse ? Nav.Menu : Nav.PlayPause; Add(key, mouse ? "Wheel" : InHand.Name(key), "Manual"); }
         }
-        Add(Nav.Back, back, h.Near ? "Farther" : h.Reading ? h.Alone ? "Close it" : "To the box" : "Put it back");
+        Add(Nav.Back, back, h.Near ? "Zoom out" : h.Reading ? h.Alone ? "Close it" : "To the box" : "Put it back");
         // Twice the same would only take room.
         if (h.Near) all.RemoveAll(k => k.Does == Nav.Back);
         return Made(title, all);
@@ -54,18 +54,21 @@ internal sealed record Caption(string Key, Size Size, Func<double, DrawingVisual
         return Made(s.Name, [.. all.Where(k => k.Key is not null)]);
     }
 
-    private static Caption Made(string title, List<(Nav Does, string? Key, string Says)> all)
+    /// <summary>The button at the game somebody is at in the game room. A click on it does the same.</summary>
+    public static Caption Look(string? key) => Made("", [(Nav.Forward, key, "Look at the box")], 0.82);
+
+    private static Caption Made(string title, List<(Nav Does, string? Key, string Says)> all, double scale = 1)
     {
         PadStyle? pad = InHand.With == Hand.Controller ? InHand.Pad : null;
         var wide = 34.0 + (title == "" ? 0 : Title(title).Width + 40) + all.Sum(k => KeyWide(k, pad) + Says(k.Says).Width + 12 + 34);
-        return new($"{title}|{pad}|{string.Join('|', all)}", new(Math.Ceiling(wide), High), unit => Paint(unit, title, pad, all, wide));
+        return new($"{title}|{pad}|{string.Join('|', all)}", new(Math.Ceiling(wide * scale), Math.Ceiling(High * scale)), unit => Paint(unit * scale, title, pad, all, wide));
     }
 
     private static FormattedText Title(string s) { var t = Ink.Text(s, 25, Bright, true); (t.MaxTextWidth, t.MaxLineCount, t.Trimming) = (640, 1, TextTrimming.CharacterEllipsis); return t; }
     private static FormattedText Says(string s) => Ink.Text(s, 23, Bright);
     private static FormattedText KeyText(string s) => Ink.Text(s, 20, Bright, true);
-    private static bool Drawn(Nav does, PadStyle? pad) => pad is not null && does is Nav.Select or Nav.Back or Nav.PlayPause or Nav.Menu && pad is not null;
-    private static double KeyWide((Nav Does, string? Key, string) k, PadStyle? pad) => Drawn(k.Does, pad) ? 42 : KeyText(k.Key!).Width + 26;
+    private static bool Drawn(Nav does, PadStyle? pad) => pad is not null && does is Nav.Select or Nav.Back or Nav.PlayPause or Nav.Menu or Nav.Forward;
+    private static double KeyWide((Nav Does, string? Key, string) k, PadStyle? pad) => k.Key is null ? -12 : Drawn(k.Does, pad) ? 42 : KeyText(k.Key).Width + 26;
 
     private static DrawingVisual Paint(double unit, string title, PadStyle? pad, List<(Nav Does, string? Key, string Says)> all, double wide)
     {
@@ -78,7 +81,8 @@ internal sealed record Caption(string Key, Size Size, Func<double, DrawingVisual
         foreach (var k in all)
         {
             var w = KeyWide(k, pad);
-            if (Drawn(k.Does, pad)) d.DrawImage(Pieces.Button(pad!.Value, k.Does switch { Nav.Select => PadButton.South, Nav.PlayPause => PadButton.West, Nav.Back => PadButton.East, _ => PadButton.North }, 42, unit), new Rect(x, (High - 42) / 2, 42, 42));
+            if (k.Key is null) { } // There is only something to click.
+            else if (Drawn(k.Does, pad)) d.DrawImage(Pieces.Button(pad!.Value, k.Does switch { Nav.Select => PadButton.South, Nav.PlayPause => PadButton.West, Nav.Back => PadButton.East, Nav.Forward => PadButton.RightTrigger, _ => PadButton.North }, 42, unit), new Rect(x, (High - 42) / 2, 42, 42));
             else
             {
                 d.DrawRoundedRectangle(null, new Pen(Pieces.Solid(Colors.White, 0.6), 1.5), new Rect(x, 15, w, High - 30), 10, 10);

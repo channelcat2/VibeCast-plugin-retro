@@ -123,6 +123,14 @@ internal sealed class GamesScreen : Screen
     /// <summary>What is pressed for that on what is used now. Null when it has nothing for it, and the menu does it.</summary>
     public string? SwapKey => InHand.With == Hand.Keyboard ? "Tab" : InHand.Name(Nav.PlayPause);
 
+    /// <summary>What is pressed to look at the box of the game one is at. Null when what is used has nothing for it, and the menu does it.</summary>
+    public static string? LookKey => InHand.With switch
+    {
+        Hand.Keyboard => "F4", Hand.Controller => PadNames.Of(InHand.Pad, PadButton.RightTrigger),
+        // A remote without Play/Pause has no other keys for films either.
+        Hand.Remote when InHand.Name(Nav.PlayPause) is not null => "▶▶", _ => null,
+    };
+
     /// <summary>A box or a manual is in the hand, and the buttons are for that.</summary>
     private bool Holds => _inner is Room.RoomScreen { Holds: true };
     public void Swap()
@@ -160,6 +168,7 @@ internal sealed class GamesScreen : Screen
     {
         if (_inner?.OnKey(key, down, repeat) == true) return true;
         if (Busy || !down) return false;
+        if (key == Key.F4 && Keyboard.Modifiers == ModifierKeys.None) { if (!repeat) OnNav(Nav.Forward); return true; }
         if (key != Key.Tab || Keyboard.Modifiers != ModifierKeys.None) return false;
         if (Holds) { if (!repeat) OnNav(Nav.PlayPause); }
         else if (!repeat) Swap();

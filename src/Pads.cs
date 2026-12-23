@@ -434,7 +434,7 @@ internal sealed class PadMenu
     [
         ([Pad.Up, Pad.StickUp], Nav.Up, true), ([Pad.Down, Pad.StickDown], Nav.Down, true), ([Pad.Left, Pad.StickLeft], Nav.Left, true), ([Pad.Right, Pad.StickRight], Nav.Right, true),
         ([Pad.South], Nav.Select, false), ([Pad.East], Nav.Back, false), ([Pad.North], Nav.Menu, false), ([Pad.Start], Nav.Escape, false), ([Pad.West], Nav.PlayPause, false),
-        ([Pad.LeftShoulder], Nav.PageUp, true), ([Pad.RightShoulder], Nav.PageDown, true),
+        ([Pad.LeftShoulder], Nav.PageUp, true), ([Pad.RightShoulder], Nav.PageDown, true), ([Pad.RightTrigger], Nav.Forward, false),
     ];
     private readonly long[] _next = new long[Moves.Length]; // 0 while it is up.
 

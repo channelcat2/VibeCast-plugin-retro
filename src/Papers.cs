@@ -131,7 +131,7 @@ internal sealed class Papers(string data, RetroSettings settings, Action<string>
             var url = $"https://archive.org/download/{at.Item}/{string.Join('/', inside.Split('/').Select(Uri.EscapeDataString))}";
             log($"fetching the manual of {g.Title}: {url}");
             var clock = System.Diagnostics.Stopwatch.StartNew();
-            using var answer = await Site.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, stop).ConfigureAwait(false);
+            using var answer = await Ask(url, stop).ConfigureAwait(false);
             answer.EnsureSuccessStatusCode();
             var size = answer.Content.Headers.ContentLength;
             if (size > MostOne) throw new IOException($"The scan of the manual of {g.Title} is too large.");
@@ -171,6 +171,18 @@ internal sealed class Papers(string data, RetroSettings settings, Action<string>
             throw new IOException("The Internet Archive, which has this manual, does not answer right now. Try it again in a few minutes.", e);
         }
         finally { _one.Release(); }
+    }
+
+    /// <summary>Now and then one of its many computers has a hiccup, and the next one asked has not.</summary>
+    private static async Task<HttpResponseMessage> Ask(string url, CancellationToken stop)
+    {
+        for (var pause = 1000; ; pause *= 3)
+        {
+            var answer = await Site.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, stop).ConfigureAwait(false);
+            if (answer.StatusCode != HttpStatusCode.InternalServerError || pause > 3000) return answer;
+            answer.Dispose();
+            await Task.Delay(pause, stop).ConfigureAwait(false);
+        }
     }
 
     private async Task<string?> Which(string item, CancellationToken stop)

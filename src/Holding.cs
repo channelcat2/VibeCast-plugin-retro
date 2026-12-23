@@ -149,12 +149,15 @@ internal readonly record struct Sight(float Far, float Near, bool Tall)
     public const float Lens = 0.315f;
     /// <summary>The part of the height that is free, and its middle, in halves of the height.</summary>
     public const float High = 0.895f, Middle = 0.085f, Wide = 0.96f;
+    /// <summary>A box has some of the room around it. Its small print is read from near by.</summary>
+    public const double Air = 1.2;
 
     /// <param name="part">As much of the width as has to be seen from near by.</param>
-    public static Sight Of(double w, double h, double part, double aspect)
+    /// <param name="air">How much farther away it is than it has to be. How near it comes does not depend on that.</param>
+    public static Sight Of(double w, double h, double part, double aspect, double air = 1)
     {
         var far = Math.Max(h / 2 / (Lens * High), w / 2 / (Lens * aspect * Wide));
         var near = Math.Max(far / 2.1, part / 2 / (Lens * aspect * Wide));
-        return new((float)far, (float)near, h / 2 > Lens * near * High * 1.03);
+        return new((float)(far * air), (float)near, h / 2 > Lens * near * High * 1.03);
     }
 }
