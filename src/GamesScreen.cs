@@ -222,7 +222,7 @@ internal sealed class GamesScreen : Screen
         if (Busy || !down) return false;
         if (key == Key.F4 && Keyboard.Modifiers == ModifierKeys.None) { if (!repeat) OnNav(Nav.PlayPause); return true; }
         if (key != Key.Tab || Keyboard.Modifiers != ModifierKeys.None) return false;
-        if (!repeat) OnNav(Holds ? Nav.PlayPause : Nav.Forward); // The manual, while a box is held.
+        if (!repeat) OnNav(Nav.Forward); // While a box is held, it opens and closes that.
         return true;
     }
     public override bool OnEscape() => _themes is not null ? OnNav(Nav.Back) : _inner?.OnEscape() ?? false;

@@ -177,7 +177,7 @@ internal static class Boxmaker
     private static Mesh Front(Kit k, bool fine)
     {
         var (w, h, t, s) = (k.Box.X, k.Box.Y, k.Box.Z, Wall(k.Style));
-        return Plate(-w / 2 + s, w / 2, h, 0.0006f, Corner(k), t / 2 - 0.0001f, fine ? s : 0, k.Shell, k.Lining, k.Under, Matter.Cover, k.Frame with { Hinge = k.Frame.Hinge - s }, false, fine) is var m ? new Mesh().Put(m, 0, 0, 0.0001f) : null!;
+        return Plate(-w / 2 + s, w / 2, h, 0.0006f, Corner(k), t / 2 - 0.0001f, fine ? s : 0, k.Shell, k.Lining == Matter.CaseBlack ? Matter.MattBlack : k.Lining, k.Under, Matter.Cover, k.Frame with { Hinge = k.Frame.Hinge - s }, false, fine) is var m ? new Mesh().Put(m, 0, 0, 0.0001f) : null!;
     }
     private static Mesh Back(Kit k, bool fine)
     {
@@ -230,6 +230,8 @@ internal static class Boxmaker
         if (k.Tab) body.Put(Hanger(40), 0, h / 2, -t / 2 + 0.0008f);
         void On(Mesh m, float x, float y, float wide, float high, float z0, float z1, Matter c) => m.Block(new(x, y, (z0 + z1) / 2), new(wide, high, z1 - z0), 0.0003f, c, 1);
         var under = t / 2 - s; // The inside of the lid.
+        // Black on black, nobody would see what holds the manual.
+        var clip = k.Lining == Matter.CaseBlack ? Matter.PsxKey : k.Lining;
         if (k.Style == BoxStyle.Clam)
         {
             // The cartridge lies between angles at its corners, and a tongue above and below it holds it down.
@@ -240,7 +242,7 @@ internal static class Boxmaker
                 On(body, sx * x, sy * (y - 0.0090f), 0.0012f, 0.0180f, floor - 0.0002f, floor + high, k.Shell);
                 On(body, sx * (x - 0.0080f), sy * y, 0.0160f, 0.0012f, floor - 0.0002f, floor + high, k.Shell);
                 // What holds the manual in the lid.
-                On(lid, sx > 0 ? w / 2 - s - 0.0035f : -w / 2 + s * 2 + 0.0035f, sy * h * 0.30f, 0.0070f, 0.0110f, under - 0.0034f, under - 0.0024f, k.Lining);
+                On(lid, sx > 0 ? w / 2 - s - 0.0035f : -w / 2 + s * 2 + 0.0035f, sy * h * 0.30f, 0.0070f, 0.0110f, under - 0.0034f, under - 0.0024f, clip);
             }
             foreach (var sy in new[] { -1, 1 })
             {
@@ -256,8 +258,8 @@ internal static class Boxmaker
             // Two clips for the manual.
             foreach (var sy in new[] { -1, 1 })
             {
-                On(lid, w / 2 - s - 0.0055f, sy * h * 0.27f, 0.0110f, 0.0150f, under - 0.0030f, under - 0.0021f, k.Lining);
-                On(lid, w / 2 - s - 0.0007f, sy * h * 0.27f, 0.0014f, 0.0150f, under - 0.0030f, under + 0.0001f, k.Lining);
+                On(lid, w / 2 - s - 0.0055f, sy * h * 0.27f, 0.0110f, 0.0150f, under - 0.0030f, under - 0.0021f, clip);
+                On(lid, w / 2 - s - 0.0007f, sy * h * 0.27f, 0.0014f, 0.0150f, under - 0.0030f, under + 0.0001f, clip);
             }
         }
         var back = Strip(k, true);
@@ -288,17 +290,18 @@ internal static class Boxmaker
         var (x, top) = (-w / 2 + 0.0022f, t / 2 - lid - 0.0010f);
         body.Block(new(x + (f.Hinge - 0.0036f) / 2, 0, (top - t / 2 + 0.0020f) / 2), new(f.Hinge - 0.0036f, h - 0.0060f, top + t / 2 - 0.0020f), 0.0006f, k.Under, 2);
         if (k.Molded is { } word) ink.Write(body, word, 0xE8641E, new(x + (f.Hinge - 0.0036f) / 2, 0, top + 0.0001f), Vector3.UnitY, -Vector3.UnitX, 0.0060f);
-        // The lid with its booklet. It is drawn over what is behind it.
-        var door = new Mesh();
+        // The lid, drawn over what is behind it, and the booklet in it by itself: its place is empty while somebody reads it.
+        var (door, sheet) = (new Mesh(), new Mesh());
         var middle = new Vector3((f.Hinge - f.Edge) / 2, (f.Bottom - f.Top) / 2, t / 2 - lid - 0.0001f);
-        door.Quad(middle, new(k.Printed.X, 0, 0), new(0, k.Printed.Y, 0), Matter.Cover);
-        door.Quad(middle - new Vector3(0, 0, 0.0005f), new(-k.Printed.X, 0, 0), new(0, k.Printed.Y, 0), Matter.White);
+        sheet.Quad(middle, new(k.Printed.X, 0, 0), new(0, k.Printed.Y, 0), Matter.Cover);
+        sheet.Quad(middle - new Vector3(0, 0, 0.0005f), new(-k.Printed.X, 0, 0), new(0, k.Printed.Y, 0), Matter.White);
         door.Block(new(0, 0, t / 2 - lid / 2), new(w, h, lid), 0.0005f, Matter.Clear, 3);
         foreach (var s in new[] { -1, 1 })
         {
             door.Block(new(0, s * (h / 2 - 0.0006f), t / 2 - lid - 0.0030f), new(w - 0.0010f, 0.0011f, 0.0062f), 0.0003f, Matter.Clear, 1);
             foreach (var q in new[] { -0.25f, 0.30f }) door.Block(new(w * q, s * (h / 2 - 0.0045f), t / 2 - lid - 0.0016f), new(0.0110f, 0.0070f, 0.0007f), 0.0003f, Matter.Clear, 1);
         }
-        return (body, [new(door, o => About(new(-w / 2 + 0.0040f, 0, 0), Vector3.UnitY, -2.30f * o))]);
+        Matrix4x4 Opens(float o) => About(new(-w / 2 + 0.0040f, 0, 0), Vector3.UnitY, -2.30f * o);
+        return (body, [new(sheet, Opens), new(door, Opens)]);
     }
 }

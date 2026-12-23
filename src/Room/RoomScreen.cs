@@ -41,6 +41,7 @@ internal sealed class RoomScreen : Screen
         _window.Visibility = Visibility.Hidden;
         _window.Clicked += (x, y) => { if (_themes is not null) _retro.Host.Later(() => Point(x, y)); else if (_asks) _retro.Host.Later(Press); else if (_held is not null) _retro.Host.Later(() => { if (_held is { } h) Handle(h.Click(x, y)); }); else if (!_letting && _play is null && !Above(x, y) && !Pressed(x, y)) _scene?.Pick(x, y, p => _retro.Host.Later(() => Click(p))); };
         _window.RightClicked += () => { if (_held is not null || _asks || _themes is not null) _retro.Host.Later(() => OnNav(Nav.Back)); else if (!_letting && _play is null) _retro.Host.Later(() => { if (_play is null && !_closed) OnNav(Nav.Menu); }); };
+        _window.MiddleClicked += () => { if (_held is not null) _retro.Host.Later(() => { if (_held is { } h) Handle(h.Press(Nav.Forward)); }); };
         _window.Wheel += by => { if (_held is { Reading: false } h) { if (by < 0) Handle(h.Press(Nav.PlayPause)); else if (_retro.Papers.HasManual(_focus!.Game)) Handle(h.Press(Nav.Menu)); } else if (_held is not null || _play is null) OnNav(by > 0 ? Nav.Left : Nav.Right); };
         Children.Add(_window);
         _retro.Library.Changed += OnLibrary;
@@ -600,7 +601,7 @@ internal sealed class RoomScreen : Screen
         if (_closed || _held is not null || _letting || _scene is null || _focus is null || _play is not null && (!_arrived || _coming)) return;
         _notes++;
         _scene.Say("note", null);
-        _held = new Holding(what, _focus.Kit.Loose);
+        _held = new Holding(what, _focus.Kit.Loose) { Opens = what == Wish.Box && _play is null, Manual = _retro.Papers.HasManual(_focus.Game) };
         if (_retro.Settings.RoomSound == Foley.None) Sounds.Play(Cue.Select);
         Show();
         if (what == Wish.Manual) Fetch();

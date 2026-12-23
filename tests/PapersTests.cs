@@ -236,6 +236,33 @@ public class HoldingTests
         Assert.Equal(tight.Far * Sight.Air, held.Far, 4);
     }
 
+    /// <summary>One button opens and closes the box, and what is in it can be taken out of the open one.</summary>
+    [Fact]
+    public void TheBoxOpensAndCloses()
+    {
+        var h = new Holding(Wish.Box) { Opens = true };
+        h.Press(Nav.Right);
+        Assert.Equal(Holding.Did.Lid, h.Press(Nav.Forward));
+        Assert.True(h.Now is { Open: true, Quarter: 0 });
+        h.Press(Nav.Menu);
+        Assert.True(h.Now is { Open: true, Reading: true });
+        h.Press(Nav.Back);
+        h.Press(Nav.PlayPause);
+        Assert.True(h.Now is { Open: true, Loose: true });
+        h.Press(Nav.Back);
+        // From near by, both halves can be looked at and nothing turns.
+        h.Press(Nav.Select);
+        for (var i = 0; i < 4; i++) h.Press(Nav.Right);
+        Assert.True(h.Now is { Open: true, Quarter: 0, X: 1 });
+        Assert.Equal(Holding.Did.Lid, h.Press(Nav.Forward));
+        Assert.False(h.Open);
+        // To be turned, it is closed.
+        h.Press(Nav.Forward);
+        h.Press(Nav.Right);
+        Assert.True(h.Now is { Open: false, Quarter: 1 });
+        Assert.Equal(Holding.Did.Nothing, new Holding(Wish.Box).Press(Nav.Forward));
+    }
+
     private static Holding Book(int pages, double shape = 0.7) { var h = new Holding(Wish.Manual); h.Bring(pages, shape); return h; }
 
     [Fact]
