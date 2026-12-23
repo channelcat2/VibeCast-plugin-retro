@@ -45,7 +45,7 @@ internal sealed unsafe class Runner : IDisposable
     private long _pictures, _ran, _late, _worked;
     private string _way = "";
     private double _answered;
-    private int _answers, _missed;
+    private int _answers, _missed, _lines;
     private readonly Rest _rest = new();
 
     /// <summary>The sticks of the controllers are sticks for this game as well.</summary>
@@ -319,7 +319,7 @@ internal sealed unsafe class Runner : IDisposable
     private double _carded;
     private int _caught;
     /// <summary>For checks and the log.</summary>
-    public string Describe() => $"{_frameSize.W}x{_frameSize.H}, {_pictures} pictures, {_ran} of the console, {_late} late, {_worked / Math.Max(1.0, _pictures) / 1000:0.00} ms each{(_carded > 0 ? $" with {1000 * _carded / Math.Max(1, _pictures):0.00} ms for the graphics card" : "")}, {_caught} caught up, {(_answers > 0 ? $"shown {1000 * _answered / _answers:0.0} ms after the controllers were read, {_missed} a refresh late, " : "")}{_way}, sound {_audio?.State.Waiting * 1000:0} ms waiting at {_audio?.State.Ratio:0.0000} from {_rate} Hz, {_audio?.Trouble.Dry} times late, {_audio?.Trouble.Left} times too much, {_mode.Name} for {Speakers} speakers";
+    public string Describe() => $"{_frameSize.W}x{_frameSize.H}, {_pictures} pictures, {_ran} of the console, {_late} late, {_worked / Math.Max(1.0, _pictures) / 1000:0.00} ms each{(_carded > 0 ? $" with {1000 * _carded / Math.Max(1, _pictures):0.00} ms for the graphics card" : "")}, {_caught} caught up, {(_answers > 0 ? $"shown {1000 * _answered / _answers:0.0} ms after the controllers were read, {_missed} a refresh late{(_lines > 0 ? $", {_lines} times a line was ended" : "")}, " : "")}{_way}, sound {_audio?.State.Waiting * 1000:0} ms waiting at {_audio?.State.Ratio:0.0000} from {_rate} Hz, {_audio?.Trouble.Dry} times late, {_audio?.Trouble.Left} times too much, {_mode.Name} for {Speakers} speakers";
 
     /// <summary>
     /// Only keeps the sound until the emulator is done with the picture. Some call this from a stack of their own of a few KB (bsnes does),
@@ -471,7 +471,7 @@ internal sealed unsafe class Runner : IDisposable
                 else if (_redraw || how.Filter.Moves || Passes || stage.Size != Seen())
                 {
                     _redraw = false;
-                    stage.Wait(); // Each picture uses up one place, or the room that has the screen next would find too many of them.
+                    stage.Wait();
                     Draw(core, ref stage, how, Now(), 1);
                     if (!how.Filter.Moves && !Passes) _wake.WaitOne(100);
                     else Sleep(timer, 0.012);
@@ -495,6 +495,7 @@ internal sealed unsafe class Runner : IDisposable
                 if (stage.Answered() is ({ } took and < 0.25, var after))
                 {
                     (_answered, _answers) = (_answered + took, _answers + 1);
+                    if (locked) { stage.Hurry(took, period); _lines = stage.Lines; }
                     if (locked && after > period * 1.25) { _missed++; _rest.Missed(); }
                 }
             }

@@ -71,6 +71,7 @@ internal sealed unsafe class Stage : IDisposable
         _chain = chain.QueryInterface<IDXGISwapChain3>();
         _chain.MaximumFrameLatency = (uint)(_ahead = room ? 2 : 1);
         _free = _chain.FrameLatencyWaitableObject;
+        _turns = new(ms => WaitForSingleObjectEx(_free, ms, false) == 0);
         if (!hdr) return;
         _chain.SetColorSpace1(ColorSpaceType.RgbFullG2084NoneP2020);
         try
@@ -90,7 +91,7 @@ internal sealed unsafe class Stage : IDisposable
         {
             if (_ahead == value) return;
             _chain.MaximumFrameLatency = (uint)value;
-            for (; _ahead > value; _ahead--) Wait(); // The place that is gone has to be used up.
+            _turns.Drop(_ahead - value); // The place that is gone has to be used up.
             _ahead = value;
         }
     }
@@ -112,7 +113,6 @@ internal sealed unsafe class Stage : IDisposable
         return (Math.Max(8, r.R), Math.Max(8, r.B));
     }
 
-    /// <summary>Waits until the screen has taken the last picture, so that the next one is made as late as it can be.</summary>
     /// <summary>How much memory of the graphics card is left for more, as Windows gives it out among all programs. Null when it does not say.</summary>
     public long? Spare
     {
@@ -127,7 +127,14 @@ internal sealed unsafe class Stage : IDisposable
         }
     }
 
-    public void Wait() => WaitForSingleObjectEx(_free, 100, true);
+    /// <summary>
+    /// Waits until the screen has taken the last picture, so that the next one is made as late as it can be. Whoever does not is made to wait
+    /// when the picture is shown: see <see cref="Retro.Turns"/>.
+    /// </summary>
+    public void Wait() => _turns.Take();
+    private readonly Turns _turns;
+    /// <summary>How often pictures stood in line for the screen, and the line had to be ended.</summary>
+    public int Lines => _turns.Ended;
 
     /// <summary>The driver gives back what it only kept for the next time. By whoever draws, between two pictures.</summary>
     public void Rest()
@@ -307,7 +314,9 @@ internal sealed unsafe class Stage : IDisposable
 
     public bool Present(int refreshes)
     {
+        _turns.Take();
         if (_chain.Present((uint)refreshes, PresentFlags.None).Failure) return false;
+        _turns.Used();
         if (Asked != 0) (_asked[_chain.LastPresentCount % 16], Asked) = ((_chain.LastPresentCount, Asked), 0);
         return true;
     }
@@ -330,6 +339,9 @@ internal sealed unsafe class Stage : IDisposable
         var (number, at) = _asked[s.PresentCount % 16];
         return number == s.PresentCount && at != 0 && s.SyncQPCTime > at ? (Seconds(at), after) : null;
     }
+
+    /// <summary>For a game that shows a picture every so many seconds: ends the line when pictures have to stand in one although only one may wait.</summary>
+    public void Hurry(double took, double period) { if (_ahead == 1) _turns.Watch(took, period); }
 
     /// <summary>
     /// The last picture through the filter as light, where 1 is 80 nits, exactly as large as it is on the screen: for the glass of a television
