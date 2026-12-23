@@ -37,6 +37,7 @@ struct Head
     int32_t order, argument;
     int32_t held[Players];
     float sticks[Players][4];
+    float points[Players][2]; // Where each points at the screen, from -1 to 1.
     int32_t fast, blind; // Nobody looks at this picture.
     int32_t onCard; // The picture can stay on the graphics card, where the plugin takes it from.
     int32_t devices[Players];
@@ -421,6 +422,7 @@ static int16_t Input(unsigned port, unsigned kind, unsigned index, unsigned id)
     if ((kind & 0xFF) == RETRO_DEVICE_JOYPAD) return id < 16 ? head->held[port] >> id & 1 : 0;
     if ((kind & 0xFF) == RETRO_DEVICE_KEYBOARD) return id < KeyRoom ? head->keys[id / 32] >> id % 32 & 1 : 0;
     if ((kind & 0xFF) == RETRO_DEVICE_MOUSE) return id < 4 && port == 0 ? (int16_t)std::clamp(head->mouse[id], -32767, 32767) : 0;
+    if ((kind & 0xFF) == RETRO_DEVICE_POINTER) return index > 0 ? 0 : id < 2 ? (int16_t)(std::clamp(head->points[port][id], -1.0f, 1.0f) * 32767) : id == RETRO_DEVICE_ID_POINTER_PRESSED;
     if ((kind & 0xFF) != RETRO_DEVICE_ANALOG) return 0;
     if (index == RETRO_DEVICE_INDEX_ANALOG_BUTTON) return id < 16 && (head->held[port] >> id & 1) ? 32767 : 0; // How far a button is pressed.
     return index < 2 && id < 2 ? (int16_t)(std::clamp(head->sticks[port][index * 2 + id], -1.0f, 1.0f) * 32767) : 0;

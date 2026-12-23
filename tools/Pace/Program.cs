@@ -9,8 +9,8 @@ using VibeCast.Retro;
 //
 //   seconds=60      of the console
 //   real=1          at the pace of the console, as in VibeCast. Without it, as fast as it goes. With 2, only from 3 seconds before first= on.
-//   play="..."      what is pressed: the second, a button of Button or a stick (X-1, Y0.5), and how long, such as "5 Start 0.2; 9 B 20; 9 X-0.5 3".
-//                   Without it, Start and the lower button in turn, and then the lower button held with the stick moving.
+//   play="..."      what is pressed: the second, a button of Button or a stick (X-1, Y0.5, the right one U and V), and how long, such as "5 Start 0.2; 9 B 20; 9 X-0.5 3".
+//                   B@3 is the button of the third player, and =name:value another setting from then on. Without it, Start and the lower button in turn, and then the lower button held with the stick moving.
 //   set:<option>=<value>     another setting of the emulator
 //   saves=folder    what the games keep, such as the shaders they made. Without it, each run is the first one.
 //   see=1           how much each picture differs from the one before, in the .csv: shows how soon a press is seen
@@ -114,6 +114,11 @@ unsafe
         for (; i < runs && !core.Ended; i++)
         {
             Press(core, i / 60.0, play);
+            if (game.Console.Id == Remote.Id)
+            {
+                core.Points[0] = Remote.Aim(core.Points[0], core.Sticks[0].OtherX, core.Sticks[0].OtherY, core.Held[0], Turns.Now.GetValueOrDefault(Remote.Kind, options[Remote.Kind]), Turns.Now.GetValueOrDefault(Remote.Stick, options[Remote.Stick]), core.Fps);
+                core.Held[0] = Remote.Wire(core.Held[0], Turns.Now.GetValueOrDefault(Remote.Kind, options[Remote.Kind]));
+            }
             if (real || given.GetValueOrDefault("real") == "2" && i >= (first - 3) * 60)
             {
                 var wait = due - clock.Elapsed.TotalSeconds;
@@ -168,7 +173,7 @@ unsafe
 
     static void Press(Core core, double at, List<(double From, string What, double For)>? play)
     {
-        core.Held[0] = 0;
+        Array.Clear(core.Held);
         core.Sticks[0] = default;
         if (play is null)
         {
@@ -183,10 +188,14 @@ unsafe
             foreach (var (from, what, how) in play)
                 if (at >= from && at < from + how)
                 {
+                    // Another setting while it runs, such as =vibecast_remote:classic, for which how long does not count.
+                    if (what[0] == '=') { if (Turns.Changed.Add(what)) { var (name, value) = (what[1..what.IndexOf(':')], what[(what.IndexOf(':') + 1)..]); Turns.Now[name] = value; core.Options(new Dictionary<string, string> { [name] = value }); } continue; }
+                    // B@3 is the button of the third player.
+                    if (what.IndexOf('@') is > 0 and var of && Enum.TryParse<Button>(what[..of], out var theirs)) { core.Held[what[of + 1] - '1'] = 1 << (int)theirs; continue; }
                     if (Enum.TryParse<Button>(what, out var b)) { core.Held[0] |= 1 << (int)b; continue; }
                     var s = core.Sticks[0];
                     var v = float.Parse(what[1..]);
-                    core.Sticks[0] = what[0] == 'X' ? s with { X = v } : s with { Y = v };
+                    core.Sticks[0] = what[0] switch { 'X' => s with { X = v }, 'Y' => s with { Y = v }, 'U' => s with { OtherX = v }, _ => s with { OtherY = v } };
                 }
         core.Held[0] = core is { } ? core.Held[0] : 0;
     }
@@ -269,4 +278,11 @@ unsafe
         f.Write("RIFF"u8); f.Write(36 + size); f.Write("WAVEfmt "u8); f.Write(16); f.Write((short)1); f.Write((short)2); f.Write(rate); f.Write(rate * 4); f.Write((short)4); f.Write((short)16); f.Write("data"u8); f.Write(size);
         f.Write(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(sound)));
     }
+}
+
+/// <summary>What was changed while a game ran, and the settings that count since then.</summary>
+internal static class Turns
+{
+    public static readonly HashSet<string> Changed = [];
+    public static readonly Dictionary<string, string> Now = [];
 }

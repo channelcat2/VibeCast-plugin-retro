@@ -245,7 +245,7 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
 /// <summary>Finds the games in the folder that was chosen, also in folders inside it, in .zip files and, for discs, in .7z files.</summary>
 internal sealed class Library(string data, Action<string> log)
 {
-    private readonly string _known = Path.Combine(data, "library7.json"); // The ones before knew fewer consoles.
+    private readonly string _known = Path.Combine(data, "library8.json"); // The ones before knew fewer consoles.
     private Dictionary<string, Known> _files = [];
 
     internal sealed record Known(long Size, long Time, uint Crc, string? Inside, long Length, string? Serial = null, string? System = null)
@@ -608,7 +608,7 @@ internal static class Fit
             ["rpcs3_renderer"] = "vulkan", ["rpcs3_resolution_scale"] = Math.Clamp(s.Sharper ?? 2, 1, 4) * 100 + "", ["rpcs3_shader_mode"] = "async_interpreter", ["rpcs3_anisotropic_filter"] = "16", ["rpcs3_perf_overlay"] = "disabled", ["rpcs3_show_trophy_popups"] = "enabled",
             ["rpcs3_network_enabled"] = "disabled", ["rpcs3_show_rpcn_popups"] = "disabled",
         },
-        "dolphin" => new()
+        "dolphin" => new Dictionary<string, string>(g.Console.Id == Remote.Id ? Remote.Options(g, s) : [])
         {
             ["dolphin_efb_scale"] = Math.Clamp(s.Sharper ?? 3, 1, 8).ToString(), ["dolphin_osd_enabled"] = "disabled", ["dolphin_log_level"] = "3", ["dolphin_cheats_import"] = "disabled", ["dolphin_shader_compilation_mode"] = "2",
             ["dolphin_max_anisotropy"] = s.Sharper == 1 ? "0" : "4", ["dolphin_aspect_ratio"] = "0", ["dolphin_crop_overscan"] = "enabled", ["dolphin_libretro_vfs_enabled"] = "disabled",

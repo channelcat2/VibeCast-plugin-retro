@@ -39,7 +39,7 @@ if ($Which -contains 'dolphin') { # GameCube. GPL 2 or later.
         "cmake -S `"$from`" -B `"$from\out`" -G Ninja -DCMAKE_BUILD_TYPE=Release -DLIBRETRO=ON -DENABLE_QT=OFF -DENABLE_TESTS=OFF -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded",
         "cmake --build `"$from\out`"")
     Copy-Item "$from\out\Binaries\dolphin_libretro.dll" $here
-    # core\dolphin-emu\Sys is Data\Sys of the same source, without what only its own windows and the Wii need.
+    # core\dolphin-emu\Sys is Data\Sys of the same source, without what only its own windows need.
 }
 
 if ($Which -contains 'pcsx2') { # PlayStation 2. GPL 3 or later.

@@ -598,10 +598,27 @@ internal sealed unsafe class Runner : IDisposable
         }
         if (menu) MenuAsked?.Invoke();
         if (_ignored == 1) { for (var i = 0; i < 5; i++) _held[i] = now[i]; _ignored = 2; }
+        var wii = _session.Console.Id == Remote.Id;
+        var (kind, use) = wii ? (Setting(Remote.Kind), Setting(Remote.Stick)) : default;
         for (var i = 0; i < 5; i++)
         {
             _held[i] &= now[i];
-            core.Held[i] = _session.Console.Wire(now[i] & ~_held[i]);
+            core.Held[i] = wii ? Remote.Wire(now[i] & ~_held[i], kind) : _session.Console.Wire(now[i] & ~_held[i]);
+        }
+        if (wii)
+        {
+            for (var i = 0; i < 5; i++) core.Points[i] = Remote.Aim(core.Points[i], core.Sticks[i].OtherX, core.Sticks[i].OtherY, core.Held[i], kind, use, core.Fps);
+            if (keys >= 0 && Remote.Points(kind ?? ""))
+            {
+                (int X, int Y, bool Left, bool Right) at;
+                lock (_wake) { at = _mouse; _mouse = (0, 0, at.Left, at.Right); }
+                // The arrows of a keyboard or a remote control point as well, unless they are the cross with which nearly every game held sideways is played.
+                var (k, p) = (kind == Remote.Sideways ? 0 : Keys & ~_held[keys], core.Points[keys]);
+                if ((k & Cross) != 0) core.Held[keys] &= ~(k & Cross);
+                p = Remote.Aim(p, 0.6f * (Full(k, Button.Right) - Full(k, Button.Left)), 0.6f * (Full(k, Button.Down) - Full(k, Button.Up)), 0, kind, Remote.Point, core.Fps);
+                core.Points[keys] = (Math.Clamp(p.X + at.X / 700f, -1, 1), Math.Clamp(p.Y + at.Y / 400f, -1, 1));
+                core.Held[keys] |= (at.Left ? 1 << (int)Button.B : 0) | (at.Right ? 1 << (int)Button.R2 : 0);
+            }
         }
         // Arrow keys and a remote stand for what nearly every game is played with, which on this one is the stick.
         if (_session.Console.Id == "n64" && (Keys & Cross) != 0 && keys >= 0)
@@ -650,6 +667,7 @@ internal sealed unsafe class Runner : IDisposable
         }
     }
 
+    private string? Setting(string name) => (_options.Count > 0 ? _options : _session.Options).GetValueOrDefault(name);
     private const int Cross = 1 << (int)Button.Up | 1 << (int)Button.Down | 1 << (int)Button.Left | 1 << (int)Button.Right;
     private static float Full(int held, Button b) => (held & (1 << (int)b)) != 0 ? 1 : 0;
     private static float Way(int held, Button b) => (held & (1 << (int)b)) != 0 ? 0.6f : 0;

@@ -40,7 +40,7 @@ internal static class ShareMenu
     public static readonly (string Name, bool Net, string Help)[] Ways =
     [
         ("Streamed", false, "Your PC runs the game and streams video and sound. Works with all games."),
-        ("Netplay", true, "Each PC runs the game, for a sharp picture and less input lag. Players without the game get a temporary copy, which is deleted when the party ends. PlayStation 2, GameCube and newer consoles are always streamed."),
+        ("Netplay", true, "Each PC runs the game, for a sharp picture and less input lag. Players without the game get a temporary copy, which is deleted when the party ends. PlayStation 2, GameCube, Wii and newer consoles are always streamed."),
     ];
 
     private static string Name(IServer s, string id) => s.People.FirstOrDefault(p => p.Id == id)?.Name ?? "Someone";
