@@ -72,11 +72,11 @@ internal static class ShareMenu
     public static MenuItem Of(FarPad p, IServer server, Sharing sharing, GameSystem console)
     {
         var most = Math.Min(5, console.Players);
-        string Value() => (p.Player < 0 ? "Watching" : $"Player {p.Player + 1}") + (sharing.HowOf(p.Who) is { Net: true } ? "  ·  netplay" : sharing.DelayOf(p.Who) is > 0 and var ms ? $"  ·  {ms} ms" : "");
+        string Value() => (p.Player < 0 ? "Watching" : $"Player {p.Player + 1}") + (sharing.HowOf(p.Who) is { Net: true } ? "  ·  netplay" : sharing.DelayOf(p.Who) is > 0 and var ms ? $"  ·  {ms} ms" : "") + (sharing.Directly(p.Who) ? "  ·  direct" : "");
         var why = sharing.HowOf(p.Who) is { Net: false, Why: { } reason } ? $" The game is streamed to them: {reason}." : "";
         // From looking on through every player, and around.
         void Move(int way) => sharing.Seat(p, (p.Player + 1 + way + most + 1) % (most + 1) - 1);
-        return new(Name(server, p.Person), () => Move(1), Then.Stay) { Icon = MenuIcons.Pad, Value = Value, Adjust = Move, Help = why.Length > 0 ? $"Left and Right change the player.{why}" : $"{p.Title}. Left and Right change the player.{(sharing.DelayOf(p.Who) > 0 && sharing.HowOf(p.Who) is not { Net: true } ? " The time shown is their input lag." : "")}" };
+        return new(Name(server, p.Person), () => Move(1), Then.Stay) { Icon = MenuIcons.Pad, Value = Value, Adjust = Move, Help = why.Length > 0 ? $"Left and Right change the player.{why}" : $"{p.Title}. Left and Right change the player.{(sharing.DelayOf(p.Who) > 0 && sharing.HowOf(p.Who) is not { Net: true } ? " The time shown is their input lag." : "")}{(sharing.Directly(p.Who) ? " They are on your network, so the game goes to them directly." : "")}" };
     }
 
     public static async void Ask(Retro r, PartyAsk ask)

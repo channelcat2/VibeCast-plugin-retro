@@ -57,7 +57,7 @@ internal sealed class Sharing : IDisposable
     private readonly AutoResetEvent _wake = new(false);
     private readonly Dictionary<byte, Guest> _guests = [];
     private readonly List<FarPad> _pads = []; // Also of those who left, so that whoever comes back is the player they were.
-    private readonly Wire _wire;
+    private readonly HostLine _wire;
     private readonly Thread _thread;
     private volatile bool _end, _whole, _paused;
     private bool _sticks;
@@ -80,7 +80,7 @@ internal sealed class Sharing : IDisposable
     public Sharing(IServer server, Game game, string key, bool sticks, Func<string, string> name, Func<IEnumerable<int>> taken, Action<string> log)
     {
         (_server, Key, _game, _sticks, _name, _taken, _log) = (server, key, game, sticks, name, taken, log);
-        _wire = new(server, $"v1/game?show={key}", Take, on => { if (!on) Alone(); }, log);
+        _wire = new(server, $"v1/game?show={key}", Take, on => { if (!on) Alone(); }, () => { _whole = true; _wake.Set(); }, log);
         _thread = new(Run) { IsBackground = true, Name = "Shared game" };
         _thread.Start();
     }
@@ -91,6 +91,9 @@ internal sealed class Sharing : IDisposable
     public List<string> People { get { lock (_gate) return [.. _guests.Values.Select(g => g.Person).Distinct()]; } }
     /// <summary>How long the buttons of somebody take until they see what they did, in milliseconds. 0 while that is not known.</summary>
     public int DelayOf(string who) { lock (_gate) return _guests.Values.FirstOrDefault(g => g.Who == who)?.Delay ?? 0; }
+
+    /// <summary>They are on the same network, and nothing of the game goes over the server.</summary>
+    public bool Directly(string who) { byte? n; lock (_gate) n = _guests.Values.FirstOrDefault(g => g.Who == who)?.Number; return n is { } number && _wire.Direct(number); }
 
     public bool Paused { get => _paused; set { if (_paused == value) return; _paused = value; if (value) Show([]); Tell(); } }
     /// <summary>The sticks of the controllers are sticks in this game.</summary>

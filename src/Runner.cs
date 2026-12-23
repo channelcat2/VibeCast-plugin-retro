@@ -430,7 +430,7 @@ internal sealed unsafe class Runner : IDisposable
                 else core.Run();
             }
             if (core.Ended && _session.Console.Computer) { Over?.Invoke(); return; }
-            if (core.Ended) { _log("the emulator gave this game up"); Failed?.Invoke("The emulator can't continue this game."); return; }
+            if (core.Ended) { _log("the emulator gave this game up"); Failed?.Invoke("The emulator can't continue this game. The file may be damaged."); return; }
             if (core.FastForward) { core.Run(); core.Run(); }
             _ran += core.FastForward ? 3 : 1;
             Sound();

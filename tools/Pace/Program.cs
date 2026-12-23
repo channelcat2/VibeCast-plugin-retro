@@ -34,6 +34,7 @@ unsafe
     var given = args.Skip(1).Except(games).Select(a => a.Split('=', 2)).ToDictionary(a => a[0], a => a[1]);
     var seconds = double.Parse(given.GetValueOrDefault("seconds", "60"));
     var real = given.GetValueOrDefault("real") == "1";
+    var whole = given.GetValueOrDefault("whole") == "1";
     var shots = int.Parse(given.GetValueOrDefault("shots", "6"));
     if (given.TryGetValue("cores", out var some)) Process.GetCurrentProcess().ProcessorAffinity = (nint)((1L << int.Parse(some)) - 1);
     if (given.GetValueOrDefault("collect") == "1") new Thread(() => { while (true) { GC.KeepAlive(new byte[2000]); GC.Collect(0); Thread.Sleep(1); } }) { IsBackground = true }.Start();
@@ -140,8 +141,8 @@ unsafe
             heard[i] = got;
             card[i] = core.CardTime * 1000;
             if (w > 0 && (given.ContainsKey("row") || shots > 0 && (i + 1) % (runs / shots) == 0)) core.Fetch();
-            if (shots > 0 && w > 0 && (i + 1) % (runs / shots) == 0) Shot(Path.Combine(folder, $"{name}-{(i + 1) / 60:000}.jpg"), picture, w, h, given.GetValueOrDefault("whole") == "1");
             if (given.TryGetValue("row", out var row) && i >= first * 60 && i < first * 60 + int.Parse(row)) Whole(Path.Combine(folder, $"{name}-row{i - first * 60:000}.png"), picture, w, h);
+            if (shots > 0 && w > 0 && (i + 1) % (runs / shots) == 0) Shot(Path.Combine(folder, $"{name}-{(i + 1) / 60:000}.{(whole ? "png" : "jpg")}"), picture, w, h);
         }
         var n = i;
         if (n == 0) return;
@@ -236,15 +237,15 @@ unsafe
         return gaps.ToString();
     }
 
-    static void Shot(string file, byte[] picture, int w, int h, bool whole)
+    static void Shot(string file, byte[] picture, int w, int h)
     {
         var b = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, picture, w * 4);
-        if (whole)
+        if (file.EndsWith(".png"))
         {
             var png = new PngBitmapEncoder();
             png.Frames.Add(BitmapFrame.Create(b));
-            using var g = File.Create(Path.ChangeExtension(file, ".png"));
-            png.Save(g);
+            using var all = File.Create(file);
+            png.Save(all);
             return;
         }
         var jpg = new JpegBitmapEncoder { QualityLevel = 80 };

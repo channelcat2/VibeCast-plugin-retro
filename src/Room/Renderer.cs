@@ -208,6 +208,9 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
     private List<int> _allCorners = [];
     private readonly List<(string? Own, (int First, int Count)[] Parts)> _shapes = []; // See Part.
     private bool _changed;
+    private readonly Figures _figures;
+    /// <summary>The characters that are in the room in the next picture.</summary>
+    public IReadOnlyList<Shown> People { private get; set; } = [];
 
     private (int W, int H) _size;
     private Sheet? _scene, _flatScene, _near, _dark, _darkWay;
@@ -242,6 +245,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         ID3D11Buffer Constants(int size) => device.CreateBuffer(new BufferDescription((uint)(size + 15 & ~15), BindFlags.ConstantBuffer, ResourceUsage.Dynamic, CpuAccessFlags.Write));
         (_frame, _draw, _finishes, _panel) = (Constants(sizeof(FrameValues)), Constants(16), Constants(Matters.Room * 2 * 16), Constants(80));
         _rooms = Constants(sizeof(RoomValues));
+        _figures = new(device, context);
         _things = device.CreateBuffer(new BufferDescription((uint)(MostThings * sizeof(ObjectValues)), BindFlags.ShaderResource, ResourceUsage.Dynamic, CpuAccessFlags.Write, ResourceOptionFlags.BufferStructured, (uint)sizeof(ObjectValues)));
         _thingsView = device.CreateShaderResourceView(_things);
         _motes = device.CreateBuffer(new BufferDescription((uint)(Floating.Most * sizeof(Mote)), BindFlags.ShaderResource, ResourceUsage.Dynamic, CpuAccessFlags.Write, ResourceOptionFlags.BufferStructured, (uint)sizeof(Mote)));
@@ -649,6 +653,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         _f.Output = new(pq ? 1 : 0, white, Ease.Mix(look.From.Exposure, look.To.Exposure, Ease.Soft(look.Mix)), _number++ % 4096);
 
         var count = Give(things);
+        _figures.Give(People);
         Begin(game);
         Shadows(things, count);
 
@@ -662,6 +667,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         Mesh();
         Things(things, count, _place, "Near", static _ => true);
         Things(things, count, _place, "Near", static t => !t.NoShadow, Part.Own);
+        if (_figures.Any) { _figures.Near(); Mesh(); }
         Step("Dark", _dark!, _near.View!, null, new(eye.Lens * aspect, eye.Lens, 0, 0));
         Step("DarkBlur", _darkWay!, null, _dark!.View!, new(1f / _dark.Width, 0, 0, 0));
         Step("DarkBlur", _dark, null, _darkWay!.View!, new(0, 1f / _dark.Height, 0, 0));
@@ -678,6 +684,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         Mesh();
         Things(things, count, _place, "Solid", static _ => true);
         Things(things, count, _place, null, static _ => true, Part.Own);
+        if (_figures.Any) { _figures.Show(); Mesh(); }
         _context.OMSetDepthStencilState(_see);
         _context.OMSetBlendState(_over);
         Things(things, count, _place, "Solid", static _ => true, Part.Seen);
@@ -762,10 +769,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
     private void Begin(ID3D11ShaderResourceView? game)
     {
         _context.ClearState();
-        _context.IASetInputLayout(_layout);
-        _context.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
-        _context.IASetVertexBuffer(0, _points!, Vertex.Size);
-        _context.IASetIndexBuffer(_corners, Format.R32_UInt, 0);
+        Mesh();
         foreach (var (slot, b) in new[] { (0u, _frame), (1u, _draw), (2u, _finishes), (3u, _panel), (4u, _rooms) }) { _context.VSSetConstantBuffer(slot, b); _context.PSSetConstantBuffer(slot, b); }
         _context.VSSetShaderResource(0, _thingsView);
         _context.PSSetShaderResource(0, _thingsView);
@@ -801,6 +805,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         _context.RSSetViewport(new Viewport(0, 0, CastSize, CastSize));
         Things(things, count, _castPlace, "Cast", static t => !t.NoShadow);
         Things(things, count, _castPlace, "Cast", static t => !t.NoShadow, Part.Own);
+        if (_figures.Any) { _figures.Cast(); Mesh(); }
         Step("CastBlur", _shadowWay, _shadow.View!, null, new(1f / CastSize, 0, 0, 0));
         Step("CastBlur", _shadow, _shadowWay.View!, null, new(0, 1f / CastSize, 0, 0));
         _context.OMSetRenderTargets((ID3D11RenderTargetView)null!);
@@ -839,6 +844,8 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
     {
         _context.IASetInputLayout(_layout);
         _context.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
+        _context.IASetVertexBuffer(0, _points!, Vertex.Size);
+        _context.IASetIndexBuffer(_corners, Format.R32_UInt, 0);
     }
 
     private void Things(List<Thing> things, int count, ID3D11VertexShader place, string? look, Func<Thing, bool> which, Part part = Part.Solid)
@@ -888,6 +895,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
     public void Dispose()
     {
         Let();
+        _figures.Dispose();
         Sides?.Dispose();
         Pages?.Dispose();
         Small?.Dispose();

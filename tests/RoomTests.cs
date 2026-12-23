@@ -5,9 +5,9 @@ using Xunit;
 
 namespace VibeCast.Retro.Tests;
 
-public sealed class RoomTests
+public sealed class RoomTests(Xunit.Abstractions.ITestOutputHelper say)
 {
-    private static List<Game> Games(int each) =>
+    internal static List<Game> Games(int each) =>
         [.. GameSystem.All.Where(s => Kit.All.ContainsKey(s.Id)).SelectMany(s => Facts.Of(s).Games.Keys.Take(each).Select(crc => Game.Example(s, crc)))];
 
     [Theory]
@@ -32,9 +32,9 @@ public sealed class RoomTests
     [Fact]
     public void NothingRollsAlong()
     {
-        var shelf = new Shelf(Games(60));
         foreach (var skin in Skin.All)
         {
+            var shelf = new Shelf(Games(60), showcase: skin.Showcase);
             var world = new World(null!, shelf, null!) { Wide = 0, Life = 0, Skin = skin };
             var (at, turns) = (shelf.Places[0], skin.Rooms[0].Rack.Turns);
             world.Look(at);
@@ -56,7 +56,7 @@ public sealed class RoomTests
                 }
                 if (turns) continue;
                 var far = shelf.Places[(at.Index + shelf.Places.Count / 2) % shelf.Places.Count];
-                Assert.InRange(MathF.Abs(world.Box(far).At.X + world.Slid - far.At.X), 0, 0.06f);
+                Assert.InRange(MathF.Abs(world.Box(far).At.X + world.Past - far.At.X), 0, 0.06f);
             }
             Wait(4);
             Assert.InRange(MathF.Abs(world.Box(at).At.X - world.Camera().At.X), 0, 0.55f);
@@ -64,6 +64,60 @@ public sealed class RoomTests
             var seen = world.Camera();
             var to = world.Box(at).At - seen.At;
             Assert.True(to.Z < 0 && MathF.Abs(to.X) < -to.Z);
+        }
+    }
+
+    /// <summary>
+    /// However far a leap goes, it takes about as long. What is in sight never changes its place in a moment: from one picture to the next every box goes as far as
+    /// the others, also when somebody leaps on or back before the end, and at the end the wall is whole and in its order.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Looks))]
+    public void EveryLeapIsAsShort(string look)
+    {
+        var skin = Skin.Of(look);
+        foreach (var aspect in new[] { 16f / 9, 32f / 9 })
+        {
+            var shelf = new Shelf(Games(40), showcase: skin.Showcase);
+            var world = new World(null!, shelf, null!) { Wide = 0, Life = 0, Aspect = aspect, Skin = skin };
+            world.Look(shelf.Places[0]);
+            for (var i = 0; i < 400; i++) world.Step(1 / 60f);
+            var wide = 1.22f * World.Lens * aspect;
+            float From(Place p) => world.Box(p).At.X - world.LooksAt;
+            float Take(Place to, float most = 2)
+            {
+                var way = new List<float>();
+                var (before, went) = (world.Wall(wide + 1).ToList(), world.Went);
+                world.Look(to);
+                for (var t = 0f; t < most; t += 1 / 120f)
+                {
+                    world.Step(1 / 120f);
+                    var (now, on) = (world.Wall(wide + 1).ToList(), world.Went - went);
+                    Assert.InRange(MathF.Abs(on), 0, 24.1f / 120);
+                    Assert.Contains(now, b => MathF.Abs(b.X) < Plan.BayStep);
+                    foreach (var (bay, x) in now)
+                        if (MathF.Abs(x) < wide + Plan.BayStep / 2) Assert.True(before.Any(b => b.Bay == bay && MathF.Abs(b.X - x - on) < 0.004f), $"{bay} came out of nowhere at {x}, {t} s after a leap to {to.Index}");
+                    (before, went) = (now, world.Went);
+                    way.Add(went);
+                }
+                // When it was nearly there for good.
+                return (way.FindLastIndex(w => MathF.Abs(w - way[^1]) > 0.05f) + 2) / 120f;
+            }
+            var chance = new Random(5);
+            var times = new List<float>();
+            foreach (var far in new[] { 600, 60, shelf.Places.Count - 1, 3, 400, 0, 500 })
+            {
+                times.Add(Take(shelf.Places[Math.Min(far, shelf.Places.Count - 1)]));
+                for (var i = 0; i < 300; i++) world.Step(1 / 60f);
+                Assert.False(world.Leaping);
+                Assert.All(shelf.Places.Where(p => p.Bay == world.Focus!.Bay && p != world.Focus), p => Assert.InRange(MathF.Abs(world.Box(p).At.X - world.Box(world.Focus!).At.X), 0, 1.1f));
+            }
+            Assert.All(times, t => Assert.InRange(t, 0.1f, 0.75f));
+            // Many in a row, on and back, end at the last.
+            for (var i = 0; i < 40; i++) Take(shelf.Places[i % 5 == 4 ? 0 : chance.Next(shelf.Places.Count)], 0.02f + 0.3f * chance.NextSingle());
+            Take(shelf.Places[500]);
+            for (var i = 0; i < 400; i++) world.Step(1 / 60f);
+            Assert.InRange(MathF.Abs(From(shelf.Places[500])), 0, 0.12f);
         }
     }
 
@@ -561,11 +615,35 @@ public sealed class RoomTests
         }
     }
 
-    [Fact]
-    public void EveryBoxHasRoomOnItsShelf()
+    public static TheoryData<string> Looks => [.. Skin.All.Select(s => s.Id)];
+
+    /// <summary>Where a look has a place for each game, that is there for every console, holds the box and doesn't reach into the next one.</summary>
+    [Theory, MemberData(nameof(Looks))]
+    public void EveryGameHasAPlaceOfItsOwn(string look)
+    {
+        if (Skin.Of(look).Showcase is not { } s) return;
+        foreach (var kit in Kit.All.Values) foreach (var prized in new[] { false, true })
+        {
+            var (columns, rows, beside) = s.For(kit, prized);
+            Assert.True(columns >= 3 && rows >= 3 && beside >= 0, $"{kit.Id}: {columns} x {rows}");
+            var step = new Vector2(Plan.BayStep / columns, (Plan.ShelfHigh - Plan.ShelfLow) / rows);
+            var all = s.Of(kit, prized);
+            Assert.NotEmpty(all);
+            foreach (var h in all) foreach (var v in h.Shape.Vertices)
+            {
+                var at = Vector3.Transform(v.At, h.At);
+                Assert.True(float.IsFinite(at.X + at.Y + at.Z + v.Normal.X), $"{kit.Id}: a corner is nowhere");
+                Assert.True(MathF.Abs(at.X) <= step.X / 2 + 0.012f, $"{kit.Id}: {at} reaches into the next one, {step}");
+            }
+            Assert.True(all.Where(h => h.Only < 1).Sum(h => h.Shape.Indices.Count / 3) < 9000, $"{kit.Id}: {all.Where(h => h.Only < 1).Sum(h => h.Shape.Indices.Count / 3)} triangles are too many for dozens of them");
+        }
+    }
+
+    [Theory, MemberData(nameof(Looks))]
+    public void EveryBoxHasRoomOnItsShelf(string look)
     {
         var games = Games(230).ToList();
-        var shelf = new Shelf(games, games.Where((_, i) => i % 97 == 3), games.Where((_, i) => i % 31 == 5));
+        var shelf = new Shelf(games, games.Where((_, i) => i % 97 == 3), games.Where((_, i) => i % 31 == 5), Skin.Of(look).Showcase);
         Assert.Equal(Shelf.Recent, shelf.Places.Count(p => p.Section == Section.Lately));
         foreach (var bay in shelf.Bays)
             for (var r = 0; r < bay.Rows; r++)
@@ -858,7 +936,7 @@ public sealed class RoomTests
             Wait(8);
             var (heard, ready) = (new List<Heard>(), Ears.Needed(place.Kit, world).ToHashSet());
             var ears = new Ears(world, heard.Add);
-            void Go(float seconds) { for (var t = 0f; t < seconds; t += 1 / 60f) { var (h, m, c) = (world.H, world.M, world.C); world.Step(1 / 60f); ears.Held(h, world.H, m, world.M); ears.Loosened(c, world.C); } }
+            void Go(float seconds) { for (var t = 0f; t < seconds; t += 1 / 60f) { var (h, m, c, lid) = (world.H, world.M, world.C, world.Lids); world.Step(1 / 60f); ears.Held(h, world.H, m, world.M); ears.Loosened(c, world.C); ears.Opened(lid, world.Lids); } }
             var home = world.Box(place).At;
             Assert.True(world.Free && world.Still);
             var box = new Hands(false, 0, 0, false, 0, 0, 0, 0, 0.7f);
@@ -888,11 +966,13 @@ public sealed class RoomTests
             world.Hold(box with { Reading = true, Pages = 20, Leaf = 5 });
             Go(3);
             Assert.Equal(5, world.Leafed, 0.01);
-            // Its cartridge waits until the manual is back in there.
+            // Its cartridge is on its way before the manual is back in there, but not out of the box yet.
             var loose = box with { Loose = true };
             world.Hold(loose);
             Go(0.05f);
-            Assert.Equal(0, world.C);
+            Assert.True(world.C <= 0.301f);
+            Go(0.3f);
+            Assert.True(world.M > 0 && world.C > 0.31f);
             Go(6);
             Assert.True(world.M == 0 && world.C > 1 && world.Still);
             eye = world.Camera();
@@ -912,7 +992,7 @@ public sealed class RoomTests
             Assert.True(world.Free && world.Still);
             Assert.True(Vector3.Distance(home, world.Box(place).At) < 0.01f);
             Assert.All(heard, h => Assert.Contains(h.Name, ready));
-            Assert.Equal(16, heard.Count); // Twice the manual with open, out, a leaf as it lands, in and shut, the same with the cartridge, which is turned too, and home.
+            Assert.Equal(12, heard.Count); // Open and shut once, as the box stays open between them. Twice the manual with out, a leaf as it lands and in, the cartridge out, turned and in, and home.
         }
     }
 
@@ -927,7 +1007,7 @@ public sealed class RoomTests
             world.Look(place);
             var (heard, ready) = (new List<string>(), Ears.Needed(place.Kit, world).ToHashSet());
             var ears = new Ears(world, h => heard.Add(h.Name));
-            void Go(float seconds) { for (var t = 0f; t < seconds; t += 1 / 60f) { var (h, m, c, o) = (world.H, world.M, world.C, world.O); world.Step(1 / 60f); ears.Held(h, world.H, m, world.M); ears.Loosened(c, world.C); ears.Opened(o, world.O); } }
+            void Go(float seconds) { for (var t = 0f; t < seconds; t += 1 / 60f) { var (h, m, c, lid) = (world.H, world.M, world.C, world.Lids); world.Step(1 / 60f); ears.Held(h, world.H, m, world.M); ears.Loosened(c, world.C); ears.Opened(lid, world.Lids); } }
             Go(8);
             var (shut, home) = (new Hands(false, 0, 0, false, 0, 0, 0, 0, 0.7f), world.Box(place).At);
             var open = shut with { Open = true, Manual = true };
@@ -968,6 +1048,88 @@ public sealed class RoomTests
             Assert.Equal(2, heard.Count(h => h.StartsWith("shut.")));
             Assert.All(heard, h => Assert.Contains(h, ready));
         }
+    }
+
+    /// <summary>The manual and the game change places in one move, whenever that is asked for, and never go through each other.</summary>
+    [Fact]
+    public async Task ManualAndGameSwapInOneMove()
+    {
+        var shelf = new Shelf(Games(3));
+        var models = await Models.Ready(Skin.Of("sea"));
+        var chance = new Random(5);
+        var bad = new List<string>();
+        foreach (var place in shelf.Places.GroupBy(p => p.Kit).Select(g => g.First()))
+            foreach (var shape in (float[])[0.63f, 0.72f, 1, 1.37f])
+            {
+                var world = new World(models, shelf, null!);
+                world.Look(place);
+                void Go(float seconds) { for (var t = 0f; t < seconds; t += 1 / 60f) world.Step(1 / 60f); }
+                Go(8);
+                var box = new Hands(false, 0, 0, false, 0, 0, 0, 24, shape) { Manual = true };
+                var (book, game) = (box with { Reading = true }, box with { Loose = true });
+                world.Hold(book);
+                Go(8);
+                var size = place.Kit.SizeOf(Shells.Of(place.Game).Form);
+                Pose was = default, had = default;
+                var (seen, fast, sharp, lid) = (false, 0f, 0f, 0f);
+                // Until all of it rests again.
+                float Swap(Hands to, float most, string what)
+                {
+                    world.Hold(to);
+                    var t = 0f;
+                    while (t < most)
+                    {
+                        world.Step(1 / 120f);
+                        t += 1 / 120f;
+                        var eye = world.Camera();
+                        var (at, w, h) = world.Book(place, eye);
+                        var page = new Pose(new Vector3(w / 2, 0, -0.0010f), Quaternion.Identity).In(at);
+                        var loose = world.LooseAt(place, eye);
+                        if (seen)
+                        {
+                            fast = Math.Max(fast, Math.Max(Vector3.Distance(page.At, was.At), Vector3.Distance(loose.At, had.At)) * 120);
+                            sharp = Math.Max(sharp, Math.Abs(world.Lids - lid));
+                            if (Math.Abs(world.Lids - lid) > 0.11f) bad.Add($"{place.Kit.Id} {shape} {what} M {world.M:0.00} C {world.C:0.00} O {world.O:0.00} lid {lid:0.00} to {world.Lids:0.00}");
+                        }
+                        (was, had, seen, lid) = (page, loose, true, world.Lids);
+                        if (Deep(page, new(w, h, 0.0020f), loose, size) is > 0.0004f and var deep) bad.Add($"{place.Kit.Id} {shape} {what} M {world.M:0.00} C {world.C:0.00} O {world.O:0.00} swap {world._swap.Now:0.00} {(to.Reading ? "book" : to.Loose ? "game" : "box")} deep {deep * 1000:0.0} mm");
+                        // What is not wanted lies in its box, wherever that goes, and does not stay in the air.
+                        if (world.M <= 0 && Vector3.Distance(at.At, world.Box(place).At) > place.Kit.Box.Length() * 1.2f) bad.Add($"{place.Kit.Id} {shape} {what} M {world.M:0.00} C {world.C:0.00} O {world.O:0.00} the manual is left {Vector3.Distance(at.At, world.Box(place).At):0.00} m from its box");
+                        if (to.Reading ? world.M >= World.Taken && world.C <= 0 : to.Loose ? world.C >= 1.35f && world.M <= 0 : world.M <= 0 && world.C <= 0) break;
+                    }
+                    return t;
+                }
+                var (one, two) = (Swap(game, 5, "to game"), Swap(book, 5, "to manual"));
+                say.WriteLine($"{place.Kit.Id} {shape}: to the game {one:0.00} s, to the manual {two:0.00} s, at most {fast:0.00} m/s");
+                Assert.InRange(one, 0.3f, 3f);
+                Assert.InRange(two, 0.3f, 3f);
+                Assert.InRange(fast, 0, 6);
+                for (var i = 0; i < 12; i++) Swap(i % 2 == 0 ? game : book, 0.08f + 0.9f * (float)chance.NextDouble(), $"turned around {i}");
+                // Whatever is pressed, also while the lid still moves.
+                for (var i = 0; i < 30; i++) Swap(new[] { game, book, box }[chance.Next(3)] with { Open = chance.Next(2) == 0 }, 0.03f + 0.6f * (float)chance.NextDouble(), $"turned with the lid {i}");
+                Swap(book, 4, "last");
+                Assert.True(world.M >= World.Taken && world.C == 0);
+                say.WriteLine($"{place.Kit.Id} {shape}: at most {fast:0.00} m/s, lid {sharp:0.000}");
+                Assert.InRange(fast, 0, 9);
+            }
+        foreach (var b in bad.GroupBy(b => b.Split(" M ")[0].Split(" turned")[0]).Select(g => $"{g.Count()}x {g.First()} ... {g.Last()}")) say.WriteLine(b);
+        Assert.Empty(bad);
+    }
+
+    /// <summary>How deep two blocks are in each other: along each of their edges, and along what is square to an edge of both.</summary>
+    private static float Deep(Pose a, Vector3 sa, Pose b, Vector3 sb)
+    {
+        Vector3[] Ways(Pose p) => [Vector3.Transform(Vector3.UnitX, p.Turn), Vector3.Transform(Vector3.UnitY, p.Turn), Vector3.Transform(Vector3.UnitZ, p.Turn)];
+        var (x, y) = (Ways(a), Ways(b));
+        var least = float.MaxValue;
+        foreach (var way in x.Concat(y).Concat(from i in x from j in y select Vector3.Cross(i, j)))
+        {
+            if (way.Length() < 0.01f) continue;
+            var n = Vector3.Normalize(way);
+            float Reach(Vector3[] w, Vector3 s) => MathF.Abs(Vector3.Dot(n, w[0])) * s.X / 2 + MathF.Abs(Vector3.Dot(n, w[1])) * s.Y / 2 + MathF.Abs(Vector3.Dot(n, w[2])) * s.Z / 2;
+            least = Math.Min(least, Reach(x, sa) + Reach(y, sb) - MathF.Abs(Vector3.Dot(n, a.At - b.At)));
+        }
+        return least;
     }
 
     /// <summary>The small pictures of all pages, for when the manual is closed, are never many megabytes together.</summary>

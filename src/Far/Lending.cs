@@ -20,7 +20,7 @@ internal sealed class Lending : IDisposable
     public const int MostFiles = 200;
 
     private readonly List<(Loan Loan, Func<Stream> Open)> _files;
-    private readonly Wire _wire;
+    private readonly HostLine _wire;
     private readonly Action<string> _log;
     private readonly Dictionary<(int File, int Piece), ushort> _wanted = [];
     private readonly Queue<(int File, int Piece)> _order = [];
@@ -32,14 +32,14 @@ internal sealed class Lending : IDisposable
 
     public List<Loan> Files { get; }
 
-    private Lending(List<(Loan Loan, Func<Stream> Open)> files, Wire wire, Action<string> log)
+    private Lending(List<(Loan Loan, Func<Stream> Open)> files, HostLine wire, Action<string> log)
     {
         (_files, _wire, _log, Files) = (files, wire, log, [.. files.Select(f => f.Loan)]);
         _ = Task.Run(Run);
     }
 
     /// <summary>Null when the game can't be lent. Reads the drive.</summary>
-    public static Lending? Of(Game game, Wire wire, Action<string> log) => Pieces(game) is { Count: > 0 and <= MostFiles } all && all.Sum(f => f.Loan.Size) is > 0 and <= Most ? new(all, wire, log) : null;
+    public static Lending? Of(Game game, HostLine wire, Action<string> log) => Pieces(game) is { Count: > 0 and <= MostFiles } all && all.Sum(f => f.Loan.Size) is > 0 and <= Most ? new(all, wire, log) : null;
 
     internal static List<(Loan Loan, Func<Stream> Open)> Pieces(Game game)
     {

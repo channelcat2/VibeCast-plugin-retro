@@ -417,7 +417,7 @@ internal enum Matter
     // Boxes: raw card, black plastic under film, the bar in a jewel case, clear plastic that is seen through, and that of a whole case.
     BoxInner, CaseFilm, Ribbed, Clear, ClearCase, XboxCase, TrayCard, Marquee, DiscSilver,
     // Cartridges: dull, glossy and clear plastic, each in the colour of the game, and the board in them.
-    Cart, CartGloss, CartClear, Circuit, PrintDark, PrintGrey, PrintBlack, PrintPale, Bolt, Pad, CartSilver, Magnetic, Shutter,
+    Cart, CartGloss, CartClear, Circuit, PrintDark, PrintGrey, PrintBlack, PrintPale, Bolt, Pad, CartSilver, CartWhite, Magnetic, Shutter,
     Count,
 }
 
@@ -464,7 +464,7 @@ internal static class Matters
         Is(Matter.BoxInner, new(0xB7AFA0, 0.92f, Kind: 0)); Is(Matter.CaseFilm, new(0x0E0E10, 0.40f, Kind: 21, Coat: 1)); Is(Matter.Ribbed, new(0x121214, 0.34f, Kind: 19, Coat: 0.8f)); Is(Matter.Clear, new(0xE4EAEE, 0.06f, Kind: 20, Coat: 1));
         Is(Matter.ClearCase, new(0x767E84, 0.10f, Kind: 21, Coat: 1)); Is(Matter.XboxCase, new(0x246E1A, 0.16f, Kind: 21, Coat: 0.9f)); Is(Matter.TrayCard, new(0xE2E0DA, 0.45f, Kind: 21, Coat: 0.8f));
         Is(Matter.Marquee, new(0xFFFFFF, 0.24f, Kind: 22));
-        Is(Matter.Cart, new(0x858489, 0.55f, Kind: 25, Grain: 1.0f)); Is(Matter.CartGloss, new(0x151517, 0.30f, Kind: 25, Grain: 0.22f)); Is(Matter.Shutter, new(0xC2C5CA, 0.30f, 0.5f, 1, 0.12f)); Is(Matter.Magnetic, new(0x33251E, 0.24f, 0.4f, 0)); Is(Matter.CartSilver, new(0x9A9CA2, 0.50f, Kind: 25, Grain: 1.0f)); Is(Matter.CartClear, new(0x50555E, 0.12f, Kind: 26)); Is(Matter.Circuit, new(0x164A2C, 0.34f, Kind: 24));
+        Is(Matter.Cart, new(0x858489, 0.55f, Kind: 25, Grain: 1.0f)); Is(Matter.CartGloss, new(0x151517, 0.30f, Kind: 25, Grain: 0.22f)); Is(Matter.Shutter, new(0xC2C5CA, 0.30f, 0.5f, 1, 0.12f)); Is(Matter.Magnetic, new(0x33251E, 0.24f, 0.4f, 0)); Is(Matter.CartWhite, new(0xC9CAC6, 0.50f, Kind: 25, Grain: 0.7f)); Is(Matter.CartSilver, new(0x9A9CA2, 0.50f, Kind: 25, Grain: 1.0f)); Is(Matter.CartClear, new(0x50555E, 0.12f, Kind: 26)); Is(Matter.Circuit, new(0x164A2C, 0.34f, Kind: 24));
         Is(Matter.Pad, new(0xC79A3E, 0.30f, 0.40f, 0)); Is(Matter.Bolt, new(0x6B675E, 0.36f, 0.35f)); Is(Matter.PrintDark, new(0x2B2B30, 0.42f, Kind: 0)); Is(Matter.PrintGrey, new(0x57555B, 0.42f, Kind: 0)); Is(Matter.PrintBlack, new(0x0E0E10, 0.36f, Kind: 0)); Is(Matter.PrintPale, new(0x9C9AA0, 0.48f, Kind: 0));
         return all;
     }

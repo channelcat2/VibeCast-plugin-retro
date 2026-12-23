@@ -600,6 +600,8 @@ internal static class Fit
         "xemu" => new()
         {
             ["xemu_renderer"] = "opengl", ["xemu_surface_scale"] = Math.Clamp(s.Sharper ?? 3, 1, 10).ToString(), ["xemu_anisotropic_filtering"] = s.Sharper == 1 ? "1" : "8", ["xemu_skip_boot_anim"] = "enabled",
+            // Its black bars begin half a point too far in, which leaves a line of the picture at the left and the top once it is drawn finer. Only for this game: in others the emulator may move what is right.
+            ["xemu_half_pixel_offset"] = g.Title.Contains("Jet Set Radio Future", StringComparison.OrdinalIgnoreCase) ? "enabled" : "disabled",
         },
         "rpcs3" => new()
         {

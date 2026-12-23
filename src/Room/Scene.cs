@@ -87,6 +87,8 @@ internal sealed class Scene : IDisposable
     /// <summary>Moving along the shelf is heard when moving through VibeCast is. In checks it always is, for they are silent.</summary>
     private static bool Moves => VibeCast.Sounds.Allowed() || Foley.Check;
     public void Look(Place at) => Do(() => { if (_way == Way.Shelf && _world is not null && _revealed && Moves) _ears?.Along(_focus, at); _focus = at; _touched = Environment.TickCount64; if (_way == Way.Shelf) _world?.Look(at); _pictures?.Around(_shelf!, at); });
+    /// <summary>Somebody may go there next, so its pictures are fetched already.</summary>
+    public void Ahead(Place at) => Do(() => { if (_way == Way.Shelf && _shelf is not null) _pictures?.Around(_shelf, at); });
     /// <summary>The filters that will be used, so that they are ready when a game starts.</summary>
     public Showing[] Warm { set => _warm = value; }
     private volatile Showing[] _warm = [];
@@ -108,9 +110,38 @@ internal sealed class Scene : IDisposable
     /// <summary>All of the room is seen, for choosing its look.</summary>
     public bool Whole { set => Do(() => { _touched = Environment.TickCount64; if (_world is not null) _world.Showing = value; }); }
 
+    /// <summary>Whose characters are in the room.</summary>
+    public IReadOnlyList<Guest> Guests { set => Do(() => { _guests = value; _touched = Environment.TickCount64; _world?.Invite(value); }); }
+    private IReadOnlyList<Guest> _guests = [];
+    /// <summary>What they hold when they play now. Once it can be drawn.</summary>
+    public AvatarPad? Pad { set { if (_pad == value || value is null) return; _pad = value; AvatarPainter.Warm("", value).ContinueWith(_ => Do(() => { if (_pad == value && _world is not null) _world.Pad = value; })); } }
+    private AvatarPad? _pad;
+
     /// <summary>Somebody is there.</summary>
     public void Touch() { _touched = Environment.TickCount64; _wake.Set(); }
-    public void Pick(float x, float y, Action<Place> found) => Do(() => { if (_way == Way.Shelf && _world?.Pick(x, y) is { } p) found(p); });
+    /// <param name="person">Whose character it was, when they can be clicked.</param>
+    public void Pick(float x, float y, Action<Place> found, Action<string>? person) => Do(() =>
+    {
+        if (_way != Way.Shelf) return;
+        if (person is not null && _world?.Who(x, y) is { } who) person(who);
+        else if (_world?.Pick(x, y) is { } p) found(p);
+    });
+
+    /// <summary>Where the mouse is, or null when it is hidden or the characters don't answer to it.</summary>
+    public Tuple<float, float>? Mouse { get => _mouse; set { if (Equals(_mouse, value)) return; _mouse = value; if (value is not null) Touch(); else _wake.Set(); } }
+    private volatile Tuple<float, float>? _mouse;
+    /// <summary>It is over somebody's character now, or over none any more.</summary>
+    public event Action<bool>? Over;
+    private string? _over;
+
+    private void Hover()
+    {
+        var who = _way == Way.Shelf && _mouse is { } m ? _world?.Who(m.Item1, m.Item2) : null;
+        if (who == _over) return;
+        if (who is not null) _world!.Notice(who);
+        if (who is null != _over is null) Over?.Invoke(who is not null);
+        _over = who;
+    }
 
     /// <summary>Takes the game in focus to its console. The answer is the screen, which the game gets when it fills it.</summary>
     /// <param name="blow">Its contacts are dusty: it was not played for a long time.</param>
@@ -456,7 +487,7 @@ internal sealed class Scene : IDisposable
     }
 
     /// <summary>How long the room goes on moving when nobody does anything. Where much is to be seen, that is longer.</summary>
-    private int Patience => _world?.Room.To.Own is null ? 9000 : 180_000;
+    private int Patience => _world is null or { Lively: false, Room.To.Own: null } ? 9000 : 180_000;
 
     private void Loop(Stopwatch timer)
     {
@@ -478,6 +509,8 @@ internal sealed class Scene : IDisposable
                 _models!.Merge(!_models.Has(_skin));
                 _world = new World(_models!, _shelf, _pictures!) { Sheets = _sheets, Fade = 1, Wide = Short ? 0.5f : 1, Skin = _skin };
                 _world.Look(_focus);
+                _world.Invite(_guests);
+                _world.Pad = _pad;
                 _ears = new Ears(_world, h => Sounds?.Play(h));
                 _pictures!.Around(_shelf, _focus);
             }
@@ -531,18 +564,20 @@ internal sealed class Scene : IDisposable
             }
             else
             {
-                _pictures!.Take(r, seconds, _way == Way.Shelf ? 4 : 1);
+                // At the end of a leap everything is there, as if it had always been.
+                if (_world.Leaping) _pictures!.Take(r, seconds * 4, 12); else _pictures!.Take(r, seconds, _way == Way.Shelf ? 4 : 1);
                 _world.Fade = Math.Max(0, _world.Fade - seconds / (Short ? 0.3f : 0.45f));
                 _world.Wide = Math.Max(0, _world.Wide - seconds / 2.1f);
                 Direct(seconds);
                 _world.Life = Math.Clamp(_world.Life + (idle ? -seconds : seconds) / 1.5f, 0, 1);
                 _sheets.Give(r, seconds);
-                var (h0, m0, c0, o0) = (_world.H, _world.M, _world.C, _world.O);
+                var (h0, m0, c0, lid0) = (_world.H, _world.M, _world.C, _world.Lids);
                 _world.Step(seconds);
+                Hover();
                 _ears!.Step(seconds);
                 _ears.Held(h0, _world.H, m0, _world.M);
                 _ears.Loosened(c0, _world.C);
-                _ears.Opened(o0, _world.O);
+                _ears.Opened(lid0, _world.Lids);
                 Released();
                 if (_lent?.Room == false) continue; // The game has the screen again.
             }
@@ -577,6 +612,7 @@ internal sealed class Scene : IDisposable
             var most = Math.Min(1, MathF.Sqrt(8.3e6f / ((float)w * h)));
             if (pictures == 0) Sharp.Begin(stage.Spare, (float)w * h);
             var scale = Math.Min(Sharp.Scale, most);
+            r.People = _world.People;
             r.Draw(stage.Target!, w, h, scale, _world.Camera(), _world.Screen(), _world.Dark, things, motes, panels, game, stage.Hdr, white, _world.Time, _world.Room, seconds, _world.Dim);
             if (!stage.Present(1)) { Lost(); continue; }
             pictures++;

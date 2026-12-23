@@ -30,6 +30,7 @@ internal static partial class Skins
             [Matter.Wood] = new(0xC98A4B, 0.70f, 0, 0), [Matter.DarkWood] = new(0x8A5427, 0.75f, 0, 0), [Matter.LampFoot] = new(0xFFC83D, 0.35f, 0.2f, 0), [Matter.Sign] = new(0xF2D27A, 0.5f, 0, 0), [Matter.Strip] = new(0xFFE9B0, 0.9f, Kind: 8),
             [Matter.TvShell] = new(0xC63A2E, 0.45f, 0, 0), [Matter.TvFront] = new(0xE0493A, 0.40f, 0, 0), [Matter.TvTrim] = new(0x2A1512, 0.5f, 0, 0),
         },
+        Showcase = PixelPlaces(),
         Build = ink =>
         {
             const float b = 0.40f;

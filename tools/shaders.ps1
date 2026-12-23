@@ -16,7 +16,10 @@ $shared = (Read-Source 'room.hlsl') + (Read-Source 'skins\skin.hlsli')
 # Each entry is name|kind|source.
 $todo = foreach ($entry in $List.Split(';')) {
     $name, $kind, $from = $entry.Trim().Split('|')
-    $all = [Text.Encoding]::UTF8.GetBytes("$name $kind /O3`n$shared$(Read-Source "$from.hlsl")")
+    $own = Read-Source "$from.hlsl"
+    # What it includes besides the two that all of them have.
+    foreach ($m in [regex]::Matches($own, '(?m)^#include "([^"]+)"')) { if ($m.Groups[1].Value -notmatch '(room\.hlsl|skin\.hlsli)$') { $own += Read-Source $m.Groups[1].Value } }
+    $all = [Text.Encoding]::UTF8.GetBytes("$name $kind /O3`n$shared$own")
     $sum = [BitConverter]::ToString($sha.ComputeHash($all)).Replace('-', '').ToLowerInvariant()
     $note = Join-Path $compiled "$name.from"
     $cso = Join-Path $compiled "$name.cso"

@@ -22,10 +22,25 @@ internal sealed partial class World
     private void Freeing(float seconds, bool ready)
     {
         if (C <= 0) { _spin.Jump(0); _lean.Jump(0); _slide.Jump(0); }
-        else { _spin.Step(Bent.Spin, 0.095f, seconds); _lean.Step(Bent.Lean, 0.10f, seconds); _slide.Step(Drawn, Drawn > 0 ? 0.055f : 0.022f, seconds); }
-        if (Frees && !Over) { if (ready && M <= 0) C = Math.Min(Freed, Math.Max(C, Standing ? Begins : 0) + seconds); }
+        else { _spin.Step(Bent.Spin, Swaps ? 0.055f : 0.095f, seconds); _lean.Step(Bent.Lean, Swaps ? 0.055f : 0.10f, seconds); _slide.Step(Drawn, Drawn > 0 ? 0.055f : 0.022f, seconds); }
+        if (Frees && !Over)
+        {
+            if (!ready && C <= 0) return;
+            _freeing = Hurry(_freeing, M > 0 ? 2.3f : 1, seconds);
+            var next = Math.Max(C, LeastC) + _freeing * seconds;
+            C = Math.Clamp(Focus is { } p ? Math.Min(next, Math.Max(C, MayC(p.Kit))) : next, 0, Freed);
+            if (C >= Freed) _freeing = 0;
+        }
         // It shows its front again before it is back in there.
-        else if (C > 0 && (C > 0.80f || Math.Abs(_spin.Now - Bent.Spin) < 12)) C = C - seconds * (Hands is null ? 1.7f : 1.25f) is var c && c > (Standing ? Begins : 0) ? c : 0;
+        else if (C > 0 && (C > 0.80f || Math.Abs(_spin.Now - Bent.Spin) < 12))
+        {
+            _freeing = Hurry(_freeing, Hands is null ? -1.7f : Reads ? -2.4f : -1.25f, seconds);
+            var next = C + _freeing * seconds;
+            // Still on its way out for a moment.
+            C = Math.Min(Freed, _freeing > 0 && Focus is { } p ? Math.Min(next, Math.Max(C, MayC(p.Kit))) : next);
+            if (C <= LeastC) (C, _freeing) = (0, 0);
+        }
+        else _freeing = 0;
     }
 
     /// <summary>In the hand, turned as somebody wants to see it.</summary>
@@ -53,7 +68,7 @@ internal sealed partial class World
         Pose Sliding(float c, float sunk)
         {
             var u = Ease.Part(c, Begins, Cleared);
-            return (kept with { At = Vector3.Lerp(kept.At, clear.At, u * u * (2.5f - 1.5f * u)) }).In(Parted(k, there, Math.Max(Apart, LooseLid(c)), sunk));
+            return (kept with { At = Vector3.Lerp(kept.At, clear.At, u * u * (2.5f - 1.5f * u)) }).In(Parted(k, there, Math.Max(Apart, LooseLid(c)), Math.Max(sunk, GoneOf(M))));
         }
         if (C <= Cleared) return Sliding(C, Sunk(k, C));
         // From there on with the speed that it has, but not with that of the box, which goes the other way.
