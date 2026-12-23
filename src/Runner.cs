@@ -74,6 +74,10 @@ internal sealed unsafe class Runner : IDisposable
     public event Action? MenuAsked;
     /// <summary>Somebody wants it to go faster, but others run the game too. Only the first time.</summary>
     public event Action? TooFast;
+    /// <summary>For the Wii U, which of its screens are shown, and somebody wants to see the other one.</summary>
+    public string? Screens { get; set; }
+    public event Action? OtherScreen;
+    private readonly GamePadTouch _touch = new();
     /// <summary>A minute has passed, so it is time to save.</summary>
     public event Action<byte[], BitmapSource?>? Minute;
 
@@ -266,7 +270,7 @@ internal sealed unsafe class Runner : IDisposable
             (Core.Unwanted, Core.Patience) = (() => _end, _session.Console.Patience);
             core = Core.Load(_session.Library, _session.Rom, _session.Saves, _session.System, _session.Options, _session.Port1, _session.Port2);
             if (core is null && _end) return;
-            if (core is null) { Failed?.Invoke(_session.Console.Id == "ps3" ? "Couldn't start this game. It may be damaged or encrypted. Encrypted games need a .dkey file with the same name in the same folder." : _session.Console.Id == "genesis" && Core.NeedsSvp(_session.Rom) ? "Virtua Racing isn't supported yet. Its cartridge has a special 3D chip." : Path.GetFileName(_session.Library) == Myst.Library ? "This edition of Myst isn't supported. The Windows versions work: the original, Masterpiece Edition and the 25th anniversary edition." : Refused); return; }
+            if (core is null) { Failed?.Invoke(_session.Console.Id == "ps3" ? "Couldn't start this game. It may be damaged or encrypted. Encrypted games need a .dkey file with the same name in the same folder." : _session.Console.Id == WiiU.Id ? "Couldn't start this game. It may be damaged, or its key may be wrong or missing. " + WiiU.Where : _session.Console.Id == "genesis" && Core.NeedsSvp(_session.Rom) ? "Virtua Racing isn't supported yet. Its cartridge has a special 3D chip." : Path.GetFileName(_session.Library) == Myst.Library ? "This edition of Myst isn't supported. The Windows versions work: the original, Masterpiece Edition and the 25th anniversary edition." : Refused); return; }
             if (_follow is { Two: true } && (twin = core.Twin(_session.Library, _session.Rom, _session.Saves, _session.System, _session.Options, _session.Port1, _session.Port2)) is null) { Failed?.Invoke("the game can't be started twice"); return; }
             core.Use();
             if (_follow is null && _session.Console.Id == Arcade.Id) Arcade.Settle(core, _session.Rom, _session.Saves);
@@ -599,6 +603,14 @@ internal sealed unsafe class Runner : IDisposable
             shares.Read(now, core.Sticks, lead?.Frame);
             for (var i = 0; i < 5; i++) _holds[i] = new(now[i], core.Sticks[i].X, core.Sticks[i].Y, core.Sticks[i].OtherX, core.Sticks[i].OtherY);
             shares.Show(_holds);
+        }
+        if (_session.Console.Id == WiiU.Id && keys >= 0)
+        {
+            (int X, int Y, bool Left) moved;
+            lock (_wake) { moved = (_mouse.X, _mouse.Y, _mouse.Left); _mouse = (0, 0, _mouse.Left, _mouse.Right); }
+            var (swap, down) = _touch.Look(ref now[keys], ref core.Sticks[keys], Screens, moved);
+            if (swap) OtherScreen?.Invoke();
+            core.Finger = (_touch.At.X, _touch.At.Y, down);
         }
         if (menu) MenuAsked?.Invoke();
         if (_ignored == 1) { for (var i = 0; i < 5; i++) _held[i] = now[i]; _ignored = 2; }

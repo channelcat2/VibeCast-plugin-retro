@@ -1,6 +1,6 @@
 # Retro games for VibeCast
 
-A plugin for [VibeCast](https://github.com/channelcat2/VibeCast) that plays your old console games from the couch: NES, Super Nintendo, Game Boy, Game Boy Color, Game Boy Advance, Nintendo 64, Genesis, Master System, Game Gear, PlayStation, PlayStation 2, Dreamcast, GameCube, Wii, Xbox, Xbox 360, PlayStation 3 and arcade machines. It plays games for DOS and for the first Macintosh computers too.
+A plugin for [VibeCast](https://github.com/channelcat2/VibeCast) that plays your old console games from the couch: NES, Super Nintendo, Game Boy, Game Boy Color, Game Boy Advance, Nintendo 64, Genesis, Master System, Game Gear, PlayStation, PlayStation 2, Dreamcast, GameCube, Wii, Xbox, Xbox 360, PlayStation 3, Wii U and arcade machines. It plays games for DOS and for the first Macintosh computers too.
 
 ![A cartridge on its way into the console](https://channelcat2.github.io/VibeCast/pictures/room.webp)
 
@@ -24,6 +24,7 @@ Add it under **Settings > Plugins**, which also adds the [video filters](https:/
 | Xbox | `.iso` `.xiso`, not inside `.zip` | xemu |
 | Xbox 360 | `.iso`, `.zar`, a folder with `default.xex` in it, or a download as the console keeps it, whose name is about 40 letters and digits. Not inside `.zip` | Xenia Edge |
 | PlayStation 3 | `.iso`, or a folder with `PS3_DISC.SFB` or `PARAM.SFO` in it, not inside `.zip` | RPCS3 |
+| Wii U | `.wua` `.wux` `.wud` `.rpx` `.wuhb`, or a folder with `title.tmd` or `code`, `content` and `meta` in it, not inside `.zip` | Cemu |
 | Arcade | A `.zip` for each game, as MAME names them, such as `pacman.zip` | MAME |
 | DOS PC | A folder for each game, or a `.zip` or `.dosz` for each | DOSBox Pure |
 | Myst | Its folder, with `MYST.DAT` in it, or a `.zip` of it | ScummVM |
@@ -37,6 +38,8 @@ The Xbox needs two, which belong to Microsoft. One is the starting program in it
 
 The PlayStation 3 needs its system software, a file called `PS3UPDAT.PUP`, which Sony gives away. The first time you start one of its games, VibeCast offers to download it from Sony, about 200 MB. You can also put the file into the folder with the games yourself. The first start of the console unpacks it, and the first start of each game makes all of it ready for your computer, which can take many minutes. A copy of a disc that is still locked needs its key beside it, with the same name and ending with `.dkey` or `.key`. When you copy such a game to the VibeCast server, its key goes with it.
 
+The Wii U needs no file from the console, but a copy of a whole disc (`.wud` or `.wux`) is locked with a key of its own. Put that key beside the game, with the same name and ending with `.key`, or into a file called `keys.txt` in the folder with the games. A `.wua` file and a folder with `code`, `content` and `meta` need none. While a game is new, it can stutter for a moment when something is seen for the first time.
+
 The Dreamcast needs no file from the console. Games save on a memory card of their own, one for each game.
 
 ### Arcade games
@@ -48,7 +51,7 @@ Files of arcade games are known by their names, so keep names like `mslug.zip` a
 - **Coins**: Select (Back, View or Create) puts one in, then Start begins. It costs nothing.
 - **Buttons**: 1, 2, 3 and 4 are the lower, right, left and upper button, 5 and 6 the shoulders. The triggers are gas and brake. Trackballs, wheels and guns are moved with the left stick.
 
-What an `.iso` is for is read from the disc, not from its name. The PlayStation 2, the GameCube and the Wii need a graphics card that knows Direct3D 11, the Xbox one that knows OpenGL 4, the Xbox 360 one that knows Direct3D 12, the PlayStation 3 one that knows Vulkan, and all of them a fast processor.
+What an `.iso` is for is read from the disc, not from its name. The PlayStation 2, the GameCube and the Wii need a graphics card that knows Direct3D 11, the Xbox and the Wii U one that knows OpenGL 4.5, the Xbox 360 one that knows Direct3D 12, the PlayStation 3 one that knows Vulkan, and all of them a fast processor.
 
 A game on several discs is one game in the list, when the files are named “… (Disc 1)”, “… (Disc 2)” or an `.m3u` names them. **Change disc** is in the menu while you play. An emulator that can't go on with a game ends only that game, and says so.
 
@@ -163,13 +166,14 @@ The games are shown as a list or in the game room. The room is what one sees at 
 | Xbox | Each button in its place. White is the left shoulder, Black the right one | |
 | Xbox 360 | Each button in its place | |
 | PlayStation 3 | Each button in its place | |
+| Wii U | Each button in its place. The first controller is the GamePad, the others are Pro Controllers | |
 | Start, Select | Start, Back | Enter, Space |
 | Menu | Hold Back (View, Create, Share or −), or Start and Select together, or the Home button | Esc |
 | Fast forward | Hold the right stick in, or the right trigger, on consoles that have no button there themselves. The page of the controllers can give it any other button | |
 
 A Wii Remote is played with an ordinary controller. Each game gets the one that suits it best by itself: the Wii Remote with a Nunchuk, alone, or held sideways, the Classic Controller, or the GameCube controller. **Controller**, under Game settings in the menu, changes that while you play. The right stick moves the pointer, and the mouse does too. For games that are played by swinging or tilting, **Right stick** in the same menu makes it swing or tilt the Wii Remote, and holding the right shoulder changes to the other use for a moment.
 
-- **Saves**: Save and Load in the menu keep up to 8 moments of a game. It also saves by itself, so that it goes on where you left it. What the game itself saves is kept as well, as a `.srm` file that other emulators read. The Xbox 360 and the PlayStation 3 can't keep moments, so there only the saves of the games themselves count.
+- **Saves**: Save and Load in the menu keep up to 8 moments of a game. It also saves by itself, so that it goes on where you left it. What the game itself saves is kept as well, as a `.srm` file that other emulators read. The Xbox 360, the PlayStation 3 and the Wii U can't keep moments, so there only the saves of the games themselves count.
 - **Play together**: in a party on a VibeCast server, the others see and hear the game you open and play along from their homes. You choose who is which controller, and whoever has none looks on. It works with every console. Everybody is small in the lower corners as their character, who holds the controller of the console and presses what they press. **Show players**, in the menu, turns that off for your screen.
 - **Netplay**: the host of a party chooses whether games are streamed, as they are by default, or whether everybody's PC runs the game and only the buttons are sent, as in RetroArch. The picture is then as sharp as at home. The choice is under **Play together** in the menu of a game, in the settings, and in the menu **More** on the page of the party. Whoever doesn't have the game gets the game itself while they watch the stream, and changes over by itself once it is there. It comes from the VibeCast server if it has the game, and otherwise from the host, also when the server can't deliver it. A copy from the host goes only to people in the party, is not among their own games, and is removed when the party is over. It needs the same version of the emulator on each PC. Whoever has another one, or a PC that is too slow, gets the stream, and the menu says why. The host decides what counts, and whoever joins begins in the middle of the game with the host's state; their own saves are left alone. It works for the NES, Super Nintendo, Genesis, Master System, Game Gear, Game Boy, Game Boy Advance, Nintendo 64 and PlayStation; the later consoles are always streamed, as is a game with a mouse or a Super Scope. How it works is in `src/Far/Netplay.cs`.
 - **The host's games**: while you are in somebody's party, the list and the game room show what the host has. When they open a game, you see in your game room how it goes into its console, and how it comes back out when they are done. Choosing one suggests it to them. **Show my games**, in the menu of a game, brings yours back, and so does leaving the party.
@@ -178,7 +182,8 @@ A Wii Remote is played with an ordinary controller. Each game gets the one that 
 - **Filters**: games for the television start on a vivid picture tube, those for a handheld on its small screen, and each can have another filter. In a game, “Use this filter for” gives it to that game, to all games of its console, or to all consoles with the same kind of screen: picture tubes, handhelds or computers. A game’s own choice comes first, then that of its console. Plain shows its pixels as they are. “Try them while you play” goes through the filters and their presets while the game goes on.
 - **Sound**: one menu for the filter and the mode. The filters are a television, an arcade cabinet, a tape and more. Off at first. “Match picture filter” chooses the one that belongs to the picture filter.
   The modes, Game, Cinema, Big hall and others, fill surround speakers with the stereo or mono sound of a game. Off at first. They add about 12 ms of delay, or 16 with some consoles.
-- **Game settings**: shape, volume and less delay, and what its console has besides: edges, which are hidden as a television hid them, finer tilted ground, a faster console, less flicker, the colours of a handheld, how fine the figures of a Nintendo 64, PlayStation, PlayStation 2, Dreamcast, GameCube, Wii, Xbox, Xbox 360 or PlayStation 3 are drawn, and what is plugged in. Games made for the mouse or the Super Scope get those by themselves.
+- **Screen layout**: the Wii U has a second screen, in its GamePad. The settings of a game show the TV, the GamePad, or both. While you play, Back (View, Create or −) and the right stick pressed in together switch to the GamePad and back. When the GamePad is seen, press the right stick in to touch its screen: the stick moves a pointer and A touches. Press it again to give the stick back to the game. A mouse touches too.
+- **Game settings**: shape, volume and less delay, and what its console has besides: edges, which are hidden as a television hid them, finer tilted ground, a faster console, less flicker, the colours of a handheld, how fine the figures of a Nintendo 64, PlayStation, PlayStation 2, Dreamcast, GameCube, Wii, Xbox, Xbox 360, PlayStation 3 or Wii U are drawn, and what is plugged in. Games made for the mouse or the Super Scope get those by themselves.
 
 ## Working on it
 
@@ -191,7 +196,7 @@ dotnet build src -c Release
 ```
 
 - `core/build.sh` builds the emulators in `core` from their source, each at a fixed version. `core/build.sh mesen` builds one.
-- `core/build-heavy.ps1` builds the emulators of the PlayStation 2, the GameCube with the Wii, the Xbox 360, DOS and the Macintosh, and `retro_player.exe`, with Visual Studio. All but the one for DOS, and those of the Xbox and the PlayStation 3, run in that program of their own (`core/player`, and `src/Apart.cs` on this side), since they want a whole process for themselves. Pictures, sound and buttons go through shared memory. `RETRO_PLAYER_LOG=1` writes down all that they say.
+- `core/build-heavy.ps1` builds the emulators of the PlayStation 2, the GameCube with the Wii, the Wii U, the Xbox 360, DOS and the Macintosh, and `retro_player.exe`, with Visual Studio. All but the one for DOS, and those of the Xbox and the PlayStation 3, run in that program of their own (`core/player`, and `src/Apart.cs` on this side), since they want a whole process for themselves. Pictures, sound and buttons go through shared memory. `RETRO_PLAYER_LOG=1` writes down all that they say.
 - Arcade games: `core/arcade.txt` lists the source files of MAME that are built in, and `tools/arcade.py` reads from the same files what is known about each game. The library is larger than a file may be on GitHub, so it lies in `core/mame_libretro.zip` and the build unpacks it.
 - `core/build-xemu.sh` builds the emulator of the Xbox, inside the image that xemu is built in for Windows.
 - `core/build-rpcs3.sh` builds the emulator of the PlayStation 3, with MSYS2.
@@ -224,11 +229,12 @@ GNU General Public License, version 3 or any later version. See [LICENSE](LICENS
   - [xemu](https://xemu.app) by the xemu project, made from QEMU, in the [version for libretro](https://github.com/WizzardSK/xemu-libretro) by WizzardSK, GPL-2.0.
   - [Xenia Edge](https://github.com/has207/xenia-edge) by has207, made from [Xenia](https://xenia.jp) by Ben Vanik and its contributors, in the [version for libretro](https://github.com/WizzardSK/xenia-libretro) by WizzardSK, BSD-3-Clause.
   - [RPCS3](https://rpcs3.net) by the RPCS3 team, in the [version for libretro](https://github.com/WizzardSK/rpcs3-libretro) by WizzardSK, GPL-2.0.
+  - [Cemu](https://cemu.info) by Team Cemu, in the [version for libretro](https://github.com/WizzardSK/cemu-libretro) by WizzardSK, [MPL-2.0](https://mozilla.org/MPL/2.0/). The exact commit is in `core/build-heavy.ps1`, and what is changed in it in `core/patches/cemu.patch`.
   - [DOSBox Pure](https://codeberg.org/schelling/dosbox-pure) by Bernhard Schelling, made from [DOSBox](https://www.dosbox.com) by the DOSBox team, GPL-2.0-or-later.
   - [Mini vMac](https://www.gryphel.com/c/minivmac/) by Paul C. Pratt, made from vMac by Philip Cummins and others, version 36.04, GPL-2.0. `core/mac` has what makes it a library, under the same licence, and `core/build-heavy.ps1` its settings.
   - [ScummVM](https://www.scummvm.org) by the ScummVM team, with only its engine for Myst, GPL-3.0-or-later.
   - [mGBA](https://github.com/libretro/mgba) by Jeffrey Pfau, [MPL-2.0](https://mozilla.org/MPL/2.0/).
-- `core/player/player.cpp`, the program that runs LRPS2, Dolphin, xemu, Xenia Edge, RPCS3 and Mini vMac, may also be used under version 2 of the GNU General Public License, which the last three want.
+- `core/player/player.cpp`, the program that runs LRPS2, Dolphin, xemu, Xenia Edge, RPCS3, Cemu and Mini vMac, may also be used under version 2 of the GNU General Public License, which the last three want.
 - The files in `src/data` are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Names, makers, years, genres and players are from [libretro-database](https://github.com/libretro/libretro-database). The descriptions are the shortened beginnings of articles on [Wikipedia](https://en.wikipedia.org), by its authors. Each game's page names its article. For the Macintosh, makers, years and genres are from [Wikidata](https://www.wikidata.org) (CC0).
 - SDL (Zlib), SDL3-CS and Vortice.Windows (MIT), and [SharpCompress](https://github.com/adamhathcock/sharpcompress) by Adam Hathcock (MIT), which reads the archives.
 - How StuffIt archives are read, in `src/StuffIt.cs`, is known from [XADMaster](https://github.com/MacPaw/XADMaster) by Dag Ågren and MacPaw, LGPL-2.1-or-later.

@@ -11,7 +11,7 @@ from matching import near, names, plain, tries, turned, write
 PLATFORMS = {
     'snes': 'Super Nintendo Entertainment System', 'nes': 'Nintendo Entertainment System', 'gb': 'Nintendo Game Boy', 'gbc': 'Nintendo Game Boy Color', 'gba': 'Nintendo Game Boy Advance',
     'genesis': 'Sega Genesis', 'sms': 'Sega Master System', 'gg': 'Sega Game Gear', 'n64': 'Nintendo 64', 'psx': 'Sony Playstation', 'ps2': 'Sony Playstation 2', 'gc': 'Nintendo GameCube', 'wii': 'Nintendo Wii',
-    'xbox': 'Microsoft Xbox', 'x360': 'Microsoft Xbox 360', 'ps3': 'Sony Playstation 3', 'dos': 'MS-DOS', 'dc': 'Sega Dreamcast', 'mac': 'Apple Mac OS',
+    'xbox': 'Microsoft Xbox', 'x360': 'Microsoft Xbox 360', 'ps3': 'Sony Playstation 3', 'dos': 'MS-DOS', 'dc': 'Sega Dreamcast', 'wiiu': 'Nintendo Wii U', 'mac': 'Apple Mac OS',
 }
 # Pictures that are called a box there and are none, but one of the screen or one that somebody painted.
 NONE = {'567db34f', 'b3b9099c', 'cec3fef1', '603b821d', '7fe69a8e', 'd24bc2c1'}

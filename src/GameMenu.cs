@@ -339,6 +339,9 @@ internal static class GameMenu
             [(1, "Original"), (2, "2 times"), (3, "3 times"), (4, "4 times")], () => s.Sharper ?? 2, v => s.Sharper = v == 2 ? null : v);
         if (of.Id == "x360") yield return Choice("Rendering resolution", MenuIcons.Sun, "Higher values make 3D graphics sharper but need a faster graphics card. Can cause glitches in a few games. Applies the next time you start the game.",
             [(1, "Original"), (2, "2 times"), (3, "3 times")], () => s.Sharper ?? 2, v => s.Sharper = v == 2 ? null : v);
+        if (of.Id == WiiU.Id) yield return Choice("Screen layout", MenuIcons.Screen, "The Wii U shows a second picture on the GamePad. Press View and the right stick together to switch to it and back while you play. Press the right stick there to use the touchscreen.", WiiU.Screens, () => s.Screens, v => s.Screens = v);
+        if (of.Id == WiiU.Id) yield return Choice("Rendering resolution", MenuIcons.Sun, "Higher values make 3D graphics sharper but need a faster graphics card. Applies the next time you start the game.",
+            [(1, "Original (720p)"), (2, "2 times (1440p)"), (3, "3 times (4K)")], () => s.Sharper ?? 2, v => s.Sharper = v == 2 ? null : v);
         if (of.Id == "ps2") yield return Choice("Rendering resolution", MenuIcons.Sun, "Higher values make 3D graphics sharper but need a faster graphics card. Applies the next time you start the game.",
             [(1, "Original"), (2, "2 times"), (4, "4 times"), (8, "8 times")], () => s.Sharper ?? 4, v => s.Sharper = v == 4 ? null : v);
         if (of.Id == "psx") yield return Choice("PlayStation intro", MenuIcons.Play, ConsoleFiles.Has(r, of) ? "Plays the console's startup screen before the game. Turn it off if the game doesn't start." : "Plays the console's startup screen before the game. Needs a BIOS file, which is missing. See the settings of Retro games.",

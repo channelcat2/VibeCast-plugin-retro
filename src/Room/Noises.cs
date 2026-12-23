@@ -18,6 +18,7 @@ internal sealed record Voice(string Box, string Media, string Way, float Size, s
         ["psx"] = new("jewel", "disc", "lid", 0.95f, "push", "push", "cd"), ["gc"] = new("case", "disc", "lid", 0.9f, "push", "push", "mini"),
         ["ps2"] = new("case", "disc", "tray", 1.1f, "soft", "soft", "dvd"), ["xbox"] = new("case", "disc", "tray", 1.4f, "soft", "soft", "disk"), ["x360"] = new("case", "disc", "tray", 1.2f, "soft", "soft", "dvd"), ["ps3"] = new("case", "disc", "pull", 1.4f, "soft", "soft", "slot"),
         ["wii"] = new("case", "disc", "pull", 1.0f, "soft", "push", "slot"),
+        ["wiiu"] = new("case", "disc", "pull", 1.0f, "soft", "soft", "slot"),
         ["dos"] = new("carton", "floppy", "drive", 1.7f, "push", "push", "pc"),
         ["arcade"] = new("case", "cart", "slot", 1.6f, "soft", "push"),
         ["dc"] = new("jewel", "disc", "lid", 0.9f, "push", "push", "giga"),

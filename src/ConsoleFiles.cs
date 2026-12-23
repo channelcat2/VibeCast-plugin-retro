@@ -12,6 +12,7 @@ internal static class ConsoleFiles
     public static string? Of(FileInfo file)
     {
         if (Mac.Rom(file) is { } mac) return mac;
+        if (WiiU.IsKeys(file)) return WiiU.Id;
         if (Xbox(file) is { } part) return part;
         if (file.Extension.Equals(".pup", StringComparison.OrdinalIgnoreCase)) return Software(file) ? "ps3" : null;
         // Cartridges can be as large, but .bin is anything.
@@ -62,6 +63,7 @@ internal static class ConsoleFiles
             if (!File.Exists(Path.Combine(root, "rpcs3", "dev_flash", "sys", "external", "liblv2.sprx"))) Bring("ps3", Path.Combine(Directory.CreateDirectory(Path.Combine(root, "rpcs3")).FullName, "PS3UPDAT.PUP"));
             return root;
         }
+        if (of.Id == WiiU.Id) { WiiU.Bring(r, root); return root; }
         if (of.Id == "xbox")
         {
             var own = Directory.CreateDirectory(Path.Combine(root, "xemu")).FullName;

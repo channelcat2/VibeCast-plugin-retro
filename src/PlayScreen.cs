@@ -149,7 +149,7 @@ internal sealed class PlayScreen : Room.Running
             _retro.Pads.Sticks = Fit.Sticks(_game, settings);
             if (_lent is null && _retro.Settings.Hdr && _retro.Host.Hdr is { Supported: true, On: false }) { _hdr = true; await _retro.Host.UseHdr(true); }
             await _retro.Shared.Programs(_game.Console, _gone.Token);
-            if (await Task.Run(() => ConsoleFiles.Missing(_retro, _game.Console) ?? Arcade.Missing(_game)) is { } missing)
+            if (await Task.Run(() => ConsoleFiles.Missing(_retro, _game.Console) ?? Arcade.Missing(_game) ?? WiiU.Missing(_retro, _game)) is { } missing)
             {
                 if (_game.Console.Id != "ps3") { Fail(missing); return; }
                 if (!await Software(missing)) return;
@@ -208,6 +208,8 @@ internal sealed class PlayScreen : Room.Running
             runner.Failed += why => _retro.Host.Later(() => Fail(_game.Console.Id == Arcade.Id && why == Runner.Refused ? Arcade.Refused(_game) : why));
             runner.Over += () => _retro.Host.Later(() => { if (_runner == runner) Quit(); });
             runner.MenuAsked += () => _retro.Host.Later(OpenMenu);
+            runner.Screens = settings.Screens;
+            runner.OtherScreen += () => _retro.Host.Later(() => { if (!_closed && _runner == runner) SwapScreens(); });
             runner.TooFast += () => _retro.Host.Later(() => { if (!_closed && _runner == runner) Say("Fast forward isn't available during netplay"); });
             runner.Minute += (s, picture) => Task.Run(() => Keep("auto", s, picture));
             runner.Sticks = Fit.Sticks(_game, settings);
@@ -443,7 +445,7 @@ internal sealed class PlayScreen : Room.Running
     private bool IsMac => _game.Console.Id == Mac.Id;
     /// <summary>The mouse points at the screen like the remote of a Wii.</summary>
     private bool Pointing(GameSettings s) => _game.Console.Id == WiiRemote.Id && WiiRemote.Points(WiiRemote.KindOf(_game, s));
-    private bool UsesMouse(Device one, Device two) => _game.Console.Computer || one == Device.Mouse || two is Device.Mouse or Device.SuperScope;
+    private bool UsesMouse(Device one, Device two) => _game.Console.Computer || _game.Console.Id == WiiU.Id && _retro.Settings.Of(_game).Settings.Screens is not null || one == Device.Mouse || two is Device.Mouse or Device.SuperScope;
 
     /// <summary>The game was quit in the game itself. There is no place to continue from then, so the next time it starts from its beginning.</summary>
     private void Quit()
@@ -719,6 +721,18 @@ internal sealed class PlayScreen : Room.Running
         _ = r.Mode(GameMenu.ModeOf(_retro, _game));
     }
 
+    /// <summary>For the Wii U: from the picture of the television to that of its controller, and back.</summary>
+    private void SwapScreens()
+    {
+        var s = _retro.Settings.Of(_game).Settings;
+        var now = WiiU.Swapped(s.Screens, _screens);
+        (_screens, s.Screens) = (s.Screens, now);
+        _retro.Settings.Save();
+        Apply();
+        Say(now is null ? "TV screen" : now == "GamePad Screen" ? "GamePad screen. Press the right stick to use the touchscreen" : WiiU.Screens.First(w => w.Id == now).Name);
+    }
+    private string? _screens;
+
     /// <summary>Brings changed settings into the game that runs.</summary>
     private void Apply()
     {
@@ -734,6 +748,7 @@ internal sealed class PlayScreen : Room.Running
         if (_lent is null || _arrived && !_leaving) _view.TakeMouse(_mouse);
         _retro.Pads.Sticks = r.Sticks = Fit.Sticks(_game, s);
         if (_game.Console.Id is "gc" or "wii") r.Finer = Fit.Finer(_game, s); // The others go on as they began.
+        r.Screens = s.Screens;
         if (_sharing is { } far) far.Sticks = r.Sticks;
         _ = r.Change(options, one, two, s.Volume ?? 100, _sharing?.Net is not null ? 0 : Fit.Ahead(_game, s));
         Refresh();

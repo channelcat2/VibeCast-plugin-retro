@@ -44,8 +44,10 @@ internal sealed class GameSettings
     public string? Remote { get; set; }
     /// <summary>For the PlayStation, whether it starts with the console's own intro. Null for what counts for all games.</summary>
     public bool? Intro { get; set; }
+    /// <summary>For the Wii U, which of its two screens are shown: one of <see cref="WiiU.Screens"/>.</summary>
+    public string? Screens { get; set; }
 
-    [JsonIgnore] public bool Empty => Filter is null && Sound is null && Mode is null && Shape is null && AllLines is null && Port1 is null && Port2 is null && Ahead is null && Sharper is null && Faster is null && NoFlicker is null && Blend is null && Shades is null && Vivid is null && Pak is null && Volume is null && Intro is null && Program is null && Card is null && Speed is null && Machine is null && System is null && Remote is null;
+    [JsonIgnore] public bool Empty => Filter is null && Sound is null && Mode is null && Shape is null && AllLines is null && Port1 is null && Port2 is null && Ahead is null && Sharper is null && Faster is null && NoFlicker is null && Blend is null && Shades is null && Vivid is null && Pak is null && Volume is null && Intro is null && Program is null && Card is null && Speed is null && Machine is null && System is null && Remote is null && Screens is null;
 }
 
 /// <summary>How far a picture filter reaches.</summary>

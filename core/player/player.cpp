@@ -43,7 +43,7 @@ struct Head
     int32_t fast, blind; // Nobody looks at this picture.
     int32_t onCard; // The picture can stay on the graphics card, where the plugin takes it from.
     int32_t devices[Players];
-    int32_t mouse[4]; // How far to the right and down, and its two buttons.
+    int32_t mouse[4]; // How far to the right and down, and its two buttons. For a touch screen, where it is in the whole picture and whether it is touched.
     uint32_t keys[KeyRoom / 32]; // A bit for each key that is down.
     uint64_t stateSize;
     char text[TextRoom]; // For Load: library, game, saves, system. Then, as for Options, names and values. A 0 after each, and one more at the end.
@@ -283,7 +283,7 @@ static bool Environment(unsigned what, void* data)
         }
         case RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT: return true; // Ours is only used while the emulator has its turn.
         case RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE:
-            if (!device) return false;
+            if (!device || gl) return false;
             if (drawing.context_type == RETRO_HW_CONTEXT_D3D12)
             {
                 static Twelve twelve = { RETRO_HW_RENDER_INTERFACE_D3D12, 1, &twelve, nullptr, nullptr, D3DCompile, D3D12_RESOURCE_STATE_COPY_SOURCE, Lend };
@@ -383,6 +383,54 @@ static bool Hand(ID3D11Texture2D* texture, const D3D11_TEXTURE2D_DESC& is, unsig
     return true;
 }
 
+// ---- From OpenGL to Direct3D without leaving the graphics card: WGL_NV_DX_interop, which the drivers of all three makers know ----
+
+static ComPtr<ID3D11Texture2D> across;
+static D3D11_TEXTURE2D_DESC acrossIs;
+static HANDLE bridge, crossing;
+static GLuint acrossName, acrossFrame;
+static bool noBridge;
+
+/// What OpenGL drew, with its uppermost line first. False when it has to go through memory.
+static bool Cross(unsigned w, unsigned h)
+{
+    static const auto open = (HANDLE(WINAPI*)(void*))FindGl("wglDXOpenDeviceNV");
+    static const auto enter = (HANDLE(WINAPI*)(HANDLE, void*, GLuint, GLenum, GLenum))FindGl("wglDXRegisterObjectNV");
+    static const auto leave = (BOOL(WINAPI*)(HANDLE, HANDLE))FindGl("wglDXUnregisterObjectNV");
+    static const auto lock = (BOOL(WINAPI*)(HANDLE, GLint, HANDLE*))FindGl("wglDXLockObjectsNV");
+    static const auto unlock = (BOOL(WINAPI*)(HANDLE, GLint, HANDLE*))FindGl("wglDXUnlockObjectsNV");
+    static const auto blit = (void(APIENTRY*)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum))FindGl("glBlitFramebuffer");
+    constexpr GLenum DrawFrameBuffer = 0x8CA9;
+    if (noBridge) return false;
+    if (!open || !enter || !leave || !lock || !unlock || !blit || !Card() || !bridge && !(bridge = open(device.Get()))) return !(noBridge = true);
+    if (!across || acrossIs.Width != w || acrossIs.Height != h)
+    {
+        if (crossing) leave(bridge, crossing);
+        crossing = nullptr;
+        if (acrossName) glDeleteTextures(1, &acrossName);
+        acrossIs = { w, h, 1, 1, DXGI_FORMAT_R8G8B8A8_UNORM, { 1, 0 }, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET, 0, 0 };
+        if (FAILED(device->CreateTexture2D(&acrossIs, nullptr, across.ReleaseAndGetAddressOf()))) return !(noBridge = true);
+        glGenTextures(1, &acrossName);
+        if (!(crossing = enter(bridge, across.Get(), acrossName, GL_TEXTURE_2D, 2))) { across.Reset(); return !(noBridge = true); }
+        if (!acrossFrame) ((MakeSome)FindGl("glGenFramebuffers"))(1, &acrossFrame);
+    }
+    if (!lock(bridge, 1, &crossing)) return !(noBridge = true);
+    auto cut = glIsEnabled(GL_SCISSOR_TEST);
+    glDisable(GL_SCISSOR_TEST);
+    bindFrame(ReadFrameBuffer, sheet);
+    glReadBuffer(0x8CE0);
+    bindFrame(DrawFrameBuffer, acrossFrame);
+    ((Attach)FindGl("glFramebufferTexture2D"))(DrawFrameBuffer, 0x8CE0, GL_TEXTURE_2D, acrossName, 0);
+    auto up = drawing.bottom_left_origin;
+    blit(0, 0, w, h, 0, up ? h : 0, w, up ? 0 : h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    bindFrame(FrameBuffer, 0);
+    if (cut) glEnable(GL_SCISSOR_TEST);
+    if (!unlock(bridge, 1, &crossing) || !Hand(across.Get(), acrossIs, w, h)) return false;
+    head->stays = 1;
+    head->place = place;
+    return true;
+}
+
 static bool FromCard(unsigned& w, unsigned& h);
 static bool Read(ID3D11Texture2D* texture, unsigned& w, unsigned& h);
 
@@ -442,7 +490,7 @@ static void Video(const void* data, unsigned w, unsigned h, size_t pitch)
 {
     if (!data || !w || !h || head->blind || (size_t)w * h * 4 > room) return;
     head->stays = 0;
-    if (data == RETRO_HW_FRAME_BUFFER_VALID) { if (gl ? !FromGl(w, h) : !device || !FromCard(w, h)) return; }
+    if (data == RETRO_HW_FRAME_BUFFER_VALID) { if (gl ? !(head->onCard && Cross(w, h)) && !FromGl(w, h) : !device || !FromCard(w, h)) return; }
     else if (format == 1) Lines((const uint8_t*)data, pitch, w, h, false);
     else
         for (unsigned y = 0; y < h; y++)
@@ -468,12 +516,14 @@ static size_t Audio(const int16_t* data, size_t frames)
 static void AudioOne(int16_t left, int16_t right) { int16_t both[] = { left, right }; Audio(both, 1); }
 static void Poll() {}
 
+constexpr int Touch = 2; // In the place of the second button: a finger on a screen, not where a remote points.
 static int16_t Input(unsigned port, unsigned kind, unsigned index, unsigned id)
 {
     if (port >= Players) return 0;
     if ((kind & 0xFF) == RETRO_DEVICE_JOYPAD) return id < 16 ? head->held[port] >> id & 1 : 0;
     if ((kind & 0xFF) == RETRO_DEVICE_KEYBOARD) return id < KeyRoom ? head->keys[id / 32] >> id % 32 & 1 : 0;
     if ((kind & 0xFF) == RETRO_DEVICE_MOUSE) return id < 4 && port == 0 ? (int16_t)std::clamp(head->mouse[id], -32767, 32767) : 0;
+    if ((kind & 0xFF) == RETRO_DEVICE_POINTER && head->mouse[3] == Touch) return id == RETRO_DEVICE_ID_POINTER_COUNT ? port == 0 && head->mouse[2] : id < 3 && port == 0 && index == 0 ? (int16_t)std::clamp(head->mouse[id], -32767, 32767) : 0;
     if ((kind & 0xFF) == RETRO_DEVICE_POINTER) return index > 0 ? 0 : id < 2 ? (int16_t)(std::clamp(head->points[port][id], -1.0f, 1.0f) * 32767) : id == RETRO_DEVICE_ID_POINTER_PRESSED;
     if ((kind & 0xFF) != RETRO_DEVICE_ANALOG) return 0;
     if (index == RETRO_DEVICE_INDEX_ANALOG_BUTTON) return id < 16 && (head->held[port] >> id & 1) ? 32767 : 0; // How far a button is pressed.

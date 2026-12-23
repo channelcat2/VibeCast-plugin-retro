@@ -288,6 +288,7 @@ internal static class PadSketch
                         "snes" => (blue, red, yellow, green), // As they were in Europe and Japan.
                         "xbox" or "x360" => (yellow, red, green, blue),
                         "dc" => (green, blue, red, yellow),
+                        WiiU.Id => (Plain, Plain, Plain, Plain),
                         _ => (green, red, blue, Look.Rgb(0xE58BC6)), // The four signs of a PlayStation.
                     };
                     Round(Button.X, face.X, face.Y - 19, up); Round(Button.A, face.X + 19, face.Y, right); Round(Button.B, face.X, face.Y + 19, down); Round(Button.Y, face.X - 19, face.Y, left);
@@ -322,7 +323,7 @@ internal static class PadSketch
         if (Held.TryGetValue(console.Id, out var made)) return made;
         var body = console.Id switch
         {
-            "snes" => 0xC4C2CCu, "nes" => 0xB4B1AAu, "n64" => 0x9DA0A8u, "gb" or "gbc" => 0xC2BFB6u, "gba" or "gc" => 0x6A5FB8u, "wii" => 0xE4E6EAu, "psx" or "dc" => 0xBFC1C7u, "ps2" or "ps3" => 0x34363Eu, "x360" => 0xD9DBDDu, "genesis" or "sms" or "gg" or "xbox" => 0x30323Au, "arcade" => 0x5A3B78u, _ => 0x3A3E49u,
+            "snes" => 0xC4C2CCu, "nes" => 0xB4B1AAu, "n64" => 0x9DA0A8u, "gb" or "gbc" => 0xC2BFB6u, "gba" or "gc" => 0x6A5FB8u, "wii" => 0xE4E6EAu, "psx" or "dc" => 0xBFC1C7u, "ps2" or "ps3" => 0x34363Eu, "x360" => 0xD9DBDDu, "genesis" or "sms" or "gg" or "xbox" => 0x30323Au, "arcade" => 0x5A3B78u, WiiU.Id => 0x2A2B31u, _ => 0x3A3E49u,
         };
         var light = (body >> 8 & 255) > 0x90;
         // Sticks come first, for a character has only so many buttons in its hands.
@@ -334,6 +335,7 @@ internal static class PadSketch
     {
         "nes" or "sms" or "arcade" => new RectangleGeometry(new Rect(4, 16, 200, 90), 7, 7),
         "gb" or "gbc" or "gba" or "gg" => new RectangleGeometry(new Rect(3, 15, 202, 92), 30, 30),
+        WiiU.Id => new RectangleGeometry(new Rect(2, 15, 204, 94), 32, 32),
         "genesis" => Geometry.Parse("M48 17H160C190 17 206 40 206 66C206 92 190 108 168 108C150 108 142 98 128 97H80C66 98 58 108 40 108C18 108 2 92 2 66C2 40 18 17 48 17Z"),
         "n64" => Geometry.Parse("M44 17C66 12 142 12 164 17C192 21 204 38 206 64C208 92 203 110 193 111C183 111 178 100 174 88C160 92 142 92 128 89C126 104 116 117 104 117C92 117 82 104 80 89C66 92 48 92 34 88C30 100 25 111 15 111C5 110 0 92 2 64C4 38 16 21 44 17Z"),
         "psx" or "ps2" or "ps3" or "gc" or "wii" or "xbox" or "x360" or "dc" => Geometry.Parse("M44 17C58 13 78 13 86 17H122C130 13 150 13 164 17C188 21 200 48 205 84C207 102 202 111 193 111C181 110 174 98 166 88C154 100 142 108 129 106H79C66 108 54 100 42 88C34 98 27 110 15 111C6 111 1 102 3 84C8 48 20 21 44 17Z"),

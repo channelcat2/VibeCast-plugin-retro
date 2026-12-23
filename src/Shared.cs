@@ -186,8 +186,8 @@ internal sealed partial class Shared : IDisposable
         }
     }
 
-    /// <summary>A game of the PlayStation 3 or Xbox 360 that is a folder of many files, or a download that has a folder beside it. Those stay where they are, only .iso and .zar files are shared.</summary>
-    internal static bool IsFolder(string path) => DiscFile.Stands(path) || DiscFile.Ending(path) == DiscFile.Download;
+    /// <summary>A game of the PlayStation 3, Xbox 360 or Wii U that is a folder of many files, or a download that has a folder beside it. Those stay where they are, only .iso and .zar files are shared.</summary>
+    internal static bool IsFolder(string path) => DiscFile.Stands(path) || DiscFile.Ending(path) == DiscFile.Download || WiiU.IsFolder(path);
 
     private static bool IsList(string path) => path.EndsWith(".m3u", StringComparison.OrdinalIgnoreCase);
 

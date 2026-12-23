@@ -31,13 +31,14 @@ SYSTEMS = {
     'x360': ('Microsoft - Xbox 360', ['List of Xbox 360 games (A–L)', 'List of Xbox 360 games (M–Z)']),
     'ps3': ('Sony - PlayStation 3', ['List of PlayStation 3 games (A–C)', 'List of PlayStation 3 games (D–I)', 'List of PlayStation 3 games (J–P)', 'List of PlayStation 3 games (Q–Z)']),
     'dc': ('Sega - Dreamcast', ['List of Dreamcast games']),
+    'wiiu': ('Nintendo - Wii U', ['List of Wii U games']),
     # Its games are known by the checksum of their program.
     'dos': ('DOS', ['Index of DOS games (0–9)'] + [f'Index of DOS games ({c})' for c in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ']),
 }
 NAME, LISTS = SYSTEMS[ID]
 SYSTEM = NAME + '.dat'
-DISCS = ID in ('psx', 'ps2', 'gc', 'wii', 'xbox', 'x360', 'ps3', 'dc')  # Their games are known by the number on the disc, not by a checksum.
-NUMBER = r'\bserial "(?:DL-)?DOL-([A-Z0-9]{4})\b' if ID == 'gc' else r'\bserial "RVL-([A-Z0-9]{4})\b' if ID == 'wii' else r'\bserial "([A-Z0-9]{2}-\d{3})\b' if ID == 'xbox' else r'\bserial "([A-Z0-9]{2}-\d{4})\b' if ID == 'x360' else r'\bserial "([^"]+)"' if ID == 'dc' else r'\bserial "([A-Z]{4}-\d{5})'
+DISCS = ID in ('psx', 'ps2', 'gc', 'wii', 'xbox', 'x360', 'ps3', 'dc', 'wiiu')  # Their games are known by the number on the disc, not by a checksum.
+NUMBER = r'\n\tserial "([A-Z0-9]{4})[A-Z0-9]{2}"' if ID == 'wiiu' else r'\bserial "(?:DL-)?DOL-([A-Z0-9]{4})\b' if ID == 'gc' else r'\bserial "RVL-([A-Z0-9]{4})\b' if ID == 'wii' else r'\bserial "([A-Z0-9]{2}-\d{3})\b' if ID == 'xbox' else r'\bserial "([A-Z0-9]{2}-\d{4})\b' if ID == 'x360' else r'\bserial "([^"]+)"' if ID == 'dc' else r'\bserial "([A-Z]{4}-\d{5})'
 
 
 def api(**q):
@@ -112,12 +113,14 @@ def shorten(t, most=620):
 
 # ---- Facts ----
 def read(folder):
-    path = f'{db}/{folder}/{SYSTEM}' if ID == 'dos' else f'{db}/metadat/{folder}/{SYSTEM}'.replace('//', '/')
+    # Its list lies in another folder, and has everything in one.
+    path = f'{db}/dat/{SYSTEM}' if ID == 'wiiu' and not folder else f'{db}/{folder}/{SYSTEM}' if ID == 'dos' else f'{db}/metadat/{folder}/{SYSTEM}'.replace('//', '/')
     if not os.path.exists(path): return
     for block in re.findall(r'\ngame \((.*?)\n\)', open(path, encoding='utf8').read(), re.S):
         # Disks are not programs, and a name nobody here can read helps nobody.
         if ID == 'dos' and (re.search(r'rom \( name "?[^"]*\.im[ag]\b', block, re.I) or 'Adult' in block or re.search(r'\n\s*name "[^"]*[^\x00-\u024f\u2000-\u206f"]', block)): continue
         fields = dict((k, v.strip('"')) for k, v in re.findall(r'^\s*(\w+) ("[^\n]*"|\d+)\s*$', block, re.M))
+        if ID == 'wiiu' and 'name' in fields: fields['name'] = re.sub(r'\.wux$', '', fields['name']).replace(': ', ' - ')  # As the other lists write it.
         if DISCS:
             # On a Dreamcast disc itself, the number has its parts in other places than on its case.
             for n in {re.sub(r'^MK|\W', '', n) if ID == 'dc' else n for n in re.findall(NUMBER, block)}: yield n, fields
@@ -132,8 +135,8 @@ GENRES = {'Role-playing (RPG)': 'Role-playing', "Beat'em Up": "Beat 'em up", "Sh
 games = collections.OrderedDict()
 # The first disc names a game, not a later one that has the number of another game (Halo 3 and the second of ODST), and then the American name.
 first = lambda name: (not re.search(r'\(Dis\w+ [2-9]', name), '(USA' in name)
-for folder in ('dat',) if ID == 'dos' else ('redump', 'no-intro', 'libretro-dats', 'homebrew', 'tosec'):
-    if ID == 'dos' or os.path.exists(f'{db}/metadat/{folder}/{SYSTEM}'):
+for folder in ('dat',) if ID == 'dos' else ('',) if ID == 'wiiu' else ('redump', 'no-intro', 'libretro-dats', 'homebrew', 'tosec'):
+    if ID in ('dos', 'wiiu') or os.path.exists(f'{db}/metadat/{folder}/{SYSTEM}'):
         for crc, f in read(folder):
             # Two countries can share a number.
             if 'name' in f and (crc not in games or '(Korea)' in games[crc]['n'] or ID in ('xbox', 'x360') and first(f['name']) > first(games[crc]['n'])): games[crc] = {'n': f['name']}
@@ -144,6 +147,7 @@ for folder, field, key in (('developer', 'developer', 'd'), ('publisher', 'publi
     for crc, f in read(folder):
         if crc in games and field in f:
             value = f[field]
+            if key == 'g' and ID == 'wiiu' and value.startswith('Action / '): value = value.split(' / ', 1)[1] if value != 'Action / Adventure' else 'Action'
             if key == 'g': value = GENRES.get(value.split(' / ')[0], value.split(' / ')[0])
             if key in 'yu': value = int(value) if value.isdigit() else None
             if value: games[crc].setdefault(key, value)
