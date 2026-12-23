@@ -181,6 +181,8 @@ pcsx() { # PlayStation. GPL 2 or later.
 
 flycast() { # Dreamcast. GPL 2 or later.
   get flycast https://github.com/flyinghead/flycast.git 5aa091fde632fb332c8d8c34e280d62dc951954c
+  # Each run is one refresh of the console, also while a game draws less often. Otherwise it would run too fast then.
+  git apply "$here/patches/flycast.patch"
   git submodule update -q --init --recursive --depth 1
   cmake -S . -B out -G Ninja -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=x86_64 -DCMAKE_C_COMPILER=$cross-gcc -DCMAKE_CXX_COMPILER=$cross-g++ -DCMAKE_RC_COMPILER=$cross-windres \
     -DCMAKE_BUILD_TYPE=Release -DLIBRETRO=ON -DUSE_VULKAN=OFF -DCMAKE_SHARED_LINKER_FLAGS=-static
