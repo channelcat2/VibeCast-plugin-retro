@@ -232,7 +232,7 @@ internal static partial class Dos
             within = Within(files);
             // A file of the collection can say when the game came out, which is surer than the year of a version that is known.
             if (!InBrackets().IsMatch(Path.GetFileName(g.Path)) && files.Where(f => Deep(f) <= 1 && f.Size < 1 << 14 && !IsProgram(f.Path)).Select(f => InBrackets().Match(Path.GetFileName(f.Path))).FirstOrDefault(m => m.Success) is { } m) year = int.Parse(m.Groups[1].Value);
-            if (s.Program is null && program is not null && files.Find(f => f.Path == program) is { } first) keys = DosText.Follow(files, first, within).Keys;
+            if (s.Program is null && program is not null && files.Find(f => f.Path == program) is { } first) keys = DosText.Follow(files, first, within, s.Card == "sbpro" ? "sb" : s.Card).Keys;
         }
         // The emulator says what is wrong with it.
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { }

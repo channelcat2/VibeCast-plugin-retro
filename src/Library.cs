@@ -510,7 +510,7 @@ internal static class Fit
     /// <param name="intro">The PlayStation shows its own intro when it is turned on or reset.</param>
     public static Dictionary<string, string> Options(Game g, GameSettings s, int players = 1, bool intro = false) => g.Console.Emulator switch
     {
-        "dosbox_pure" => new()
+        "dosbox_pure" => new Dictionary<string, string>(SoundCard.For(s.Card).Select(o => KeyValuePair.Create(o.Key, o.Value)))
         {
             ["dosbox_pure_savestate"] = "on", ["dosbox_pure_menu_time"] = "3", ["dosbox_pure_on_screen_keyboard"] = "keyboard", ["dosbox_pure_auto_mapping"] = "true", ["dosbox_pure_mouse_input"] = "true", ["dosbox_pure_cycles"] = s.Speed ?? "auto",
             // In software: the other way draws with the graphics card, which only few games are worth.
