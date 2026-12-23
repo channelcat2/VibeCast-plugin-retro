@@ -197,7 +197,7 @@ internal sealed class RoomScreen : Screen
         scene.Say("hint", hint ? "hint" : null, new Size(Browse.HintWide, Browse.HintHigh), Browse.Hint);
         var play = g.Theirs ? "Suggest" : resumes ? "Continue" : "Play";
         // Without a button for the list, the menu has it.
-        (Nav Does, string? Key, string Says)[] keys = _bar is not null ? InHand.With == Hand.Mouse ? [] : [(Nav.Select, InHand.Name(Nav.Select), "To the shelf"), (Nav.Back, InHand.Name(Nav.Back), "Return")]
+        (Nav Does, string? Key, string Says)[] keys = _bar is not null ? InHand.With == Hand.Mouse ? [] : [(Nav.Select, InHand.Name(Nav.Select), "Select"), (Nav.Back, InHand.Name(Nav.Back), "Cancel")]
             : InHand.With == Hand.Mouse ? [(Nav.Select, "Click", play), (Nav.Forward, "Look at the box", ""), (Nav.Menu, "Right-click", "More")]
             : [(Nav.Select, InHand.Name(Nav.Select), play), (Nav.Forward, GamesScreen.LookKey, "Look at the box"), (Nav.PlayPause, _around.SwapKey, "List"), (Nav.Menu, InHand.Name(Nav.Menu), "More")];
         PadStyle? pad = InHand.With == Hand.Controller ? InHand.Pad : null;

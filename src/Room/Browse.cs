@@ -50,7 +50,7 @@ internal sealed class Browse
     {
         (_shelf, From) = (shelf, from);
         var groups = shelf.Places.GroupBy(p => (p.Section, Kit: p.Prized ? null : p.Kit)).ToList();
-        Tabs = Lay(groups.Select(g => (g.Key.Section switch { Section.Lately => "Played lately", Section.Favourites => "Favourites", _ => g.First().Game.Console.Name },
+        Tabs = Lay(groups.Select(g => (g.Key.Section switch { Section.Lately => "Recently played", Section.Favourites => "Favourites", _ => g.First().Game.Console.Name },
                 g.Key.Section switch { Section.Lately => Badge.Lately, Section.Favourites => Badge.Favourites, _ => Badge.Of(g.First().Kit.Id) }, g.First(), g.Count())), true,
             Math.Max(0, groups.FindIndex(g => g.Contains(from))));
         Spell();
@@ -169,7 +169,7 @@ internal sealed class Browse
     }
     public static Size IconsSize(Line line) => new(line.All.Count * CellWide * Grown, CellHigh * Grown);
 
-    private const string HintText = "Consoles and letters";
+    private const string HintText = "Jump to";
     public static readonly float HintWide = (float)Math.Ceiling(Ink.Text(HintText, 20, Bright).Width) + 76;
     /// <summary>Says that there is something above the shelves.</summary>
     public static Visual Hint(double unit) => Draw(unit, d =>
