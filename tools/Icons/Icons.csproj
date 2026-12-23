@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <UseWPF>true</UseWPF>
+    <ServerGarbageCollector>false</ServerGarbageCollector>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\VibeCast.Retro.csproj" />
+    <Reference Include="VibeCast.Sdk" HintPath="..\..\lib\VibeCast.Sdk.dll" />
+    <Reference Include="VibeCast.Core" HintPath="..\..\lib\VibeCast.Core.dll" />
+  </ItemGroup>
+</Project>

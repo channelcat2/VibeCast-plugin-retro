@@ -5,12 +5,17 @@ namespace VibeCast.Retro.Room;
 
 /// <summary>
 /// The bar above the shelves: all consoles in one line, with what was played lately and the favourites, and below it the letters of the one that is
-/// chosen. Knows what is where and what is chosen, in units of a page that is 1920 by 1080. Drawn by <see cref="Scene"/>.
+/// chosen. Knows what is where and what is chosen, in units of a page that is 1920 by 1080. <see cref="Bar"/> moves and draws it.
 /// </summary>
 internal sealed class Browse
 {
-    /// <summary>One choice, and the game it leads to. Consoles have a small drawing and the number of games above their name, letters have none.</summary>
-    internal sealed record Choice(string Name, Place First, int Count, float X, float Wide, Badge? Badge = null);
+    /// <summary>One choice, and the game it leads to. Consoles have their picture and the number of games above their name, letters have none.</summary>
+    internal sealed record Choice(string Name, Place First, int Count, float X, float Wide, Badge? Badge = null)
+    {
+        public float IconWide => (float)(Badge?.Wide ?? 0);
+        /// <summary>The middle of its picture. Together with the number beside it, that is in the middle of its place.</summary>
+        public float IconAt => (Wide - (IconWide + Apart + (float)Number(Count).Width)) / 2 + IconWide / 2;
+    }
     /// <summary>One line of choices.</summary>
     internal sealed class Line(IReadOnlyList<Choice> all, int at)
     {
@@ -23,8 +28,14 @@ internal sealed class Browse
         public string Key => string.Join('|', all.Select(c => $"{c.Name} {c.Count}"));
     }
 
-    public const float Page = 1920, Edge = 81, TabsTop = 26, TabsHigh = 108, LettersTop = 146, LettersHigh = 54, HintTop = 26, HintHigh = 46;
-    private const float Gap = 8, Side = 20, Larger = 1.25f, Apart = 12;
+    public const float Page = 1920, Edge = 81, TabsTop = 22, TabsHigh = 156, LettersTop = 192, LettersHigh = 50, HintTop = 26, HintHigh = 46;
+    /// <summary>How far down the room is out of focus behind it, and how far the light around a choice reaches.</summary>
+    public const float Under = 380, Glow = 34;
+    /// <summary>The pictures are above this line of a tab and the names below. The middle of the pictures, and how much larger the chosen one is.</summary>
+    public const float Row = 113, IconRow = 61, Grown = 1.18f;
+    /// <summary>The room that each picture has on the sheet with all of them.</summary>
+    public const float CellWide = 146, CellHigh = 106;
+    private const float Gap = 6, Side = 22, Apart = 13;
 
     private readonly Shelf _shelf;
     /// <summary>Where they came from. That is where Back returns to.</summary>
@@ -63,7 +74,7 @@ internal sealed class Browse
         var (line, x) = (new List<Choice>(), 0f);
         foreach (var (name, badge, first, count) in all)
         {
-            var wide = counted ? (float)Math.Ceiling(Math.Max(Word(name).Width, Above(badge, count))) + 2 * Side : 54;
+            var wide = counted ? (float)Math.Ceiling(Math.Max(Word(name).Width, (badge?.Wide ?? 0) * Grown + Apart + Number(count).Width)) + 2 * Side : 54;
             line.Add(new(name, first, count, x, wide, badge));
             x += wide + Gap;
         }
@@ -125,41 +136,45 @@ internal sealed class Browse
     private static FormattedText Word(string text) => Ink.Text(text, 25, Bright, true);
     private static FormattedText Number(int count) => Ink.Text(count.ToString("N0"), 22, Dim);
 
-    /// <summary>How wide the drawing is with the number of games beside it.</summary>
-    private static double Above(Badge? badge, int count) => (badge is null ? 0 : badge.Wide * Larger + Apart) + Number(count).Width;
-
+    /// <summary>The words of a line. The pictures of the consoles are on a sheet of their own, see <see cref="Icons"/>.</summary>
     public static Visual Paint(Line line, float high, bool counted, double unit) => Draw(unit, d =>
     {
         foreach (var c in line.All)
         {
             var t = Word(c.Name);
             if (!counted) { d.DrawText(t, new Point(c.X + (c.Wide - t.Width) / 2, (high - t.Height) / 2)); continue; }
-            // The drawing with the number of games beside it, and the name below. Both lines in the middle.
-            var (n, x) = (Number(c.Count), c.X + (c.Wide - Above(c.Badge, c.Count)) / 2);
-            if (c.Badge is { } badge)
-            {
-                d.PushTransform(new MatrixTransform(Larger, 0, 0, Larger, x, 10));
-                badge.Draw(new(d));
-                d.Pop();
-                x += badge.Wide * Larger + Apart;
-            }
-            d.DrawText(n, new Point(x, 10 + (Badge.High * Larger - n.Height) / 2));
-            d.DrawText(t, new Point(c.X + (c.Wide - t.Width) / 2, high - t.Height - 6));
+            var n = Number(c.Count);
+            d.DrawText(n, new Point(c.X + c.IconAt + c.IconWide / 2 + Apart, IconRow - n.Height / 2));
+            d.DrawText(t, new Point(c.X + (c.Wide - t.Width) / 2, Row - 1));
         }
     });
 
-    /// <summary>What lies behind the choice. Dark enough for white words on it.</summary>
-    /// <param name="on">It is in the line that the arrows move in.</param>
-    public static Visual Mark(float wide, float high, bool on, double unit) => Draw(unit, d => d.DrawRoundedRectangle(
-        on ? Pieces.Solid(Color.FromRgb(0x8F, 0x5E, 0x00), 0.95) : Pieces.Solid(Colors.White, 0.13), new Pen(on ? Pieces.Solid(Color.FromRgb(0xF5, 0xB0, 0x2A)) : Pieces.Solid(Colors.White, 0.30), on ? 3 : 1.5),
-        new Rect(2, 2, wide - 4, high - 4), 16, 16));
+    /// <summary>All pictures beside each other, as large as the chosen one is seen.</summary>
+    public static Visual Icons(Line line, double unit)
+    {
+        var v = Draw(unit * Grown, d =>
+        {
+            for (var i = 0; i < line.All.Count; i++)
+                if (line.All[i].Badge is { } b)
+                {
+                    var (x, y) = ((i + 0.5) * CellWide, CellHigh / 2.0);
+                    // A soft shadow, so that it stands on something.
+                    var dark = new RadialGradientBrush(Color.FromArgb(150, 0, 0, 0), Color.FromArgb(0, 0, 0, 0));
+                    d.DrawEllipse(dark, null, new Point(x, y + b.High / 2 - 2), b.Wide * 0.56, 9);
+                    d.DrawImage(b.Picture, new Rect(x - b.Wide / 2, y - b.High / 2, b.Wide, b.High));
+                }
+        });
+        RenderOptions.SetBitmapScalingMode(v, BitmapScalingMode.HighQuality);
+        return v;
+    }
+    public static Size IconsSize(Line line) => new(line.All.Count * CellWide * Grown, CellHigh * Grown);
 
     private const string HintText = "Consoles and letters";
     public static readonly float HintWide = (float)Math.Ceiling(Ink.Text(HintText, 20, Bright).Width) + 76;
     /// <summary>Says that there is something above the shelves.</summary>
     public static Visual Hint(double unit) => Draw(unit, d =>
     {
-        d.DrawRoundedRectangle(Pieces.Solid(Colors.Black, 0.72), null, new Rect(0, 0, HintWide, HintHigh), HintHigh / 2, HintHigh / 2);
+        d.DrawRoundedRectangle(Pieces.Solid(Color.FromRgb(0x0A, 0x0B, 0x10), 0.74), new Pen(Pieces.Solid(Colors.White, 0.20), 1.5), new Rect(1, 1, HintWide - 2, HintHigh - 2), HintHigh / 2 - 1, HintHigh / 2 - 1);
         var pen = new Pen(Bright, 3) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
         d.DrawLine(pen, new Point(24, 28), new Point(32, 20));
         d.DrawLine(pen, new Point(32, 20), new Point(40, 28));

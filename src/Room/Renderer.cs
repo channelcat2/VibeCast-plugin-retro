@@ -51,8 +51,30 @@ internal struct Thing(int shape, Matrix4x4 at)
 
 internal struct Mote { public Vector3 At; public float Size; public Vector3 Colour; public float Strength; /* One of those in Floating, how far it is turned, and how long it is against its width. */ public float Shape, Turn, Along, _; }
 
-/// <summary>Something drawn flat over the picture: words, or a dark veil.</summary>
-internal readonly record struct Panel(ID3D11ShaderResourceView? Picture, Vector4 Where, float Seen, bool Veil = false);
+internal enum PanelKind
+{
+    Picture,
+    /// <summary>Dark from below.</summary>
+    Veil,
+    /// <summary>The room out of focus and dark, clear at the lower edge.</summary>
+    Frost,
+    /// <summary>A pane with round corners and light around it. The colour is in <see cref="Panel.Tint"/>, and how strongly it is lit.</summary>
+    Glass,
+}
+
+/// <summary>Something drawn flat over the picture: words, a dark veil, or a pane of light.</summary>
+internal readonly record struct Panel(ID3D11ShaderResourceView? Picture, Vector4 Where, float Seen)
+{
+    public PanelKind Kind { get; init; } = PanelKind.Picture;
+    /// <summary>The part of the picture: left, top, right, bottom.</summary>
+    public Vector4 From { get; init; } = new(0, 0, 1, 1);
+    public Vector4 Tint { get; init; } = Vector4.One;
+    /// <summary>How much it fades out at the left and the right edge of the screen.</summary>
+    public float Left { get; init; }
+    public float Right { get; init; }
+    /// <summary>How round the corners of a pane are, on a screen that is 1080 high.</summary>
+    public float Round { get; init; }
+}
 
 internal struct Eye
 {
@@ -188,7 +210,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
     private Sheet? _scene, _flatScene, _near, _dark, _darkWay;
     private ID3D11Texture2D? _depth, _nearDepth;
     private ID3D11DepthStencilView? _depthView, _nearDepthView;
-    private readonly List<Sheet> _shine = [];
+    private readonly List<Sheet> _shine = [], _frost = [];
     private readonly ObjectValues[] _values = new ObjectValues[MostThings];
     private FrameValues _f;
     private long _number;
@@ -215,7 +237,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
             new InputElementDescription("POSITION", 0, Format.R32G32B32_Float, 0, 0), new InputElementDescription("NORMAL", 0, Format.R32G32B32_Float, 12, 0),
             new InputElementDescription("TEXCOORD", 0, Format.R32G32_Float, 24, 0), new InputElementDescription("TEXCOORD", 1, Format.R32_Float, 32, 0)], code);
         ID3D11Buffer Constants(int size) => device.CreateBuffer(new BufferDescription((uint)(size + 15 & ~15), BindFlags.ConstantBuffer, ResourceUsage.Dynamic, CpuAccessFlags.Write));
-        (_frame, _draw, _finishes, _panel) = (Constants(sizeof(FrameValues)), Constants(16), Constants(Matters.Room * 2 * 16), Constants(32));
+        (_frame, _draw, _finishes, _panel) = (Constants(sizeof(FrameValues)), Constants(16), Constants(Matters.Room * 2 * 16), Constants(80));
         _rooms = Constants(sizeof(RoomValues));
         _things = device.CreateBuffer(new BufferDescription((uint)(MostThings * sizeof(ObjectValues)), BindFlags.ShaderResource, ResourceUsage.Dynamic, CpuAccessFlags.Write, ResourceOptionFlags.BufferStructured, (uint)sizeof(ObjectValues)));
         _thingsView = device.CreateShaderResourceView(_things);
@@ -547,8 +569,9 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
     public void Let()
     {
         foreach (var s in new IDisposable?[] { _scene, _flatScene, _near, _dark, _darkWay, _depthView, _depth, _nearDepthView, _nearDepth }) s?.Dispose();
-        foreach (var s in _shine) s.Dispose();
+        foreach (var s in _shine.Concat(_frost)) s.Dispose();
         _shine.Clear();
+        _frost.Clear();
         _size = default;
     }
 
@@ -647,6 +670,15 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         for (var i = _shine.Count - 1; i > 0; i--) Step("Up", _shine[i - 1], _shine[i].View!, null, new(1f / _shine[i].Width, 1f / _shine[i].Height, 0, 0), true);
         _context.OMSetBlendState(null);
 
+        // The room out of focus, only while something needs it.
+        var frosted = false;
+        foreach (var p in panels) frosted |= p.Kind == PanelKind.Frost && p.Seen > 0.002f;
+        if (frosted)
+        {
+            if (_frost.Count == 0) for (int i = 0, bw = _size.W / 2, bh = _size.H / 2; i < 4 && Math.Min(bw, bh) >= 8; i++, bw /= 2, bh /= 2) _frost.Add(new(_device, bw, bh, Format.R16G16B16A16_Float));
+            for (var i = 0; i < _frost.Count; i++) { var from = i == 0 ? _flatScene : _frost[i - 1]; Step("Down", _frost[i], from.View!, null, new(0.5f / from.Width, 0.5f / from.Height, 0, 0)); }
+        }
+
         _f.Size = new(width, height, 1f / width, 1f / height);
         // The graphics card may have to wait here until the screen lets go of an earlier picture. What is sent off before that does not wait with it.
         if (!clock.Asked) { _context.End(clock.To); _context.Flush(); _context.End(clock.Again); }
@@ -654,13 +686,13 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         _context.OMSetBlendState(_panelOver);
         _context.VSSetShader(_panelPlace);
         _context.PSSetShader(_pixel["PanelShow"]);
-        var place = stackalloc Vector4[2];
+        var place = stackalloc Vector4[5];
         foreach (var p in panels)
         {
-            if (p.Seen <= 0.002f || p.Picture is null && !p.Veil) continue;
-            (place[0], place[1]) = (p.Where, new(p.Seen, p.Veil ? 1 : 0, 0, 0));
-            Write(_panel, place, 32);
-            _context.PSSetShaderResource(7, p.Picture!);
+            if (p.Seen <= 0.002f || p.Picture is null && p.Kind == PanelKind.Picture || p.Kind == PanelKind.Frost && _frost.Count == 0) continue;
+            (place[0], place[1], place[2], place[3], place[4]) = (p.Where, new(p.Seen, (int)p.Kind, p.Left, p.Right), p.From, p.Tint, new(p.Round, 0, 0, 0));
+            Write(_panel, place, 80);
+            _context.PSSetShaderResource(7, p.Kind == PanelKind.Frost ? _frost[^1].View! : p.Picture!);
             _context.Draw(6, 0);
         }
         _context.ClearState();

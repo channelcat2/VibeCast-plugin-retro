@@ -229,7 +229,7 @@ internal sealed class Scene : IDisposable
         public (int W, int H) Size;
         public Sign? Next;
     }
-    private readonly Dictionary<string, Slot> _slots = new() { ["info"] = new(), ["keys"] = new(), ["hint"] = new(), ["tab"] = new(), ["letter"] = new(), ["tabs"] = new(), ["letters"] = new(), ["held"] = new(), ["note"] = new(), ["tape"] = new() };
+    private readonly Dictionary<string, Slot> _slots = new() { ["info"] = new(), ["keys"] = new(), ["hint"] = new(), ["icons"] = new(), ["tabs"] = new(), ["letters"] = new(), ["held"] = new(), ["note"] = new(), ["tape"] = new() };
     /// <summary>Where the words at the right below are, from -1 to 1 over the window: their middle and half their size.</summary>
     /// <summary>How far words stay away from the sides, on a screen 1080 high.</summary>
     public const int Edge = 81;
@@ -237,7 +237,7 @@ internal sealed class Scene : IDisposable
     /// <summary>How far along the words at the right below a place of the window is, from 0 to 1. Null when it is beside them, or they are not there.</summary>
     public float? AlongKeys(float x, float y) => _keys is { } b && Math.Abs(x - b.Item1) < b.Item3 && Math.Abs(y - b.Item2) < b.Item4 ? (x - b.Item1) / b.Item3 / 2 + 0.5f : null;
 
-    /// <summary>Puts words into one of the places for them: "info" at the left below, "keys" at the right below, "note" in the middle, "held" at the middle below, "hint" above. The bar above the shelves has "tabs" and "letters", and what lies behind the choice in each. Null for none.</summary>
+    /// <summary>Puts words into one of the places for them: "info" at the left below, "keys" at the right below, "note" in the middle, "held" at the middle below, "hint" above. The bar above the shelves has "tabs", "icons" and "letters". Null for none.</summary>
     /// <param name="draw">Paints them, on another thread.</param>
     /// <param name="size">In units of a screen that is 1080 high.</param>
     public void Say(string slot, string? key, Size size = default, Func<double, Visual>? draw = null)
@@ -274,57 +274,26 @@ internal sealed class Scene : IDisposable
     }
 
     /// <summary>All words are there, or gone.</summary>
-    private bool Said => _slots.All(p => p.Key == "tape" || p.Value is var s && s.Seen is 0 or 1 && s.Shown == s.Wanted) && _bar.All(b => b.Rests) && _drop is 0 or 1;
+    private bool Said => _slots.All(p => p.Key == "tape" || p.Value is var s && s.Seen is 0 or 1 && s.Shown == s.Wanted) && _bar.Rests;
 
     // ---- The bar above the shelves ----
 
-    /// <summary>Where a line begins and where its choice is, in units of the page. They glide there.</summary>
-    private sealed class Rail
-    {
-        public Spring Start, At, Wide;
-        public (float Start, float At, float Wide)? To;
-        public bool Rests => To is not { } to || Start.Rests(to.Start) && At.Rests(to.At) && Wide.Rests(to.Wide);
-        public void Step(float seconds)
-        {
-            if (To is not { } to) return;
-            Start.Step(to.Start, 0.06f, seconds);
-            At.Step(to.At, 0.035f, seconds);
-            Wide.Step(to.Wide, 0.035f, seconds);
-        }
-    }
-    private readonly Rail[] _bar = [new(), new()];
-    /// <summary>How far it has come down from above.</summary>
-    private float _drop;
-    private bool _open;
+    private readonly Bar _bar = new();
 
     /// <summary>Shows the bar, or takes it away with null.</summary>
     public void Bar(Browse? b)
     {
         if (b is null)
         {
-            foreach (var s in new[] { "tab", "letter", "tabs", "letters" }) Say(s, null);
-            Do(() => _open = false);
+            Do(() => _bar.Away());
             return;
         }
-        Line(0, "tab", b.Tabs, Browse.TabsHigh, !b.Low);
-        Line(1, "letter", b.Letters, Browse.LettersHigh, b.Low);
-        Do(() => (_open, _touched) = (true, Environment.TickCount64));
-
-        void Line(int k, string slot, Browse.Line? line, float high, bool on)
-        {
-            if (line is null) { Say(slot, null); Say(slot + "s", null); return; }
-            var (wide, counted) = (line.Now.Wide, k == 0);
-            Say(slot, $"{wide} {on}", new Size(wide, high), unit => Browse.Mark(wide, high, on, unit));
-            Say(slot + "s", line.Key, new Size(line.Wide, high), unit => Browse.Paint(line, high, counted, unit));
-            var to = (line.Start, line.Now.X, wide);
-            Do(() =>
-            {
-                var rail = _bar[k];
-                // Other letters, or the first time: there is nothing to glide from.
-                if (rail.To is null || !_open || _slots[slot + "s"].Shown != line.Key) { rail.Start.Jump(to.Start); rail.At.Jump(to.X); rail.Wide.Jump(to.wide); }
-                rail.To = to;
-            });
-        }
+        var (tabs, letters) = (b.Tabs, b.Letters);
+        Say("tabs", tabs.Key, new Size(tabs.Wide, Browse.TabsHigh), unit => Browse.Paint(tabs, Browse.TabsHigh, true, unit));
+        Say("icons", tabs.Key, Browse.IconsSize(tabs), unit => Browse.Icons(tabs, unit));
+        if (letters is not null) Say("letters", letters.Key, new Size(letters.Wide, Browse.LettersHigh), unit => Browse.Paint(letters, Browse.LettersHigh, false, unit));
+        var (tab, start, letter, begins, low) = (tabs.At, tabs.Start, letters?.At ?? 0, letters?.Start ?? 0, b.Low);
+        Do(() => { _bar.Show(tabs, tab, start, letters, letter, begins, low); _touched = Environment.TickCount64; });
     }
 
     private void Words(Renderer r, List<Panel> panels, float seconds, float seen, int width, int height)
@@ -333,10 +302,8 @@ internal sealed class Scene : IDisposable
         // On a very wide screen they stay where they can be read.
         var page = Math.Min(width, height * 16f / 9);
         var (left, edge) = ((width - page) / 2, height * Edge / 1080f);
-        _drop = Math.Clamp(_drop + seconds * (_open ? 5 : -6), 0, 1);
-        foreach (var b in _bar) b.Step(seconds);
-        if (_drop > 0) panels.Add(new(null, new(0, 0.55f, 1, -0.50f), 0.97f * Ease.Soft(_drop) * seen, true));
-        var (unit, above) = (height / 1080f, (Ease.Out(_drop) - 1) * 70);
+        var unit = height / 1080f;
+        _bar.Step(seconds, Room.Bar.Light(_world!.Room.To));
         _keys = null;
         foreach (var (name, s) in _slots)
         {
@@ -344,7 +311,7 @@ internal sealed class Scene : IDisposable
             // Words can be painted before the order for them is seen here, so others than the wanted ones are kept, not thrown away.
             var next = s.Next is { } ready && ready.Key == s.Wanted ? s.Next : null;
             // A note that counts changes in its place.
-            var counts = name is "note" or "held" or "tab" or "letter" or "tabs" or "letters" && s.Shown is not null && s.Wanted is not null;
+            var counts = name is "note" or "held" or "icons" or "tabs" or "letters" && s.Shown is not null && s.Wanted is not null;
             var right = counts || s.Shown == s.Wanted && next is null && s.Shown is not null;
             s.Seen = Math.Clamp(s.Seen + seconds * (right ? 7 : -11), 0, 1);
             if (counts && next is not null || !right && s.Seen <= 0)
@@ -357,22 +324,19 @@ internal sealed class Scene : IDisposable
                     (s.Shown, s.Size, s.Next) = (n.Key, (n.Width, n.Height), null);
                 }
             }
-            if (s.View is null || s.Seen <= 0) continue;
+            if (s.View is null || s.Seen <= 0 || name is "icons" or "tabs" or "letters") continue;
             float w = s.Size.W, h = s.Size.H;
-            var rail = _bar[name.StartsWith("letter") ? 1 : 0];
-            // What lies behind the choice is stretched a little on the way to a longer name.
-            if (name is "tab" or "letter") w = rail.Wide.Now * unit;
             var (x, y) = name switch
             {
                 "hint" => (left + (page - w) / 2, Browse.HintTop * unit), "held" => ((width - w) / 2, height - 14 * unit - h),
-                "tabs" => (left + rail.Start.Now * unit, (Browse.TabsTop + above) * unit), "letters" => (left + rail.Start.Now * unit, (Browse.LettersTop + above) * unit),
-                "tab" => (left + (rail.Start.Now + rail.At.Now) * unit, (Browse.TabsTop + above) * unit), "letter" => (left + (rail.Start.Now + rail.At.Now) * unit, (Browse.LettersTop + above) * unit),
                 "info" => (left + edge + (_faces ? 56 * unit : 0), height - edge * 0.85f - h), "keys" => (left + page - edge - w, height - edge * 0.85f - h), _ => ((width - w) / 2, (height - h) / 2),
             };
             if (name == "keys" && s.Seen > 0.5f && right && seen > 0.5f) _keys = Tuple.Create((x + w / 2) / width * 2 - 1, 1 - (y + h / 2) / height * 2, w / width, h / height);
-            if (rail.Rests || name is not ("tab" or "tabs" or "letter" or "letters")) (x, y) = (MathF.Round(x), MathF.Round(y));
+            (x, y) = (MathF.Round(x), MathF.Round(y));
             panels.Add(new(s.View, new((x + w / 2) / width * 2 - 1, 1 - (y + h / 2) / height * 2, w / width, h / height), Ease.Soft(s.Seen) * (name is "note" or "held" ? 1 : seen)));
         }
+        Bar.Sheet Of(string slot) => new(_slots[slot].View, _slots[slot].Shown);
+        _bar.Draw(panels, Of("icons"), Of("tabs"), Of("letters"), left, unit, seen, width, height);
     }
 
     // ---- The thread ----
@@ -466,6 +430,7 @@ internal sealed class Scene : IDisposable
             (_renderer, _tape, _other) = (null, null, true);
             _pictures!.Forget();
             foreach (var s in _slots.Values) { s.View = null; s.Shown = null; s.Seen = 0; }
+            _bar.Clear();
             _turn++; // So that all is painted again.
         }
     }
@@ -576,7 +541,7 @@ internal sealed class Scene : IDisposable
             _world.Show(things, motes);
             panels.Clear();
             var seen = (1 - Ease.Soft(_world.T, 0, 0.30f)) * (1 - Ease.Soft(Math.Max(_world.Wide, _world.Whole), 0.05f, 0.45f)) * (1 - _world.Fade) * (1 - Ease.Soft(_world.H));
-            if (seen > 0) panels.Add(new(null, new(0, -0.62f, 1, 0.38f), 0.94f * seen, true));
+            if (seen > 0) panels.Add(new(null, new(0, -0.62f, 1, 0.38f), 0.94f * seen) { Kind = PanelKind.Veil });
             Words(r, panels, seconds, seen, w, h);
             var most = Math.Min(1, MathF.Sqrt(8.3e6f / ((float)w * h)));
             if (pictures == 0) Sharp.Begin(stage.Spare, (float)w * h);
