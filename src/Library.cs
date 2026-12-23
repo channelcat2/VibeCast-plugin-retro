@@ -509,6 +509,24 @@ internal static class Fit
     /// <summary>Whether a game of the Nintendo 64 puts its flat pictures together from narrow strips, between which lines are seen when they are drawn finer.</summary>
     public static bool Strips(Game g) => Is(g, ["1080", "N64 1080", "Ten Eighty", "TenEighty"]);
 
+    /// <summary>
+    /// What a game of the PlayStation 2 needs besides the list of the emulator, which only has what goes for all settings.
+    /// San Andreas packs the colours of its sky by adding large numbers, which only comes out right when the adder of the console is followed exactly: else
+    /// there are pieces of pure red and yellow low in the sky. Its glow and colour pass read the picture back while they draw on it: with less than High
+    /// the colours are too dark, unscaled buffers give square halos, and the usual offset gives bright and red edges. All compared with drawing in
+    /// software. The second processor on a thread of its own takes half of the work off the first one, which the game needs to keep its pace.
+    /// </summary>
+    private static Dictionary<string, string> Own(Game g) => Is(g, ["Gran Turismo 4"]) ? new()
+    {
+        // The list has the offset Align to Native, which draws a grid of thin lines over a race here when the picture is finer than the console's.
+        ["pcsx2_enable_hw_hacks"] = "enabled", ["pcsx2_half_pixel_offset"] = "Special (Texture)",
+    } : !Is(g, ["Grand Theft Auto - San Andreas", "Grand Theft Auto San Andreas", "Grand Theft Auto: San Andreas", "GTA San Andreas", "GTA - San Andreas", "GTA: San Andreas"]) ? [] : new()
+    {
+        ["pcsx2_vu_accurate_addsub"] = "enabled", ["pcsx2_mtvu"] = "enabled", ["pcsx2_blending_accuracy"] = "High", ["pcsx2_native_scaling"] = "Aggressive",
+        // This turns off the list's own graphics settings, of which there is only the offset.
+        ["pcsx2_enable_hw_hacks"] = "enabled", ["pcsx2_half_pixel_offset"] = "Special (Texture)",
+    };
+
     /// <summary>Whether it is played with a controller that has sticks. Early games of the PlayStation don't answer to one.</summary>
     public static bool Sticks(Game g, GameSettings s) => g.Console.Sticks && (g.Console.Id != "psx" || s.Port1 switch { "sticks" => true, "pad" => false, _ => g.Fact is not { Sticks: null } });
     public static Device First(Game g, GameSettings s) => g.Console.Id == Dos.Id ? s.Port1 switch { "keys" => Device.DosKeys, "mouse" => Device.DosMouse, "gravis" => Device.DosPad, "joystick" => Device.DosJoystick, _ => Device.Controller } : g.Console.Id == "psx" ? Sticks(g, s) ? Device.DualShock : Device.Controller : (s.Port1 ?? Port1(g)) == "mouse" ? Device.Mouse : Device.Controller;
@@ -574,7 +592,7 @@ internal static class Fit
             ["pcsx_rearmed_bios"] = "auto", ["pcsx_rearmed_show_bios_bootlogo"] = intro ? "enabled_no_pcsx" : "disabled", ["pcsx_rearmed_region"] = "auto", ["pcsx_rearmed_vibration"] = "enabled",
             ["pcsx_rearmed_multitap"] = players > 2 && g.Players > 2 ? "port 1" : "disabled", ["pcsx_rearmed_neon_enhancement_enable"] = s.Sharper is > 1 ? "enabled" : "disabled", ["pcsx_rearmed_rgb32_output"] = "enabled",
         },
-        "pcsx2" => new()
+        "pcsx2" => new Dictionary<string, string>(Own(g))
         {
             ["pcsx2_upscale_multiplier"] = Math.Clamp(s.Sharper ?? 4, 1, 8) switch { 1 => "1x (Native)", < 4 => "2x", < 8 => "4x", _ => "8x" }, ["pcsx2_shared_memory_cards"] = "disabled", ["pcsx2_fastboot"] = "enabled",
             ["pcsx2_analog_mode1"] = "enabled", ["pcsx2_analog_mode2"] = "enabled", ["pcsx2_multitap"] = players > 2 && g.Players > 2 ? "port 1" : "disabled",

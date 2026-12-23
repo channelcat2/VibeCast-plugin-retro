@@ -18,7 +18,11 @@ using VibeCast.Retro;
 //   again=5         saves after 5 seconds, or first= seconds, and goes back there every 5 seconds from then on. With write=file that place is kept.
 //   cores=8         only so many threads of the processor
 //   collect=1       memory is cleaned up a thousand times a second, which finds emulators that can not take it
-//   shots=6         pictures of the run, and with whole=1 in their full size
+//   shots=6         pictures of the run
+//   whole=1         those as large as they were drawn, in .png
+//   blind=1         no pictures are fetched: what the emulator alone needs. With 2 they are, but nothing is done with them here
+//   card=1          pictures stay on the graphics card, as in VibeCast while nobody else looks at them
+//   system=folder   where the emulator finds the console's own files, such as pcsx2/bios
 //   row=40          at first= seconds, each of the next 40 pictures as it came, in its own size, to look for flicker
 //
 // For each game one line with how long a picture took, how much sound came, and what the sound buffer of VibeCast would have done with it.
@@ -54,7 +58,7 @@ unsafe
         var options = Fit.Options(game, new());
         foreach (var (k, v) in given) if (k.StartsWith("set:")) options[k[4..]] = v;
         Core.Patience = 60;
-        var core = Core.Load(Path.Combine(AppContext.BaseDirectory, game.Console.Library), rom, saves, AppContext.BaseDirectory, options, Fit.First(game, new()), Fit.Second(game, new(), 1));
+        var core = Core.Load(Path.Combine(AppContext.BaseDirectory, game.Console.Library), rom, saves, given.TryGetValue("system", out var own) ? Path.GetFullPath(own) : AppContext.BaseDirectory, options, Fit.First(game, new()), Fit.Second(game, new(), 1));
         if (core is null) { Console.WriteLine($"{name}: does not start"); return; }
         byte[] picture = [];
         var (w, h, seen, last) = (0, 0, 0, 0UL);
@@ -80,6 +84,8 @@ unsafe
             var sum = System.IO.Hashing.XxHash3.HashToUInt64(picture);
             if (sum != last) { last = sum; seen++; changes.Add(i); }
         };
+        if (given.GetValueOrDefault("blind") == "1") core.OnPicture = null; else if (given.GetValueOrDefault("blind") == "2") core.OnPicture = (_, _, _, _) => { };
+        if (given.GetValueOrDefault("card") == "1") core.OnCard = (_, wide, high) => { came++; (w, h) = (wide, high); };
         var sound = new List<short>();
         var got = 0;
         core.OnSound = (data, frames) => { got += frames; for (var n = 0; n < frames * 2; n++) sound.Add(data[n]); };
@@ -99,6 +105,7 @@ unsafe
         byte[]? mine = null;
         var took = new double[runs];
         var heard = new int[runs];
+        var card = new double[runs];
         var play = given.TryGetValue("play", out var p) ? p.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Select(s => s.Split(' ')).Select(s => (From: double.Parse(s[0]), What: s[1], For: double.Parse(s[2]))).ToList() : null;
         var clock = Stopwatch.StartNew();
         var timer = Runner.Timer();
@@ -132,6 +139,8 @@ unsafe
             core.Run();
             took[i] = Stopwatch.GetElapsedTime(from).TotalMilliseconds;
             heard[i] = got;
+            card[i] = core.CardTime * 1000;
+            if (w > 0 && (given.ContainsKey("row") || shots > 0 && (i + 1) % (runs / shots) == 0)) core.Fetch();
             if (given.TryGetValue("row", out var row) && i >= first * 60 && i < first * 60 + int.Parse(row)) Whole(Path.Combine(folder, $"{name}-row{i - first * 60:000}.png"), picture, w, h);
             if (shots > 0 && w > 0 && (i + 1) % (runs / shots) == 0) Shot(Path.Combine(folder, $"{name}-{(i + 1) / 60:000}.{(whole ? "png" : "jpg")}"), picture, w, h);
         }
@@ -149,7 +158,7 @@ unsafe
         var gaps = Gaps(sound, skip * (int)wanted, core.SampleRate);
         // How many pictures of the game there were each second, in the middle half.
         var steps = changes.Where(c => c >= skip).Zip(changes.Where(c => c >= skip).Skip(1), (a, b) => b - a).GroupBy(s => Math.Min(s, 9)).OrderByDescending(g => g.Count()).Take(4).Select(g => $"{g.Key}:{g.Count()}");
-        Console.WriteLine($"{name}{(core.Ended ? " ENDED" : "")} | {w}x{h} at {core.Fps:0.000}{(core.Fps != fps0 ? $" (said {fps0:0.000})" : "")} | ms: mid {At(0.5):0.0}, 99% {At(0.99):0.0}, most {sorted[^1]:0.0}, over {part.Count(t => t > limit)} of {part.Length} | sound {after.Average():0.0} of {wanted:0.0} each, from {after.Min()} to {after.Max()} | buffer ran dry {dry}, thrown away {dropped}, from {low * 1000:0} to {high2 * 1000:0} ms | gaps {gaps} | steps {string.Join(' ', steps)}");
+        Console.WriteLine($"{name}{(core.Ended ? " ENDED" : "")} | {w}x{h} at {core.Fps:0.000}{(core.Fps != fps0 ? $" (said {fps0:0.000})" : "")} | ms: mid {At(0.5):0.0}, 99% {At(0.99):0.0}, most {sorted[^1]:0.0}, over {part.Count(t => t > limit)} of {part.Length}, card {card.Skip(skip).Take(n - skip).Average():0.0} | sound {after.Average():0.0} of {wanted:0.0} each, from {after.Min()} to {after.Max()} | buffer ran dry {dry}, thrown away {dropped}, from {low * 1000:0} to {high2 * 1000:0} ms | gaps {gaps} | steps {string.Join(' ', steps)}");
         var news = changes.ToHashSet();
         File.WriteAllLines(Path.Combine(folder, name + ".csv"), Enumerable.Range(0, n).Select(k => $"{k},{took[k]:0.00},{heard[k]},{(news.Contains(k) ? 1 : 0)}{(see ? $",{other.GetValueOrDefault(k):0.00}" : "")}"));
         Wave(Path.Combine(folder, name + ".wav"), sound, core.SampleRate);

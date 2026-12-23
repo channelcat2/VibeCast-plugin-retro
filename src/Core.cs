@@ -29,6 +29,12 @@ internal unsafe class Core
     /// <summary>A picture is there: 32 bits each, blue first. Only good during the call.</summary>
     public delegate void Picture(nint data, int width, int height, int pitch);
     public Picture? OnPicture;
+    /// <summary>
+    /// When this is there, a picture that the graphics card made may stay on it, and this is called in place of <see cref="OnPicture"/>, with the shared
+    /// texture it is in. <see cref="Fetch"/> brings such a picture after all.
+    /// </summary>
+    public Action<nint, int, int>? OnCard;
+    public virtual void Fetch() { }
     /// <summary>Sound, left and right in turn, at <see cref="SampleRate"/>.</summary>
     public delegate void Sound(short* data, int frames);
     public Sound? OnSound;

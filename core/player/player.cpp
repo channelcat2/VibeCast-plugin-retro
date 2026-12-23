@@ -29,7 +29,7 @@
 #include <libretro_d3d.h>
 using Microsoft::WRL::ComPtr;
 
-enum Order { Load = 1, Run, Save, Restore, Reset, Disc, Options, Close };
+enum Order { Load = 1, Run, Save, Restore, Reset, Disc, Options, Close, Fetch };
 constexpr int Players = 5, SoundRoom = 1 << 17, LogRoom = 1 << 14, TextRoom = 1 << 15, KeyRoom = 512;
 struct Head
 {
@@ -38,6 +38,7 @@ struct Head
     int32_t held[Players];
     float sticks[Players][4];
     int32_t fast, blind; // Nobody looks at this picture.
+    int32_t onCard; // The picture can stay on the graphics card, where the plugin takes it from.
     int32_t devices[Players];
     int32_t mouse[4]; // How far to the right and down, and its two buttons.
     uint32_t keys[KeyRoom / 32]; // A bit for each key that is down.
@@ -48,6 +49,8 @@ struct Head
     double fps, card; // And how many seconds of this order went by waiting for the graphics card.
     float aspect;
     float shakes[Players][2];
+    int32_t stays; // The last picture is on the graphics card, at "place". An order for Fetch brings it here.
+    uint64_t place;
     int32_t sounds; // In pairs.
     int16_t sound[SoundRoom];
     char log[LogRoom];
@@ -74,6 +77,11 @@ static ComPtr<ID3D11DeviceContext> context;
 static ComPtr<ID3D11Texture2D> reading;
 static D3D11_TEXTURE2D_DESC readingIs;
 static retro_hw_render_interface_d3d11 shown;
+static ComPtr<ID3D11Texture2D> given; // The picture for the plugin, and who may use it just now.
+static ComPtr<IDXGIKeyedMutex> turn;
+static ComPtr<ID3D11Query> drawn;
+static D3D11_TEXTURE2D_DESC givenIs;
+static uint64_t place;
 
 static void Tell(const std::string& what)
 {
@@ -290,6 +298,53 @@ static void Lines(const uint8_t* from, size_t pitch, unsigned w, unsigned h, boo
     }
 }
 
+static bool Red(DXGI_FORMAT f) { return f == DXGI_FORMAT_R8G8B8A8_UNORM || f == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB || f == DXGI_FORMAT_R8G8B8A8_TYPELESS; }
+
+/// Leaves the picture on the graphics card, in a texture that the plugin can open. A fine picture has 18 MB, and in memory it would be copied three times.
+static bool Hand(ID3D11Texture2D* texture, const D3D11_TEXTURE2D_DESC& is, unsigned w, unsigned h)
+{
+    auto format = Red(is.Format) ? DXGI_FORMAT_R8G8B8A8_UNORM : DXGI_FORMAT_B8G8R8A8_UNORM;
+    if (is.SampleDesc.Count > 1 || is.Format == DXGI_FORMAT_B8G8R8X8_UNORM) return false; // Those can't be copied as they are.
+    if (!given || givenIs.Width != w || givenIs.Height != h || givenIs.Format != format)
+    {
+        given.Reset(); turn.Reset(); place = 0;
+        givenIs = { w, h, 1, 1, format, { 1, 0 }, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE, 0, D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX };
+        ComPtr<IDXGIResource> resource;
+        HANDLE handle = nullptr;
+        if (FAILED(device->CreateTexture2D(&givenIs, nullptr, &given)) || FAILED(given.As(&turn)) || FAILED(given.As(&resource)) || FAILED(resource->GetSharedHandle(&handle))) { given.Reset(); turn.Reset(); return false; }
+        place = (uint64_t)handle;
+    }
+    if (!drawn)
+    {
+        D3D11_QUERY_DESC q = { D3D11_QUERY_EVENT, 0 };
+        if (FAILED(device->CreateQuery(&q, &drawn))) return false;
+    }
+    if (turn->AcquireSync(0, 100) != S_OK) return false;
+    D3D11_BOX all = { 0, 0, 0, w, h, 1 };
+    context->CopySubresourceRegion(given.Get(), 0, 0, 0, 0, texture, 0, &all);
+    turn->ReleaseSync(0);
+    // The plugin plans by how long a picture takes, and that of the graphics card counts too.
+    context->End(drawn.Get());
+    auto since = Now();
+    while (context->GetData(drawn.Get(), nullptr, 0, 0) == S_FALSE && Now() - since < 0.25) SwitchToThread();
+    head->card += Now() - since;
+    return true;
+}
+
+static bool FromCard(unsigned& w, unsigned& h);
+static bool Read(ID3D11Texture2D* texture, unsigned& w, unsigned& h);
+
+/// Brings the picture that stayed on the graphics card to where the plugin looks.
+static bool Bring()
+{
+    if (!given || !head->stays || turn->AcquireSync(0, 100) != S_OK) return false;
+    unsigned w = givenIs.Width, h = givenIs.Height;
+    auto good = Read(given.Get(), w, h);
+    turn->ReleaseSync(0);
+    if (good) { head->width = w; head->height = h; head->stays = 0; head->pictures++; }
+    return good;
+}
+
 static bool FromCard(unsigned& w, unsigned& h)
 {
     // The emulator leaves the picture as what a shader would read first.
@@ -300,9 +355,14 @@ static bool FromCard(unsigned& w, unsigned& h)
     ComPtr<ID3D11Texture2D> texture;
     view->GetResource(&resource);
     if (FAILED(resource.As(&texture))) return false;
+    return Read(texture.Get(), w, h);
+}
+
+static bool Read(ID3D11Texture2D* texture, unsigned& w, unsigned& h)
+{
     D3D11_TEXTURE2D_DESC is;
     texture->GetDesc(&is);
-    bool red = is.Format == DXGI_FORMAT_R8G8B8A8_UNORM || is.Format == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB || is.Format == DXGI_FORMAT_R8G8B8A8_TYPELESS;
+    bool red = Red(is.Format);
     if (!red && is.Format != DXGI_FORMAT_B8G8R8A8_UNORM && is.Format != DXGI_FORMAT_B8G8R8X8_UNORM) { Tell("A picture of the unknown kind " + std::to_string(is.Format)); return false; }
     if (!reading || readingIs.Width != is.Width || readingIs.Height != is.Height || readingIs.Format != is.Format)
     {
@@ -314,7 +374,8 @@ static bool FromCard(unsigned& w, unsigned& h)
     }
     w = std::min(w, is.Width);
     h = std::min(h, is.Height);
-    context->CopySubresourceRegion(reading.Get(), 0, 0, 0, 0, texture.Get(), 0, nullptr);
+    if (head->onCard && texture != given.Get() && Hand(texture, is, w, h)) { head->stays = 1; head->place = place; return true; }
+    context->CopySubresourceRegion(reading.Get(), 0, 0, 0, 0, texture, 0, nullptr);
     D3D11_MAPPED_SUBRESOURCE m;
     auto since = Now();
     if (FAILED(context->Map(reading.Get(), 0, D3D11_MAP_READ, 0, &m))) return false;
@@ -327,6 +388,7 @@ static bool FromCard(unsigned& w, unsigned& h)
 static void Video(const void* data, unsigned w, unsigned h, size_t pitch)
 {
     if (!data || !w || !h || head->blind || (size_t)w * h * 4 > room) return;
+    head->stays = 0;
     if (data == RETRO_HW_FRAME_BUFFER_VALID) { if (gl ? !FromGl(w, h) : !device || !FromCard(w, h)) return; }
     else if (format == 1) Lines((const uint8_t*)data, pitch, w, h, false);
     else
@@ -434,6 +496,7 @@ static bool Do(int order)
         case Restore: return head->stateSize <= room && restore(data_, head->stateSize);
         case Reset: FIND(retro_reset)(); return true;
         case Options: Choose(head->text); return true;
+        case Fetch: return Bring();
         case Disc:
             if (!changer.replace_image_index && !changer.set_image_index) return false;
             // The lid is opened, another one taken, and the lid closed.
