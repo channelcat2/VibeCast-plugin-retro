@@ -171,6 +171,7 @@ dotnet build src -c Release
 - `src/Room/Era.cs` has the rooms: their walls, their light and which consoles belong to them. It also works out how light goes from wall to wall, once for each room. `Dressing.cs` has the things in them.
 - The bookcase in the room has 3 parts, or 5 on a very wide screen. In the middle of it the games slide along instead of the camera, only while neither end can be seen. See `_slid` in `World.cs`, and the test `TheBookcaseIsShortAndNobodySeesItMove`.
 - `src/Room/Kits.*.cs` has the consoles. A new one is a `Kit`: its box, its cartridge or disc, the console, how the one goes into the other, and where its reset button or power switch is.
+- `tools/Pace` measures how evenly games run, without VibeCast and without a window: `Pace <folder for results> <game> [more games] play="5 Start 0.2; 9 A 20"`. It says how long the pictures take, whether the sound would run dry, and for how many pictures of the television each new one stays. `Fit.Even` in `src/Library.cs` says which games of the Nintendo 64 are kept at an even pace, and `src/n64-shaders` lists the shaders of known games.
 - For checks, `VIBECAST_RETRO_PADS=2` pretends two controllers and leaves real ones alone, and `VIBECAST_RETRO_QUIET=1` plays no sound.
 
 `lib` holds the two libraries of VibeCast that it is built against. [How plugins work](https://channelcat2.github.io/VibeCast/make-a-plugin.html) says how to try a build in VibeCast, and how a version is published.
