@@ -29,9 +29,10 @@ internal static partial class DiscFile
             case ".pbp" or ".chd": using (var f = Open(path)) return Look(f, Path.GetExtension(path).ToLowerInvariant(), Path.GetFileNameWithoutExtension(path));
             case ".dsk" or ".img" or ".image" or ".dc42" or ".hfv" or ".hda" or ".toast" or ".cdr": return Mac.Look(path) is null ? null : (Mac.Id, null);
             case ".zso": return Packing(path).StartsWith("ZISO", StringComparison.Ordinal) ? ("ps2", null) : null;
-            case ".rvz" or ".gcz" or ".ciso" or ".gcm": return Cube(path);
+            case ".rvz" or ".gcz" or ".ciso" or ".gcm" or ".wia" or ".wbfs": return Cube(path);
+            case ".wad": return Channel(path);
             // Programs that people made for these consoles, without a disc.
-            case ".dol": return Begins(path, [0, 0, 1, 0]) ? ("gc", null) : null;
+            case ".dol": return Begins(path, [0, 0, 1, 0]) ? (ForWii(path) ? Remote.Id : "gc", null) : null;
             // Games of the PlayStation 3 as folders: one of these files stands for all of it.
             case ".sfb" or ".sfo": return Folder(path);
             case ".elf": return Begins(path, [0x7F, 0x45, 0x4C, 0x46, 1, 1]) ? ("ps2", null) : null;
@@ -76,11 +77,13 @@ internal static partial class DiscFile
     internal static string ByName(string name, params string[] systems)
         => systems.FirstOrDefault(s => GameSystem.Of(s) is { } of && Facts.Of(of).Named(name) is not null) ?? systems.FirstOrDefault(s => GameSystem.Of(s) is { } of && Facts.Of(of).Alike(name) is not null) ?? systems[0];
 
-    /// <summary>A disc of the GameCube, which begins with four letters for the game, two for the maker and a mark. Null when it is another one.</summary>
+    /// <summary>A disc of the GameCube or the Wii, which begins with four letters for the game, two for the maker and a mark. Null when it is another one.</summary>
     private static (string, string?)? Cube(string path)
     {
         var head = Head(path, 0x90);
-        if (head.AsSpan().StartsWith("RVZ\x1"u8)) return head[0x4B] == 1 ? Mark(head.AsSpan(0x58)) : null;
+        if (head.AsSpan().StartsWith("RVZ\x1"u8) || head.AsSpan().StartsWith("WIA\x1"u8)) return head[0x4B] is 1 or 2 ? Mark(head.AsSpan(0x58)) : null;
+        // The first disc in it begins with the second piece.
+        if (head.AsSpan().StartsWith("WBFS"u8)) return head[8] is >= 9 and <= 16 ? Mark(Head(path, 0x20, 1L << head[8])) : null;
         if (head.AsSpan().StartsWith("CISO"u8)) return Mark(Head(path, 0x20, 0x8000));
         if (!head.AsSpan().StartsWith((ReadOnlySpan<byte>)[0x01, 0xC0, 0x0B, 0xB1])) return Mark(head);
         // In pieces that are packed each. The places of the pieces and their checksums come before them.
@@ -95,9 +98,35 @@ internal static partial class DiscFile
 
     private static (string, string?)? Mark(ReadOnlySpan<byte> disc)
     {
-        if (!disc.Slice(0x1C, 4).SequenceEqual((ReadOnlySpan<byte>)[0xC2, 0x33, 0x9F, 0x3D])) return null;
+        var wii = disc.Slice(0x18, 4).SequenceEqual((ReadOnlySpan<byte>)[0x5D, 0x1C, 0x9E, 0xA3]);
+        if (!wii && !disc.Slice(0x1C, 4).SequenceEqual((ReadOnlySpan<byte>)[0xC2, 0x33, 0x9F, 0x3D])) return null;
         var id = Encoding.ASCII.GetString(disc[..4]);
-        return ("gc", id.All(char.IsAsciiLetterOrDigit) ? id : null);
+        return (wii ? Remote.Id : "gc", id.All(char.IsAsciiLetterOrDigit) ? id : null);
+    }
+
+    /// <summary>A game that was bought in the shop of the Wii. Its ticket, after what proves who made it, has its four letters.</summary>
+    private static (string, string?)? Channel(string path)
+    {
+        var head = Head(path, 0x20);
+        if (!head.AsSpan().StartsWith((ReadOnlySpan<byte>)[0, 0, 0, 0x20, (byte)'I', (byte)'s', 0, 0])) return null;
+        long Part(int at) => (System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(head.AsSpan(at)) + 63L) & ~63L;
+        var title = Head(path, 8, 64 + Part(8) + Part(12) + 0x1DC);
+        var id = Encoding.ASCII.GetString(title, 4, 4);
+        return (Remote.Id, id.All(char.IsAsciiLetterOrDigit) ? id : null);
+    }
+
+    /// <summary>Whether a program was made for the Wii: only its processor has the register that each of them sets at the start.</summary>
+    private static bool ForWii(string path)
+    {
+        var all = Head(path, (int)Math.Min(new FileInfo(path) is { Exists: true } file ? file.Length : 1 << 20, 32 << 20));
+        static uint At(ReadOnlySpan<byte> from, int at) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(from[at..]);
+        // Seven pieces of program, each with its place in the file and its length.
+        for (var i = 0; i < 7 && all.Length >= 0x100; i++)
+        {
+            var (from, length) = (At(all, i * 4), At(all, 0x90 + i * 4));
+            for (var at = (long)from; at + 4 <= Math.Min(from + (long)length, all.Length); at += 4) if ((At(all, (int)at) & 0xFC1FFFFF) == 0x7C13FBA6) return true;
+        }
+        return false;
     }
 
     /// <summary>A disc of the Xbox, whose files are in a tree of its maker's own. Null when it is another one, such as of the Xbox 360, which begins with a different program.</summary>

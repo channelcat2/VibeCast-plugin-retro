@@ -284,6 +284,8 @@ internal static class GameMenu
         if (of.Handheld || Myst.Is(g)) yield return Choice("Scaling", MenuIcons.Screen, "Integer scaling keeps every pixel the same size, for a sharper picture.", [((string?)null, "Fit to screen"), ("whole", "Integer")], () => s.Shape, v => s.Shape = v);
         else if (of.Computer) yield return Choice("Aspect ratio", MenuIcons.Screen, "4:3 is how a monitor showed the game. Integer scaling keeps every line the same height.",
             [((string?)null, "4:3"), ("whole", "4:3, integer scaling"), ("square", "Square pixels")], () => s.Shape, v => s.Shape = v);
+        else if (of.Id == Remote.Id) yield return Choice("Aspect ratio", MenuIcons.Screen, "Automatic is 16:9 for games that support it, and 4:3 for the others.",
+            [((string?)null, "Automatic"), ("whole", "Automatic, integer scaling"), ("square", "Square pixels")], () => s.Shape, v => s.Shape = v);
         else yield return Choice("Aspect ratio", MenuIcons.Screen, "4:3 is how a TV showed the game. Integer scaling keeps every line the same height.",
             [((string?)null, "4:3"), ("whole", "4:3, integer scaling"), ("square", "Square pixels")], () => s.Shape, v => s.Shape = v);
         if (super || of.Id == "nes") yield return Choice("Overscan", MenuIcons.Full, "The top and bottom edges, which TVs didn't show. They are often empty or contain glitches.", [(false, "Hidden"), (true, "Shown")], () => s.AllLines == true, v => s.AllLines = v ? true : null);
@@ -320,8 +322,15 @@ internal static class GameMenu
             [(1, "Original"), (3, "3 times"), (4, "4 times"), (6, "6 times"), (9, "9 times")], () => s.Sharper ?? 4, v => s.Sharper = v == 4 ? null : v);
         if (of.Id == "psx") yield return Choice("Rendering resolution", MenuIcons.Sun, "Higher values make 3D graphics sharper. Can cause glitches in a few games.",
             [(1, "Original"), (2, "2 times")], () => s.Sharper ?? 1, v => s.Sharper = v == 1 ? null : v);
-        if (of.Id == "gc") yield return Choice("Rendering resolution", MenuIcons.Sun, "Higher values make 3D graphics sharper but need a faster graphics card.",
+        if (of.Id is "gc" or Remote.Id) yield return Choice("Rendering resolution", MenuIcons.Sun, "Higher values make 3D graphics sharper but need a faster graphics card.",
             [(1, "Original"), (2, "2 times"), (3, "3 times"), (4, "4 times"), (6, "6 times"), (8, "8 times")], () => s.Sharper ?? 3, v => s.Sharper = v == 3 ? null : v);
+        if (of.Id == Remote.Id)
+        {
+            yield return Choice("Controller", MenuIcons.Pad, "Choose what your controller acts as. Not every game supports every type.",
+                [((string?)null, "Automatic: " + Remote.Kinds.First(k => k.Id == Remote.KindFor(g)).Name), .. Remote.Kinds.Select(k => ((string?)k.Id, k.Name))], () => s.Port1, v => s.Port1 = v);
+            if (Remote.Points(Remote.KindOf(g, s))) yield return Choice("Right stick", MenuIcons.Pad, "What the right stick does with the Wii Remote. Hold the right shoulder button to tilt instead, or to point when this is set to Swing or Tilt.",
+                [((string?)null, "Automatic: " + Remote.Uses.First(u => u.Id == Remote.UseFor(g)).Name), .. Remote.Uses.Select(u => ((string?)u.Id, u.Name))], () => s.Aim, v => s.Aim = v);
+        }
         if (of.Id == "dc") yield return Choice("Rendering resolution", MenuIcons.Sun, "Higher values make 3D graphics sharper but need a faster graphics card. Applies the next time you start the game.",
             [(1, "Original"), (2, "2 times"), (3, "3 times"), (4, "4 times"), (6, "6 times")], () => s.Sharper ?? 3, v => s.Sharper = v == 3 ? null : v);
         if (of.Id == "xbox") yield return Choice("Rendering resolution", MenuIcons.Sun, "Higher values make 3D graphics sharper but need a faster graphics card. Applies the next time you start the game.",

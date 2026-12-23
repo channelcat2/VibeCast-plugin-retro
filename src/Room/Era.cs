@@ -115,7 +115,7 @@ internal sealed class Era
         // The first years of the new century: silver, black wood, a red wall stripe.
         new()
         {
-            Id = "2000s", Systems = ["gba", "gc", "ps2", "xbox", "ps3", "nds"],
+            Id = "2000s", Systems = ["gba", "gc", "ps2", "xbox", "ps3", "wii", "nds"],
             Wall = new(4, 0xB9B3A8, 0x8E2F2A, 1.42f), Floor = new(3, 0xB58A5C, 0), Rug = new(0, 0x4A4C52, 0xB9BAC0),
             Sun = V(-0.52f, 0.78f, 0.62f), SunColour = V(1.12f, 0.98f, 0.82f), Through = 0, Sky = V(0.55f, 0.50f, 0.75f), Lamp = V(0.55f, 0.38f, 0.21f), Ceiling = V(1.6f, 1.4f, 1.15f), Track = V(1.45f, 1.27f, 1.04f),
             Finishes = new()

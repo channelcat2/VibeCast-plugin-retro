@@ -1,3 +1,4 @@
+using WiiRemote = VibeCast.Retro.Remote;
 using VibeCast.Core;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -199,7 +200,7 @@ internal sealed class PlayScreen : Room.Running
             if (_lent is null) runner.Started += _tell;
             else if (_powered) runner.Paused = false;
             if (state is not null) _ = runner.Restore(state, _saves.Disc(_slot!)).ContinueWith(t => { if (!t.Result) _retro.Host.Log("a saved place could not be read"); }, TaskContinuationOptions.OnlyOnRanToCompletion);
-            _mouse = UsesMouse(session.Port1, session.Port2);
+            _mouse = UsesMouse(session.Port1, session.Port2) || Pointing(settings);
             if (_lent is null) _view.TakeMouse(_mouse);
             _since = DateTime.UtcNow;
             if (_lent is null) _watch.Start();
@@ -423,6 +424,8 @@ internal sealed class PlayScreen : Room.Running
     private bool IsDos => _game.Console.Id == Dos.Id && !IsMyst;
     private bool IsMyst => Myst.Is(_game);
     private bool IsMac => _game.Console.Id == Mac.Id;
+    /// <summary>The mouse points at the screen like the remote of a Wii.</summary>
+    private bool Pointing(GameSettings s) => _game.Console.Id == WiiRemote.Id && WiiRemote.Points(WiiRemote.KindOf(_game, s));
     private bool UsesMouse(Device one, Device two) => _game.Console.Computer || one == Device.Mouse || two is Device.Mouse or Device.SuperScope;
 
     /// <summary>The game was quit in the game itself. There is no place to continue from then, so the next time it starts from its beginning.</summary>
@@ -710,10 +713,10 @@ internal sealed class PlayScreen : Room.Running
             if (Far.Netplay.Plugs(one, two)) options = Far.Netplay.Options(_game.Console, options);
             else OnNetplay(); // A mouse is not sent.
         }
-        _mouse = UsesMouse(one, two);
+        _mouse = UsesMouse(one, two) || Pointing(s);
         if (_lent is null || _arrived && !_leaving) _view.TakeMouse(_mouse);
         _retro.Pads.Sticks = r.Sticks = Fit.Sticks(_game, s);
-        if (_game.Console.Id == "gc") r.Finer = Fit.Finer(_game, s); // The others go on as they began.
+        if (_game.Console.Id is "gc" or "wii") r.Finer = Fit.Finer(_game, s); // The others go on as they began.
         if (_sharing is { } far) far.Sticks = r.Sticks;
         _ = r.Change(options, one, two, s.Volume ?? 100, _sharing?.Net is not null ? 0 : Fit.Ahead(_game, s));
         Refresh();

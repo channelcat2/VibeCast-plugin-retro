@@ -22,6 +22,7 @@ internal sealed unsafe class Apart : Core
         public int Order, Argument;
         public fixed int Held[Players];
         public fixed float Sticks[Players * 4];
+        public fixed float Points[Players * 2];
         public int Fast, Blind, OnCard;
         public fixed int Devices[Players];
         public fixed int Mouse[4];
@@ -92,7 +93,8 @@ internal sealed unsafe class Apart : Core
 
     private bool Load()
     {
-        for (var i = 0; i < Players; i++) _head->Devices[i] = _seats ? Plugged >> i & 1 : i == 0 ? _devices.One : _devices.Two;
+        for (var i = 0; i < Players; i++) _head->Devices[i] = _seats ? Plugged >> i & 1 : i == 0 ? _devices.One : _options.GetValueOrDefault(Remote.Count) == "1" ? 0 : _devices.Two;
+        Hold();
         Write(_what + Listed(_options));
         return Do(Order.Load, Math.Max(60, Patience) * 1000);
     }
@@ -117,6 +119,7 @@ internal sealed unsafe class Apart : Core
             _head->Held[i] = Held[i];
             if (_seats) _head->Devices[i] = Plugged >> i & 1;
             var s = Sticks[i];
+            (_head->Points[i * 2], _head->Points[i * 2 + 1]) = Points[i];
             (_head->Sticks[i * 4], _head->Sticks[i * 4 + 1], _head->Sticks[i * 4 + 2], _head->Sticks[i * 4 + 3]) = (s.X, s.Y, s.OtherX, s.OtherY);
         }
         if (order == Order.Run)
@@ -176,7 +179,23 @@ internal sealed unsafe class Apart : Core
         Ended = false;
         if (!Load()) Ended = true;
     }
-    public override void Options(IReadOnlyDictionary<string, string> options) { foreach (var (k, v) in options) _options[k] = v; Write(Listed(options)); Do(Order.Options); }
+    public override void Options(IReadOnlyDictionary<string, string> options)
+    {
+        var before = (_options.GetValueOrDefault(Remote.Kind), _options.GetValueOrDefault(Remote.Stick));
+        foreach (var (k, v) in options) _options[k] = v;
+        if (before != (_options.GetValueOrDefault(Remote.Kind), _options.GetValueOrDefault(Remote.Stick))) { _other = !_other; Hold(); }
+        Remote.Turn(_options, _other);
+        Write(Listed(_options));
+        Do(Order.Options);
+    }
+
+    /// <summary>What the remote of a Wii is, which its emulator reads from a file beside what the game saves. It only looks there again when the setting for it is another one.</summary>
+    private bool _other;
+    private void Hold()
+    {
+        if (_options.ContainsKey(Remote.Kind)) Remote.Place(_what.Split('\0')[2], _options);
+        Remote.Turn(_options, _other);
+    }
 
     public override int Disc { get => _head->Disc; set { if (value != Disc && value >= 0 && value < Discs) { _head->Argument = value; Do(Order.Disc); } } }
     public override int Discs => _head->Discs;

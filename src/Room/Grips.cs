@@ -165,6 +165,38 @@ internal static class Grips
         return new Mesh().Put(m, Mesh.Lying);
     }
 
+    // ---- Wii ----
+
+    /// <summary>The remote: long and white, with a cross at the far end.</summary>
+    public static Mesh Wand(Ink ink)
+    {
+        const float top = 0.0150f;
+        var m = new Mesh().Plate(Mesh.Round(0.0362f, 0.1480f, 0.0050f), 2 * top, 0.0050f, Matter.ButtonWhite, 5);
+        m.Put(Key(CrossOf(0.0190f, 0.0064f, 0.0009f), 0.0026f, 0.0008f, Matter.ButtonWhite), 0, 0.0480f, top);
+        m.Put(Button(0.0064f, 0.0018f, Matter.ButtonWhite, 0.0004f), 0, 0.0240f, top).Put(Say(ink, "A", 0x9498A0, 0.0060f), 0, 0.0240f, top + 0.0017f);
+        m.Put(Button(0.0026f, 0.0008f, Matter.NesRed), -0.0110f, 0.0660f, top);
+        foreach (var (x, t) in new[] { (-0.0105f, "−"), (0f, ""), (0.0105f, "+") }) m.Put(Button(0.0031f, 0.0012f, x == 0 ? Matter.PadBlue : Matter.ButtonWhite), x, 0.0020f, top).Put(Say(ink, t.Length > 0 ? t : " ", 0x6E737B, 0.0046f), x, 0.0020f, top + 0.0012f);
+        for (var row = 0; row < 5; row++) for (var i = 0; i < 4; i++) m.Put(new Mesh().Turned(Matter.Hole, true, false, 8, (0.0007f, 0), (0.0007f, 0.0002f)), (i - 1.5f) * 0.0030f, -0.0130f - row * 0.0030f, top);
+        foreach (var (y, t) in new[] { (-0.0400f, "1"), (-0.0510f, "2") }) m.Put(Button(0.0042f, 0.0014f, Matter.ButtonWhite), 0, y, top).Put(Say(ink, t, 0x9498A0, 0.0044f), 0, y, top + 0.0014f);
+        for (var i = 0; i < 4; i++) m.Block(new((i - 1.5f) * 0.0062f, -0.0610f, top), new(0.0016f, 0.0016f, 0.0004f), 0, i == 0 ? Matter.GlowBlue : Matter.PsxDark);
+        m.Put(Say(ink, "Wii", 0x9A9FA6, 0.0050f), 0, -0.0675f, top);
+        return new Mesh().Put(m, Mesh.Lying);
+    }
+
+    /// <summary>What is held in the other hand: like an egg that gets thinner, with a stick on it and two buttons at its far end.</summary>
+    public static Mesh Egg(Ink ink)
+    {
+        var form = Clay.Bar(new(0, 0.0300f, 0), new(0, -0.0460f, 0), 0.0182f, 0.0100f);
+        var m = Clay.Cast(form, new(-0.024f, -0.062f, -0.024f), new(0.024f, 0.054f, 0.024f), 0.00125f, Matter.ButtonWhite);
+        var at = Clay.On(form, 0, 0.0260f, 0, 0);
+        m.Put(new Mesh().Turned(Matter.SteelGrey, true, false, 8, (0.0136f, -0.0030f), (0.0134f, 0.0012f), (0.0120f, 0.0016f), (0.0108f, 0.0004f)), at);
+        m.Put(new Mesh().Turned(Matter.Hole, true, false, 8, (0.0109f, 0.0006f), (0.0100f, 0.0007f)), at).Put(Stick(0.0086f, 0.0115f, Matter.SteelGrey, true), at);
+        var front = Matrix4x4.CreateRotationX(-MathF.PI / 2);
+        m.Put(new Mesh().Plate(Mesh.Circle(0.0050f, 28), 0.0050f, 0.0012f, Matter.SteelGrey), front * Move(0, 0.0465f, 0.0062f));
+        m.Put(new Mesh().Plate(Mesh.Round(0.0170f, 0.0130f, 0.0036f), 0.0070f, 0.0016f, Matter.SteelGrey), front * Move(0, 0.0450f, -0.0070f));
+        return new Mesh().Put(m, Mesh.Lying);
+    }
+
     // ---- Xbox ----
 
     /// <summary>Four buttons in colour, two small ones, and a jewel in the middle.</summary>

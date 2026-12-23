@@ -99,7 +99,7 @@ public sealed class RetroPlugin : IPlugin
         yield return new("Controllers", MenuIcons.Pad, "Controllers", () => "Assign players and buttons, and test your controllers.") { Value = () => Pieces.Count(r.Pads).Split('.')[0], Do = () => r.Host.Open(new PadsScreen(r)) };
         yield return new("Controllers", MenuIcons.Remote, "Navigate VibeCast", () => "Use a controller in all of VibeCast, not only in games. The bottom button is OK and the right button is Back.")
             { On = () => s.PadsMove, Do = () => { s.PadsMove = !s.PadsMove; s.Save(); } };
-        yield return new("Controllers", MenuIcons.Pad, "Vibration", () => "For supported games on PlayStation, PlayStation 2, PlayStation 3, Nintendo 64, GameCube and Xbox. For Nintendo 64, choose the Rumble Pak in the game's settings.")
+        yield return new("Controllers", MenuIcons.Pad, "Vibration", () => "For supported games on PlayStation, PlayStation 2, PlayStation 3, Nintendo 64, GameCube, Wii and Xbox. For Nintendo 64, choose the Rumble Pak in the game's settings.")
             { On = () => s.Shakes, Do = () => { s.Shakes = !s.Shakes; s.Save(); } };
         yield return new("Controllers", MenuIcons.Play, "Show menu button hint", () => "Briefly shows which button opens the menu when you start your first game, such as “Hold View for the menu”.")
             { On = () => s.MenuHint, Do = () => { s.MenuHint = !s.MenuHint; s.Save(); } };

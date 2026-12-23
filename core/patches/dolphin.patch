@@ -41,3 +41,31 @@ index 1f7a7b631b..4f808b2ea3 100644
    }
  
    // DEFAULT
+diff --git a/Source/Core/DolphinLibretro/Input.cpp b/Source/Core/DolphinLibretro/Input.cpp
+index 3c533e8b0e..4e827f680b 100644
+--- a/Source/Core/DolphinLibretro/Input.cpp
++++ b/Source/Core/DolphinLibretro/Input.cpp
+@@ -1507,7 +1507,10 @@ void retro_set_controller_port_device_gc(unsigned port, unsigned device)
+   auto& si = Core::System::GetInstance().GetSerialInterface();
+ 
+   if (device == RETRO_DEVICE_GC_ON_WII) // Disconnect Wii device if we're using GC controller as device type to avoid conflict
++  {
++    Config::SetBaseOrCurrent(Config::GetInfoForWiimoteSource(port), WiimoteSource::None);
+     WiimoteCommon::OnSourceChanged(port, WiimoteSource::None);
++  }
+ 
+   Core::System& system = Core::System::GetInstance();
+ 
+@@ -1617,7 +1620,12 @@ void retro_set_controller_port_device_wii(unsigned port, unsigned device)
+ 
+   // defaults already found, so don't overwrite
+   if (wm)
++  {
++    // It may have been a GameCube controller until now, for which the remote was taken away.
++    Config::SetBaseOrCurrent(Config::GetInfoForWiimoteSource(port), WiimoteSource::Emulated);
++    WiimoteCommon::OnSourceChanged(port, WiimoteSource::Emulated);
+     return;
++  }
+ 
+   // nothing found — start fresh and apply hard-coded defaults
+   wm = (WiimoteEmu::Wiimote*)Wiimote::GetConfig()->GetController(port);

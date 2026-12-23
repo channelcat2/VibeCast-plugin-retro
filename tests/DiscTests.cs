@@ -147,6 +147,43 @@ public class DiscTests : IDisposable
     }
 
     [Fact]
+    public void Games_of_the_Wii_are_known_in_all_their_packages()
+    {
+        var disc = new byte[0x20000];
+        "RMCE01"u8.CopyTo(disc);
+        Convert.FromHexString("5D1C9EA3").CopyTo(disc, 0x18);
+        File.WriteAllBytes(At("a.iso"), disc);
+        File.WriteAllBytes(At("b.rvz"), [.. "RVZ\x1"u8, .. new byte[0x44], 0, 0, 0, 2, .. new byte[12], .. disc.AsSpan(0, 0x80), .. new byte[100]]);
+        File.WriteAllBytes(At("c.wia"), [.. "WIA\x1"u8, .. new byte[0x44], 0, 0, 0, 2, .. new byte[12], .. disc.AsSpan(0, 0x80), .. new byte[100]]);
+        File.WriteAllBytes(At("d.wbfs"), [.. "WBFS"u8, 0, 0, 0, 0, 9, 21, .. new byte[512 - 10], .. disc.AsSpan(0, 0x200)]);
+        File.WriteAllBytes(At("e.ciso"), [.. "CISO"u8, .. new byte[0x8000 - 4], .. disc]);
+        foreach (var name in new[] { "a.iso", "b.rvz", "c.wia", "d.wbfs", "e.ciso" }) Assert.Equal((Remote.Id, "RMCE"), DiscFile.Look(At(name)));
+        // From its shop: a head, what proves who made it, and a ticket with its letters.
+        var bought = new byte[0x1000];
+        Convert.FromHexString("0000002049730000" + "00000A00" + "00000000" + "000002A4").CopyTo(bought, 0);
+        "WR9E"u8.CopyTo(bought.AsSpan(64 + 0xA00 + 0x1DC + 4));
+        File.WriteAllBytes(At("f.wad"), bought);
+        Assert.Equal((Remote.Id, "WR9E"), DiscFile.Look(At("f.wad")));
+        // A program sets a register that only its processor has.
+        byte[] Program(uint word)
+        {
+            var all = new byte[0x200];
+            (all[2], all[0x92]) = (1, 1);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(all.AsSpan(0x120), word);
+            return all;
+        }
+        File.WriteAllBytes(At("g.dol"), Program(0x7C73FBA6));
+        File.WriteAllBytes(At("h.dol"), Program(0x60000000));
+        Assert.Equal((Remote.Id, null), DiscFile.Look(At("g.dol")));
+        Assert.Equal(("gc", null), DiscFile.Look(At("h.dol")));
+        // Broken ones are nobody's.
+        File.WriteAllBytes(At("i.wbfs"), "WBFS"u8.ToArray());
+        File.WriteAllBytes(At("j.wad"), Convert.FromHexString("0000002049730000"));
+        File.WriteAllBytes(At("k.wad"), Convert.FromHexString("0000002049730000FFFFFFFFFFFFFFFF"));
+        foreach (var name in new[] { "i.wbfs", "j.wad", "k.wad" }) Assert.Null(DiscFile.Look(At(name))?.Item2);
+    }
+
+    [Fact]
     public async Task The_same_ending_can_be_of_several_consoles()
     {
         var cube = Cube("GALE");
@@ -156,7 +193,6 @@ public class DiscTests : IDisposable
         // In the ways discs of the GameCube are packed.
         File.WriteAllBytes(At("a.ciso"), [.. "CISO"u8, .. new byte[0x8000 - 4], .. cube]);
         File.WriteAllBytes(At("b.rvz"), [.. "RVZ\x1"u8, .. new byte[0x44], 0, 0, 0, 1, .. new byte[12], .. cube.AsSpan(0, 0x80), .. new byte[100]]);
-        File.WriteAllBytes(At("wii.rvz"), [.. "RVZ\x1"u8, .. new byte[0x44], 0, 0, 0, 2, .. new byte[12], .. cube.AsSpan(0, 0x80), .. new byte[100]]);
         using (var f = File.Create(At("c.gcz")))
         {
             f.Write([0x01, 0xC0, 0x0B, 0xB1, .. new byte[20], 0, 0x40, 0, 0, 2, 0, 0, 0, .. new byte[24]]);
@@ -164,7 +200,6 @@ public class DiscTests : IDisposable
             z.Write(cube.AsSpan(0, 0x4000));
         }
         foreach (var name in new[] { "melee.iso", "a.ciso", "b.rvz", "c.gcz" }) Assert.Equal(("gc", "GALE"), DiscFile.Look(At(name)));
-        Assert.Null(DiscFile.Look(At("wii.rvz")));
         Assert.Null(DiscFile.Look(At("other.iso")));
         // And one of the PlayStation 2, every sector packed for itself.
         var plain = Disc("SYSTEM.CNF", "BOOT2 = cdrom0:\\SCUS_974.72;1", false);

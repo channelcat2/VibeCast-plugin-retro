@@ -20,7 +20,7 @@ internal static partial class Dos
     private static readonly string[] Endings = [".exe", ".com", ".bat"];
     private static readonly string[] Images = [".cue", ".iso", ".chd", ".ins"];
     /// <summary>Cartridges and discs. With one of these, the programs beside it are tools for that.</summary>
-    private static readonly HashSet<string> Others = [.. GameSystem.All.Where(s => s.Id != Id).SelectMany(s => s.Endings).Except([".bin", ".md", ".gen", ".iso", ".cue", ".chd", ".m3u", ".elf", ".sms", ".gg", ".fig", .. GameSystem.Of(Mac.Id)!.Endings])];
+    private static readonly HashSet<string> Others = [.. GameSystem.All.Where(s => s.Id != Id).SelectMany(s => s.Endings).Except([".wad", ".bin", ".md", ".gen", ".iso", ".cue", ".chd", ".m3u", ".elf", ".sms", ".gg", ".fig", .. GameSystem.Of(Mac.Id)!.Endings])];
     /// <summary>What many games bring along, and what is not the game.</summary>
     [GeneratedRegex(@"^(set-?up|.*setup|install?|.*inst|instal.*|uninst.*|deinst.*|config|cfg|conf|readme|read|manual|help|hints?|order.*|catalog.*|register|vendor|.*setsnd|setsound|setblast|sound|snd.*|dos4gw|dos4g.*|dos32a|pmodew?|cwsdpmi|cwsdpr0|go32|emm386|himem|mouse|univbe|uvconfig|vesa.*|vbe.*|pkunzip|unzip|lha|arj|chkdsk|test.*|detect.*|update|patch.*|upgrade|convert|edit|editor|.*edit|commit|modem|sersetup|ipxsetup|dwango|autoexec|makeboot|makedisk|bootdisk|info|view|crack.*|trainer|cheat.*|autorun|copy.*)$")]
     private static partial Regex Beside();

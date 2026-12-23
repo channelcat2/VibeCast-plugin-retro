@@ -19,27 +19,29 @@ internal sealed unsafe class Stills : IDisposable
     private readonly Showing _how;
     private readonly bool _handheld;
     private readonly int _finer;
+    private readonly bool _wide;
     private readonly IFilterPass _filter;
     private Room.Sheet? _large;
     private ID3D11Texture2D? _small;
     private long _number;
 
     /// <param name="finer">See <see cref="Fit.Finer"/>.</param>
-    public Stills(Showing how, bool handheld, int finer = 0)
+    /// <param name="wide">Nearly all games of this console fill a wide screen.</param>
+    public Stills(Showing how, bool handheld, int finer = 0, bool wide = false)
     {
-        (_how, _handheld, _finer) = (how, handheld, finer);
+        (_how, _handheld, _finer, _wide) = (how, handheld, finer, wide);
         D3D11.D3D11CreateDevice(null, DriverType.Hardware, DeviceCreationFlags.BgraSupport, [FeatureLevel.Level_11_1, FeatureLevel.Level_11_0], out _device!, out _context!).CheckError();
         try { _filter = how.Filter.Create(_device.NativePointer); }
         catch { _context.Dispose(); _device.Dispose(); throw; }
     }
 
-    /// <summary>How wide a picture is for its height. A television is 4 by 3 whatever the console sent, and a handheld has square pixels.</summary>
-    internal static float Shape(int width, int height, string shape, bool handheld)
+    /// <summary>How wide a picture is for its height. A television is 4 by 3 whatever the console sent, a wide one 16 by 9, and a handheld has square pixels.</summary>
+    internal static float Shape(int width, int height, string shape, bool handheld, bool wide = false)
     {
         var (lines, columns) = Stage.GridOf(width, height);
         if (lines > 288) lines /= 2;
         if (columns >= 512) columns /= 2;
-        return shape == "square" || handheld ? (float)columns / lines : 4f / 3;
+        return shape == "square" || handheld ? (float)columns / lines : wide ? 16f / 9 : 4f / 3;
     }
 
     public BitmapSource Draw(BitmapSource picture)
@@ -48,7 +50,7 @@ internal sealed unsafe class Stills : IDisposable
         var (w, h) = (from.PixelWidth, from.PixelHeight);
         var data = new byte[w * h * 4];
         from.CopyPixels(data, w * 4, 0);
-        var wide = Math.Clamp((int)MathF.Round(Tall * Shape(w, h, _how.Shape, _handheld)), 64, 8192) >> Halves << Halves;
+        var wide = Math.Clamp((int)MathF.Round(Tall * Shape(w, h, _how.Shape, _handheld, _wide)), 64, 8192) >> Halves << Halves;
         if (_large?.Width != wide)
         {
             _large?.Dispose();

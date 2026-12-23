@@ -126,6 +126,7 @@ public sealed class PartsTests : IDisposable
     {
         Assert.Equal(4f / 3, Stills.Shape(256, 224, "tv", false));
         Assert.Equal(256f / 224, Stills.Shape(512, 448, "square", false));
+        Assert.Equal(16f / 9, Stills.Shape(640, 480, "tv", false, true));
         Assert.Equal(1.5f, Stills.Shape(240, 160, "tv", true));
         var tv = Stage.Place(3840, 2160, 224, 4f / 3, "tv");
         Assert.Equal((480f, 0f, 2880f, 2160f), tv);

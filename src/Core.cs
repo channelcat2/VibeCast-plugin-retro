@@ -42,6 +42,8 @@ internal unsafe class Core
     public readonly int[] Held = new int[5];
     /// <summary>The two sticks of each player, from -1 to 1: left and right, up and down, and the same of the other.</summary>
     public readonly (float X, float Y, float OtherX, float OtherY)[] Sticks = new (float, float, float, float)[5];
+    /// <summary>Where the remote of each player points, see <see cref="Remote.Aim"/>.</summary>
+    public readonly (float X, float Y)[] Points = new (float, float)[5];
     /// <summary>A player's controller shakes this much, from 0 to 1: the strong motor and the weak one.</summary>
     public Action<int, float, float>? OnShake;
     private readonly (float Strong, float Weak)[] _shakes = new (float, float)[5];
