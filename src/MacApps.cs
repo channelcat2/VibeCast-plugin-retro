@@ -25,7 +25,7 @@ internal static partial class MacApps
     public const string Desktop = "desktop";
 
     // Letters beyond the English ones are other ones on a Mac. Only what is seen of them matters here.
-    private static string Text(ReadOnlySpan<byte> b)
+    internal static string Text(ReadOnlySpan<byte> b)
     {
         const string late = "ÄÅÇÉÑÖÜáàâäãåçéèêëíìîïñóòôöõúùûü†°¢£§•¶ß®©™´¨≠ÆØ∞±≤≥¥µ∂∑∏π∫ªºΩæø¿¡¬√ƒ≈∆«»… ÀÃÕŒœ–—“”‘’÷◊ÿŸ⁄¤‹›ﬁﬂ‡·‚„‰ÂÊÁËÈÍÎÏÌÓÔ\uF8FFÒÚÛÙıˆ˜¯˘˙˚¸˝˛ˇ";
         var t = new StringBuilder(b.Length);
@@ -41,6 +41,7 @@ internal static partial class MacApps
     }
     internal static List<App> On(Stream f)
     {
+        f = Mac.Flat(f);
         if (Mac.Begin(f) is not { } start) return [];
         var about = Read(start + 1024, 512);
         if (about is null || about[0] != 'B' || about[1] != 'D') return [];

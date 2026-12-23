@@ -139,7 +139,7 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
     /// <summary>The name of its file, without the ending.</summary>
     /// <summary>All its discs, when there are several. For those in an archive, see <see cref="Packed"/>.</summary>
     public IReadOnlyList<string> Discs { get; init; } = [];
-    public string File => Console.Id == Dos.Id && !Packed.Is(Path) ? System.IO.Path.GetFileName(Path) : System.IO.Path.GetFileNameWithoutExtension(Inside ?? Path);
+    public string File => MacPack.Is(Path) ? MacPack.Called(Path) : Console.Id == Dos.Id && !Packed.Is(Path) ? System.IO.Path.GetFileName(Path) : System.IO.Path.GetFileNameWithoutExtension(Inside ?? Path);
     /// <summary>For DOS, what can be started, the likely one first.</summary>
     public IReadOnlyList<string> Programs { get; init; } = [];
     /// <summary>For DOS, see <see cref="Dos.Found"/>.</summary>
@@ -442,6 +442,7 @@ internal sealed class Library(string data, Action<string> log)
     private static Known Examine(FileInfo file, bool zip)
     {
         string? inside = null;
+        if (MacPack.Is(file.Name)) return Discs(file.FullName);
         if (file.Extension.Equals(".dosz", StringComparison.OrdinalIgnoreCase)) return Made(Dos.Zip(file.FullName));
         if (zip)
         {

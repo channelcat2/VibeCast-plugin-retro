@@ -25,6 +25,7 @@ internal static partial class Mac
     /// <summary>The disk in a file, which can be a copy of nothing but the disk, one made with Disk Copy, or one of a whole hard disk or CD. Null when it is none of a Mac.</summary>
     public static Volume? Look(Stream f)
     {
+        f = Flat(f);
         if (Place(f) is not var (from, length) || Part(f, from) is not { } boot || Part(f, from + 1024) is not { } about) return null;
         var first = about[0] == 0xD2 && about[1] == 0xD7;
         if (!first && !(about[0] == 'B' && about[1] == 'D') || about[36] is 0 or > 27) return null;
@@ -34,6 +35,37 @@ internal static partial class Mac
         var starts = boot[0] == 'L' && boot[1] == 'K' && (first || BinaryPrimitives.ReadUInt32BigEndian(about.AsSpan(0x5C)) != 0);
         return new(Encoding.Latin1.GetString(about, 37, about[36]), starts, first, length);
     }
+    /// <summary>A copy of a CD as it is read has 2352 bytes for each 2048. This leaves out the others.</summary>
+    internal static Stream Flat(Stream f)
+    {
+        if (f is Sectors || f.Length < 2352 || Part(f, 0) is not { } head || !head.AsSpan().StartsWith((ReadOnlySpan<byte>)[0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0])) return f;
+        return head[15] switch { 1 => new Sectors(f, 16), 2 => new Sectors(f, 24), _ => f };
+    }
+    private sealed class Sectors(Stream from, int before) : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => true;
+        public override bool CanWrite => false;
+        public override long Length => from.Length / 2352 * 2048;
+        public override long Position { get; set; }
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            var n = (int)Math.Min(Math.Min(count, 2048 - Position % 2048), Length - Position);
+            if (n <= 0) return 0;
+            from.Position = Position / 2048 * 2352 + before + Position % 2048;
+            n = from.Read(buffer, offset, n);
+            Position += n;
+            return n;
+        }
+        public override long Seek(long offset, SeekOrigin origin) => Position = origin switch { SeekOrigin.Begin => offset, SeekOrigin.Current => Position + offset, _ => Length + offset };
+        public override void Flush() { }
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        protected override void Dispose(bool all) { if (all) from.Dispose(); }
+    }
+    /// <summary>The disk that a list of the tracks of a CD is about, or the file itself.</summary>
+    public static string Track(string path) => path.EndsWith(".cue", StringComparison.OrdinalIgnoreCase) ? DiscFile.Tracks(path).FirstOrDefault(t => File.Exists(t) && Look(t) is not null)
+        ?? Directory.EnumerateFiles(Path.GetDirectoryName(path)!).Where(f => Path.GetExtension(f).ToLowerInvariant() is ".img" or ".bin" or ".iso").OrderByDescending(f => new FileInfo(f).Length).FirstOrDefault(f => Look(f) is not null) ?? path : path;
     /// <summary>Where the disk itself begins in a file.</summary>
     internal static long? Begin(Stream f) => Place(f)?.From;
     private static (long From, long Length)? Place(Stream f)
@@ -132,7 +164,7 @@ internal static partial class Mac
     }
     /// <summary>The programs on the disks of a game, as far as they can be read without waiting: not in an archive and not only on the server.</summary>
     internal static List<MacApps.App> Programs(Game g) => Startup().IsMatch(g.Title) ? [] : MacApps.Sort((g.Discs.Count > 1 ? g.Discs : [g.Path])
-        .Where(d => Packed.Inside(d) is null && !d.EndsWith(".m3u", StringComparison.OrdinalIgnoreCase) && File.Exists(d)).SelectMany(MacApps.On), g.Title);
+        .Where(d => Packed.Inside(d) is null && !d.EndsWith(".m3u", StringComparison.OrdinalIgnoreCase) && File.Exists(d)).Select(Track).SelectMany(MacApps.On), g.Title);
 
     /// <param name="all">Everything in the folder, among which there may be a disk with a system.</param>
     /// <returns>Null when there is no system.</returns>
@@ -148,7 +180,7 @@ internal static partial class Mac
     /// <summary>The same for a game that is about to be played.</summary>
     /// <param name="unpacked">Where its disks are, when they were in an archive.</param>
     public static Setup? Plan(Retro r, Game g, GameSettings s, IReadOnlyList<string>? unpacked) =>
-        Decide(g, s, [.. (unpacked ?? (g.Discs.Count > 1 ? g.Discs : [g.Path])).SelectMany(d => d.EndsWith(".m3u", StringComparison.OrdinalIgnoreCase) ? DiscFile.Listed(d) : [d])], r.Library.Games, Has(r, false), Has(r, true));
+        Decide(g, s, [.. (unpacked ?? (g.Discs.Count > 1 ? g.Discs : [g.Path])).SelectMany(d => d.EndsWith(".m3u", StringComparison.OrdinalIgnoreCase) ? DiscFile.Listed(d) : [d]).Select(Track)], r.Library.Games, Has(r, false), Has(r, true));
 
     /// <summary>Disks that a Mac can start with. The one with the newest system is likely the largest.</summary>
     /// <param name="wish">The id of the one that was chosen.</param>

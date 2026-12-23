@@ -45,7 +45,7 @@ internal sealed class Unpacked(string data, Func<long?> room, Action<string> log
                 var missing = archives.Where(a => !Has(a.Value)).ToList();
                 if (missing.Count > 0)
                 {
-                    var sizes = missing.ToDictionary(a => a.Key, a => Reading(a.Key, all => Wanted(all, a.Key).Sum(e => e.Size)));
+                    var sizes = missing.ToDictionary(a => a.Key, a => MacPack.Is(a.Key) ? Disks(a.Key, all => all.Sum(d => d.Size)) : Reading(a.Key, all => Wanted(all, a.Key).Sum(e => e.Size)));
                     long total = sizes.Values.Sum(), done = 0;
                     MakeRoom(total, [.. archives.Values]);
                     foreach (var (archive, to) in missing)
@@ -84,6 +84,14 @@ internal sealed class Unpacked(string data, Func<long?> room, Action<string> log
         catch (Exception e) when (e is not (CantUnpack or OperationCanceledException)) { throw Damaged(archive, e); }
     }
 
+    /// <summary>The same for an archive of a Mac.</summary>
+    private static T Disks<T>(string archive, Func<List<MacPack.Disk>, T> what)
+    {
+        try { using var file = File.OpenRead(archive); return MacPack.Disks(file, archive) is { Count: > 0 } all ? what(all) : throw Damaged(archive); }
+        catch (NotSupportedException e) { throw new CantUnpack($"Couldn't unpack {Path.GetFileName(archive)}. It uses a compression method that VibeCast doesn't support.", e); }
+        catch (Exception e) when (e is InvalidDataException or IndexOutOfRangeException or ArgumentException or OverflowException) { throw Damaged(archive, e); }
+    }
+
     /// <summary>The files that discs are made of. All of them have to be fine before one is written.</summary>
     private List<IArchiveEntry> Wanted(IArchive all, string archive)
     {
@@ -102,7 +110,19 @@ internal sealed class Unpacked(string data, Func<long?> room, Action<string> log
         {
             Directory.CreateDirectory(part);
             var pieces = new List<Piece>();
-            using (var file = File.OpenRead(archive))
+            if (MacPack.Is(archive)) Disks(archive, all =>
+            {
+                var done = 0L;
+                foreach (var d in all)
+                {
+                    using var file = new FileStream(Path.Combine(part, d.File), FileMode.CreateNew, FileAccess.Write, FileShare.None, 1);
+                    d.Write(file, n => progress(done += n), ct);
+                    file.Flush(true);
+                    pieces.Add(new(d.File, file.Length));
+                }
+                return true;
+            });
+            else using (var file = File.OpenRead(archive))
             using (var all = Reading(() => Packed.Open(file)))
             {
                 var wanted = Wanted(all, archive).ToDictionary(e => e.Key!);
