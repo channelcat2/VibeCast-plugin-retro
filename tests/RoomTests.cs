@@ -28,6 +28,48 @@ public sealed class RoomTests
         Assert.Equal(shelf.Places.Count, seen.Count);
     }
 
+    /// <summary>Where the games stand in one long line, every one is reached with Left and Right alone, and is found again on the shelf of another look.</summary>
+    [Fact]
+    public void InOneLineEveryGameIsReachedToo()
+    {
+        var games = Games(20);
+        var (line, wall) = (new Shelf(games, line: true), new Shelf(games));
+        Assert.Equal(line.Places.Count, line.Places.Select(p => (p.Bay, p.Row, p.Column)).Distinct().Count());
+        Assert.All(line.Places, p => Assert.Equal(0, p.Row));
+        var (at, seen) = (line.Places[0], new HashSet<Place> { line.Places[0] });
+        while (line.Next(at, Nav.Right) is var next && seen.Add(next)) at = next;
+        Assert.Equal(line.Places.Count, seen.Count);
+        while (line.Next(at, Nav.Left) is var before && before != at) { Assert.True(before.At.X < at.At.X); at = before; }
+        Assert.Same(line.Places[0], at);
+        Assert.All(line.Places, p => Assert.Equal(p.Game.Id, wall.Again(p)?.Game.Id));
+        Assert.All(wall.Places, p => Assert.Equal(p.Game.Id, line.Again(p)?.Game.Id));
+    }
+
+    /// <summary>The look that is used is made first, and all others come to it. Then every room has what it needs.</summary>
+    [Fact]
+    public void TheOtherLooksComeLater()
+    {
+        var t = new Thread(() => Look()) { IsBackground = true };
+        Exception? wrong = null;
+        void Look()
+        {
+            try
+            {
+                var models = Models.Ready(Skin.Of("sea")).GetAwaiter().GetResult();
+                Assert.True(models.Has(Skin.Of("sea")) && models.Kits.Count == Kit.All.Count);
+                models.Merge(true);
+                Assert.All(Skin.All, s => Assert.True(models.Has(s)));
+                Assert.All(models.Rooms.Values, r => Assert.True(r.Table >= 0 && r.Tv >= 0 && r.Bays.Count > 0));
+                Assert.False(models.More);
+            }
+            catch (Exception e) { wrong = e; }
+        }
+        t.SetApartmentState(ApartmentState.STA);
+        t.Start();
+        t.Join();
+        Assert.Null(wrong);
+    }
+
     [Fact]
     public void TheRoomAndTheGameTakeTurns()
     {

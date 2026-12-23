@@ -385,6 +385,9 @@ internal sealed class Scene : IDisposable
     private Foley? Sounds => _sounds is { IsCompletedSuccessfully: true } s ? s.Result : null;
     /// <summary>What was chosen in the settings: one of <see cref="Foley.Ways"/>. Asked each time, on any thread.</summary>
     public Func<string> Hears { private get; init; } = () => Foley.All;
+    /// <summary>For what is fetched before anybody comes by, see <see cref="Pictures"/>.</summary>
+    public Func<Game, Task<bool>> Box { private get; init; } = _ => Task.FromResult(false);
+    public Func<Game, BoxSide?, bool> Close { private get; init; } = (_, _) => false;
     private double _tended;
     private (Kit, bool, Skin)? _needed;
 
@@ -414,7 +417,7 @@ internal sealed class Scene : IDisposable
             painter.Start();
             // The sounds may take longer than all the rest, when the loudspeakers have to wake up.
             var sounds = Task.Run(() => new Foley(_log, Hears));
-            _pictures = new Pictures(_data, _cover, _busy, _log, _scan, _side);
+            _pictures = new Pictures(_data, _cover, _busy, _log, _scan, _side) { Box = g => Box(g), Close = (g, s) => Close(g, s) };
             _models = Models.Ready(_skin).GetAwaiter().GetResult();
             _sounds = sounds;
             Loop(timer);

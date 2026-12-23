@@ -6,6 +6,37 @@ namespace VibeCast.Retro.Tests;
 public class NamedTests
 {
     [Theory]
+    [InlineData("Metal Gear Solid (Disc 1)", "Metal Gear Solid (USA) (Disc 1)")]
+    [InlineData("Tony Hawk's Pro Skater 2", "Tony Hawk's Pro Skater 2 (USA)")]
+    [InlineData("Star Ocean - The Second Story (Disc 1)", "Star Ocean - The Second Story (USA) (Disc 1)")]
+    [InlineData("Silent Hill", "Silent Hill (USA)")]
+    [InlineData("Silent Hill 9", null)]
+    public void SoIsThatOfADisc(string name, string? expected)
+    {
+        var g = Game.Of(name + ".chd", null, 1, 1, null, null, GameSystem.Of("psx"));
+        Assert.Equal(expected, g.Fact?.Name);
+        if (expected is null) return;
+        Assert.NotEmpty(Art.Boxes(g));
+        Assert.NotNull(Room.Stickers.Address(g));
+        Assert.Equal("psx", DiscFile.ByName(name, "psx", "ps2"));
+        Assert.DoesNotContain("Disc", Game.Of(name + ".chd", null, 1, 1, null, ["a", "b"], GameSystem.Of("psx")).Tags);
+    }
+
+    [Fact]
+    public void AGameForDosIsKnownWithoutItsSmallWords() =>
+        Assert.StartsWith("Leisure Suit Larry 1", Facts.Of(GameSystem.Of("dos")!).Like("Leisure Suit Larry 1: Land of the Lounge Lizards")?.Name);
+
+    [Theory]
+    [InlineData("genesis", "76F2BED8")] // Davis Cup II, a prototype.
+    [InlineData("genesis", "A33EB522")]
+    [InlineData("genesis", "5DF93F11")]
+    [InlineData("snes", "240442EA")]
+    [InlineData("snes", "126E876F")]
+    [InlineData("snes", "366D9177")]
+    public void APrototypeHasABoxFromTheSecondPlace(string console, string crc) =>
+        Assert.Contains("launchbox", Assert.Single(Art.Boxes(Game.Example(GameSystem.Of(console)!, crc))));
+
+    [Theory]
     [InlineData("Mario Party (U) [!].z64", 0xF6FD4BB2, "Mario Party (USA)")]
     [InlineData("Mario Party 2 (U) [!].z64", 0x0D3961AC, "Mario Party 2 (USA)")]
     [InlineData("Mario Party.z64", 1, "Mario Party (USA)")]
