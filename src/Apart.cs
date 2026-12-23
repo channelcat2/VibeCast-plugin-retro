@@ -29,7 +29,7 @@ internal sealed unsafe class Apart : Core
         public ulong StateSize;
         public fixed byte Text[TextRoom];
         public int Good, Ended, Pictures, Width, Height, Discs, Disc, Rate;
-        public double Fps;
+        public double Fps, Card;
         public float Aspect;
         public fixed float Shakes[Players * 2];
         public int Sounds;
@@ -136,6 +136,7 @@ internal sealed unsafe class Apart : Core
             return false;
         }
         (Fps, SampleRate, Aspect) = (_head->Fps, _head->Rate, _head->Aspect);
+        CardTime = _head->Card;
         if (_head->Pictures != pictures) OnPicture?.Invoke((nint)_data, _head->Width, _head->Height, _head->Width * 4);
         if (_head->Sounds > 0) OnSound?.Invoke(_head->Sound, _head->Sounds);
         for (var i = 0; i < Players; i++)

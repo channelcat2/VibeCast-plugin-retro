@@ -58,6 +58,8 @@ internal unsafe class Core
 
     public double Fps { get; protected set; }
     public int SampleRate { get; protected set; }
+    /// <summary>Seconds that the last run waited for the graphics card, of those that run in a program of their own.</summary>
+    public double CardTime { get; protected set; }
     public float Aspect { get; protected set; }
 
     private readonly Dictionary<string, nint> _options = [];

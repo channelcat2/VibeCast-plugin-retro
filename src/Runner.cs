@@ -203,8 +203,10 @@ internal sealed unsafe class Runner : IDisposable
     private volatile int _disc, _discs;
     public int Discs => _discs;
 
+    private double _carded;
+    private int _caught;
     /// <summary>For checks and the log.</summary>
-    public string Describe() => $"{_frameSize.W}x{_frameSize.H}, {_pictures} pictures, {_ran} of the console, {_late} late, {_worked / Math.Max(1.0, _pictures) / 1000:0.00} ms each, {(_answers > 0 ? $"shown {1000 * _answered / _answers:0.0} ms after the controllers were read, {_missed} a refresh late, " : "")}{_way}, sound {_audio?.State.Waiting * 1000:0} ms waiting at {_audio?.State.Ratio:0.0000} from {_rate} Hz, {_audio?.Trouble.Dry} times late, {_audio?.Trouble.Left} times too much, {_mode.Name} for {Speakers} speakers";
+    public string Describe() => $"{_frameSize.W}x{_frameSize.H}, {_pictures} pictures, {_ran} of the console, {_late} late, {_worked / Math.Max(1.0, _pictures) / 1000:0.00} ms each{(_carded > 0 ? $" with {1000 * _carded / Math.Max(1, _pictures):0.00} ms for the graphics card" : "")}, {_caught} caught up, {(_answers > 0 ? $"shown {1000 * _answered / _answers:0.0} ms after the controllers were read, {_missed} a refresh late, " : "")}{_way}, sound {_audio?.State.Waiting * 1000:0} ms waiting at {_audio?.State.Ratio:0.0000} from {_rate} Hz, {_audio?.Trouble.Dry} times late, {_audio?.Trouble.Left} times too much, {_mode.Name} for {Speakers} speakers";
 
     /// <summary>
     /// Only keeps the sound until the emulator is done with the picture. Some call this from a stack of their own of a few KB (bsnes does),
@@ -354,7 +356,25 @@ internal sealed unsafe class Runner : IDisposable
             // The clock's pace; and with the screen a guard, for a window that isn't on it is never waited for.
             var gate = locked ? due - period * 0.25 : due;
             if (now < gate) { Sleep(timer, gate - now); now = Now(); }
-            if (now - due > period * 1.5) { if (started) _late++; due = now; }
+            var behind = now - due;
+            var late = behind > period * 0.9;
+            if (late && started) _late++;
+            // After a picture that took too long the console does one step that nobody sees, so that the music and the game never fall behind.
+            if (late && locked && started && behind < period * 4 && _shares?.Lead is null && _audio!.Short)
+            {
+                Loud(false);
+                core.OnSound = heard;
+                core.Run();
+                core.OnPicture = seen;
+                Sound();
+                _ran++;
+                _caught++;
+                due += period;
+                now = Now();
+                if (now - due > period * 1.5) due = now;
+            }
+            else if (late) due = now;
+            else if (locked) due += behind * 0.02; // Nobody knows exactly how often the screen is drawn.
             due += period;
             if (locked && _rest.Before(period) is > 0.0005 and var rest) { Sleep(timer, rest); now = Now(); }
             var began = Stopwatch.GetTimestamp();
@@ -400,6 +420,7 @@ internal sealed unsafe class Runner : IDisposable
             if (away) Give(core);
             else Draw(core, ref stage, _showing, now, locked ? (int)times : core.FastForward ? 1 : 0);
             if (_frame[0] is { } made) _shares?.Seen(made, _frameSize.W, _frameSize.H, core.Aspect, core.Fps);
+            _carded += core.CardTime;
             _worked += (long)Stopwatch.GetElapsedTime(began).TotalMicroseconds;
             if (locked) _rest.Took(Stopwatch.GetElapsedTime(began).TotalSeconds);
             if (!sounding) { _audio!.Play(sounding = true); }
