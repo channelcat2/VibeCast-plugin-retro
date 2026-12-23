@@ -153,6 +153,7 @@ internal sealed unsafe class Runner : IDisposable
         var (dos, since) = (_session.Console.Id == Dos.Id, Stopwatch.GetTimestamp());
         for (var i = 0; i < (dos ? 3000 : 60) && !there && !_end && !c.Ended && Stopwatch.GetElapsedTime(since).TotalSeconds < (dos ? 20 : 5) && (dos || state.Length == c.StateSize || _session.Console.Apart); i++) { c.Run(); there = c.Restore(state); }
         c.OnSound = Hear;
+        _log($"a saved place of {state.Length} bytes was {(there ? "loaded" : "not loaded")} after {_ran} pictures, in {Stopwatch.GetElapsedTime(since).TotalMilliseconds:0} ms");
         if (!there) return false;
         if (_paused) { c.OnSound = null; c.Run(); c.OnSound = Hear; _redraw = true; }
         return true;
@@ -203,7 +204,7 @@ internal sealed unsafe class Runner : IDisposable
     public int Discs => _discs;
 
     /// <summary>For checks and the log.</summary>
-    public string Describe() => $"{_frameSize.W}x{_frameSize.H}, {_pictures} pictures, {_ran} of the console, {_late} late, {_worked / Math.Max(1.0, _pictures) / 1000:0.00} ms each, {(_answers > 0 ? $"shown {1000 * _answered / _answers:0.0} ms after the controllers were read, {_missed} a refresh late, " : "")}{_way}, sound {_audio?.State.Waiting * 1000:0} ms waiting at {_audio?.State.Ratio:0.0000}, {_audio?.Trouble.Dry} times late, {_audio?.Trouble.Left} times too much, {_mode.Name} for {Speakers} speakers";
+    public string Describe() => $"{_frameSize.W}x{_frameSize.H}, {_pictures} pictures, {_ran} of the console, {_late} late, {_worked / Math.Max(1.0, _pictures) / 1000:0.00} ms each, {(_answers > 0 ? $"shown {1000 * _answered / _answers:0.0} ms after the controllers were read, {_missed} a refresh late, " : "")}{_way}, sound {_audio?.State.Waiting * 1000:0} ms waiting at {_audio?.State.Ratio:0.0000} from {_rate} Hz, {_audio?.Trouble.Dry} times late, {_audio?.Trouble.Left} times too much, {_mode.Name} for {Speakers} speakers";
 
     /// <summary>
     /// Only keeps the sound until the emulator is done with the picture. Some call this from a stack of their own of a few KB (bsnes does),
