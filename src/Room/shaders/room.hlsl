@@ -926,11 +926,18 @@ float4 Solid(V v) : SV_Target
         // Gold and silver plastic has flecks of metal in it, which are only seen from near by.
         if (silver || o.Tint.w < -0.5)
         {
-            float3 q = v.Own / 0.00042;
-            float fleck = smoothstep(0.62, 0.86, Noise(q)) * Seen(v.Own, 0.00042);
-            s.Metal = 0.35; s.Rough = 0.42;
-            s.Colour *= 1 + 1.1 * fleck;
-            s.Metal += 0.4 * fleck; s.Rough -= 0.12 * fleck;
+            // Two sizes of grains, each with its own place, brightness and share of the light.
+            float grains = 0;
+            for (int g = 0; g < 2; g++)
+            {
+                float size = g ? 0.00034 : 0.00020;
+                float3 q = v.Own / size + g * 17.3, cell = floor(q);
+                float3 off = float3(Hash(cell), Hash(cell + 31.7), Hash(cell + 57.1)) * 0.5 + 0.25;
+                float bright = smoothstep(0.45, 1, Hash(cell + 91.3));
+                grains += bright * bright * smoothstep(0.42, 0.12, length(frac(q) - off)) * Seen(v.Own, size * 1.6);
+            }
+            s.Metal = 0.25; s.Rough = 0.42;
+            s.Colour = s.Colour * (1 + 0.9 * grains) + 0.10 * grains;
         }
         float fine = Noise(v.Own * 160);
         s.Colour *= 0.965 + 0.07 * fine;

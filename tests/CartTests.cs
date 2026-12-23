@@ -100,9 +100,7 @@ public class CartTests
     }
 
     [Fact]
-    public void TheShaderKnowsTheSilver()
-    {
-        using var s = typeof(Shells).Assembly.GetManifestResourceStream(typeof(Shells).Assembly.GetManifestResourceNames().First(n => n.EndsWith("room.hlsl")))!;
-        Assert.Contains($"#define CARTSILVER {(int)Matter.CartSilver} ", new System.IO.StreamReader(s).ReadToEnd());
-    }
+    public void TheShaderKnowsTheSilver() => Assert.Contains($"#define CARTSILVER {(int)Matter.CartSilver} ", System.IO.File.ReadAllText(Source()));
+
+    private static string Source([System.Runtime.CompilerServices.CallerFilePath] string here = "") => System.IO.Path.Combine(System.IO.Path.GetDirectoryName(here)!, "..", "src", "Room", "shaders", "room.hlsl");
 }
