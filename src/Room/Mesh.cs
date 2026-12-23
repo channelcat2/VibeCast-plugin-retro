@@ -21,6 +21,8 @@ internal sealed class Mesh
 {
     public readonly List<Vertex> Vertices = [];
     public readonly List<int> Indices = [];
+    /// <summary>It is finished and stays, so it lets go of the room for more.</summary>
+    public Mesh Trim() { Vertices.Capacity = Vertices.Count; Indices.Capacity = Indices.Count; return this; }
 
     private int Add(Vector3 p, Vector3 n, Vector2 uv, Matter m) { Vertices.Add(new(p, n, uv, (int)m)); return Vertices.Count - 1; }
     private void Tri(int a, int b, int c) { Indices.Add(a); Indices.Add(b); Indices.Add(c); }

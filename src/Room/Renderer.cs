@@ -206,8 +206,8 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
     private ID3D11Buffer? _points, _corners;
     private List<Vertex> _allPoints = [];
     private List<int> _allCorners = [];
+    private int _triangles;
     private readonly List<(string? Own, (int First, int Count)[] Parts)> _shapes = []; // See Part.
-    private bool _changed;
     private readonly Figures _figures;
     /// <summary>The characters that are in the room in the next picture.</summary>
     public IReadOnlyList<Shown> People { private get; set; } = [];
@@ -430,7 +430,6 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
     /// <summary>One of the six sides of what is mirrored. After the last one it comes in.</summary>
     public void Reflect(List<Thing> things, in Look look)
     {
-        if (_changed) Upload();
         if (_side >= 6) { _side = 0; _mirrored = look; }
         Room(look, 0);
         var to = _mirrors[1 - _newest];
@@ -475,12 +474,12 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
 
     // ---- What there is ----
 
-    /// <summary>Takes a shape. The answer is its number.</summary>
+    /// <summary>Takes a shape. The answer is its number. After the last one comes <see cref="Upload"/>.</summary>
     /// <param name="own">What draws the parts of it that belong to one room only.</param>
     public int Add(Mesh m, string? own = null)
     {
         _shapes.Add((own, Into(m, _allPoints, _allCorners)));
-        _changed = true;
+        _triangles += m.Indices.Count / 3;
         return _shapes.Count - 1;
     }
     private static (int First, int Count)[] Into(Mesh m, List<Vertex> allPoints, List<int> allCorners)
@@ -500,16 +499,16 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
     }
     public int Shapes => _shapes.Count;
 
-    /// <summary>More shapes and a new sheet of writing that are on the graphics card already, but not in use yet.</summary>
-    internal sealed record Load(Renderer Of, List<Vertex> Points, List<int> Corners, List<(string? Own, (int First, int Count)[] Parts)> Shapes, ID3D11Buffer PointsThere, ID3D11Buffer CornersThere, ID3D11Texture2D Writing);
+    /// <summary>All shapes and a new sheet of writing that are on the graphics card already, but not in use yet.</summary>
+    internal sealed record Load(Renderer Of, List<(string? Own, (int First, int Count)[] Parts)> Shapes, int Triangles, ID3D11Buffer PointsThere, ID3D11Buffer CornersThere, ID3D11Texture2D Writing);
 
-    /// <summary>Brings more shapes to the graphics card. On any thread, while this goes on drawing, as long as nothing else is added meanwhile.</summary>
-    public Load Prepare(IEnumerable<(Mesh Shape, string? Own)> more, byte[] writing)
+    /// <summary>Brings all shapes to the graphics card anew. On any thread, while this goes on drawing.</summary>
+    public Load Prepare(List<(Mesh Shape, string? Own)> all, byte[] writing)
     {
-        var (points, corners) = (new List<Vertex>(_allPoints), new List<int>(_allCorners));
-        List<(string?, (int, int)[])> shapes = [.. more.Select(m => (m.Own, Into(m.Shape, points, corners)))];
+        var (points, corners) = (new List<Vertex>(all.Sum(m => m.Shape.Vertices.Count)), new List<int>(all.Sum(m => m.Shape.Indices.Count)));
+        List<(string?, (int, int)[])> shapes = [.. all.Select(m => (m.Own, Into(m.Shape, points, corners)))];
         fixed (byte* p = writing)
-            return new(this, points, corners, shapes, _device.CreateBuffer<Vertex>(CollectionsMarshal.AsSpan(points), BindFlags.VertexBuffer, ResourceUsage.Immutable), _device.CreateBuffer<int>(CollectionsMarshal.AsSpan(corners), BindFlags.IndexBuffer, ResourceUsage.Immutable),
+            return new(this, shapes, corners.Count / 3, _device.CreateBuffer<Vertex>(CollectionsMarshal.AsSpan(points), BindFlags.VertexBuffer, ResourceUsage.Immutable), _device.CreateBuffer<int>(CollectionsMarshal.AsSpan(corners), BindFlags.IndexBuffer, ResourceUsage.Immutable),
                 _device.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm_SRgb, WritingSize, WritingSize, 1, 1, BindFlags.ShaderResource, ResourceUsage.Immutable), new SubresourceData((nint)p, WritingSize * 4)));
     }
 
@@ -518,7 +517,8 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
     {
         _points?.Dispose();
         _corners?.Dispose();
-        (_allPoints, _allCorners, _points, _corners, _changed) = (l.Points, l.Corners, l.PointsThere, l.CornersThere, false);
+        (_points, _corners, _triangles) = (l.PointsThere, l.CornersThere, l.Triangles);
+        _shapes.Clear();
         _shapes.AddRange(l.Shapes);
         using (l.Writing) Writing(t => _context.CopySubresourceRegion(t, 0, 0, 0, 0, l.Writing, 0));
     }
@@ -526,15 +526,18 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
     /// <summary>What of a shape is drawn in one step: most of it, what is seen through, such as writing, and both of what only its room can draw.</summary>
     private enum Part { Solid, Seen, Own, OwnSeen }
 
-    private void Upload()
+    /// <summary>What was added goes to the graphics card. It need not be here a second time then.</summary>
+    public void Upload()
     {
-        _changed = false;
         _points?.Dispose();
         _corners?.Dispose();
         _points = _device.CreateBuffer<Vertex>(CollectionsMarshal.AsSpan(_allPoints), BindFlags.VertexBuffer, ResourceUsage.Immutable);
         _corners = _device.CreateBuffer<int>(CollectionsMarshal.AsSpan(_allCorners), BindFlags.IndexBuffer, ResourceUsage.Immutable);
+        (_allPoints, _allCorners) = ([], []);
     }
-    public int Triangles => _allCorners.Count / 3;
+    /// <summary>For other shapes than those that are there.</summary>
+    public void Clear() { _shapes.Clear(); _triangles = 0; }
+    public int Triangles => _triangles;
 
     /// <summary>All small writing in the room, on one sheet. Premultiplied.</summary>
     public void Writing(byte[] pixels) => Writing(t => { fixed (byte* p = pixels) _context.UpdateSubresource(t, 0, null, (nint)p, WritingSize * 4, 0); });
@@ -626,7 +629,6 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
     public void Draw(ID3D11RenderTargetView target, int width, int height, float scale, in Eye eye, in Glass glass, float dark, List<Thing> things, List<Mote> motes, List<Panel> panels,
         ID3D11ShaderResourceView? game, bool pq, float white, double time, in Look look, float seconds, float dim = 0)
     {
-        if (_changed) Upload();
         Room(look, seconds);
         Fit(Math.Max(16, (int)(width * scale) & ~1), Math.Max(16, (int)(height * scale) & ~1));
         Read();

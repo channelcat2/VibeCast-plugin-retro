@@ -105,10 +105,10 @@ internal sealed class Scene : IDisposable
     private volatile bool _faces;
 
     /// <summary>The look of the room. It changes in front of whoever is there.</summary>
-    public Skin Skin { get => _skin; set { _skin = value; Do(() => { _touched = Environment.TickCount64; if (_world is not null) _world.Skin = value; }); } }
+    public Skin Skin { get => _skin; set { _skin = value; Do(() => { _touched = Environment.TickCount64; if (_models?.Has(value) == false) _models.Ask(); if (_world is not null) _world.Skin = value; }); } }
     private volatile Skin _skin = Skin.All[0];
     /// <summary>All of the room is seen, for choosing its look.</summary>
-    public bool Whole { set => Do(() => { _touched = Environment.TickCount64; if (_world is not null) _world.Showing = value; }); }
+    public bool Whole { set => Do(() => { _touched = Environment.TickCount64; if (value) _models?.Ask(); if (_world is not null) _world.Showing = value; }); }
 
     /// <summary>Whose characters are in the room.</summary>
     public IReadOnlyList<Guest> Guests { set => Do(() => { _guests = value; _touched = Environment.TickCount64; _world?.Invite(value); }); }
@@ -226,7 +226,7 @@ internal sealed class Scene : IDisposable
         _holds = false;
         _sheets.Open(null, null);
         _touched = Environment.TickCount64;
-        if (_way == Way.Reading) { _way = Way.Playing; _lent!.ToGame(); }
+        if (_way == Way.Reading) { _way = Way.Playing; ToGame(_lent!); }
         Put?.Invoke();
     }
 
@@ -451,6 +451,8 @@ internal sealed class Scene : IDisposable
             _tape?.Dispose();
             _renderer?.Dispose();
             _stage?.Dispose();
+            Tidy.Soon();
+            Tidy.Soon(3000, () => true); // The home page has come to rest by then.
             _ = _sounds?.ContinueWith(s => s.Result.Dispose(), TaskContinuationOptions.OnlyOnRanToCompletion);
         }
     }
@@ -519,7 +521,7 @@ internal sealed class Scene : IDisposable
             if (_models!.More)
             {
                 if (_load is null || _load.Value.For != r) _load = (r, Task.Run(() => _models.Prepare(r)));
-                else if (_load.Value.Is.IsCompletedSuccessfully) { r.Take(_load.Value.Is.Result); _models.Merge(); _load = null; }
+                else if (_load.Value.Is.IsCompletedSuccessfully) { r.Take(_load.Value.Is.Result); _models.Merge(); _load = null; Tidy.Soon(); }
                 else if (_load.Value.Is.IsFaulted) { _models.Merge(); _load = null; }
             }
             if (r.Shapes < _models.Count) _models.Give(r);
@@ -622,11 +624,20 @@ internal sealed class Scene : IDisposable
             var before = Sharp.Scale;
             if (Sharp.Seen(r.Took * hz / 1000, scale)) _log($"the room takes {r.Took:0.0} ms, so it is drawn at {Sharp.Scale:0.00} of the size, not {before:0.00}. It waited {r.Waited:0.0} ms");
 
-            if ((_way == Way.Going || _way == Way.Again && _world.R >= World.Done) && _world.Z >= 1 && _lent is { Number: > 0 } to) { (_world.R, _world.Reach) = (0, 0); _way = Way.Playing; to.ToGame(); Arrived?.Invoke(); }
+            if ((_way == Way.Going || _way == Way.Again && _world.R >= World.Done) && _world.Z >= 1 && _lent is { Number: > 0 } to) { (_world.R, _world.Reach) = (0, 0); _way = Way.Playing; ToGame(to); Arrived?.Invoke(); }
         }
         _log($"the room: {pictures} pictures at {hz:0} Hz, {late} late, the worst {worst * 1000:0} ms, the last took {_renderer?.Took:0.0} ms and waited {_renderer?.Waited:0.0} ms at {Sharp.Scale:0.00} of the size");
     }
     private float _aspect;
+
+    /// <summary>The game has the screen from now on. What only the picture of the room needs is let go: in 4K that is half a gigabyte of the graphics card.</summary>
+    private void ToGame(Lent to)
+    {
+        _renderer?.Let();
+        _stage?.Rest();
+        to.ToGame();
+        Tidy.Soon();
+    }
 
     private void Lost()
     {
@@ -669,7 +680,7 @@ internal sealed class Scene : IDisposable
                 if (_spared && now <= 0)
                 {
                     (w.R, w.Reach, _spared, _way) = (0, 0, false, Way.Playing);
-                    _lent!.ToGame();
+                    ToGame(_lent!);
                     Put?.Invoke();
                     break;
                 }

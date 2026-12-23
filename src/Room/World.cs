@@ -33,7 +33,7 @@ internal sealed class Models
     /// <summary>For each shape, what draws the part of it that only its room can draw.</summary>
     private readonly Dictionary<int, string> _own = [];
 
-    /// <summary>Made once, on a thread of its own, when somebody first asks. They are the same for every visit. The look that is asked for first comes first, and all others after it.</summary>
+    /// <summary>Made once, on a thread of its own, when somebody first asks. They are the same for every visit. The look that is asked for first comes first, and all others once somebody may want them, see <see cref="Ask"/>.</summary>
     public static Task<Models> Ready(Skin first)
     {
         lock (Door)
@@ -45,6 +45,7 @@ internal sealed class Models
                 Models m;
                 try { m = new Models(first); } catch (Exception e) { done.SetException(e); return; }
                 done.SetResult(m);
+                m._asked.Wait();
                 m.Others();
             }) { IsBackground = true, Name = "Room models" };
             t.SetApartmentState(ApartmentState.STA); // For painting the words on things.
@@ -62,7 +63,7 @@ internal sealed class Models
     /// <param name="first">Only this look, see <see cref="Others"/>. Null for all.</param>
     public Models(Skin? first = null)
     {
-        int Take(Mesh m) { _all.Add(m); return _all.Count - 1; }
+        int Take(Mesh m) { _all.Add(m.Trim()); return _all.Count - 1; }
         (Shell, Table, Lamp, Side, Sign) = (Take(Furniture.Shell()), Take(Furniture.Table()), Take(Furniture.Lamp()), Take(Furniture.Side()), Take(Furniture.Sign()));
         Tv = Take(Furniture.Television(_ink));
         TvGlass = Take(Furniture.Pane(Plan.TvHalfW, Plan.TvHalfH, 1.05f, 24));
@@ -89,7 +90,7 @@ internal sealed class Models
     /// <param name="to">Where its shapes go, and how many others there are before these.</param>
     private Plot Build(Era e, List<Mesh> to, int before, Dictionary<int, string> own)
     {
-        int Take(Mesh m) { to.Add(m); return before + to.Count - 1; }
+        int Take(Mesh m) { to.Add(m.Trim()); return before + to.Count - 1; }
         int One(Mesh? m) => m is null ? -1 : Take(m);
         var from = before + to.Count;
         Plot plot;
@@ -134,6 +135,9 @@ internal sealed class Models
     // ---- The looks that nobody asked for first ----
 
     private sealed record Rest(List<Mesh> Shapes, Dictionary<Era, Plot> Rooms, Dictionary<int, string> Own, byte[] Writing);
+    private readonly ManualResetEventSlim _asked = new();
+    /// <summary>Makes the other looks, which takes some seconds. Together they are hundreds of megabytes, here and on the graphics card, so they wait until somebody looks for another one.</summary>
+    public void Ask() => _asked.Set();
     private readonly TaskCompletionSource<Rest> _rest = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private void Others()
     {
@@ -154,6 +158,7 @@ internal sealed class Models
     public void Merge(bool wait = false)
     {
         if (_merged || !wait && !More) return;
+        Ask();
         var rest = _rest.Task.GetAwaiter().GetResult();
         _merged = true;
         _all.AddRange(rest.Shapes);
@@ -166,12 +171,18 @@ internal sealed class Models
     public Renderer.Load Prepare(Renderer r)
     {
         var rest = _rest.Task.Result;
-        return r.Prepare(rest.Shapes.Select((m, i) => (m, rest.Own.GetValueOrDefault(_all.Count + i))), rest.Writing);
+        return r.Prepare([.. _all.Select((m, i) => (m, _own.GetValueOrDefault(i))), .. rest.Shapes.Select((m, i) => (m, rest.Own.GetValueOrDefault(_all.Count + i)))], rest.Writing);
     }
 
     public int Count => _all.Count;
-    /// <summary>What is not there yet, onto the graphics card, in the same order, so that the numbers are right.</summary>
-    public void Give(Renderer r) { for (var i = r.Shapes; i < _all.Count; i++) r.Add(_all[i], _own.GetValueOrDefault(i)); r.Writing(_writing); }
+    /// <summary>All of it onto the graphics card, in the same order, so that the numbers are right.</summary>
+    public void Give(Renderer r)
+    {
+        r.Clear();
+        for (var i = 0; i < _all.Count; i++) r.Add(_all[i], _own.GetValueOrDefault(i));
+        r.Upload();
+        r.Writing(_writing);
+    }
 }
 
 /// <summary>What is known about the pictures of a game right now, for drawing it.</summary>
