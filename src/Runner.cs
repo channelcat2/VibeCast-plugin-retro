@@ -42,6 +42,9 @@ internal sealed unsafe class Runner : IDisposable
     private Device _port1, _port2;
     private long _pictures, _ran, _late, _worked;
     private string _way = "";
+    private double _answered;
+    private int _answers, _missed;
+    private readonly Rest _rest = new();
 
     /// <summary>The sticks of the controllers are sticks for this game as well.</summary>
     public volatile bool Sticks;
@@ -200,7 +203,7 @@ internal sealed unsafe class Runner : IDisposable
     public int Discs => _discs;
 
     /// <summary>For checks and the log.</summary>
-    public string Describe() => $"{_frameSize.W}x{_frameSize.H}, {_pictures} pictures, {_ran} of the console, {_late} late, {_worked / Math.Max(1.0, _pictures) / 1000:0.00} ms each, {_way}, sound {_audio?.State.Waiting * 1000:0} ms waiting at {_audio?.State.Ratio:0.0000}, {_audio?.Trouble.Dry} times late, {_audio?.Trouble.Left} times too much, {_mode.Name} for {Speakers} speakers";
+    public string Describe() => $"{_frameSize.W}x{_frameSize.H}, {_pictures} pictures, {_ran} of the console, {_late} late, {_worked / Math.Max(1.0, _pictures) / 1000:0.00} ms each, shown {1000 * _answered / Math.Max(1, _answers):0.0} ms after the controllers were read, {_missed} a refresh late, {_way}, sound {_audio?.State.Waiting * 1000:0} ms waiting at {_audio?.State.Ratio:0.0000}, {_audio?.Trouble.Dry} times late, {_audio?.Trouble.Left} times too much, {_mode.Name} for {Speakers} speakers";
 
     /// <summary>
     /// Only keeps the sound until the emulator is done with the picture. Some call this from a stack of their own of a few KB (bsnes does),
@@ -336,7 +339,15 @@ internal sealed unsafe class Runner : IDisposable
             var pace = _follow?.Speed ?? 1;
             var period = locked ? times / hz : 1 / core.Fps / pace;
             _way = locked ? $"with the screen, {hz:0} Hz" : $"by the clock, screen {hz:0} Hz";
-            if (!away) stage.Wait();
+            if (!away)
+            {
+                stage.Wait();
+                if (stage.Answered() is ({ } took and < 0.25, var after))
+                {
+                    (_answered, _answers) = (_answered + took, _answers + 1);
+                    if (locked && after > period * 1.25) { _missed++; _rest.Missed(); }
+                }
+            }
             var now = Now();
             if (core.FastForward) due = now;
             // The clock's pace; and with the screen a guard, for a window that isn't on it is never waited for.
@@ -344,6 +355,7 @@ internal sealed unsafe class Runner : IDisposable
             if (now < gate) { Sleep(timer, gate - now); now = Now(); }
             if (now - due > period * 1.5) { if (started) _late++; due = now; }
             due += period;
+            if (locked && _rest.Before(period) is > 0.0005 and var rest) { Sleep(timer, rest); now = Now(); }
             var began = Stopwatch.GetTimestamp();
             Far.Leading? lead = null;
             if (_follow is { } follow)
@@ -363,6 +375,7 @@ internal sealed unsafe class Runner : IDisposable
             else
             {
                 lead = _shares?.Lead;
+                if (!away) stage.Asked = Stopwatch.GetTimestamp();
                 Listen(core, lead);
                 if (lead is not null) core.Run();
                 else if (_ahead > 0 && !core.FastForward && core.Ran > Far.Netplay.Warm) RunAhead(core, _ahead);
@@ -387,6 +400,7 @@ internal sealed unsafe class Runner : IDisposable
             else Draw(core, ref stage, _showing, now, locked ? (int)times : core.FastForward ? 1 : 0);
             if (_frame[0] is { } made) _shares?.Seen(made, _frameSize.W, _frameSize.H, core.Aspect, core.Fps);
             _worked += (long)Stopwatch.GetElapsedTime(began).TotalMicroseconds;
+            if (locked) _rest.Took(Stopwatch.GetElapsedTime(began).TotalSeconds);
             if (!sounding) { _audio!.Play(sounding = true); }
             _audio!.Steer(locked ? hz / times / core.Fps : pace);
             _pictures++;

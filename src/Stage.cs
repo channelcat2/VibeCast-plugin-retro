@@ -199,7 +199,31 @@ internal sealed unsafe class Stage : IDisposable
         _sides.End(_context);
     }
 
-    public bool Present(int refreshes) => !_chain.Present((uint)refreshes, PresentFlags.None).Failure;
+    public bool Present(int refreshes)
+    {
+        if (_chain.Present((uint)refreshes, PresentFlags.None).Failure) return false;
+        if (Asked != 0) (_asked[_chain.LastPresentCount % 16], Asked) = ((_chain.LastPresentCount, Asked), 0);
+        return true;
+    }
+
+    /// <summary>When the controllers were read for the picture that comes next, as a <see cref="System.Diagnostics.Stopwatch"/> counts.</summary>
+    public long Asked { get; set; }
+    private readonly (uint Number, long At)[] _asked = new (uint, long)[16];
+    private (uint Number, long At) _told;
+
+    /// <summary>
+    /// How long it took from the controllers to the refresh that showed what they did, in seconds, for one of the last pictures, and how long after the
+    /// picture before it that was, when this is known. Null when there is nothing new.
+    /// </summary>
+    public (double Took, double? After)? Answered()
+    {
+        if (_chain.GetFrameStatistics(out var s).Failure || s.PresentCount == _told.Number) return null;
+        double Seconds(long from) => (s.SyncQPCTime - from) / (double)System.Diagnostics.Stopwatch.Frequency;
+        double? after = s.PresentCount == _told.Number + 1 && _told.At != 0 ? Seconds(_told.At) : null;
+        _told = (s.PresentCount, s.SyncQPCTime);
+        var (number, at) = _asked[s.PresentCount % 16];
+        return number == s.PresentCount && at != 0 && s.SyncQPCTime > at ? (Seconds(at), after) : null;
+    }
 
     /// <summary>
     /// The last picture through the filter as light, where 1 is 80 nits, exactly as large as it is on the screen: for the glass of a television
