@@ -142,32 +142,31 @@ internal static class GameMenu
         string? Now() => r.Settings.Games.GetValueOrDefault(g.Id)?.Settings.Card;
         void Set(string? to) { r.Settings.Of(g).Settings.Card = to; r.Settings.Save(); }
         var folder = ConsoleFiles.Folder(r, g.Console);
-        MenuItem One(SoundCard c, string more = "") => new(c.Name, () => Set(c.Id), Then.Stay, Now() == c.Id)
+        MenuItem One(SoundCard c, bool offered) => new(c.Name, () => Set(c.Id), Then.Stay, Now() == c.Id)
         {
-            Radio = true, Value = () => SoundCard.Ready(c.Id, folder) ? "" : c.Id == "mt32" ? "Needs two files" : "Not on this PC",
-            Help = SoundCard.Ready(c.Id, folder) ? c.Help + more : SoundCard.Missing(c.Id),
+            Radio = true, Value = () => SoundCard.Ready(c.Id, folder) ? offered ? "Offered" : "" : c.Id == "mt32" ? "Needs two files" : "Not on this PC",
+            Help = SoundCard.Ready(c.Id, folder) ? c.Help : SoundCard.Missing(c.Id),
         };
         IEnumerable<MenuItem> All()
         {
             if (!SoundCard.Ready("mt32", folder)) _ = Task.Run(() => FindCard(r));
-            yield return new("Automatic", () => Set(null), Then.Stay, Now() is null) { Radio = true, Help = "The best one that the game asks for when it starts, and a Sound Blaster 16 when it doesn't ask." };
+            yield return new("Automatic", () => Set(null), Then.Stay, Now() is null) { Radio = true, Help = "The best that the game offers when it starts. With one it doesn't offer, it may stay silent." };
             var asked = SoundCard.All.Where(c => g.Cards.Contains(c.Id) || c.Id == "sbpro" && g.Cards.Contains("sb")).ToList();
-            if (asked.Count > 0) yield return MenuItem.Heading("The game asks for these");
-            foreach (var c in asked) yield return One(c);
-            if (asked.Count > 0) yield return MenuItem.Heading("Others");
-            foreach (var c in SoundCard.All.Except(asked)) yield return One(c, asked.Count > 0 ? " This game doesn't ask for it, so it may stay silent." : " Some games have to be told in their own setup.");
+            // Without headings between them, since only neighbours take the mark from each other.
+            foreach (var c in asked) yield return One(c, true);
+            foreach (var c in SoundCard.All.Except(asked)) yield return One(c, false);
             if (again is not null)
             {
-                yield return MenuItem.Heading("When it counts");
-                yield return new("Start the game again with it", again, Then.Close) { Icon = MenuIcons.Restart, Value = () => inside?.Invoke() == Now() ? "It is in" : "", Help = "Else it counts the next time the game begins. What the game itself has saved stays. The rest is lost." };
+                yield return MenuItem.Heading("In this game");
+                yield return new("Start the game again with it", again, Then.Close) { Icon = MenuIcons.Restart, Value = () => inside?.Invoke() == Now() ? "It has it" : "", Help = "What the game itself has saved stays. The rest is lost." };
             }
             else if (Dos.Setup(g) is { } setup)
             {
                 yield return MenuItem.Heading("In the game");
-                yield return new("Set up its sound", () => r.Host.Open(new PlayScreen(r, g, null) { Program = setup }), Then.Leave) { Icon = MenuIcons.Settings, Value = () => Path.GetFileName(setup), Help = "Starts the program that came with the game for that. What you choose there stays, and your saves too." };
+                yield return new("Set up its sound", () => r.Host.Open(new PlayScreen(r, g, null) { Program = setup }), Then.Leave) { Icon = MenuIcons.Settings, Value = () => Path.GetFileName(setup), Help = "Starts the program that came with the game for that. Your saves stay." };
             }
         }
-        return new("Sound card", () => { }) { Icon = MenuIcons.Chip, Sub = All, Value = () => SoundCard.Of(Now())?.Name ?? "Automatic", Help = "What makes music and noises in the PC. It counts when the game begins: a place you continue from has the card it was saved with." };
+        return new("Sound card", () => { }) { Icon = MenuIcons.Chip, Sub = All, Value = () => SoundCard.Of(Now())?.Name ?? "Automatic", Help = "Counts when the game begins. A place you continue from has the card it was saved with." };
     }
 
     /// <summary>Looks among the games for DOS on this PC for the files of the MT-32, which some bring along.</summary>

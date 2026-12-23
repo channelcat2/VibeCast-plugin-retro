@@ -9,15 +9,15 @@ internal sealed record SoundCard(string Id, string Name, string Help, params (st
 {
     public static readonly SoundCard[] All =
     [
-        new("sb", "Sound Blaster 16", "The one that nearly every game knows, for music, voices and noises.", ("sblaster_type", "sb16")),
-        new("sbpro", "Sound Blaster Pro", "For games that are older than the Sound Blaster 16 and stumble over it.", ("sblaster_type", "sbpro2")),
-        new("gm", "Sound Canvas", "Music with real instruments, for games that know General MIDI, the Sound Canvas or the Wave Blaster. Voices and noises still come from the Sound Blaster.", ("midi", Canvas)),
-        new("mt32", "Roland MT-32", "The synthesizer that many adventures of around 1990 were composed on. Voices and noises still come from the Sound Blaster.", ("midi", Roland)),
-        new("gus", "Gravis Ultrasound", "Its music was made of recorded sounds. A game needs the files of the card for it, which some collections have beside the game.", ("gus", "true")),
-        new("adlib", "AdLib", "Only music and simple noises, as before the Sound Blaster.", ("sblaster_type", "none"), ("sblaster_adlib_mode", "opl2")),
-        new("gb", "Game Blaster", "The first card of the makers of the Sound Blaster. Only a few games from around 1988 know it.", ("sblaster_type", "gb")),
-        new("tandy", "Tandy", "Three voices, of a PC that was made for games in the 1980s.", ("tandysound", "on")),
-        new("speaker", "PC speaker", "No card at all: only the beeps of the PC itself.", ("sblaster_type", "none"), ("sblaster_adlib_mode", "none")),
+        new("sb", "Sound Blaster 16", "Nearly every game knows it, for music, voices and noises.", ("sblaster_type", "sb16")),
+        new("sbpro", "Sound Blaster Pro", "For older games that stumble over the Sound Blaster 16.", ("sblaster_type", "sbpro2")),
+        new("gm", "Sound Canvas", "Music with real instruments, in games that know General MIDI. The Sound Blaster does the rest.", ("midi", Canvas)),
+        new("mt32", "Roland MT-32", "The synthesizer for which many adventures around 1990 were composed. The Sound Blaster does the rest.", ("midi", Roland)),
+        new("gus", "Gravis Ultrasound", "Plays music with recorded sounds. The game needs the files of the card for it.", ("gus", "true")),
+        new("adlib", "AdLib", "Music and simple noises, as before the Sound Blaster.", ("sblaster_type", "none"), ("sblaster_adlib_mode", "opl2")),
+        new("gb", "Game Blaster", "An early card with a sound of its own. A few games from around 1988 know it.", ("sblaster_type", "gb")),
+        new("tandy", "Tandy", "Three voices, from a PC of the 1980s that was made for games.", ("tandysound", "on")),
+        new("speaker", "PC speaker", "No card at all, only the beeps of the PC itself.", ("sblaster_type", "none"), ("sblaster_adlib_mode", "none")),
     ];
     private const string Canvas = "instruments.sf2", Roland = "MT32_CONTROL.ROM", Sounds = "MT32_PCM.ROM";
 
@@ -38,7 +38,7 @@ internal sealed record SoundCard(string Id, string Name, string Help, params (st
     };
 
     /// <summary>What is missing for a card that isn't ready.</summary>
-    public static string Missing(string id) => id == "mt32" ? $"The MT-32 was a computer of its own, and VibeCast can't bring its program along. If you have it, put its files {Roland} and {Sounds} into the folder with your games."
+    public static string Missing(string id) => id == "mt32" ? $"Put {Roland} and {Sounds} into the folder with your games. VibeCast can't bring them along."
         : "Windows on this PC doesn't have its instruments.";
 
     // ---- In a saved place ----
