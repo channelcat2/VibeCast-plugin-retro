@@ -166,7 +166,7 @@ internal static class Carts
 
     // ---- Nintendo 64 ----
 
-    public static Mesh N64(Ink ink, bool near)
+    public static Mesh N64(Ink ink, bool near, bool pair = false)
     {
         var c = new Cast(ink, near, Matter.Cart);
         const float w = 58, h = 38.85f, side = 27.6f, z = 9.2f, groove = 34.6f;
@@ -186,7 +186,7 @@ internal static class Carts
         back.Dents.Add(new(Rect(-40.4f, -27.4f, 40.4f, 13.0f, 2.6f), 0.4f, 0.2f));
         c.Print(back, 0, -7.2f, 79.6f, 39.2f, 0x2B2B30, 0xE6E6EA, "GAME PAK", [Off, "Do not switch the power on and off quickly.", Clean, "Clean it regularly.", Dry, Shut, "The booklet of the console says more."], "NUS", -0.34f);
         c.Oval(back, "Nintendo", 0, 23.6f, 30);
-        c.Piece(all, -z, 0, (0.25f, 1.5f), behind: back, mouth: new(-34, 34, -4.6f, -0.6f, 12));
+        c.Piece(all, -z, 0, (0.25f, 1.5f), behind: back, mouth: new(-34, 34, -4.6f, -0.6f, 12), of: pair ? Matter.CartSilver : null);
         var front = On();
         front.Dents.Add(new(Rect(-29.0f, -32.6f, 29.0f, 32.6f, 3.2f), 0.45f, 0.2f));
         c.Label(front, Rect(-28.4f, -32.0f, 28.4f, 32.0f, 2.8f), -0.38f);

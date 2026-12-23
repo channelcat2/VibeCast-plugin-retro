@@ -70,18 +70,39 @@ public class CartTests
     });
 
     [Theory]
-    [InlineData("n64", "Donkey Kong 64 (USA)", "", 0xE2B81C)]
+    [InlineData("n64", "Donkey Kong 64 (USA)", "", 0xE2B01C)]
     [InlineData("n64", "Donkey Kong 64 (Europe) (En,Fr,De,Es)", "", 0x7C7D82)]
     [InlineData("snes", "Super Metroid (Japan, USA) (En,Ja)", "", 0x858389)]
     [InlineData("snes", "Super Metroid (Europe) (En,Fr,De)", "round", 0x92909A)]
     [InlineData("nes", "Tetris (USA) (Tengen) (Unl)", "tengen", 0x1F1F22)]
     [InlineData("nes", "Tetris (USA)", "", 0x86858A)]
-    [InlineData("nes", "Legend of Zelda, The (USA)", "", 0xB08A3A)]
+    [InlineData("nes", "Legend of Zelda, The (USA)", "", 0xA3946A)]
+    [InlineData("n64", "Army Men - Sarge's Heroes (USA)", "", 0x7C7D82)]
+    [InlineData("n64", "Army Men - Sarge's Heroes 2 (USA)", "", 0x0C7A47)]
+    [InlineData("n64", "Pokemon Stadium 2 (USA)", "pair", 0x8F7840)]
+    [InlineData("n64", "Pokemon Stadium 2 (Europe)", "pair", 0x8F7840)]
+    [InlineData("n64", "Turok 2 - Seeds of Evil (Europe)", "", 0x1C1C1F)]
+    [InlineData("gba", "Beyblade G-Revolution (USA)", "", 0x3B3A3E)]
     [InlineData("genesis", "Road Rash II (USA, Europe)", "tall", 0x1C1C1F)]
     [InlineData("genesis", "Bubsy II (USA, Europe)", "accolade", 0x1C1C1F)]
     [InlineData("genesis", "Sonic The Hedgehog (USA, Europe)", "", 0x1C1C1F)]
     [InlineData("gbc", "Shantae (USA)", "", 0x2E323A)]
-    [InlineData("gbc", "Pokemon - Gold Version (USA, Europe) (SGB Enhanced) (GB Compatible)", "black", 0xB89038)]
+    [InlineData("gbc", "Pokemon - Gold Version (USA, Europe) (SGB Enhanced) (GB Compatible)", "black", 0xA88A3C)]
     [InlineData("psx", "Crash Bandicoot (USA)", "", 0)]
     public void TheShellOfAGameIsKnown(string system, string name, string form, uint colour) => Assert.Equal(new Shell(form, colour), Shells.Of(system, name));
+
+    /// <summary>A title that is spelled otherwise than in the lists would never get its colour.</summary>
+    [Fact]
+    public void EveryColouredGameIsInTheLists()
+    {
+        var missing = Shells.Named.Where(n => !Facts.Of(GameSystem.Of(n.System)!).Games.Values.Any(f => f.Name == n.Title || f.Name.StartsWith(n.Title + " (", StringComparison.OrdinalIgnoreCase))).ToList();
+        Assert.True(missing.Count == 0, string.Join(", ", missing));
+    }
+
+    [Fact]
+    public void TheShaderKnowsTheSilver()
+    {
+        using var s = typeof(Shells).Assembly.GetManifestResourceStream(typeof(Shells).Assembly.GetManifestResourceNames().First(n => n.EndsWith("room.hlsl")))!;
+        Assert.Contains($"#define CARTSILVER {(int)Matter.CartSilver} ", new System.IO.StreamReader(s).ReadToEnd());
+    }
 }

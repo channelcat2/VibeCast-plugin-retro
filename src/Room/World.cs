@@ -14,7 +14,7 @@ internal sealed class Models
         {
             var shell = Shells.Of(g);
             var (one, other) = Media.TryGetValue(shell.Form, out var m) ? m : Media[Kit.Forms[0]];
-            return like with { Shape = near ? one : other, Dye = shell.Colour + 1f };
+            return like with { Shape = near ? one : other, Dye = shell.Flecked ? -1f - shell.Colour : 1f + shell.Colour };
         }
     }
     public readonly Dictionary<string, Set> Kits = [];

@@ -248,6 +248,7 @@ float Seen(float3 at, float size) { float px = length(fwidth(at)); return satura
 #define EDGE 103 // Matter.BoxEdge
 #define FRONTPAGE 104 // Matter.PageFront
 #define LED2 102 // Matter.LedGreen
+#define CARTSILVER 146 // Matter.CartSilver
 struct Surface { float3 Colour, Normal; float Rough, Metal, Coat; };
 // The clear layer on top of a thing: how rough it is, how it is bent, and how near to the eyes it is held. What it mirrors is kept apart, for
 // that is as bright as it is, however bright the print below is allowed to be.
@@ -767,8 +768,9 @@ float3 Aired(float3 at, float3 c) { return Air.z > 0 ? lerp(Fog.rgb, c, exp(-len
 /// The colour of the plastic of a cartridge: that of the game, or what its material says.
 float3 Dyed(Object o, float3 c)
 {
-    if (o.Tint.w < 0.5) return c;
-    uint d = (uint)(o.Tint.w - 0.5);
+    float dye = abs(o.Tint.w);
+    if (dye < 0.5) return c;
+    uint d = (uint)(dye - 0.5);
     float3 s = float3(d >> 16 & 255, d >> 8 & 255, d & 255) / 255;
     return s <= 0.04045 ? s / 12.92 : pow((s + 0.055) / 1.055, 2.4);
 }
@@ -919,7 +921,17 @@ float4 Solid(V v) : SV_Target
     else if (kind == 25)
     {
         // The plastic of a cartridge, as its mold left it: a fine grain and a coarser one, and not quite the same colour everywhere.
-        s.Colour = Dyed(o, s.Colour);
+        bool silver = v.Matter == CARTSILVER;
+        if (!silver) s.Colour = Dyed(o, s.Colour);
+        // Gold and silver plastic has flecks of metal in it, which are only seen from near by.
+        if (silver || o.Tint.w < -0.5)
+        {
+            float3 q = v.Own / 0.00042;
+            float fleck = smoothstep(0.62, 0.86, Noise(q)) * Seen(v.Own, 0.00042);
+            s.Metal = 0.35; s.Rough = 0.42;
+            s.Colour *= 1 + 1.1 * fleck;
+            s.Metal += 0.4 * fleck; s.Rough -= 0.12 * fleck;
+        }
         float fine = Noise(v.Own * 160);
         s.Colour *= 0.965 + 0.07 * fine;
         Bumps(s, v.Own, 0.00026, f1.z * 0.55);
