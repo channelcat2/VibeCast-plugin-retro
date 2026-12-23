@@ -73,12 +73,15 @@ internal sealed class Facts
             foreach (var f in Games.Values.Concat(More).OrderBy(f => f.Text is null).ThenBy(f => f.Box is null)) all.TryAdd(Dos.Plain(Game.Split(f.Name).Title), f);
             _like = all;
         }
-        return _like.GetValueOrDefault(Dos.Plain(name));
+        return _like.GetValueOrDefault(Dos.Plain(name)) ?? (_short ??= _like.GroupBy(l => Short(l.Key)).Where(l => l.Count() == 1).ToDictionary(l => l.Key, l => l.First().Value)).GetValueOrDefault(Short(Dos.Plain(name)));
     }
+    private Dictionary<string, Fact>? _short;
+    /// <summary>"Larry 1: In the Land of the Lizards" is also written "Larry 1 - Land of the Lizards".</summary>
+    private static string Short(string plain) => string.Join(' ', plain.Split(' ').Where(w => w is not ("in" or "of")));
 
     private Dictionary<string, List<Fact>>? _loose;
     /// <summary>
-    /// The cartridge game with this name, for a copy whose contents are in no list. Other releases and changed copies are often named
+    /// The game with this name, for a copy whose contents are in no list. Other releases and changed copies are often named
     /// "Mario Party (U) [!]" where the list says "Mario Party (USA)". The name has to be the whole name, so a sequel is never taken for the first part.
     /// </summary>
     public Fact? Alike(string file)
@@ -170,22 +173,20 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
         if (fact is null && system.Id is "gb" or "gbc" && GameSystem.Of(system.Id == "gb" ? "gbc" : "gb")! is var other && Facts.Of(other).Games.TryGetValue(crc.ToString("X8"), out var there))
             (system, facts, fact) = (other, Facts.Of(other), there);
         var byName = false;
-        if (fact is null && !system.Discs && system.Id != Dos.Id)
+        if (fact is null && system.Id != Dos.Id && system.Id != Mac.Id)
         {
             var file = called ?? DiscFile.Called(inside ?? path);
-            fact = facts.Alike(file);
+            fact = facts.Alike(system.Discs ? DiscFile.Part(file).Name : file);
             if (fact is null && system.Id is "gb" or "gbc" && GameSystem.Of(system.Id == "gb" ? "gbc" : "gb")! is var twin && Facts.Of(twin).Alike(file) is { } same)
                 (system, facts, fact) = (twin, Facts.Of(twin), same);
             byName = fact is not null;
         }
-        // A packed disc has no number to go by, and its file is often named without the country.
-        else if (fact is null && serial is null && system.Discs && system.Id != Mac.Id) byName = (fact = facts.Alike(DiscFile.Part(called ?? DiscFile.Called(path)).Name)) is not null;
         var name = fact?.Name ?? called ?? DiscFile.Called(inside ?? path);
         if (discs is { Count: > 1 }) name = DiscFile.Part(name).Name;
         var (title, tags) = Split(name);
         // Which version it is, its file says better than the list.
         if (byName && Split(called ?? DiscFile.Called(inside ?? path)).Tags is { Length: > 0 } own)
-            tags = string.Join(", ", own.Split(", ").Select(t => t switch { "U" => "USA", "E" => "Europe", "J" => "Japan", _ => t }));
+            tags = string.Join(", ", own.Split(", ").Where(t => discs is not { Count: > 1 } || !t.StartsWith("Disc ", StringComparison.OrdinalIgnoreCase)).Select(t => t switch { "U" => "USA", "E" => "Europe", "J" => "Japan", _ => t }));
         var g = new Game(crc.ToString("x8"), path, inside, crc, size) { Console = system, Discs = discs ?? [], Fact = fact, ByName = byName, Title = title, Tags = tags, Sort = Regex.Replace(title, @"^(The|A|An) ", "", RegexOptions.IgnoreCase) };
         return g with { About = fact?.Text is { } t && t < facts.Texts.Length ? (facts.Texts[t][1], facts.Texts[t][0]) : (Sentence(g), null) };
     }
@@ -498,6 +499,14 @@ internal static class Fit
         : Is(g, ["Star Fox 64", "Starfox 64", "StarFox64", "Lylat Wars", "Lylatwars"]) ? [8f / 320, 8f / 240, 8f / 320, 8f / 240]
         : Is(g, ["Super Smash Bros", "Smash Remix", "Nintendo All-Star! Dairantou", "Nintendo All Star! Dairantou"]) ? [10f / 320, 10f / 240, 10f / 320, 10f / 240] : null;
 
+    /// <summary>
+    /// For how many pictures of the television each new one of the game stays at least. Drawing takes the emulator no time, so a game that never waited for the
+    /// next picture comes to more than the console ever drew, some of which stay twice as long as others. That looks choppy. 1 for all that run evenly.
+    /// </summary>
+    public static int Even(Game g) => g.Console.Id == "n64" && Is(g, ["Beetle Adventure Racing", "HSV Adventure Racing"]) ? 2 : 1;
+    /// <summary>Whether a game of the Nintendo 64 puts its flat pictures together from narrow strips, between which lines are seen when they are drawn finer.</summary>
+    public static bool Strips(Game g) => Is(g, ["1080", "N64 1080", "Ten Eighty", "TenEighty"]);
+
     /// <summary>Whether it is played with a controller that has sticks. Early games of the PlayStation don't answer to one.</summary>
     public static bool Sticks(Game g, GameSettings s) => g.Console.Sticks && (g.Console.Id != "psx" || s.Port1 switch { "sticks" => true, "pad" => false, _ => g.Fact is not { Sticks: null } });
     public static Device First(Game g, GameSettings s) => g.Console.Id == Dos.Id ? s.Port1 switch { "keys" => Device.DosKeys, "mouse" => Device.DosMouse, "gravis" => Device.DosPad, "joystick" => Device.DosJoystick, _ => Device.Controller } : g.Console.Id == "psx" ? Sticks(g, s) ? Device.DualShock : Device.Controller : (s.Port1 ?? Port1(g)) == "mouse" ? Device.Mouse : Device.Controller;
@@ -556,6 +565,7 @@ internal static class Fit
             ["mupen64plus-rdp-plugin"] = "gliden64", ["mupen64plus-rsp-plugin"] = "hle", ["mupen64plus-ThreadedRenderer"] = "False", ["mupen64plus-cpucore"] = "dynamic_recompiler", ["mupen64plus-alt-map"] = "True",
             ["mupen64plus-BilinearMode"] = "3point", ["mupen64plus-aspect"] = "4:3", ["mupen64plus-43screensize"] = Math.Clamp(s.Sharper ?? 4, 1, 9) switch { 1 => "320x240", 2 => "640x480", 3 => "960x720", 4 or 5 => "1280x960", 6 or 7 => "1920x1440", _ => "2880x2160" },
             ["mupen64plus-EnableNativeResFactor"] = "0", ["mupen64plus-MultiSampling"] = "0", ["mupen64plus-FrameDuping"] = "False", ["mupen64plus-astick-deadzone"] = "0", ["mupen64plus-pak1"] = s.Pak ?? "memory", ["mupen64plus-pak2"] = s.Pak ?? "memory", ["mupen64plus-pak3"] = s.Pak ?? "memory", ["mupen64plus-pak4"] = s.Pak ?? "memory",
+            ["mupen64plus-EnableTexCoordBounds"] = Strips(g) ? "True" : "False", ["vibecast_even"] = Even(g).ToString(),
         },
         "pcsx_rearmed" => new()
         {
