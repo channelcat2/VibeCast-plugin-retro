@@ -163,6 +163,8 @@ internal sealed class PlayScreen : Room.Running
                 mac = mac with { Disks = [open[Math.Max(0, at)], .. mac.Disks.Skip(1)] };
             }
             if (mac is not null) rom = Mac.List(saves, mac.Disks);
+            var opens = mac is null ? null : await Task.Run(() => mac.Opens(_game, settings));
+            if (mac is not null) _retro.Host.Log($"{_game.Title}: {(opens is null ? "the Mac desktop" : "opens " + opens.Path)}");
             if (_closed) return;
             if (_lent is null)
             {
@@ -175,7 +177,7 @@ internal sealed class PlayScreen : Room.Running
             var library = Path.Combine(_retro.Host.Folder, mac?.Library ?? _game.Console.Library);
             var system = ConsoleFiles.Folder(_retro, _game.Console); // First, since the intro is in what this brings there.
             var intro = state is null && Intro;
-            var session = new Session(_game.Console, _game.Console.Hands ? Path.Combine(saves, Path.GetFileNameWithoutExtension(rom)) : null, Fit.Ahead(_game, settings), library, rom, saves, system, mac is null ? Shaders.Named(_game.Console, Fit.Options(_game, settings, _retro.Pads.All.Count, intro), _retro.Host.Data, _retro.Host.Folder) : Mac.Options(_game, settings, _retro.Host.Data, mac.Second), Fit.First(_game, settings), Fit.Second(_game, settings, _retro.Pads.All.Count), _retro.Host.Hdr.On, settings.Volume ?? 100, GameMenu.SoundNow(_retro, _game), Fit.Finer(_game, settings), _retro.Settings.Of(_game).Edges, Fit.Unswept(_game));
+            var session = new Session(_game.Console, _game.Console.Hands ? Path.Combine(saves, Path.GetFileNameWithoutExtension(rom)) : null, Fit.Ahead(_game, settings), library, rom, saves, system, mac is null ? Shaders.Named(_game.Console, Fit.Options(_game, settings, _retro.Pads.All.Count, intro), _retro.Host.Data, _retro.Host.Folder) : Mac.Options(_game, settings, _retro.Host.Data, mac.Second, opens), Fit.First(_game, settings), Fit.Second(_game, settings, _retro.Pads.All.Count), _retro.Host.Hdr.On, settings.Volume ?? 100, GameMenu.SoundNow(_retro, _game), Fit.Finer(_game, settings), _retro.Settings.Of(_game).Edges, Fit.Unswept(_game));
             var runner = _runner = new Runner(session, _view.Handle, _retro.Pads, Showing(), _retro.Host.Log, _lent) { Deaf = _lent is not null, Taken = () => _retro.Host.ButtonsTaken };
             _ = runner.Mode(GameMenu.ModeOf(_retro, _game));
             runner.Shares = _sharing;

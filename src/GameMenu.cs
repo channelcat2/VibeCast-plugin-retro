@@ -301,6 +301,10 @@ internal static class GameMenu
         {
             if (Mac.Has(r, false) && Mac.Has(r, true)) yield return Choice("Mac model", MenuIcons.Chip, "The Macintosh Plus (1986) has a small black-and-white screen. The Macintosh II (1987) has a larger screen with 256 colours. Automatic chooses based on the game. Applies the next time you start the game.",
                 [((string?)null, "Automatic"), ("plus", "Macintosh Plus"), ("ii", "Macintosh II")], () => s.Machine, v => s.Machine = v);
+            var programs = Mac.Programs(g);
+            var likely = MacApps.Likely(programs, g.Title);
+            yield return Choice("Startup program", MenuIcons.Play, "The program that opens when you start the game. Choose the Mac desktop to use other files on the disk. Applies the next time you start the game.",
+                [((string?)null, programs.Count == 0 ? "Automatic" : "Automatic: " + (likely?.Title ?? "Mac desktop")), .. programs.Where(p => p != likely).Select(p => ((string?)p.Path, p.Title)), (MacApps.Desktop, "Mac desktop")], () => s.Program, v => s.Program = v);
             yield return Choice("CPU speed", MenuIcons.Clock, "Newer games run better at a higher speed. Older games may run too fast. Automatic uses the game's release year.",
                 [((string?)null, "Automatic"), ("0", "Original"), ("1", "2 times"), ("2", "4 times"), ("3", "8 times"), ("4", "16 times")], () => s.Speed, v => s.Speed = v);
             yield return Choice("D-pad", MenuIcons.Pad, "The left stick always moves the mouse, and the bottom button clicks.", [((string?)null, "Arrow keys"), ("pointer", "Mouse")], () => s.Port1, v => s.Port1 = v);
