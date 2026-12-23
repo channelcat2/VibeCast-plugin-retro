@@ -341,6 +341,7 @@ internal enum Matter
     Cloth, ClothB, Blind, Glass, Wax, GlowRed, GlowGreen, GlowBlue, GlowGold, GlowPink, Red, Orange, Yellow, Lime, Teal, Navy, Violet, Pink, Cream, Paper, Silver, Chrome, Brown, Leather, Ceiling, BallOrange, Guitar, LedGreen, BoxEdge, PageFront, PageBack,
     // Drawn by the room they are in, see skins.hlsl. The last ones are seen through.
     Own, OwnB, OwnC, OwnD, OwnE, OwnF, OwnG, OwnH, OwnI, OwnSeen, OwnSeenB,
+    PsxKey, PadBlack, MattBlack, Piano, Smoke, GridBlue, SteelGrey, Beige, Gem, Mint,
     Count,
 }
 
@@ -374,10 +375,12 @@ internal static class Matters
         Is(Matter.GlowRed, new(0xFF1808, 0.3f, Kind: 13, Grain: 5)); Is(Matter.GlowGreen, new(0x28FF50, 0.3f, Kind: 13, Grain: 3)); Is(Matter.GlowBlue, new(0x2050FF, 0.3f, Kind: 13, Grain: 6)); Is(Matter.GlowGold, new(0xFFB030, 0.3f, Kind: 13, Grain: 5)); Is(Matter.GlowPink, new(0xFF30A0, 0.3f, Kind: 13, Grain: 5));
         Is(Matter.Red, new(0xB3201F, 0.38f)); Is(Matter.Orange, new(0xD9621B, 0.40f)); Is(Matter.Yellow, new(0xE0B11F, 0.40f)); Is(Matter.Lime, new(0x5DA72E, 0.40f)); Is(Matter.Teal, new(0x1E8E8C, 0.40f)); Is(Matter.Navy, new(0x24376F, 0.42f)); Is(Matter.Violet, new(0x5B3591, 0.40f)); Is(Matter.Pink, new(0xD5447F, 0.40f));
         Is(Matter.Cream, new(0xCFC4A8, 0.55f)); Is(Matter.Paper, new(0xDCD7CA, 0.80f, Kind: 0)); Is(Matter.Silver, new(0x9EA1A7, 0.32f, 0.6f, 1, 0.1f)); Is(Matter.Chrome, new(0xD8DADF, 0.12f, 1, 0)); Is(Matter.Brown, new(0x5A3A24, 0.5f)); Is(Matter.Leather, new(0x2A211D, 0.45f, Grain: 0.7f)); Is(Matter.Ceiling, new(0xD9D5CB, 0.9f, Kind: 3)); Is(Matter.Guitar, new(0xC98A4A, 0.22f, Kind: 2, Coat: 0.5f)); Is(Matter.BallOrange, new(0xB9551F, 0.6f, Grain: 0.9f));
-        Is(Matter.N64Shell, new(0x25262A, 0.42f, Grain: 0.35f)); Is(Matter.N64Grey, new(0x8E8D90, 0.42f)); Is(Matter.N64Cart, new(0x77787C, 0.50f)); Is(Matter.PadYellow, new(0xE3AE1E, 0.32f)); Is(Matter.PadBlue, new(0x2147A6, 0.32f)); Is(Matter.PadGreen, new(0x1F8A4C, 0.32f));
+        Is(Matter.N64Shell, new(0x303136, 0.42f, Grain: 0.35f)); Is(Matter.N64Grey, new(0x8E8D90, 0.42f)); Is(Matter.N64Cart, new(0x77787C, 0.50f)); Is(Matter.PadYellow, new(0xE3AE1E, 0.32f)); Is(Matter.PadBlue, new(0x2147A6, 0.32f)); Is(Matter.PadGreen, new(0x1F8A4C, 0.32f));
         Is(Matter.PsxGrey, new(0x97979A, 0.50f)); Is(Matter.PsxDark, new(0x5E5E63, 0.50f)); Is(Matter.DiscBack, new(0x0B0B12, 0.10f, 0.35f, 0, Coat: 0.8f)); Is(Matter.DiscEdge, new(0x9A9DA6, 0.18f, 0.8f, 0)); Is(Matter.Jewel, new(0x3A3B40, 0.12f, Kind: 0, Coat: 0.6f));
         Is(Matter.LedGreen, new(0x28FF60, 0.3f, Kind: 8)); Is(Matter.BoxEdge, new(0xFFFFFF, 0.42f, Kind: 11)); Is(Matter.PageFront, new(0xEDEAE0, 0.55f, Kind: 16)); Is(Matter.PageBack, new(0xEDEAE0, 0.55f, Kind: 16));
-        for (var m = Matter.Own; m < Matter.Count; m++) Is(m, new(0xFFFFFF, 0.6f, Kind: m >= Matter.OwnSeen ? 18 : 17));
+        for (var m = Matter.Own; m <= Matter.OwnSeenB; m++) Is(m, new(0xFFFFFF, 0.6f, Kind: m >= Matter.OwnSeen ? 18 : 17));
+        Is(Matter.PsxKey, new(0x35363B, 0.42f)); Is(Matter.PadBlack, new(0x28282C, 0.36f, Grain: 0.4f)); Is(Matter.MattBlack, new(0x28282B, 0.48f, Grain: 0.5f)); Is(Matter.Piano, new(0x08080A, 0.10f, Kind: 0, Coat: 0.5f)); Is(Matter.Smoke, new(0x2C2D33, 0.10f, Kind: 0, Coat: 0.6f));
+        Is(Matter.GridBlue, new(0x2A62C8, 0.30f)); Is(Matter.SteelGrey, new(0xAEB0B6, 0.45f)); Is(Matter.Beige, new(0xB9B3A0, 0.55f)); Is(Matter.Gem, new(0x2C9A2E, 0.14f, Coat: 0.7f)); Is(Matter.Mint, new(0x8FA9A2, 0.45f));
         return all;
     }
 }

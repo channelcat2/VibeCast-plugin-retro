@@ -162,6 +162,45 @@ internal abstract class Kit
         return Soften(corners, round);
     }
 
+    /// <summary>The same outline with a point at least every 6 mm, so that it can be drawn towards a round hole.</summary>
+    protected static Vector2[] Dense(Vector2[] corners)
+    {
+        var all = new List<Vector2>();
+        for (var i = 0; i < corners.Length; i++)
+        {
+            var (a, b) = (corners[i], corners[(i + 1) % corners.Length]);
+            var n = Math.Max(1, (int)(Vector2.Distance(a, b) / 0.006f));
+            for (var k = 0; k < n; k++) all.Add(Vector2.Lerp(a, b, (float)k / n));
+        }
+        return [.. all];
+    }
+
+    /// <summary>A socket with nine pins in two rows.</summary>
+    protected static void Nine(Mesh m, float x, float y, float z, Matter frame)
+    {
+        m.Put(new Mesh().Plate(Mesh.Round(0.0340f, 0.0160f, 0.0030f), 0.0030f, 0.0008f, frame), x, y, z);
+        Vector2[] mouth = Soften([new(0.0118f, -0.0048f), new(0.0136f, 0.0048f), new(-0.0136f, 0.0048f), new(-0.0118f, -0.0048f)], 0.0020f);
+        m.Put(new Mesh().Plate(mouth, 0.0004f, 0.0001f, Matter.Hole), x, y, z + 0.0015f);
+        for (var i = 0; i < 9; i++) m.Put(new Mesh().Turned(Matter.Metal, true, false, 10, (0.0008f, 0), (0.0008f, 0.0009f)), x + (i < 5 ? (i - 2) * 0.0046f : (i - 6.5f) * 0.0046f), y + (i < 5 ? 0.0020f : -0.0020f), z + 0.0015f);
+    }
+
+    /// <summary>The socket that the controllers of the first two PlayStations go into: nine pins in three groups.</summary>
+    protected static void Sockets(Mesh m, float x, float y, float z, Matter frame)
+    {
+        m.Put(new Mesh().Plate(Mesh.Round(0.0500f, 0.0122f, 0.0045f), 0.0030f, 0.0008f, frame), x, y, z);
+        for (var g = -1; g <= 1; g++)
+        {
+            m.Put(new Mesh().Plate(Mesh.Round(0.0136f, 0.0078f, 0.0026f), 0.0004f, 0.0001f, Matter.Hole), x + g * 0.0148f, y, z + 0.0015f);
+            for (var i = -1; i <= 1; i++) m.Put(new Mesh().Turned(Matter.Metal, true, false, 10, (0.0008f, 0), (0.0008f, 0.0010f)), x + g * 0.0148f + i * 0.0038f, y, z + 0.0015f);
+        }
+    }
+
+    /// <summary>A word of its own that faces the front, to be put on a slope.</summary>
+    protected static Mesh Word(Ink ink, string text, uint colour, float high) { var m = new Mesh(); ink.Write(m, text, colour, Vector3.Zero, X, Y, high); return m; }
+
+    internal static Vector2[] Cross(float size, float arm, float round) => CrossLine(size, arm, round);
+    internal static Vector2[] Soft(Vector2[] line, float round, int steps = 3) => Soften(line, round, steps);
+
     /// <summary>Rounds the corners of an outline.</summary>
     protected static Vector2[] Soften(Vector2[] line, float round, int steps = 3)
     {
