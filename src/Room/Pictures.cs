@@ -482,7 +482,7 @@ internal sealed class Pictures : ICovers, IDisposable
     private void Ahead()
     {
         var (seen, boxed) = (new HashSet<string>(), new HashSet<string>());
-        var (fetched, told, boxes, away, back) = (0, false, 0, 0, Environment.TickCount64 + Again);
+        var (fetched, told, boxes, away, began) = (0, false, 0, 0, Environment.TickCount64);
         // One that can't be had now does not hold up the others. When several in a row can't, the site is left alone for a while.
         void Trouble() => Rest(++away < 3 ? Gap : Math.Max(Gap, Pause));
         while (!_end)
@@ -495,7 +495,7 @@ internal sealed class Pictures : ICovers, IDisposable
             bool busy;
             // Those that are wanted now come first.
             lock (_lock) (all, at, busy) = (_all, _at, _plain.Any(p => !_failed.TryGetValue(p, out var f) || f.Next <= Environment.TickCount64) || _wanted.Any(w => !_done.Contains((w.Key, w.What))));
-            if (Environment.TickCount64 > back) { boxed.Clear(); seen.Clear(); back = Environment.TickCount64 + Again; }
+            if (Environment.TickCount64 - began > Again) { boxed.Clear(); seen.Clear(); began = Environment.TickCount64; }
             if (all is null || busy || Gap < 0 || _wait()) { Rest(500); continue; }
             // All boxes first, which fill the walls and are small.
             if (Box is not null && Enumerable.Range(0, all.Count * 2).Select(n => at + (n % 2 == 0 ? n / 2 : -n / 2 - 1)).Where(i => i >= 0 && i < all.Count).Select(i => all[i].Game).FirstOrDefault(g => !boxed.Contains(g.Id)) is { } bare)
