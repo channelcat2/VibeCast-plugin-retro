@@ -96,7 +96,7 @@ All of these pictures go through `src/ArtShelf.cs`. It looks on this PC first, i
 
 ### Boxes and manuals
 
-**Look at the box** and **Read the manual** are in the menu of a game, and on its page. In the game room, a button for the box is right under the game you are at: the right trigger on a controller, Fast forward on a remote, F4 on a keyboard, or a click. The keys do the same in the list. In the room both are real things there: the box comes off the shelf into your hand, and the booklet comes out of it. While you play, **Read the manual** in the menu holds it in front of the television, and the game waits.
+**Look at the box** and **Read the manual** are in the menu of a game, and on its page. In the game room, the box is also among the buttons at the bottom right: the right trigger on a controller, Fast forward on a remote, F4 on a keyboard, or a click. The keys do the same in the list. In the room both are real things there: the box comes off the shelf into your hand, and the booklet comes out of it. While you play, **Read the manual** in the menu holds it in front of the television, and the game waits.
 
 - Left and Right turn the box round to its side and its back, or turn a page. Up and Down tip the box. Page up and down turn four leaves of a manual.
 - OK zooms in and out. From near by, the arrows look around on a box, and Down alone reads a manual from its first page to its last.

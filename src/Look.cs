@@ -211,17 +211,17 @@ internal static class Pieces
         return g;
     }
 
-    /// <summary>A button as it looks on the controller, as a picture for what draws itself.</summary>
-    public static ImageSource Button(PadStyle style, PadButton b, double size, double unit)
+    /// <summary>A button as it looks on the controller, as a picture for what draws itself. Those with a name on them, such as RT, are wider than high.</summary>
+    public static (ImageSource Picture, double Wide) Button(PadStyle style, PadButton b, double size, double unit)
     {
-        var box = new Grid { Width = size, Height = size, Children = { PadGlyph.Draw(style, size, b) } };
-        box.Measure(new Size(size, size));
-        box.Arrange(new Rect(0, 0, size, size));
-        var pixels = (int)Math.Ceiling(size * unit);
-        var picture = new RenderTargetBitmap(pixels, pixels, 96 * unit, 96 * unit, PixelFormats.Pbgra32);
+        var box = new Grid { Height = size, Children = { PadGlyph.Draw(style, size, b) } };
+        box.Measure(new Size(double.PositiveInfinity, size));
+        var wide = Math.Max(size, Math.Ceiling(box.DesiredSize.Width));
+        box.Arrange(new Rect(0, 0, wide, size));
+        var picture = new RenderTargetBitmap((int)Math.Ceiling(wide * unit), (int)Math.Ceiling(size * unit), 96 * unit, 96 * unit, PixelFormats.Pbgra32);
         picture.Render(box);
         picture.Freeze();
-        return picture;
+        return (picture, wide);
     }
 
     /// <summary>A line of words that are cut off with dots, and not wrapped.</summary>
