@@ -1175,9 +1175,6 @@
             movement when something slides under a pointer that is lying still, so the place on the screen decides.
             </summary>
         </member>
-        <member name="P:VibeCast.Pointer.Pretend">
-            <summary>A scripted check moves this, and not the pointer of whoever is using the PC.</summary>
-        </member>
         <member name="M:VibeCast.Pointer.Watch">
             <summary>Watches the mouse over every window of the app. Windows that are not WPF's report to <see cref="M:VibeCast.Pointer.Moved"/> themselves.</summary>
         </member>
