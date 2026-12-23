@@ -28,6 +28,7 @@ internal static partial class DiscFile
             case ".cdi": using (var f = Open(path)) return Juggled(f) ? ("dc", null) : null;
             case ".pbp" or ".chd": using (var f = Open(path)) return Look(f, Path.GetExtension(path).ToLowerInvariant(), Path.GetFileNameWithoutExtension(path));
             case ".dsk" or ".img" or ".image" or ".dc42" or ".hfv" or ".hda" or ".toast" or ".cdr": return Mac.Look(path) is null ? null : (Mac.Id, null);
+            case ".wua" or ".wux" or ".wud" or ".rpx" or ".wuhb" or ".tmd": return WiiU.Look(path);
             case ".zso": return Packing(path).StartsWith("ZISO", StringComparison.Ordinal) ? ("ps2", null) : null;
             case ".rvz" or ".gcz" or ".ciso" or ".gcm": return Cube(path);
             // Programs that people made for these consoles, without a disc.
@@ -39,6 +40,7 @@ internal static partial class DiscFile
         if (Cube(path) is { } cube) return cube;
         if (Box(path) is { } box) return box;
         if (Third(path) is { } third) return third;
+        if (WiiU.Look(path) is { } wiiU) return wiiU;
         using var file = Open(path);
         return Look(file, "", "") ?? (Mac.Look(file) is null ? null : (Mac.Id, null));
     }
@@ -152,6 +154,7 @@ internal static partial class DiscFile
     /// <summary>What a game is called that is in no list: by its file, or by its folder when it is one.</summary>
     public static string Called(string path)
     {
+        if (WiiU.Called(path) is { } called) return called;
         if (Path.GetExtension(path).ToLowerInvariant() is not (".sfb" or ".sfo") || Path.GetDirectoryName(path) is not { } folder) return Path.GetFileNameWithoutExtension(path);
         return Path.GetFileName(folder) is { Length: > 0 } name ? name : "PlayStation 3";
     }

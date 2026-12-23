@@ -133,6 +133,12 @@ internal sealed record GameSystem(string Id, string Name, string Emulator, strin
             Players = 5, Sticks = true, Discs = true, Solid = true, Hands = false, Apart = true, Moments = false, Flat = true, Patience = 3600, Largest = 60L << 30, Colour = Look.Rgb(0x3A3F4B),
             Buttons = Cross((Button.B, "✕"), (Button.A, "○"), (Button.Y, "□"), (Button.X, "△"), (Button.L, "L1"), (Button.R, "R1"), (Button.L2, "L2"), (Button.R2, "R2"), (Button.L3, "L3"), (Button.R3, "R3"), (Button.Start, "Start"), (Button.Select, "Select")),
         },
+        // What is on its discs is told by the files, see WiiU. Buttons are where they lie on the controller of the console, which the emulator goes by as well.
+        new(WiiU.Id, "Wii U", "cemu", "Nintendo - Wii U", ".wua", ".wux", ".wud", ".rpx", ".wuhb", ".tmd")
+        {
+            Players = 4, Sticks = true, Discs = true, Solid = true, Hands = false, Apart = true, Moments = false, Flat = true, Patience = 300, Largest = 60L << 30, Colour = Look.Rgb(0x1B9CC4),
+            Buttons = Cross((Button.B, "B"), (Button.A, "A"), (Button.Y, "Y"), (Button.X, "X"), (Button.L, "L"), (Button.R, "R"), (Button.L2, "ZL"), (Button.R2, "ZR"), (Button.L3, "L3"), (Button.R3, "R3"), (Button.Start, "+"), (Button.Select, "−")),
+        },
         new("gc", "GameCube", "dolphin", "Nintendo - GameCube", ".rvz", ".iso", ".gcm", ".ciso", ".gcz", ".dol", ".m3u")
         {
             Players = 4, Sticks = true, Discs = true, Solid = true, Hands = false, Apart = true, Largest = 2L << 30, Colour = Look.Rgb(0x6A5ACD),

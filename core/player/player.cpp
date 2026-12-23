@@ -40,7 +40,7 @@ struct Head
     int32_t fast, blind; // Nobody looks at this picture.
     int32_t onCard; // The picture can stay on the graphics card, where the plugin takes it from.
     int32_t devices[Players];
-    int32_t mouse[4]; // How far to the right and down, and its two buttons.
+    int32_t mouse[4]; // How far to the right and down, and its two buttons. For a touch screen, where it is in the whole picture and whether it is touched.
     uint32_t keys[KeyRoom / 32]; // A bit for each key that is down.
     uint64_t stateSize;
     char text[TextRoom]; // For Load: library, game, saves, system. Then, as for Options, names and values. A 0 after each, and one more at the end.
@@ -421,6 +421,7 @@ static int16_t Input(unsigned port, unsigned kind, unsigned index, unsigned id)
     if ((kind & 0xFF) == RETRO_DEVICE_JOYPAD) return id < 16 ? head->held[port] >> id & 1 : 0;
     if ((kind & 0xFF) == RETRO_DEVICE_KEYBOARD) return id < KeyRoom ? head->keys[id / 32] >> id % 32 & 1 : 0;
     if ((kind & 0xFF) == RETRO_DEVICE_MOUSE) return id < 4 && port == 0 ? (int16_t)std::clamp(head->mouse[id], -32767, 32767) : 0;
+    if ((kind & 0xFF) == RETRO_DEVICE_POINTER) return id == RETRO_DEVICE_ID_POINTER_COUNT ? port == 0 && head->mouse[2] : id < 3 && port == 0 && index == 0 ? (int16_t)std::clamp(head->mouse[id], -32767, 32767) : 0;
     if ((kind & 0xFF) != RETRO_DEVICE_ANALOG) return 0;
     if (index == RETRO_DEVICE_INDEX_ANALOG_BUTTON) return id < 16 && (head->held[port] >> id & 1) ? 32767 : 0; // How far a button is pressed.
     return index < 2 && id < 2 ? (int16_t)(std::clamp(head->sticks[port][index * 2 + id], -1.0f, 1.0f) * 32767) : 0;

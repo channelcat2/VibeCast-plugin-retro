@@ -187,7 +187,7 @@ internal sealed partial class Shared : IDisposable
     }
 
     /// <summary>A game of the PlayStation 3 that is a folder of many files. Those stay where they are, only its .iso files are shared.</summary>
-    internal static bool IsFolder(string path) => Path.GetExtension(path).ToLowerInvariant() is ".sfb" or ".sfo";
+    internal static bool IsFolder(string path) => Path.GetExtension(path).ToLowerInvariant() is ".sfb" or ".sfo" || WiiU.IsFolder(path);
 
     private static bool IsList(string path) => path.EndsWith(".m3u", StringComparison.OrdinalIgnoreCase);
 

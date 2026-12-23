@@ -90,7 +90,9 @@ internal sealed unsafe class Apart : Core
 
     private bool Load()
     {
-        for (var i = 0; i < Players; i++) _head->Devices[i] = i == 0 ? _devices.One : _devices.Two;
+        // Some games mind controllers that nobody holds.
+        var pads = _options.TryGetValue(WiiU.Pads, out var p) ? int.Parse(p) : Players;
+        for (var i = 0; i < Players; i++) _head->Devices[i] = i == 0 ? _devices.One : i < pads ? _devices.Two : 0;
         Write(_what + Listed(_options));
         return Do(Order.Load, Math.Max(60, Patience) * 1000);
     }
@@ -120,6 +122,7 @@ internal sealed unsafe class Apart : Core
         {
             (_head->Mouse[0], _head->Mouse[1], _head->Mouse[2], _head->Mouse[3]) = (MouseMove.X, MouseMove.Y, MouseMove.Left ? 1 : 0, MouseMove.Right ? 1 : 0);
             (MouseMove.X, MouseMove.Y) = (0, 0);
+            if (Finger is { } f) (_head->Mouse[0], _head->Mouse[1], _head->Mouse[2], _head->Mouse[3]) = ((int)(f.X * 65534) - 32767, (int)(f.Y * 65534) - 32767, f.Down ? 1 : 0, 0);
         }
         var pictures = _head->Pictures;
         _go.Set();

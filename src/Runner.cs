@@ -74,6 +74,10 @@ internal sealed unsafe class Runner : IDisposable
     public event Action? MenuAsked;
     /// <summary>Somebody wants it to go faster, but others run the game too. Only the first time.</summary>
     public event Action? TooFast;
+    /// <summary>For the Wii U, which of its screens are shown, and somebody wants to see the other one.</summary>
+    public string? Screens { get; set; }
+    public event Action? OtherScreen;
+    private readonly GamePadTouch _touch = new();
     /// <summary>A minute has passed, so it is time to save.</summary>
     public event Action<byte[], BitmapSource?>? Minute;
 
@@ -595,6 +599,14 @@ internal sealed unsafe class Runner : IDisposable
             shares.Read(now, core.Sticks, lead?.Frame);
             for (var i = 0; i < 5; i++) _holds[i] = new(now[i], core.Sticks[i].X, core.Sticks[i].Y, core.Sticks[i].OtherX, core.Sticks[i].OtherY);
             shares.Show(_holds);
+        }
+        if (_session.Console.Id == WiiU.Id && keys >= 0)
+        {
+            (int X, int Y, bool Left) moved;
+            lock (_wake) { moved = (_mouse.X, _mouse.Y, _mouse.Left); _mouse = (0, 0, _mouse.Left, _mouse.Right); }
+            var (swap, down) = _touch.Look(ref now[keys], ref core.Sticks[keys], Screens, moved);
+            if (swap) OtherScreen?.Invoke();
+            core.Finger = (_touch.At.X, _touch.At.Y, down);
         }
         if (menu) MenuAsked?.Invoke();
         if (_ignored == 1) { for (var i = 0; i < 5; i++) _held[i] = now[i]; _ignored = 2; }

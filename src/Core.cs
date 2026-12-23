@@ -10,7 +10,7 @@ internal enum Button { B, Y, Select, Start, Up, Down, Left, Right, A, X, L, R, L
     Fast }
 
 /// <summary>What can be plugged into a port of the SNES.</summary>
-internal enum Device { Controller = 1, Mouse = 2, Multitap = 1 | (1 << 8), SuperScope = 4 | (1 << 8), DualShock = 5 | (2 << 8),
+internal enum Device { None = 0, Controller = 1, WiiUPro = 1 | (2 << 8), Mouse = 2, Multitap = 1 | (1 << 8), SuperScope = 4 | (1 << 8), DualShock = 5 | (2 << 8),
     // For DOS: what the buttons of a controller are there. A plain controller is whatever fits the game.
     DosKeys = 1 | (1 << 8), DosMouse = 1 | (2 << 8), DosPad = 1 | (4 << 8), DosJoystick = 1 | (5 << 8) }
 
@@ -49,6 +49,8 @@ internal unsafe class Core
     public bool Ended { get; protected set; }
     /// <summary>For a mouse: how far it went since the last picture, and its buttons. Taken away once the game has read it.</summary>
     public (int X, int Y, bool Left, bool Right) MouseMove;
+    /// <summary>Where a touch screen is touched, seen from the whole picture. Null for consoles without one.</summary>
+    public (float X, float Y, bool Down)? Finger;
     /// <summary>For the Super Scope: where it aims, from 0 to 1, and its buttons.</summary>
     public (float X, float Y, bool Fire, bool Cursor, bool Turbo, bool Pause) Aim = (0.5f, 0.5f, false, false, false, false);
     public bool FastForward;
@@ -202,7 +204,7 @@ internal unsafe class Core
     public static Core? Load(string library, string rom, string saves, string system, IReadOnlyDictionary<string, string> options, Device one, Device two)
     {
         // The emulators say yes to nearly anything. The smallest cartridges had 8 KB, and those of the SNES 32. For a disc the file only names others.
-        if (new FileInfo(Dos.Bare(rom)) is not { Exists: true } file || file.Length < (library.Contains("bsnes") ? 0x8000 : library.Contains("pcsx") || library.Contains("rpcs3") || library.Contains("dosbox") || library.Contains("flycast") || rom.EndsWith(".m3u", StringComparison.OrdinalIgnoreCase) ? 1 : 0x1000)) return null;
+        if (new FileInfo(Dos.Bare(rom)) is not { Exists: true } file || file.Length < (library.Contains("bsnes") ? 0x8000 : library.Contains("pcsx") || library.Contains("rpcs3") || library.Contains("cemu") || library.Contains("dosbox") || library.Contains("flycast") || rom.EndsWith(".m3u", StringComparison.OrdinalIgnoreCase) ? 1 : 0x1000)) return null;
         if (library.Contains("blastem") && NeedsSvp(rom)) return null;
         if (Apart.Wants(library)) return Apart.Start(library, rom, saves, system, options, one, two);
         // A game that hangs would never leave its place.

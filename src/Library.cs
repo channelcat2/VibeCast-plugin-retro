@@ -318,6 +318,8 @@ internal sealed class Library(string data, Action<string> log)
             var whole = files.Where(f => f.Name.Equals("PS3_DISC.SFB", StringComparison.OrdinalIgnoreCase) || f.Name.Equals("PARAM.SFO", StringComparison.OrdinalIgnoreCase)).Select(f => f.DirectoryName!).ToHashSet(StringComparer.OrdinalIgnoreCase);
             bool Inside(FileInfo file) => whole.Count > 0 && DiscFile.Within(whole.Contains(file.DirectoryName!) && file.Extension.ToLowerInvariant() is ".sfb" or ".sfo" ? Path.GetDirectoryName(file.DirectoryName!)! : file.DirectoryName!, whole);
             files = [.. files.Where(f => !Inside(f) && !listed.Contains(f.FullName))];
+            var inner = WiiU.Inner(files);
+            if (inner.Count > 0) files.RemoveAll(f => inner.Contains(f.FullName));
             if (Only is null)
             {
                 // A game for DOS is a folder as well, whatever lies in there.
@@ -531,7 +533,7 @@ internal static class Fit
     public static bool Sticks(Game g, GameSettings s) => g.Console.Sticks && (g.Console.Id != "psx" || s.Port1 switch { "sticks" => true, "pad" => false, _ => g.Fact is not { Sticks: null } });
     public static Device First(Game g, GameSettings s) => g.Console.Id == Dos.Id ? s.Port1 switch { "keys" => Device.DosKeys, "mouse" => Device.DosMouse, "gravis" => Device.DosPad, "joystick" => Device.DosJoystick, _ => Device.Controller } : g.Console.Id == "psx" ? Sticks(g, s) ? Device.DualShock : Device.Controller : (s.Port1 ?? Port1(g)) == "mouse" ? Device.Mouse : Device.Controller;
     /// <param name="players">How many can play now. Two need no adapter, and a few games don't like one.</param>
-    public static Device Second(Game g, GameSettings s, int players) => g.Console.Id == Dos.Id ? Device.Controller : g.Console != GameSystem.Snes ? First(g, s) : (s.Port2 ?? (Port2(g) == "multitap" && players < 3 ? "pad" : Port2(g))) switch
+    public static Device Second(Game g, GameSettings s, int players) => g.Console.Id == Dos.Id ? Device.Controller : g.Console.Id == WiiU.Id ? players > 1 ? Device.WiiUPro : Device.None : g.Console != GameSystem.Snes ? First(g, s) : (s.Port2 ?? (Port2(g) == "multitap" && players < 3 ? "pad" : Port2(g))) switch
         { "mouse" => Device.Mouse, "multitap" => Device.Multitap, "scope" => Device.SuperScope, _ => Device.Controller };
 
     /// <summary>The colours a Game Boy game can have, by the name the emulator has for them.</summary>
@@ -550,6 +552,7 @@ internal static class Fit
         "pcsx2" => Math.Clamp(s.Sharper ?? 4, 1, 8) switch { 1 => 1, < 4 => 2, < 8 => 4, _ => 8 },
         "xemu" => Math.Clamp(s.Sharper ?? 3, 1, 10),
         "rpcs3" => Math.Clamp(s.Sharper ?? 2, 1, 4),
+        "cemu" => WiiU.Finer(s),
         "dolphin" => Math.Clamp(s.Sharper ?? 3, 1, 8),
         "flycast" => Math.Clamp(s.Sharper ?? 3, 1, 6),
         _ => 0,
@@ -608,6 +611,7 @@ internal static class Fit
             ["rpcs3_renderer"] = "vulkan", ["rpcs3_resolution_scale"] = Math.Clamp(s.Sharper ?? 2, 1, 4) * 100 + "", ["rpcs3_shader_mode"] = "async_interpreter", ["rpcs3_anisotropic_filter"] = "16", ["rpcs3_perf_overlay"] = "disabled", ["rpcs3_show_trophy_popups"] = "enabled",
             ["rpcs3_network_enabled"] = "disabled", ["rpcs3_show_rpcn_popups"] = "disabled",
         },
+        "cemu" => WiiU.Options(s, players),
         "dolphin" => new()
         {
             ["dolphin_efb_scale"] = Math.Clamp(s.Sharper ?? 3, 1, 8).ToString(), ["dolphin_osd_enabled"] = "disabled", ["dolphin_log_level"] = "3", ["dolphin_cheats_import"] = "disabled", ["dolphin_shader_compilation_mode"] = "2",

@@ -1,7 +1,7 @@
-# Builds the emulators that run in a program of their own, and that program: .\core\build-heavy.ps1 [dolphin] [pcsx2] [player] [dosbox] [mac] [guard]
+# Builds the emulators that run in a program of their own, and that program: .\core\build-heavy.ps1 [dolphin] [pcsx2] [player] [dosbox] [mac] [guard] [cemu]
 # They need Visual Studio with C++ (the newest for dolphin, 2022 for the others), CMake and Ninja, which come with it.
 # The sources go into core\build, each at a fixed version. All that is changed in them is in core\patches.
-param([string[]]$Which = @('dolphin', 'pcsx2', 'player', 'dosbox', 'mac', 'guard'))
+param([string[]]$Which = @('dolphin', 'pcsx2', 'player', 'dosbox', 'mac', 'guard', 'cemu'))
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $build = Join-Path $here 'build'
@@ -81,4 +81,14 @@ if ($Which -contains 'mac') { # Macintosh. GPL 2 only, so it runs in the program
         "cl /nologo /std:c++20 /O2 /MT /EHsc /W3 /utf-8 /LD /DMODEL=$model /I `"$here\mac`" /I `"$dos\libretro-common\include`" /Fo:`"$build\mac\$model\\`" /Fe:`"$here\minivmac_${model}_libretro.dll`" `"$here\mac\libretro.cpp`" `"$build\mac\$model\*.obj`" /link /DYNAMICBASE:NO /BASE:0x200000000 /IMPLIB:`"$build\mac\$model.lib`""
     }
     Invoke-Compiler '[17.0,18.0)' $lines
+}
+
+if ($Which -contains 'cemu') { # Wii U. MPL 2. vcpkg, which comes with it, gets and builds the libraries it needs. That takes long the first time.
+    $from = Get-Source 'cemu' 'https://github.com/WizzardSK/cemu-libretro.git' 'a2c8664dd7710431222534cde3fb83cc348ee844'
+    Invoke-Compiler '[17.0,18.0)' @(
+        "if not exist `"$from\dependencies\vcpkg\vcpkg.exe`" call `"$from\dependencies\vcpkg\bootstrap-vcpkg.bat`" -disableMetrics",
+        "cmake -S `"$from`" -B `"$from\out`" -G Ninja -DCMAKE_BUILD_TYPE=Release -DENABLE_LIBRETRO=ON -DENABLE_WXWIDGETS=OFF -DENABLE_DISCORD_RPC=OFF -DENABLE_CUBEB=OFF `"-DVCPKG_INSTALL_OPTIONS=--clean-after-build`"",
+        "cmake --build `"$from\out`" --target cemu_libretro")
+    # GitHub takes no file over 100 MB, so it is kept packed.
+    Compress-Archive (Get-ChildItem "$from\bin" -Recurse -Filter cemu_libretro.dll | Select-Object -First 1).FullName "$here\cemu_libretro.zip" -Force
 }
