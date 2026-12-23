@@ -86,7 +86,7 @@ Each game shows its box, a description, the year, the maker and how many can pla
 
 The boxes are fetched once, all of them bit by bit after the list was first opened, and kept in the size they are shown in. Those around the game in focus are always ready before they come into view.
 
-The boxes and pictures come from [libretro-thumbnails](https://github.com/libretro-thumbnails) on GitHub, which can be turned off. A picture beside a game, with the same name, comes first.
+The boxes and pictures come from [libretro-thumbnails](https://github.com/libretro-thumbnails) on GitHub, which can be turned off. Where that has none, as for many prototypes, the front of the box comes from the [LaunchBox Games Database](https://gamesdb.launchbox-app.com). One that does not come is asked for again after a while. A picture beside a game, with the same name, comes first.
 
 In the game room each cartridge has its real label and each disc its real print. They are cut out of the scans of the [LaunchBox Games Database](https://gamesdb.launchbox-app.com), and fetched for the games you come to. `tools/media.py` makes the lists that say which scan belongs to which game, and `src/Room/Stickers.cs` cuts them out. A game without a scan gets the middle of its box instead, and on the Master System its title on the red strip. The same setting turns them off.
 
