@@ -516,7 +516,11 @@ internal static class Fit
     /// the colours are too dark, unscaled buffers give square halos, and the usual offset gives bright and red edges. All compared with drawing in
     /// software. The second processor on a thread of its own takes half of the work off the first one, which the game needs to keep its pace.
     /// </summary>
-    private static Dictionary<string, string> Own(Game g) => !Is(g, ["Grand Theft Auto - San Andreas", "Grand Theft Auto San Andreas", "Grand Theft Auto: San Andreas", "GTA San Andreas", "GTA - San Andreas", "GTA: San Andreas"]) ? [] : new()
+    private static Dictionary<string, string> Own(Game g) => Is(g, ["Gran Turismo 4"]) ? new()
+    {
+        // The list has the offset Align to Native, which draws a grid of thin lines over a race here when the picture is finer than the console's.
+        ["pcsx2_enable_hw_hacks"] = "enabled", ["pcsx2_half_pixel_offset"] = "Special (Texture)",
+    } : !Is(g, ["Grand Theft Auto - San Andreas", "Grand Theft Auto San Andreas", "Grand Theft Auto: San Andreas", "GTA San Andreas", "GTA - San Andreas", "GTA: San Andreas"]) ? [] : new()
     {
         ["pcsx2_vu_accurate_addsub"] = "enabled", ["pcsx2_mtvu"] = "enabled", ["pcsx2_blending_accuracy"] = "High", ["pcsx2_native_scaling"] = "Aggressive",
         // This turns off the list's own graphics settings, of which there is only the offset.

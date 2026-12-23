@@ -15,11 +15,12 @@ public class OwnOptionsTests
     [InlineData("GTA San Andreas", true)]
     [InlineData("Grand Theft Auto - Vice City", false)]
     [InlineData("TimeSplitters 2", false)]
-    public void San_Andreas_gets_what_its_sky_needs_and_no_other_game_does(string name, bool own)
+    [InlineData("Gran Turismo 4", false, true)]
+    public void San_Andreas_gets_what_its_sky_needs_and_no_other_game_does(string name, bool own, bool offset = false)
     {
         var options = Options(name);
         Assert.Equal(own, options.GetValueOrDefault("pcsx2_vu_accurate_addsub") == "enabled");
-        Assert.Equal(own, options.ContainsKey("pcsx2_half_pixel_offset"));
+        Assert.Equal(own || offset, options.ContainsKey("pcsx2_half_pixel_offset"));
         Assert.Contains("pcsx2_upscale_multiplier", options.Keys);
     }
 }
