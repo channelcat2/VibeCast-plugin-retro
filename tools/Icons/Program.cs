@@ -67,7 +67,7 @@ internal static class Icons
             var all = Kit.All[id].Console(ink).ToList();
             if (all.FindIndex(p => p.Cable) is >= 0 and var cable) all = all[..cable];
             if (Kit.All[id] is VibeCast.Retro.Room.Kits.Handheld) all = all[..^2];
-            return [.. all.Where(p => !p.Pad && !p.Shape.Vertices.Any(v => (Matter)(int)v.Matter == Matter.PadBlack)).Select(p => (p.Shape, p.Moves?.Invoke(new(1, 0, 0)) ?? Matrix4x4.Identity, p.Screen ? 1 : p.Led ? 2 : 0))];
+            return [.. all.Where(p => !p.Pad && !p.Shape.Vertices.Any(v => ((Matter)(int)v.Matter).ToString() == "PadBlack")).Select(p => (p.Shape, p.Moves?.Invoke(new(1, 0, 0)) ?? Matrix4x4.Identity, p.Screen ? 1 : p.Led ? 2 : 0))];
         }
 
         private static IEnumerable<(Mesh, Matrix4x4, int)> Stand()
