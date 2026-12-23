@@ -14,6 +14,8 @@ internal struct Thing(int shape, Matrix4x4 at)
     public int Shape = shape;
     public Matrix4x4 At = at;
     public Vector3 Tint = new(0.5f);
+    /// <summary>The colour of the plastic of a cartridge as 0xRRGGBB and one more, or 0 for that of its material.</summary>
+    public float Dye;
     /// <summary>The places of its cover and its spine in the arrays of pictures, or -1, and how far each has come in.</summary>
     public int Cover = -1, Spine = -1;
     public float CoverIn, SpineIn;
@@ -481,7 +483,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
     {
         var points = allPoints.Count;
         allPoints.AddRange(m.Vertices);
-        Part Of(int i) => Matters.All[(int)m.Vertices[i].Matter].Kind switch { 9 or 20 => Part.Seen, 17 => Part.Own, 18 => Part.OwnSeen, _ => Part.Solid };
+        Part Of(int i) => Matters.All[(int)m.Vertices[i].Matter].Kind switch { 9 or 20 or 26 => Part.Seen, 17 => Part.Own, 18 => Part.OwnSeen, _ => Part.Solid };
         var parts = new (int, int)[4];
         for (var part = Part.Solid; part <= Part.OwnSeen; part++)
         {
@@ -750,7 +752,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
             _values[i] = new()
             {
                 X = new(m.M11, m.M21, m.M31, m.M41), Y = new(m.M12, m.M22, m.M32, m.M42), Z = new(m.M13, m.M23, m.M33, m.M43),
-                Tint = new(t.Tint, 0), Slots = new(t.Cover, t.Spine, t.CoverIn, t.SpineIn), More = new(t.Led, t.Screen ? 1 : 0, t.Bulb, t.Upright ? 1 : 0), Front = new(t.Front, t.FrontIn, t.Pitch, t.Lit), Extra = new(t.Slide, t.Seen, t.Picked, t.Was), Held = t.Held, Leaf = t.Leaf,
+                Tint = new(t.Tint, t.Dye), Slots = new(t.Cover, t.Spine, t.CoverIn, t.SpineIn), More = new(t.Led, t.Screen ? 1 : 0, t.Bulb, t.Upright ? 1 : 0), Front = new(t.Front, t.FrontIn, t.Pitch, t.Lit), Extra = new(t.Slide, t.Seen, t.Picked, t.Was), Held = t.Held, Leaf = t.Leaf,
             };
         }
         fixed (ObjectValues* v = _values) Write(_things, v, count * sizeof(ObjectValues));

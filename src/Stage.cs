@@ -178,7 +178,7 @@ internal sealed unsafe class Stage : IDisposable
         if (Say.Words != _hint?.Of) { _hint?.Dispose(); _hint = Say.Words is null ? null : new Hint(_device, Say.Words); }
         _hint?.Draw(_context, _target!, _size.W, _size.H, Say.Strength, _hdr, how.White);
         if (Sides.View?.Sheet != _sides?.Of) { _sides?.Dispose(); _sides = Sides.View is { } v ? new Hint(_device, v.Sheet) : null; }
-        if (_sides is not null) Beside(Sides.View!, Sides.Held, (int)x, (int)(x + w), how.White, people);
+        if (_sides is not null) Beside(Sides.View!, how.White, people);
         return Present(refreshes);
     }
 
@@ -213,29 +213,20 @@ internal sealed unsafe class Stage : IDisposable
         catch (Exception e) when (e is COMException or DllNotFoundException or EntryPointNotFoundException) { Faceless = true; return false; }
     }
 
-    /// <summary>In the black at the sides of the picture, or over its edges when there is none.</summary>
-    private void Beside(Far.SideView view, Far.Held[]? held, int left, int right, float white, bool people)
+    /// <summary>In the lower corners: in the black beside the picture, or over its edges when there is none.</summary>
+    private void Beside(Far.SideView view, float white, bool people)
     {
         var at = 0;
         _sides!.Begin(_context, _target!);
         foreach (var p in view.Panels)
         {
-            var (x, y) = (p.Right ? Math.Min(_size.W - view.Edge - p.From.W, right + view.Edge) : Math.Max(view.Edge, left - view.Edge - p.From.W), _size.H / 2 + p.Y);
-            _sides.Put(_context, x, y, p.From, 1, _hdr, white);
+            var (x, y) = (p.Right ? _size.W - p.X - p.From.W : p.X, _size.H - p.Up - p.From.H);
             if (p.Who is not null)
             {
                 if (people) _sides.Put(_context, _painter!.Picture, _wide, _high, x + p.At.X, y + p.At.Y, new(at, 0, p.At.W, p.At.H), _hdr, white);
                 at += p.At.W;
             }
-            if (p.Player < 0) continue;
-            var now = held is not null && p.Player < held.Length ? held[p.Player] : default;
-            foreach (var k in view.Knobs)
-            {
-                var (dx, dy) = k.Other ? (now.OtherX, now.OtherY) : (now.X, now.Y);
-                _sides.Put(_context, x + k.X + (int)MathF.Round(dx * k.Reach), y + k.Y + (int)MathF.Round(dy * k.Reach), k.Lit is { } lit && (now.Buttons & 1 << (int)k.Button) != 0 ? lit : k.From, 1, _hdr, white);
-            }
-            foreach (var l in view.Lamps)
-                if ((now.Buttons & 1 << (int)l.Button) != 0) _sides.Put(_context, x + l.X, y + l.Y, l.From, 1, _hdr, white);
+            _sides.Put(_context, x, y, p.From, 1, _hdr, white);
         }
         _sides.End(_context);
     }

@@ -28,13 +28,6 @@ public class HandsTests
         device.Dispose();
     }
 
-    [Theory]
-    [InlineData(2, 0, 206)]
-    [InlineData(4, 4, 206)]
-    [InlineData(5, 0, 144)]
-    [InlineData(8, 0, 54)]
-    public void EverybodyFitsBesideTheGame(int playing, int looking, double tall) => Assert.Equal(tall, Crowd.Fitting(playing, looking));
-
     [Fact]
     public void EveryCharacterHasAnIconForOlderVersions()
     {

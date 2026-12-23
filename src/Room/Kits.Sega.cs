@@ -13,30 +13,17 @@ internal sealed class Genesis : Kit
     public override string? Molded => "SEGA ENTERPRISES, LTD.";
     public override Matter Shell => Matter.CaseBlack;
     public override uint Band => 0x101012;
-    public override Vector3 MediaSize => new(0.103f, 0.076f, 0.0170f);
-    public override float Sticker => 0.0732f / 0.0600f;
+    public override Vector3 MediaSize => new(0.103f, 0.0667f, 0.0170f);
+    public override float Sticker => 72.8f / 58.95f;
     private const float DiscX = 0.0300f, DiscZ = -0.0050f;
-    public override Pose Slot => new(DiscX, 0.0820f, DiscZ - 0.0100f);
+    public override Pose Slot => new(DiscX, 0.0774f, DiscZ - 0.0100f);
     public override Pose Above => new(DiscX, 0.1680f, DiscZ - 0.0100f);
     public override Vector3 Button => new(-0.0900f, 0.0536f, 0.0610f);
 
-    public override Mesh Media(Ink ink)
-    {
-        const float w = 0.103f, h = 0.076f, t = 0.0170f;
-        // Its upper edge is a wide arc, and its shoulders are round.
-        var line = new List<Vector2> { new(w / 2 - 0.004f, -h / 2), new(w / 2 - 0.004f, -h / 2 + 0.018f), new(w / 2, -h / 2 + 0.021f), new(w / 2, h / 2 - 0.016f) };
-        for (var i = 0; i <= 14; i++) { var u = 1 - i / 7f; line.Add(new(u * (w / 2 - 0.006f), h / 2 - 0.0075f * u * u)); }
-        line.AddRange([new(-w / 2, h / 2 - 0.016f), new(-w / 2, -h / 2 + 0.021f), new(-w / 2 + 0.004f, -h / 2 + 0.018f), new(-w / 2 + 0.004f, -h / 2)]);
-        var m = Husk(Soften([.. line], 0.0022f, 2), t, 0.0024f, Matter.GenBlack, 0.082f, 0.0090f, -h / 2);
-        // The sticker goes over the upper edge, which is bent.
-        var sticker = new List<Vector2> { new(0.0344f, -0.0245f), new(0.0366f, -0.0223f) };
-        for (var i = 0; i <= 12; i++) { var x = 0.0366f * (1 - i / 6f); sticker.Add(new(x, h / 2 - 0.0025f - 0.0075f * MathF.Pow(x / (w / 2 - 0.006f), 2))); }
-        sticker.AddRange([new(-0.0366f, -0.0223f), new(-0.0344f, -0.0245f)]);
-        m.Fill([.. sticker], t / 2 + 0.0002f, true, Matter.Label);
-        Contacts(m, 0.078f, 0.0085f, -h / 2 - 0.0004f, 32);
-        Rear(m, ink, t, 0.0040f, 0.0600f, 0.0300f, new(0.0380f, -0.0200f));
-        return m;
-    }
+    public override string[] Forms => ["", "tall", "accolade"];
+    public override float StickerOf(string form) => form switch { "tall" => 72.0f / 78.1f, "accolade" => 76.0f / 75.4f, _ => Sticker };
+    public override Vector3 SizeOf(string form) => form.Length > 0 ? MediaSize with { Y = 0.096f } : MediaSize;
+    public override Mesh Media(Ink ink, string form, bool near) => form switch { "tall" => Carts.GenesisTall(ink, near), "accolade" => Carts.GenesisAccolade(ink, near), _ => Carts.Genesis(ink, near) };
 
     public override IEnumerable<Part> Console(Ink ink)
     {
@@ -101,24 +88,14 @@ internal sealed class MasterSystem : Kit
     public override string? Molded => "SEGA ENTERPRISES, LTD.";
     public override Matter Shell => Matter.CaseBlack;
     public override uint Band => 0xB5211B;
-    public override Vector3 MediaSize => new(0.108f, 0.070f, 0.0165f);
-    public override float Sticker => 0.1040f / 0.0145f;
+    public override Vector3 MediaSize => new(0.108f, 0.0695f, 0.0160f);
+    public override float Sticker => 104.0f / 13.5f;
     private const float SlotX = 0.0780f, SlotZ = -0.0480f, Deck = 0.0575f;
     public override Pose Slot => new(SlotX, 0.0800f, SlotZ);
     public override Pose Above => new(SlotX, 0.1600f, SlotZ);
     public override Vector3 Button => new(SlotX - 0.0290f, Deck + 0.0026f, -0.0015f);
 
-    public override Mesh Media(Ink ink)
-    {
-        const float w = 0.108f, h = 0.070f, t = 0.0165f;
-        var m = Husk(Soften([new(w / 2, -h / 2), new(w / 2, h / 2 - 0.004f), new(w / 2 - 0.004f, h / 2), new(-w / 2 + 0.004f, h / 2), new(-w / 2, h / 2 - 0.004f), new(-w / 2, -h / 2)], 0.0015f), t, 0.0016f, Matter.SmsBlack, 0.084f, 0.0090f, -h / 2);
-        for (var i = 0; i < 5; i++) m.Block(new(0, 0.0165f - i * 0.0018f, t / 2 + 0.0001f), new(0.1060f, 0.0007f, 0.0004f), 0, Matter.Hole);
-        // Only a strip at its upper edge has a sticker.
-        Label(m, 0, 0.0257f, t / 2 + 0.0002f, 0.1040f, 0.0145f, 0.0006f);
-        Contacts(m, 0.078f, 0.0085f, -h / 2 - 0.0004f, 25);
-        Rear(m, ink, t, 0.0050f, 0.0620f, 0.0310f, new(0.0400f, -0.0180f));
-        return m;
-    }
+    public override Mesh Media(Ink ink, string form, bool near) => Carts.Sms(ink, near);
 
     public override IEnumerable<Part> Console(Ink ink)
     {
@@ -181,8 +158,8 @@ internal sealed class GameGear : Handheld
     public override string Id => "gg";
     public override Vector3 Box => new(0.110f, 0.150f, 0.026f);
     public override uint Band => 0x1D3C78;
-    public override Vector3 MediaSize => new(0.066f, 0.067f, 0.0100f);
-    public override float Sticker => 0.0530f / 0.0389f;
+    public override Vector3 MediaSize => new(0.067f, 0.068f, 0.0100f);
+    public override float Sticker => 55.2f / 40.0f;
     protected override float High => 0.113f;
     protected override float Deep => 0.034f;
     protected override Vector3 SlotAt => new(0, 0.0410f, -0.0100f);
@@ -191,18 +168,7 @@ internal sealed class GameGear : Handheld
     protected override Vector3 Power => new(-0.0520f, 0.0565f, 0.0040f);
     protected override IEnumerable<(Mesh, Func<Act, Vector3>)> Moving() { yield return (new Mesh().Block(Vector3.Zero, new(0.0110f, 0.0050f, 0.0070f), 0.0010f, Matter.ButtonGrey, 1), a => Power + X * (0.0080f * a.On)); }
 
-    public override Mesh Media(Ink ink)
-    {
-        const float w = 0.066f, h = 0.067f, t = 0.0100f;
-        var m = Husk(Mesh.Round(w, h, 0.0040f), t, 0.0014f, Matter.SmsBlack, 0.052f, 0.0052f, -h / 2);
-        // Its upper right corner is much rounder than the others.
-        var sticker = Mesh.Round(0.0530f, 0.0389f, 0.0016f, 5, 0, 0.0013f).Skip(6).Concat(Enumerable.Range(0, 9).Select(i => (float)i / 8 * MathF.PI / 2).Select(a => new Vector2(0.0265f - 0.0070f * (1 - MathF.Cos(a)), 0.0013f + 0.01945f - 0.0070f * (1 - MathF.Sin(a)))));
-        m.Fill([.. sticker], t / 2 + 0.0002f, true, Matter.Label);
-        for (var i = 0; i < 4; i++) m.Block(new(0, -0.0220f - i * 0.0026f, t / 2 + 0.0001f), new(0.030f, 0.0010f, 0.0003f), 0, Matter.Hole);
-        Contacts(m, 0.048f, 0.0050f, -h / 2 - 0.0003f, 22);
-        Rear(m, ink, t, 0.0060f, 0.0460f, 0.0230f, new(0.0220f, -0.0160f), 0.0022f);
-        return m;
-    }
+    public override Mesh Media(Ink ink, string form, bool near) => Carts.Gg(ink, near);
 
     protected override Mesh Body(Ink ink)
     {
