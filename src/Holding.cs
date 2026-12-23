@@ -20,13 +20,16 @@ internal readonly record struct Hands(bool Reading, int Quarter, float Tilt, boo
     public bool Open { get; init; }
     /// <summary>The game has a manual, which is seen in there then.</summary>
     public bool Manual { get; init; }
+    /// <summary>The metal shutter of the disk is held open.</summary>
+    public bool Slid { get; init; }
 }
 
 /// <summary>What of a game somebody wants to look at.</summary>
 internal enum Wish { Box, Manual, Game }
 
 /// <summary>What there is to be seen of a cartridge or a disc: its narrow sides too, and its contacts from below. A disc has only two sides.</summary>
-internal readonly record struct Medium(bool Flat, bool Contacts);
+/// <param name="Slides">A disk with a shutter that can be slid open.</param>
+internal readonly record struct Medium(bool Flat, bool Contacts, bool Slides = false);
 
 /// <summary>
 /// What the buttons do with a box in the hand and with its manual. The same in the game room and on the ordinary pages, and with nothing about how
@@ -35,7 +38,7 @@ internal readonly record struct Medium(bool Flat, bool Contacts);
 internal sealed class Holding(Wish what, Medium kind = default)
 {
     /// <summary>What came of a press.</summary>
-    internal enum Did { Nothing, Moved, Turned, Leafed, Manual, Shut, Taken, Lid, Away }
+    internal enum Did { Nothing, Moved, Turned, Leafed, Manual, Shut, Taken, Lid, Slid, Away }
 
     /// <summary>The manual was asked for alone, so there is no box to go back to.</summary>
     public readonly bool Alone = what == Wish.Manual;
@@ -46,6 +49,9 @@ internal sealed class Holding(Wish what, Medium kind = default)
     public readonly bool Direct = what == Wish.Game;
     /// <summary>How it has turned.</summary>
     public int Spin { get; private set; }
+    /// <summary>What is held has a shutter, and that is open for as long as the button is held.</summary>
+    public bool Slides => Loose && kind.Slides;
+    public bool Slid { get; private set; }
     public int Quarter { get; private set; }
     public int Tilt { get; private set; }
     public bool Near { get; private set; }
@@ -73,7 +79,7 @@ internal sealed class Holding(Wish what, Medium kind = default)
     /// <summary>From near by, not the whole height of a page is seen.</summary>
     private bool Tall => Sight.Of(Shape * 2, 1, Shape, Aspect).Tall;
 
-    public Hands Now => new(Reading, Quarter, Near ? 0 : Tilt, Near, Reading ? Near && Both ? X : 0 : Near ? X : 0, Near ? Y : 0, Leaf, Pages, (float)Shape, (float)Got) { Loose = Loose, Spin = Spin, Open = Open, Manual = Manual };
+    public Hands Now => new(Reading, Quarter, Near ? 0 : Tilt, Near, Reading ? Near && Both ? X : 0 : Near ? X : 0, Near ? Y : 0, Leaf, Pages, (float)Shape, (float)Got) { Loose = Loose, Spin = Spin, Open = Open, Manual = Manual, Slid = Slid };
 
     /// <summary>The manual is there.</summary>
     public void Bring(int pages, double shape) => (Pages, Shape, Leaf) = (pages, shape, Math.Min(Leaf, pages / 2));
@@ -91,10 +97,20 @@ internal sealed class Holding(Wish what, Medium kind = default)
     public Did Press(Nav key)
     {
         if (key == Nav.Stop) return Did.Away;
+        // The other one comes out while this goes in, also before it was all the way there.
+        if (Reading && !Alone && key is (Nav.PlayPause or Nav.Play)) { Front(); (Reading, Loose, Got, Slow) = (false, true, 0, false); return Did.Taken; }
         if (Reading && Pages == 0) return key == Nav.Back ? Close() : Did.Nothing;
         if (key == Nav.Select) { Near = !Near; (X, Y) = Reading ? (Both ? -1 : 0, 1) : (0, 0); return Did.Moved; }
         if (key == Nav.Back && Near) { Near = false; return Did.Moved; }
         return Reading ? Read(key) : Loose ? Turn(key) : Turned(key);
+    }
+
+    /// <summary>The button is let go that holds the shutter open.</summary>
+    public Did Let()
+    {
+        if (!Slid) return Did.Nothing;
+        Slid = false;
+        return Did.Slid;
     }
 
     private Did Close()
@@ -105,7 +121,7 @@ internal sealed class Holding(Wish what, Medium kind = default)
     }
 
     /// <summary>The box shows its front before anything comes out of it.</summary>
-    private void Front() => (Near, X, Y, Tilt, Quarter, Spin) = (false, 0, 0, 0, (int)Math.Round(Quarter / 4.0) * 4, (int)Math.Round(Spin / 4.0) * 4);
+    private void Front() => (Slid, Near, X, Y, Tilt, Quarter, Spin) = (false, false, 0, 0, 0, (int)Math.Round(Quarter / 4.0) * 4, (int)Math.Round(Spin / 4.0) * 4);
 
     /// <summary>A press while the cartridge or the disc is held.</summary>
     private Did Turn(Nav key)
@@ -114,6 +130,7 @@ internal sealed class Holding(Wish what, Medium kind = default)
         {
             // Asked for by itself, all of it goes back at once.
             case Nav.Back when Direct: return Did.Away;
+            case Nav.Forward when Slides && !Slid: Slid = true; return Did.Slid;
             case Nav.Back or Nav.PlayPause or Nav.Play: Front(); Loose = false; return Did.Shut;
             case Nav.Menu: Front(); (Loose, Reading) = (false, true); return Did.Manual;
             case Nav.Left or Nav.Right or Nav.PageUp or Nav.PageDown:

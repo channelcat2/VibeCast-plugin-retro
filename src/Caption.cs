@@ -19,6 +19,8 @@ internal sealed record Caption(string Key, Size Size, Func<double, DrawingVisual
         var mouse = InHand.With == Hand.Mouse;
         void Add(Nav does, string? key, string says) { if (key is not null) all.Add((does, key, says)); }
         var (sides, middle, back) = (mouse ? "Click the sides" : "\u2190  \u2192", mouse ? "Click the middle" : InHand.Name(Nav.Select), mouse ? "Right-click" : InHand.Name(Nav.Back));
+        var swap = mouse ? "Wheel \u2193" : InHand.With == Hand.Keyboard ? "F4" : InHand.Name(Nav.PlayPause);
+        var game = medium is null ? "" : char.ToUpperInvariant(medium[0]) + medium[1..];
         if (h.Reading && h.Pages == 0) title = !h.Slow ? "" : h.Got > 0 ? $"Loading manual\u2026 {h.Got * 100:0} %" : "Loading manual\u2026";
         else if (h.Reading)
         {
@@ -30,12 +32,15 @@ internal sealed record Caption(string Key, Size Size, Func<double, DrawingVisual
         {
             if (h.Near && !mouse) Add(Nav.Down, "\u2190 \u2191 \u2193 \u2192", "Move"); else Add(Nav.Right, sides, "Rotate");
             Add(Nav.Select, middle, h.Near ? "Zoom out" : "Zoom in");
-            var swap = mouse ? "Wheel \u2193" : InHand.With == Hand.Keyboard ? "F4" : InHand.Name(Nav.PlayPause);
             if (h.Loose) Add(Nav.PlayPause, swap, "Box");
-            else if (medium is not null) Add(Nav.PlayPause, swap, char.ToUpperInvariant(medium[0]) + medium[1..]);
-            if (h.Opens && !h.Loose) Add(Nav.Forward, mouse ? "Middle-click" : InHand.With == Hand.Keyboard ? "Tab" : GamesScreen.ThemeKey, h.Open ? "Close" : "Open");
+            else if (medium is not null) Add(Nav.PlayPause, swap, game);
+            var lid = mouse ? "Middle-click" : InHand.With == Hand.Keyboard ? "Tab" : GamesScreen.ThemeKey;
+            if (h.Opens && !h.Loose) Add(Nav.Forward, lid, h.Open ? "Close" : "Open");
+            if (h.Slides) Add(Nav.Forward, lid, "Hold to open");
             if (manual) Add(Nav.Menu, mouse ? "Wheel \u2191" : InHand.Name(Nav.Menu), "Manual");
         }
+        // The wheel turns its pages.
+        if (h.Reading && !h.Alone && !mouse && medium is not null) Add(Nav.PlayPause, swap, game);
         Add(Nav.Back, back, h.Near ? "Zoom out" : h.Reading ? h.Alone ? "Close" : "Back to box" : h.Loose && !h.Direct ? "Back to box" : "Put back");
         // The two would say the same.
         if (h.Loose && !h.Direct) all.RemoveAll(k => k.Does == Nav.PlayPause);

@@ -43,7 +43,7 @@ public sealed class MacTests(ITestOutputHelper say) : IDisposable
     }
 
     /// <param name="colour">Fills the screen with one of 256 colours instead, which it sets to orange.</param>
-    internal static byte[] Rom(bool second, bool colour = false)
+    private static byte[] Rom(bool second, bool colour = false, Action<Code>? also = null)
     {
         var rom = new byte[second ? 256 << 10 : 128 << 10];
         var start = second ? 0x40802000u : 0x00402000u;
@@ -81,6 +81,7 @@ public sealed class MacTests(ITestOutputHelper say) : IDisposable
         }
         for (var i = 0; i < 2; i++) Disk(10, 0, piece); // The disks that were put in.
         Disk(2, 0, piece); Disk(2, 512, key);
+        also?.Invoke(c);
         var loop = c.Here;
         c.CopyL(0x828, screen).CopyB(Reg(0), screen + 4).CopyL(key, screen + line * 2);
         for (uint i = 0; i < 8; i++) c.CopyL(piece + 4 * i, screen + line * 4 + 4 * i);
@@ -187,6 +188,9 @@ public sealed class MacTests(ITestOutputHelper say) : IDisposable
         Assert.False(Plan("Alone", new() { Machine = "plus" })!.Second);
         Assert.False(Plan("Alone", second: false)!.Second);
         Assert.True(Plan("Late")!.Second);
+        // One on a floppy disk whose year nobody knows, without a system, could be in colour.
+        Assert.True(Mac.Later(new Game("1", "Slime.dsk", null, 1, 1) { Title = "Slime" }, new("Slime", false, false, 800 << 10)));
+        Assert.False(Mac.Later(new Game("1", "Slime.dsk", null, 1, 1) { Title = "Slime" }, new("Slime", true, false, 800 << 10)));
         // Its own system comes first, and a game of that time belongs on the first Mac.
         plan = Plan("Whole")!;
         Assert.False(plan.Second);
@@ -206,6 +210,85 @@ public sealed class MacTests(ITestOutputHelper say) : IDisposable
     public void TheSpeedFitsTheYear(string name, int size, string? chosen, string speed) =>
         Assert.Equal(speed, Mac.Options(new Game("1", name + ".dsk", null, 1, size << 10) { Title = Game.Split(name).Title, Tags = Game.Split(name).Tags }, new() { Speed = chosen })["mac_speed"]);
 
+    // ---- The programs on a disk ----
+
+    /// <summary>A disk with folders and the list of its files, which is in two pieces.</summary>
+    private static byte[] Files(string name, params (uint In, string Name, string? Kind, uint Id)[] files)
+    {
+        var all = Disk(name, starts: false);
+        void Short(int at, int v) => BinaryPrimitives.WriteUInt16BigEndian(all.AsSpan(at), (ushort)v);
+        void Long(int at, uint v) => BinaryPrimitives.WriteUInt32BigEndian(all.AsSpan(at), v);
+        Long(1024 + 2, 0xA1B2C3D4); Long(1024 + 20, 1024); Short(1024 + 28, 6);
+        Short(1024 + 150, 4); Short(1024 + 152, 1); Short(1024 + 154, 9); Short(1024 + 156, 2);
+        int Node(int n) => n < 2 ? 3072 + 4096 + n * 512 : 3072 + 9216 + (n - 2) * 512;
+        Long(Node(0) + 24, 1); // The first one with files. Two in each.
+        for (var n = 0; n < files.Length; n += 2)
+        {
+            var (node, r) = (Node(1 + n / 2), 14);
+            Long(node, n + 2 < files.Length ? (uint)(2 + n / 2) : 0);
+            all[node + 8] = 0xFF;
+            Short(node + 10, Math.Min(2, files.Length - n));
+            for (var i = 0; i < 2 && n + i < files.Length; i++)
+            {
+                var (parent, title, kind, id) = files[n + i];
+                Short(node + 510 - i * 2, r);
+                all[node + r] = (byte)(6 + title.Length); Long(node + r + 2, parent); all[node + r + 6] = (byte)title.Length;
+                Encoding.Latin1.GetBytes(title).CopyTo(all, node + r + 7);
+                var d = node + r + (all[node + r] + 2 & ~1);
+                if (kind is null) { all[d] = 1; Long(d + 6, id); r = d - node + 70; }
+                else { all[d] = 2; Encoding.ASCII.GetBytes(kind).CopyTo(all, d + 4); Long(d + 36, id); r = d - node + 102; }
+            }
+        }
+        return all;
+    }
+
+    [Fact]
+    public async Task TheGameOnADiskIsFound()
+    {
+        var disk = Files("Bolo", (2, "Read Me", "APPLttxt", 5000), (2, "System Folder", null, 20), (20, "Finder", "FNDRMACS", 9000), (20, "Bolo Helper", "APPLBOLO", 9000),
+            (2, "Extras", null, 21), (21, "Bolo Setup", "APPLBSET", 700), (2, "Bolo 0.99.7", "APPLBOLO", 300), (2, "Scores", "TEXTttxt", 10));
+        Put("Bolo.dsk", disk);
+        Put("System 7.dsk", Disk("System Startup", 1440 << 10));
+        var games = (await Look()).Games;
+        var (game, system) = (games.Single(g => g.Title == "Bolo"), games.Single(g => g.Title.StartsWith("System")));
+        Assert.Equal(["Bolo 0.99.7", "Extras:Bolo Setup"], Mac.Programs(game).Select(a => a.Path));
+        var plan = Mac.Decide(game, new(), [game.Path], games, false, true)!;
+        var app = plan.Opens(game, new())!;
+        Assert.Equal(("Bolo 0.99.7", 2u, 0xA1B2C3D4u, "BOLO"), (app.Title, app.Folder, app.Made, app.Kind));
+        Assert.Equal("Bolo Setup", plan.Opens(game, new() { Program = "Extras:Bolo Setup" })!.Title);
+        Assert.Equal("Bolo 0.99.7", plan.Opens(game, new() { Program = "Gone" })!.Title);
+        Assert.Null(plan.Opens(game, new() { Program = MacApps.Desktop }));
+        // Whoever starts the disk with the system wants to see the desktop.
+        Assert.Null(Mac.Decide(system, new(), [system.Path], games, false, true)!.Opens(system, new()));
+        Assert.Equal("0000" + "A1B2C3D4" + "04" + "426F6C6F" + new string('0', 46) + "0000" + "00000002" + "0B" + Convert.ToHexString("Bolo 0.99.7"u8), MacApps.Wish(app, 0));
+        Assert.StartsWith("0001", Mac.Options(game, new(), Data, true, app with { Kind = "GLID" })["mac_open"]);
+        Assert.StartsWith("0000", Mac.Options(game, new(), Data, false, app with { Kind = "GLID" })["mac_open"]);
+    }
+
+    [Theory]
+    [InlineData("Glider 4", "Glider 4.06", "Glider 4.06", "Room Editor 1.04", "Improved Art")]
+    [InlineData("Solitaire", "Klondike", "Klondike", "Register Klondike")]
+    [InlineData("Whole Drive", null, "Klondike", "Bolo", "Missile")]
+    [InlineData("Klondike 2", "Klondike", "Bolo", "Klondike", "Missile")]
+    [InlineData("Nothing", null)]
+    public void ADiskWithManyProgramsShowsTheDesktop(string title, string? opens, params string[] programs) =>
+        Assert.Equal(opens, MacApps.Likely(MacApps.Sort(programs.Select(p => new MacApps.App(p, 2, [], 1, "    ")), title), title)?.Title);
+
+    [Fact]
+    public void ABrokenDiskHasNoPrograms()
+    {
+        var disk = Files("Bolo", (2, "Bolo", "APPLBOLO", 300), (2, "More", "APPLMORE", 300), (2, "Third", "APPLTHRD", 300));
+        var (chance, most) = (new Random(5), 0);
+        for (var i = 0; i < 300; i++)
+        {
+            var bad = disk.ToArray();
+            for (var n = 0; n < 40; n++) bad[chance.Next(1024, 14000)] = (byte)chance.Next(256);
+            most = Math.Max(most, MacApps.On(new MemoryStream(bad)).Count);
+            _ = MacApps.On(new MemoryStream(disk[..chance.Next(14000)]));
+        }
+        Assert.InRange(most, 1, 400);
+    }
+
     /// <summary>Of many games only the name and the box are known, and then the file may say the year.</summary>
     [Theory, InlineData("MacWars (1994).dsk", "2", true), InlineData("MacWars (1986).dsk", "0", false), InlineData("Solarian II.dsk", "0", true)]
     public void TheFileMaySayTheYearOfAKnownGame(string file, string speed, bool later)
@@ -216,6 +299,52 @@ public sealed class MacTests(ITestOutputHelper say) : IDisposable
     }
 
     // ---- With the emulators ----
+
+    /// <summary>A disk whose system can't be told to open a game starts as it is.</summary>
+    [Theory, InlineData(false), InlineData(true)]
+    public void AnUnknownSystemStartsAnyway(bool second)
+    {
+        var disk = Path.Combine(_folder, "Any.dsk");
+        File.WriteAllBytes(disk, Disk("Hello Mac"));
+        var core = Start(second, Path.Combine(_folder, "saves"), disk, open: MacApps.Wish(new("Game", 2, "Game"u8.ToArray(), 1, "GAME") { Disk = "Any"u8.ToArray() }, 0));
+        try
+        {
+            Run(core, 30);
+            Assert.Equal(Encoding.ASCII.GetBytes("Hell"), BitConverter.GetBytes(BinaryPrimitives.ReverseEndianness(Read(4, 128))));
+            Assert.False(core.Ended);
+        }
+        finally { core.Close(); }
+    }
+
+    /// <summary>The chip for numbers can write them with decimal digits, and read them again.</summary>
+    [Theory]
+    [InlineData(410.0, 0, 0x00020004, 0x10000000, 0x00000000, 410.0)]
+    [InlineData(-0.001234, 17, 0xC0030001u, 0x23400000, 0x00000001, -0.001234)]
+    [InlineData(1234.5678, -2, 0x00030001, 0x23457000, 0x00000000, 1234.57)]
+    [InlineData(999.96, -1, 0x00030001, 0x00000000, 0x00000000, 1000.0)]
+    [InlineData(2.5, 1, 0x00000002, 0x00000000, 0x00000000, 2.0)]
+    [InlineData(1e300, 17, 0x03000001, 0x00000000, 0x00000001, 1e300)]
+    [InlineData(1.7976931348623157e308, 17, 0x03080001, 0x79769313, 0x48623157, 1.7976931348623157e308)]
+    [InlineData(0.0, 5, 0x00000000, 0x00000000, 0x00000000, 0.0)]
+    public void TheLaterMacWritesDecimalNumbers(double number, int digits, uint first, uint second, uint third, double again)
+    {
+        const uint at = 0x5000;
+        var disk = Path.Combine(_folder, "Any.dsk");
+        File.WriteAllBytes(disk, Disk("Any"));
+        var bits = BitConverter.DoubleToUInt64Bits(number);
+        var core = Start(true, Path.Combine(_folder, "saves"), disk, also: x => x.SetL((uint)(bits >> 32), at + 24).SetL((uint)bits, at + 28)
+            .W(0xF239, 0x5400).L(at + 24).W(0xF239, (ushort)(0x6C00 | digits & 0x7F)).L(at) // FMOVE.D to FP0, and FMOVE.P from it.
+            .W(0xF239, 0x4C80).L(at).W(0xF239, 0x7480).L(at + 12) // FMOVE.P to FP1, and FMOVE.D from it.
+            .W(0x7200).W(0x123C, (ushort)(digits & 0x7F)).W(0xF239, 0x7C10).L(at + 20 + 0x100)); // The digits in D1.
+        try
+        {
+            Run(core, 60);
+            Assert.Empty(_log);
+            Assert.Equal((first, second, third), (Read(4), Read(4, 32), Read(4, 64)));
+            Assert.Equal(again, BitConverter.UInt64BitsToDouble((ulong)Read(4, 96) << 32 | Read(4, 128)));
+        }
+        finally { core.Close(); }
+    }
 
     private int _wide;
     private uint[] _top = [];
@@ -238,12 +367,14 @@ public sealed class MacTests(ITestOutputHelper say) : IDisposable
         finally { core.Close(); }
     }
 
-    private Core Start(bool second, string saves, string disk, bool colour = false)
+    private Core Start(bool second, string saves, string disk, bool colour = false, Action<Code>? also = null, string? open = null)
     {
         Directory.CreateDirectory(Path.Combine(Data, "console", "mac"));
-        File.WriteAllBytes(Path.Combine(Data, "console", "mac", second ? "macii.rom" : "macplus.rom"), Rom(second, colour));
+        File.WriteAllBytes(Path.Combine(Data, "console", "mac", second ? "macii.rom" : "macplus.rom"), Rom(second, colour, also));
         Directory.CreateDirectory(saves);
-        var core = Core.Load(Path.Combine(AppContext.BaseDirectory, second ? "minivmac_ii_libretro.dll" : "minivmac_plus_libretro.dll"), Mac.List(saves, [disk]), saves, Data, Mac.Options(new Game("1", disk, null, 1, 1), new(), Data, second), Device.Controller, Device.Controller);
+        var options = Mac.Options(new Game("1", disk, null, 1, 1), new(), Data, second);
+        if (open is not null) options["mac_open"] = open;
+        var core = Core.Load(Path.Combine(AppContext.BaseDirectory, second ? "minivmac_ii_libretro.dll" : "minivmac_plus_libretro.dll"), Mac.List(saves, [disk]), saves, Data, options, Device.Controller, Device.Controller);
         Assert.NotNull(core);
         Core.OnTrouble = _log.Add;
         core.OnPicture = (data, w, h, pitch) =>

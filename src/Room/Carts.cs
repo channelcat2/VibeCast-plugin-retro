@@ -302,6 +302,158 @@ internal static class Carts
         return c.Mesh;
     }
 
+    /// <summary>The words above the label of a large cartridge of the Game Boy Advance.</summary>
+    private static void Advance(Cast c, Side on, float y, float wide, float deep) => c.Shape(on, "gbaword" + wide, 0, y, wide, 3.2f * wide / 26, () =>
+    {
+        var t = Ink.Text("GAME BOY ADVANCE", 2.45 * wide / 26, Brushes.White, true, "Arial");
+        return t.BuildGeometry(new((wide - t.Width) / 2, 0.2));
+    }, deep, fine: 16);
+
+    /// <summary>A smooth curve through these points of a right half, from its lower end to the middle, and on through the left half.</summary>
+    private static float[] Arch(int steps, params float[] xy)
+    {
+        var right = Enumerable.Range(0, xy.Length / 2).Select(i => new Vector2(xy[i * 2], xy[i * 2 + 1])).ToList();
+        Vector2[] all = [.. right, .. right.SkipLast(1).Reverse().Select(p => new Vector2(-p.X, p.Y))];
+        var line = new List<float>();
+        for (var i = 0; i < all.Length - 1; i++)
+        {
+            var (a, b, c, d) = (all[Math.Max(0, i - 1)], all[i], all[i + 1], all[Math.Min(all.Length - 1, i + 2)]);
+            for (var k = 0; k < steps; k++)
+            {
+                var t = (float)k / steps;
+                var p = 0.5f * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
+                line.AddRange([p.X, p.Y]);
+            }
+        }
+        return [.. line, all[^1].X, all[^1].Y];
+    }
+
+    /// <summary>With a sensor for how it is tilted, higher and with an arch at the top: green in front and white at the back.</summary>
+    public static Mesh GbaTilt(Ink ink, bool near)
+    {
+        var c = new Cast(ink, near, Matter.Cart);
+        const float h = 21.35f, foot = 26.65f, step = 5.0f, z = 4.2f;
+        var line = Line(0.7f, [foot, -h, foot, step - 0.4f, .. Arch(near ? 5 : 1, 28.5f, step, 27.9f, 10.8f, 26.8f, 15.2f, 24.1f, 18.3f, 19.6f, 19.6f, 10.6f, 20.9f, 0, h), -foot, step - 0.4f, -foot, -h]);
+        var back = On();
+        back.Dents.Add(new(Rect(-11.2f, 16.5f, 11.2f, 17.7f, 0.5f), 0.35f, 0.15f));
+        back.Dents.Add(new(Rect(-8.3f, 14.1f, 8.3f, 15.2f, 0.5f), 0.35f, 0.15f));
+        c.Screw(back, 0, 8.3f, 1.9f, 2.4f, Head.Wing);
+        back.Dents.Add(new(Mesh.Circle(1.9f, 24, 0, 1.2f), 0.4f, 0.3f));
+        back.Dents.Add(new(Rect(-11.1f, -10.4f, 11.1f, -1.6f, 0.8f), 0.25f, 0.12f));
+        c.Oval(back, "Nintendo", 0, -3.9f, 13, -0.25f);
+        c.Words(back, "MODEL NO. AGB-013", 0, -7.0f, 2.0f, -0.25f);
+        c.Words(back, "MADE IN JAPAN", 0, -9.1f, 1.7f, -0.25f);
+        if (near) foreach (var s in new[] { -1, 1 }) back.Dents.Add(new(Rect(s * 25.0f, -h + 0.9f, s * 25.3f, -10.0f), 0.35f, 0.1f));
+        c.Piece(line, -z, 0, (0.15f, 1.0f), behind: back, mouth: new(-22.5f, 22.5f, -2.6f, -0.3f, 7), of: Matter.CartWhite);
+        var front = On();
+        front.Dents.Add(new(Line(1.4f, [.. Arch(near ? 5 : 1, 24.8f, 9.6f, 23.6f, 14.6f, 21.4f, 16.4f, 11.6f, 17.9f, 0, 18.5f), .. Arch(near ? 5 : 1, -24.0f, 8.9f, -13.0f, 6.9f, 0, 6.2f)]), 0.4f, 0.25f));
+        Advance(c, front, 12.3f, 42, -0.4f);
+        front.Dents.Add(new(Rect(-24.3f, -17.9f, 24.3f, 4.2f, 1.6f), 0.5f, 0.22f));
+        c.Label(front, Rect(-23.7f, -17.3f, 23.7f, 3.6f, 1.2f), -0.42f);
+        front.Dents.Add(new(Line(0.2f, 0, -20.4f, 5.4f, -18.7f, -5.4f, -18.7f), 0.3f, 0.1f));
+        c.Piece(line, 0, z, (1.0f, 0.15f), front);
+        c.Board(43, 0.9f, -1.45f, -h + 1.0f, -h + 7, 32, 1.27f, (true, false));
+        return c.Mesh;
+    }
+
+    /// <summary>With a motor that makes it shake, higher and with ribs to hold it by.</summary>
+    public static Mesh GbaRumble(Ink ink, bool near)
+    {
+        var c = new Cast(ink, near, Matter.Cart);
+        const float h = 22.35f, w = 28.5f, foot = 26.75f, step = 4.35f, z = 4.2f;
+        var line = Line(0.6f, foot, -h, foot, step - 0.2f, w, step, w, 18.4f, 27.4f, 20.9f, 24.6f, h, -24.6f, h, -27.4f, 20.9f, -w, 18.4f, -w, step, -foot, step - 0.2f, -foot, -h);
+        void Ribs(Side on) { foreach (var y in new[] { 19.9f, 17.6f, 15.3f, 13.0f, 10.9f }) { var x = y > 19 ? 24.6f : 27.6f; on.Dents.Add(new(Rect(-x, y - 0.45f, x, y + 0.45f), 0.55f, 0.2f)); } }
+        var back = On();
+        Ribs(back);
+        foreach (var s in new[] { -1, 1 })
+        {
+            c.Screw(back, s * 22.3f, 7.9f, 1.7f, 2.2f, Head.Wing);
+            back.Dents.Add(new(Rect(s * 14.2f, -11.2f, s * 15.4f, 9.2f, 0.4f), 0.35f, 0.12f));
+        }
+        back.Dents.Add(new(Mesh.Circle(1.4f, 24, 0, 4.2f), 0.4f, 0.3f));
+        back.Dents.Add(new(Rect(-11.5f, -8.3f, 11.5f, 1.2f, 0.8f), 0.25f, 0.12f));
+        c.Oval(back, "Nintendo", 0, -1.2f, 13, -0.25f);
+        c.Words(back, "GAME BOY ADVANCE", 0, -4.6f, 1.8f, -0.25f);
+        c.Words(back, "MADE IN JAPAN", 0, -6.7f, 1.7f, -0.25f);
+        if (near) back.Dents.Add(new(Rect(-foot + 1.2f, -12.4f, foot - 1.2f, -12.0f), 0.35f, 0.1f));
+        c.Piece(line, -z, 0, (0.15f, 0.8f), behind: back, mouth: new(-22.5f, 22.5f, -2.6f, -0.3f, 7));
+        var front = On();
+        Ribs(front);
+        Advance(c, front, 6.7f, 22, 0);
+        front.Dents.Add(new(Rect(-24.7f, -19.1f, 24.7f, 3.8f, 1.6f), 0.5f, 0.22f));
+        c.Label(front, Rect(-24.1f, -18.5f, 24.1f, 3.2f, 1.2f), -0.42f);
+        c.Piece(line, 0, z, (0.8f, 0.15f), front);
+        c.Board(43, 0.9f, -1.45f, -h + 1.0f, -h + 7, 32, 1.27f, (true, false));
+        return c.Mesh;
+    }
+
+    /// <summary>With a sensor for how it is turned, which is in a bulge above the label. It is clear, so that this is seen.</summary>
+    public static Mesh GbaGyro(Ink ink, bool near)
+    {
+        var c = new Cast(ink, near, Matter.CartClear);
+        const float h = 26.15f, foot = 27.0f, step = 0.3f, z = 3.9f, bulge = 8.2f;
+        var line = Line(0.7f, [foot, -h, foot, step - 0.4f, .. Arch(near ? 5 : 1, 28.5f, step, 27.7f, 11.0f, 26.6f, 19.0f, 24.8f, 22.3f, 21.4f, 23.9f, 12.0f, 25.6f, 0, h), -foot, step - 0.4f, -foot, -h]);
+        var back = On();
+        c.Screw(back, 0, 11.6f, 1.9f, 2.4f, Head.Wing);
+        back.Dents.Add(new(Mesh.Circle(1.9f, 24, 0, 4.4f), 0.4f, 0.3f));
+        c.Piece(line, -z, 0, (0.15f, 1.0f), behind: back, mouth: new(-22.5f, 22.5f, -2.6f, -0.3f, 7));
+        var front = On();
+        Advance(c, front, 2.2f, 24, 0);
+        front.Dents.Add(new(Rect(-24.3f, -22.6f, 24.3f, -0.5f, 1.6f), 0.5f, 0.22f));
+        c.Label(front, Rect(-23.7f, -22.0f, 23.7f, -0.9f, 1.2f), -0.42f);
+        front.Dents.Add(new(Line(0.2f, 0, -25.2f, 5.4f, -23.5f, -5.4f, -23.5f), 0.3f, 0.1f));
+        c.Piece(line, 0, z, (0.9f, 0.15f), front);
+        var over = Line(0.9f, [.. Arch(near ? 5 : 1, 24.9f, 3.4f, 25.3f, 11.0f, 24.9f, 19.0f, 23.2f, 21.7f, 12.0f, 24.2f, 0, 24.9f), .. Arch(near ? 5 : 1, -22.4f, 6.4f, -18.6f, 8.8f, -10.0f, 9.9f, 0, 10.2f)]);
+        c.Piece(over, z - 0.3f, z + bulge, (1.5f, 0.05f));
+        c.Board(43, 0.9f, -1.45f, -h + 1.0f, -h + 7, 32, 1.27f, (true, false));
+        var inside = On();
+        void Put(Vector2[] what, float at, float thick, Matter of) { var part = new Mesh().Plate(what, thick, 0.1f, of, 1); inside.On.Put(part, Matrix4x4.CreateTranslation(0, 0, at)); }
+        Put(Rect(-24, -h + 6, 24, 22.0f, 1), -1.45f, 0.9f, Matter.Circuit);
+        // The sensor lies across, between two holders, with what drives it above.
+        Put(Rect(-10.5f, 14.4f, 10.5f, 16.6f, 0.9f), 6.5f, 2.2f, Matter.Bolt);
+        foreach (var s in new[] { -1, 1 }) Put(Rect(s * 10.8f, 11.6f, s * 15.4f, 19.0f, 0.5f), 6.5f, 3.4f, Matter.PrintBlack);
+        Put(Rect(-4.8f, 17.4f, 4.8f, 22.0f, 0.4f), 5.5f, 3.0f, Matter.PrintBlack);
+        c.Mesh.Put(inside.On, Matrix4x4.CreateScale(0.001f));
+        // The middle of its depth is where that of all others is.
+        for (var i = 0; i < c.Mesh.Vertices.Count; i++) c.Mesh.Vertices[i] = c.Mesh.Vertices[i] with { At = c.Mesh.Vertices[i].At - new Vector3(0, 0, bulge / 2 * 0.001f) };
+        return c.Mesh;
+    }
+
+    /// <summary>The one of Boktai: clear, and in its thicker top is the sensor that feels the sun.</summary>
+    public static Mesh GbaSun(Ink ink, bool near)
+    {
+        var c = new Cast(ink, near, Matter.CartClear);
+        const float h = 21.5f, foot = 27.0f, step = 6.2f, z = 3.9f, bulge = 2.4f;
+        var line = Line(0.7f, [foot, -h, foot, step - 0.4f, .. Arch(near ? 5 : 1, 28.5f, step, 27.6f, 12.5f, 25.6f, 17.8f, 22.4f, 19.6f, 12.0f, 21.0f, 0, h), -foot, step - 0.4f, -foot, -h]);
+        var back = On();
+        c.Screw(back, 0, 10.4f, 1.9f, 2.4f, Head.Wing);
+        back.Dents.Add(new(Mesh.Circle(1.9f, 24, 0, 3.6f), 0.4f, 0.3f));
+        c.Piece(line, -z, 0, (0.15f, 1.0f), behind: back, mouth: new(-22.5f, 22.5f, -2.6f, -0.3f, 7));
+        var front = On();
+        front.Dents.Add(new(Rect(-24.3f, -17.6f, 24.3f, 4.8f, 1.6f), 0.5f, 0.22f));
+        c.Label(front, Rect(-23.7f, -17.0f, 23.7f, 4.2f, 1.2f), -0.42f);
+        front.Dents.Add(new(Line(0.2f, 0, -20.4f, 5.4f, -18.6f, -5.4f, -18.6f), 0.3f, 0.1f));
+        c.Piece(line, 0, z, (0.9f, 0.15f), front);
+        c.Piece(Line(0.9f, [.. Arch(near ? 5 : 1, 28.0f, step + 0.3f, 27.1f, 12.4f, 25.1f, 17.4f, 22.0f, 19.1f, 12.0f, 20.5f, 0, 21.0f)]), z - 0.3f, z + bulge, (1.5f, 0.05f));
+        c.Board(43, 0.9f, -1.45f, -h + 1.0f, -h + 7, 32, 1.27f, (true, false));
+        var inside = On();
+        void Put(Vector2[] what, float at, float thick, Matter of) { var part = new Mesh().Plate(what, thick, 0.1f, of, 1); inside.On.Put(part, Matrix4x4.CreateTranslation(0, 0, at)); }
+        Put(Rect(-24, -h + 6, 24, 17.4f, 1), -1.45f, 0.9f, Matter.Circuit);
+        // Two chips, the sensor beside them with its three legs, and the pads at the ends.
+        foreach (var x in new[] { -7.0f, 15.6f })
+        {
+            Put(Rect(x - 1.9f, 9.8f, x + 1.9f, 14.8f, 0.3f), 0.6f, 1.5f, Matter.PrintBlack);
+            if (near) for (var i = 0; i < 4; i++) foreach (var s in new[] { -1, 1 }) Put(Rect(x + s * 2.5f - 0.6f, 10.2f + i * 1.25f, x + s * 2.5f + 0.6f, 10.7f + i * 1.25f), -0.2f, 0.4f, Matter.Bolt);
+        }
+        Put(Rect(4.6f, 12.4f, 9.6f, 16.0f, 0.4f), 1.4f, 2.0f, Matter.PrintBlack);
+        foreach (var (x, y) in new[] { (3.8f, 14.4f), (10.2f, 13.2f), (10.2f, 15.4f) }) Put(Mesh.Circle(0.6f, 12, x, y), 0.2f, 0.8f, Matter.Bolt);
+        Put(Rect(-20.2f, 12.4f, -17.4f, 15.2f, 0.2f), -0.4f, 0.2f, Matter.Pad);
+        Put(Rect(20.6f, 14.2f, 21.6f, 15.2f, 0.2f), -0.4f, 0.2f, Matter.Pad);
+        c.Mesh.Put(inside.On, Matrix4x4.CreateScale(0.001f));
+        for (var i = 0; i < c.Mesh.Vertices.Count; i++) c.Mesh.Vertices[i] = c.Mesh.Vertices[i] with { At = c.Mesh.Vertices[i].At - new Vector3(0, 0, bulge / 2 * 0.001f) };
+        return c.Mesh;
+    }
+
     // ---- Sega ----
 
     /// <summary>The usual one of the Genesis: glossy, with ends that curve away.</summary>
@@ -468,7 +620,8 @@ internal static class Carts
     }
 
     /// <summary>A disk of three and a half inches, with the label above and the metal slide below.</summary>
-    public static Mesh Floppy(Ink ink, bool near)
+    /// <param name="shutter">With its shutter, closed. Without it, <see cref="Shutter"/> goes over it.</param>
+    public static Mesh Floppy(Ink ink, bool near, bool shutter = true)
     {
         var c = new Cast(ink, near, Matter.Cart);
         const float w = 45, h = 47, z = 1.65f;
@@ -484,10 +637,8 @@ internal static class Carts
         {
             var x = s == front ? 1 : -1;
             // The shutter lies in a field of its own that is as long as it slides.
-            s.Dents.Add(new(Rect(x * -29.6f, -h + 0.7f, x * 30.6f, -15.4f, 0.6f), 0.35f, 0.12f));
-            var slide = new Mesh().Fill(Mesh.Holed(Rect(x * -29, -h + 0.5f, x * 21, -16.0f, 0.5f), [Rect(x * 1, -42, x * 11, -20, 0.6f)]), 0, true, Matter.Silver);
-            s.On.Put(slide, 0, 0, -0.06f);
-            s.On.Fill(Rect(x * 1, -42, x * 11, -20, 0.6f), -0.20f, true, Matter.MattBlack);
+            // In it is the window to the disk itself.
+            s.Dents.Add(new(Rect(x * -29.6f, -h + 0.7f, x * 33.0f, -15.4f, 0.6f), 0.35f, 0.12f, In: near ? [new(Rect(-5.2f, -41.4f, 5.2f, -20.6f, 1.2f), 0.85f, 0.15f, Matter.Magnetic)] : null));
             // Two square holes at its upper corners say that it is a dense one and that it may be written on.
             foreach (var e in new[] { -1, 1 }) s.Dents.Add(new(Rect(e * 39.2f, 38.6f, e * 42.6f, 43.0f), near ? 0.9f : 0.3f, 0.08f, e * x < 0 ? Matter.Hole : null));
         }
@@ -499,6 +650,26 @@ internal static class Carts
         back.On.Fill(Rect(6.6f, -0.6f, 10.4f, 2.0f, 0.2f, 1), -0.21f, true, Matter.Hole);
         c.Words(front, "HD", 41.0f, -30.0f, 4.4f, 0);
         c.Piece(line, -z, z, (0.5f, 0.5f), front, back);
+        if (shutter) c.Mesh.Put(Shutter());
         return c.Mesh;
+    }
+
+    /// <summary>How far the shutter of a disk slides until its opening is over the window, to the right when the label is in front.</summary>
+    public const float Slides = 0.01125f;
+    /// <summary>The metal shutter of a disk, bent around its lower edge, where it is when it is closed.</summary>
+    public static Mesh Shutter()
+    {
+        const float low = -47.06f, z = 1.69f;
+        var all = new Mesh();
+        foreach (var x in new[] { 1, -1 })
+        {
+            var (line, hole) = (Rect(x * -29, low, x * 21, -16.0f, 0.5f), Rect(x * -17.0f, -42, x * -5.5f, -20, 0.7f));
+            var side = new Mesh().Fill(Mesh.Holed(line, [hole]), 0, true, Matter.Shutter);
+            side.Skin([(line, -0.34f), (line, 0)], Matter.Shutter);
+            side.Skin([([.. hole.Reverse()], -0.22f), ([.. hole.Reverse()], 0)], Matter.Shutter);
+            all.Put(side, (x < 0 ? Matrix4x4.CreateRotationY(MathF.PI) : Matrix4x4.Identity) * Matrix4x4.CreateTranslation(0, 0, x * z));
+        }
+        all.Put(new Mesh().Fill(Rect(-29, -z, 21, z), 0, true, Matter.Shutter), Matrix4x4.CreateRotationX(MathF.PI / 2) * Matrix4x4.CreateTranslation(0, low, 0));
+        return new Mesh().Put(all, Matrix4x4.CreateScale(0.001f));
     }
 }

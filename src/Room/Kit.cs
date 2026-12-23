@@ -96,7 +96,9 @@ internal abstract class Kit
     /// <summary>What the game is on, as it is called in a menu.</summary>
     public virtual string Medium => MediaSize.Z < 0.0020f ? "disc" : "cartridge";
     /// <summary>What there is to be seen of it in the hand.</summary>
-    public Medium Loose => new(MediaSize.Z < 0.0050f, Blown);
+    public Medium Loose => new(MediaSize.Z < 0.0050f, Blown, Shutters);
+    /// <summary>It is a disk with a metal shutter that slides open, see <see cref="Carts.Shutter"/>.</summary>
+    public virtual bool Shutters => false;
     /// <summary>What holds the game in its open box.</summary>
     /// <param name="floor">How deep its bottom is.</param>
     internal virtual void Tray(Mesh body, float floor) { }

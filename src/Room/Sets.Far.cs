@@ -85,36 +85,6 @@ internal static partial class Skins
         m.Put(Cushion(Matter.Cloth, 0, 0.36f, -0.02f, 0.98f, 0.15f, 0.60f)).Put(Ball(Matter.White, 0.075f, 28), 0.44f, 0.47f, 0.10f);
         return m.Put(Cushion(Matter.ClothB, -0.22f, 0.50f, 0.14f, 0.34f, 0.26f, 0.12f, 14));
     }
-    private static Mesh SeaBay(int rows, float pitch)
-    {
-        const float w = Plan.BayStep, mid = w / 2, z = (ShelfLip + ShelfBack) / 2;
-        var top = TopOf(rows, pitch);
-        var m = new Mesh();
-        // Boards of a ship on two ropes, with knots under each. The ropes go up to where nobody sees.
-        foreach (var x in new[] { 0.055f, w - 0.055f }) foreach (var s in new[] { -0.085f, 0.105f })
-        {
-            var way = new List<Vector3>();
-            for (var i = 0; i <= 60; i++) way.Add(new(x + 0.0022f * MathF.Sin(i * 1.3f), 0.05f + i * 0.055f, z + s + 0.0022f * MathF.Cos(i * 1.3f)));
-            m.Cord(way, 0.0075f, Matter.Cardboard, 8);
-            for (var i = 0; i <= rows; i++) m.Put(Ball(Matter.Cardboard, 0.017f, 12, 0.8f), x, Plan.ShelfLow + i * pitch - Plan.Board - 0.010f, z + s);
-        }
-        m.Put(Boards(rows, pitch, (i, y) =>
-        {
-            var b = new Mesh();
-            for (var k = 0; k < 3; k++) b.Put(Box(k == 1 ? Matter.DarkWood : Matter.Wood, mid + 0.006f * ((i * 3 + k * 5) % 5 - 2), y - Plan.Board / 2, ShelfLip - 0.036f - k * 0.078f, w - 0.030f - 0.014f * ((i + k * 2) % 3), Plan.Board, 0.072f, 0.005f));
-            return b;
-        }));
-        // Behind them a net, with floats of glass.
-        for (var i = -6; i < 14; i++) foreach (var s in new[] { -1, 1 })
-        {
-            var (a, b) = (new Vector2(i * 0.115f, 0.04f), new Vector2(i * 0.115f + s * 0.80f, top));
-            float Cut(float x) => (x - a.X) / (b.X - a.X);
-            var (from, to) = (MathF.Max(0, MathF.Min(Cut(0.02f), Cut(w - 0.02f))), MathF.Min(1, MathF.Max(Cut(0.02f), Cut(w - 0.02f))));
-            if (from < to) m.Cord([new(Vector2.Lerp(a, b, from), ShelfBack + 0.004f), new(Vector2.Lerp(a, b, to), ShelfBack + 0.004f)], 0.0024f, Matter.Cardboard, 5);
-        }
-        m.Put(Ball(Matter.Teal, 0.038f, 20), 0.055f, top + 0.045f, z + 0.10f).Put(Ball(Matter.Orange, 0.030f, 18), w - 0.10f, top + 0.036f, z + 0.02f);
-        return m.Put(Lights(rows, pitch, 0.02f));
-    }
 
     // ---- Dragon's keep: a table for knights, a mirror of gold, a throne, and a round library ----
 
@@ -184,23 +154,6 @@ internal static partial class Skins
         }
         return m.Put(fur);
     }
-    private static Mesh KeepBay(int rows, float pitch)
-    {
-        const float w = Plan.BayStep, mid = w / 2 + Plan.BayPost / 2, z = (ShelfLip + ShelfBack) / 2, deep = ShelfLip - ShelfBack;
-        var top = TopOf(rows, pitch);
-        var m = new Mesh();
-        // Dark cases with a turned pillar between them, a foot of stone, and an arch on top.
-        m.Put(Box(Matter.OwnC, w / 2, 0.030f, z + 0.012f, w, 0.06f, deep + 0.05f)).Put(Box(Matter.DarkWood, w / 2, 0.066f, z + 0.004f, w, 0.034f, deep + 0.01f));
-        m.Put(Box(Matter.DarkWood, Plan.BayPost / 2, top / 2 + 0.05f, z - 0.01f, Plan.BayPost, top - 0.05f, deep - 0.02f));
-        m.Put(Pole(Matter.Wood, Plan.BayPost / 2, ShelfLip + 0.004f, 20, (0.020f, 0.10f), (0.022f, 0.115f), (0.014f, 0.14f), (0.012f, top * 0.5f - 0.05f), (0.021f, top * 0.5f), (0.012f, top * 0.5f + 0.05f), (0.014f, top - 0.05f), (0.022f, top - 0.02f), (0.022f, top)));
-        m.Put(Box(Matter.DarkWood, mid, top / 2 + 0.05f, ShelfBack + 0.004f, Plan.BayWide, top - 0.08f, 0.008f));
-        m.Put(Boards(rows, pitch, (i, y) => Box(Matter.Wood, mid, y - Plan.Board / 2, z, Plan.BayWide, Plan.Board, deep - 0.004f, 0.002f).Put(Box(Matter.Gold, mid, y - Plan.Board / 2, ShelfLip - 0.0005f, Plan.BayWide, 0.0035f, 0.003f)))).Put(Lights(rows, pitch));
-        m.Put(Box(Matter.Wood, w / 2, top + 0.075f, z + 0.012f, w, 0.018f, deep + 0.045f, 0.003f)).Put(Box(Matter.DarkWood, w / 2, top + 0.034f, z + 0.004f, w, 0.066f, deep + 0.012f));
-        // Points like those of the towers.
-        for (var i = 0; i < 6; i++) m.Put(Slab(Matter.Wood, 0.020f, new(-0.052f, 0), new(0.052f, 0), new(0.030f, 0.040f), new(0, 0.090f), new(-0.030f, 0.040f)), w * (i + 0.5f) / 6, top + 0.084f, ShelfLip + 0.006f);
-        return m.Put(Ball(Matter.Gold, 0.020f, 16), Plan.BayPost / 2, top + 0.106f, ShelfLip + 0.004f);
-    }
-    private static Mesh KeepEnd(int rows, float pitch) => Box(Matter.DarkWood, Plan.BayPost / 2, TopOf(rows, pitch) / 2 + 0.03f, (ShelfLip + ShelfBack) / 2, Plan.BayPost, TopOf(rows, pitch) + 0.06f, ShelfLip - ShelfBack, 0.003f);
 
     // ---- Pixel land: everything out of blocks ----
 
@@ -256,34 +209,6 @@ internal static partial class Skins
         for (var x = 0; x < 2; x++) m.Put(Box(Matter.Yellow, (x - 0.5f) * 5.5f * b, 0.08f + 2.5f * b, -0.5f * b, 5.4f * b, b, 4.9f * b, 0.010f));
         foreach (var x in new[] { -5.5f, 5.5f }) foreach (var z in new[] { -2f, 2f }) m.Put(Box(Matter.Brown, x * b, 0.04f, z * b, 0.08f, 0.08f, 0.08f));
         return m;
-    }
-    private static Mesh PixelBay(int rows, float pitch)
-    {
-        const int n = 8;
-        const float w = Plan.BayStep, c = (w - 0.10f) / n, z = (ShelfLip + ShelfBack) / 2;
-        var m = new Mesh();
-        // Islands that hang in the air, each a row of blocks with grass on it and earth that crumbles below.
-        for (var i = 0; i < rows; i++)
-        {
-            var y = Plan.ShelfLow + i * pitch;
-            for (var x = 0; x < n; x++)
-            {
-                var at = 0.05f + (x + 0.5f) * c;
-                m.Put(Box((x + i) % 5 == 0 ? Matter.PadGreen : Matter.Lime, at, y - 0.006f, z, c - 0.002f, 0.012f, ShelfLip - ShelfBack, 0.002f));
-                m.Put(Box((x * 3 + i) % 4 == 0 ? Matter.DarkWood : Matter.Brown, at, y - 0.021f, z - 0.002f, c - 0.002f, 0.018f, ShelfLip - ShelfBack - 0.012f, 0.002f));
-                // Drops of grass over its edge.
-                if ((x * 5 + i * 3) % 3 != 0) m.Put(Box(Matter.Lime, at, y - 0.017f, ShelfLip - 0.004f, c * 0.45f, 0.012f, 0.006f));
-            }
-        }
-        // Clouds of cubes behind them.
-        foreach (var (x, y, s) in new[] { (0.22f, 0.42f, 0.055f), (0.66f, 1.02f, 0.062f) })
-            foreach (var (dx, dy) in new[] { (-2, 0), (-1, 0), (0, 0), (1, 0), (2, 0), (-1, 1), (0, 1), (1, 1), (0, 2) }) m.Put(Box(Matter.White, x + dx * s, y + dy * s, ShelfBack - 0.06f, s, s, s));
-        // A flag on top.
-        var top = TopOf(rows, pitch);
-        m.Put(Box(Matter.Lime, w / 2, top - 0.006f, z, w - 0.10f, 0.012f, 0.18f, 0.002f)).Put(Box(Matter.Brown, w / 2, top - 0.022f, z, w - 0.13f, 0.020f, 0.16f, 0.002f));
-        m.Put(Box(Matter.White, 0.12f, top + 0.13f, z, 0.012f, 0.26f, 0.012f));
-        for (var i = 0; i < 4; i++) m.Put(Box(Matter.Red, 0.136f + i * 0.022f, top + 0.215f, z, 0.022f, 0.088f - i * 0.022f, 0.008f));
-        return m.Put(Lights(rows, pitch, 0.06f));
     }
 
     // ---- Haunted night: a coffin, a stone, a chair that saw better days, and shelves nobody built straight ----
@@ -345,31 +270,5 @@ internal static partial class Skins
         }
         m.Cord([.. Enumerable.Range(0, 60).Select(i => { var (n, c) = MathF.SinCos(i * 0.75f); return new Vector3(0.19f + c * 0.020f + i * 0.0006f, 0.445f + i * 0.0019f, -0.14f + n * 0.020f); })], 0.0022f, Matter.Chrome, 6);
         return m.Put(new Mesh().Put(new Mesh().Plate(Mesh.Round(0.15f, 0.13f, 0.01f), 0.004f, 0.001f, Matter.ClothB, 1), Matrix4x4.CreateRotationX(8 * Deg) * Matrix4x4.CreateRotationZ(0.2f) * Matrix4x4.CreateTranslation(-0.17f, 0.50f, 0.402f)));
-    }
-    private static Mesh HauntedBay(int rows, float pitch)
-    {
-        const float w = Plan.BayStep, mid = w / 2, z = (ShelfLip + ShelfBack) / 2, deep = ShelfLip - ShelfBack;
-        var top = TopOf(rows, pitch);
-        var m = new Mesh();
-        // A coffin that stands on its foot, wide at the shoulders. The boards go through it, so that all games have their place.
-        Vector2[] line = [new(0.018f, 0.02f), new(w - 0.018f, 0.02f), new(w - 0.002f, top * 0.80f), new(w - 0.13f, top + 0.22f), new(0.13f, top + 0.22f), new(0.002f, top * 0.80f)];
-        var inner = Mesh.Inset(line, 0.022f);
-        for (var i = 0; i < line.Length; i++)
-        {
-            var (a, b, c, d) = (line[i], line[(i + 1) % line.Length], inner[(i + 1) % line.Length], inner[i]);
-            m.Put(Slab(Matter.Wood, deep + 0.012f, a, b, c, d), 0, 0, z - 0.004f);
-        }
-        m.Put(Slab(Matter.DarkWood, 0.012f, line), 0, 0, ShelfBack + 0.002f);
-        m.Put(Boards(rows, pitch, (i, y) => i == rows ? new() : Box(Matter.DarkWood, mid, y - Plan.Board / 2, z + 0.004f, w - 0.016f, Plan.Board, deep - 0.002f, 0.004f).Put(Box(Matter.Wood, mid + 0.05f * (i % 3 - 1), y - Plan.Board / 2, ShelfLip + 0.004f, w - 0.13f, 0.010f, 0.005f, 0.002f)))).Put(Lights(rows, pitch, 0.03f));
-        // A cross on its head, nails, and webs in the corners.
-        m.Put(Box(Matter.LampFoot, mid, top + 0.100f, ShelfBack + 0.016f, 0.018f, 0.120f, 0.012f, 0.003f)).Put(Box(Matter.LampFoot, mid, top + 0.120f, ShelfBack + 0.016f, 0.072f, 0.018f, 0.012f, 0.003f));
-        foreach (var p in line) m.Put(Ball(Matter.LampFoot, 0.007f, 10), p.X + (mid - p.X) * 0.025f, p.Y + (p.Y > 1 ? -0.012f : 0.012f), ShelfLip + 0.004f);
-        foreach (var s in new[] { -1, 1 })
-        {
-            var corner = new Vector3(mid + s * (w / 2 - 0.155f), top + 0.190f, ShelfLip - 0.03f);
-            for (var i = 0; i < 4; i++) { var (n, c) = MathF.SinCos(i * 0.52f); m.Cord([corner, corner + new Vector3(-s * c, -n, 0) * 0.17f], 0.0007f, Matter.White, 4); }
-            for (var k = 1; k < 5; k++) m.Cord([.. Enumerable.Range(0, 4).Select(i => { var (n, c) = MathF.SinCos(i * 0.52f); return corner + new Vector3(-s * c, -n, 0) * 0.035f * k; })], 0.0006f, Matter.White, 4);
-        }
-        return m;
     }
 }

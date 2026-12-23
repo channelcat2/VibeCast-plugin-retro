@@ -32,7 +32,7 @@ internal sealed partial class World
     /// <summary>It is open, and stays so.</summary>
     private bool Standing => O >= 1 && Hands is { Open: true };
     /// <summary>How far its lid is open, and how far it has gone where that is seen.</summary>
-    private float Lids => Math.Max(Math.Max(LidOf(M), LooseLid(C)), Ease.Soft(O, 0.08f, 1));
+    internal float Lids => Math.Max(Math.Max(LidOf(M), LooseLid(C)), Ease.Soft(O, 0.08f, 1));
     private float Apart => Math.Max(Math.Max(OpenOf(M), LooseLid(C)), Ease.Soft(O, 0, 0.92f));
     internal const float Opened = 0.62f, Taken = 1.75f, Risen = 0.70f;
     private Spring _yaw, _tilt, _near, _panX, _panY, _leaf, _rise, _form;
@@ -86,20 +86,40 @@ internal sealed partial class World
         _panX.Step(a.X, 0.085f, seconds);
         _panY.Step(a.Y, 0.085f, seconds);
         // Many leaves fall one after the other, not all at once.
-        _leaf.Step(a.Leaf, Hands is { Reading: true } ? 0.115f : 0.08f, seconds);
+        _leaf.Step(a.Leaf, Hands is { Reading: true } ? 0.115f : Swaps ? 0.05f : 0.08f, seconds);
         if (Reads && _held.Pages == 0) _rise.Step(0.12f + 0.88f * _held.Got, 0.22f, seconds);
         _form.Step(ShapeFor(_held), 0.10f, seconds);
         // The box is in front of the eyes and shows its front before it is opened, and is closed before it goes home. The manual is closed before it goes back.
         var ready = H > 0.72f && Math.Abs(_yaw.Now - a.Yaw) < 24;
+        // Out of cardboard it always comes straight, or it would go through the edge of the box, or through the game where that looks out.
+        var straight = C > 0 || O > 0 || Focus is { Kit.Kind: BoxKind.Carton } ? 1 : 0;
+        if (M <= Opened) _swap.Jump(straight); else _swap.Step(straight, 0.05f, seconds);
         Freeing(seconds, ready);
         if (Hands is { Open: true } && !Over ? ready || O > 0 : false) O = Math.Min(1, O + seconds / 0.60f);
         // What is out of it has to be back before.
-        else if (M <= Ready && C <= Begins) O = Math.Max(0, O - seconds / 0.50f);
+        else if (M <= Ready && C <= Begins || M >= 0.60f || C >= LidUp) O = Math.Max(0, O - seconds / 0.50f);
         _since = O >= 1 ? Math.Min(Shines, _since + seconds) : 0;
         // From a box that is open already it comes at once, and nothing closes when it is back.
-        var least = Standing && !Over ? Ready : 0;
-        if (Reads ? Over || ready && C <= 0 && (O <= 0 || O >= 1) : false) M = Math.Max(Math.Min(Full, Math.Max(M, least) + seconds), Math.Min(M, Full));
-        else if (M > 0 && (_leaf.Now < 1.2f || Over)) M = M - seconds * (Hands is null ? 1.75f : 1.35f) is var m && m > least ? m : 0;
+        if (Reads && (Over || ready || M > 0))
+        {
+            _reading = Hurry(_reading, C > 0 ? 2.7f : 1, seconds);
+            var next = Math.Max(M, LeastM) + _reading * seconds;
+            // Still on its way back for a moment, or as far as the game leaves it room.
+            if (_reading > 0 && !Over && Focus is { } p) next = Math.Min(next, Math.Max(M, MayM(p.Kit)));
+            M = Math.Clamp(next, 0, Full);
+            if (M >= Full) _reading = 0;
+        }
+        // In a swap it is closed on its way back, and only has to be shut where the box begins.
+        else if (M > 0 && !Reads && (_leaf.Now < 1.2f || Over || Swaps && M > 1.30f))
+        {
+            _reading = Hurry(_reading, Hands is null ? -1.75f : Frees ? -2.7f : -1.35f, seconds);
+            var next = M + _reading * seconds;
+            // Still on its way out for a moment.
+            M = _reading > 0 && !Over && Focus is { } p ? Math.Min(next, Math.Max(M, MayM(p.Kit))) : next;
+            if (_reading > 0) M = Math.Min(M, Taken);
+            else if (M <= LeastM) (M, _reading) = (0, 0);
+        }
+        else _reading = 0;
         if (Over) return;
         H = Hands is not null ? Math.Min(1, H + seconds / 0.55f) : M < 0.22f && C < 0.22f && O < 0.35f ? Math.Max(0, H - seconds / 0.48f) : H;
     }
