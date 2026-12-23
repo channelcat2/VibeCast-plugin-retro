@@ -161,12 +161,13 @@ internal sealed unsafe class Pads : IDisposable
     /// <summary>A game or the page that binds buttons has the controllers for itself.</summary>
     public volatile bool Taken;
 
-    public Pads(RetroSettings settings, Func<bool> front, Action<Action> later, Action<string> log)
+    public Pads(RetroSettings settings, Func<bool> front, Action<Action> later, Action<string> log, int? pretended = null)
     {
         (_settings, _front, _later, _log) = (settings, front, later, log);
         PadLooks.Changed += Looks;
         // For checks: controllers that are only pretended, so that nobody's real ones are touched.
-        if (int.TryParse(Environment.GetEnvironmentVariable("VIBECAST_RETRO_PADS"), out var fake))
+        if (pretended is null && int.TryParse(Environment.GetEnvironmentVariable("VIBECAST_RETRO_PADS"), out var said)) pretended = said;
+        if (pretended is { } fake)
         {
             for (var i = 0; i < fake; i++) Add(new Pretended(i));
             return;
