@@ -1038,7 +1038,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
             if (active) Dust(motes, MediaAt(p, T), p.Kit);
         }
         _off = 0;
-        if (Focus is { } mine) ShowBook(things, motes, mine, eye);
+        if (Focus is { } mine) ShowBook(things, mine, eye);
         ShowPerches(things);
         // What brings the games hangs over the one in focus, and goes up when that is taken.
         if (Focus is { } held_ && Math.Max(was.Claw, now.Claw) >= 0)
