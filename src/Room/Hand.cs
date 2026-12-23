@@ -127,7 +127,7 @@ internal sealed partial class World
     private Pose Grip(Place p, in Eye eye)
     {
         // The cartridge has a shorter way out than the manual, so the box opens and leaves sooner for it.
-        var hand = Parted(p.Kit, eye, Math.Max(OpenOf(M), LooseLid(C)), Math.Max(GoneOf(M), Ease.Soft(C, 0.62f, 1.22f)));
+        var hand = Parted(p.Kit, eye, Math.Max(OpenOf(M), LooseLid(C)), Math.Max(GoneOf(M), Sunk(p.Kit, C)));
         return H >= 1 ? hand : Pose.Between(Leaned(p, 1), hand, Ease.Soft(H));
     }
 
