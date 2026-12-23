@@ -103,26 +103,32 @@ internal sealed class RoomScreen : Screen
         _ = _retro.Library.Look(_retro.Settings.Folder);
     }
 
-    /// <summary>The characters of whoever looks and of their party come into the room, or go.</summary>
+    /// <summary>The characters of a party come into the room, or go.</summary>
     private void Invite()
     {
         if (_closed || _scene is not { } scene) return;
         var server = _retro.Host.Server;
-        var all = new List<Guest>();
-        if (_retro.Settings.Walkers)
-        {
-            Guest Of(Person p, bool me)
-            {
-                var looks = me ? null : server.BrowsingOf(p.Id) is { App: PartyItem.Game } b ? b : null;
-                return new(p.Id, Avatar.IdOf(p.Avatar, p.Face), p.Colour, me, looks?.Item, looks?.Place);
-            }
-            var me = server.Me;
-            all.Add(me is null ? new("", Avatar.IdOf(null, ""), 0, true) : Of(me, true));
-            if (server.Party is { } party) all.AddRange(server.People.Where(p => p.Online && p.Id != me?.Id && party.Members.Contains(p.Id)).Take(7).Select(p => Of(p, false)));
-        }
+        var all = _retro.Settings.Walkers ? Together(server.Me, server.People, server.Party, server.BrowsingOf) : [];
         if (all.SequenceEqual(_guests)) return;
         scene.Guests = _guests = all;
+        if (_play is not null) Hands();
     }
+
+    /// <summary>Those of a party who are there, whoever looks first. Nobody without a party, or while there is no one else in it.</summary>
+    internal static List<Guest> Together(Person? me, IEnumerable<Person> people, Party? party, Func<string, Browsing?> looks)
+    {
+        if (me is null || party is null) return [];
+        Guest Of(Person p)
+        {
+            var at = p.Id != me.Id && looks(p.Id) is { App: PartyItem.Game } b ? b : null;
+            return new(p.Id, Avatar.IdOf(p.Avatar, p.Face), p.Colour, p.Id == me.Id, at?.Item, at?.Place);
+        }
+        var others = people.Where(p => p.Online && p.Id != me.Id && party.Members.Contains(p.Id)).Take(7).ToList();
+        return others.Count == 0 ? [] : [Of(me), .. others.Select(Of)];
+    }
+
+    /// <summary>What the characters hold while they play.</summary>
+    private void Hands() { if (_guests.Count > 0 && _focus is { } played && _scene is { } scene) scene.Pad = PadSketch.InHand(played.Game.Console); }
     private List<Guest> _guests = [];
     private void Looks(string person) { if (_guests.Any(g => !g.Me && g.Key == person)) Invite(); }
 
@@ -534,7 +540,8 @@ internal sealed class RoomScreen : Screen
         yield return MenuItem.Heading("Game room");
         yield return new("Jump to", () => { }) { Icon = MenuIcons.Rows, Value = () => at.Section == Section.Console ? at.Game.Console.Name : shelf.Bays[at.Bay].Name, Help = "Jump to a console, a letter, favourites or recent games.", Sub = () => Places(shelf, at) };
         yield return new("Theme", Looks) { Icon = MenuIcons.Screen, Value = () => _scene?.Skin.Name ?? "", Help = "Change the look of the game room or switch to list view." + (GamesScreen.ThemeKey is { } key ? $" Shortcut: {key}" : "") };
-        yield return new("Characters", () => { _retro.Settings.Walkers = !_retro.Settings.Walkers; _retro.Settings.Save(); Invite(); }, Then.Stay) { Icon = MenuIcons.Person, On = () => _retro.Settings.Walkers, Help = "Shows your character and your party's in the game room. They walk along the shelves and sit down to play." };
+        var server = _retro.Host.Server;
+        if (Together(server.Me, server.People, server.Party, _ => null).Count > 0) yield return new("Characters", () => { _retro.Settings.Walkers = !_retro.Settings.Walkers; _retro.Settings.Save(); Invite(); }, Then.Stay) { Icon = MenuIcons.Person, On = () => _retro.Settings.Walkers, Help = "Shows the characters of everyone in your party in the game room. They walk along the shelves and sit down to play." };
         yield return new("Controllers", () => _retro.Host.Open(new PadsScreen(_retro)), Then.Leave) { Icon = MenuIcons.Pad };
         yield return new("Settings", () => _retro.Host.ShowSettings(_retro.Host.Manifest.Name), Then.Leave) { Icon = MenuIcons.Settings };
     }
@@ -791,7 +798,7 @@ internal sealed class RoomScreen : Screen
         if (scene.Go(how, dusty) is not { } lent) return;
         if (_retro.Settings.RoomSound == Foley.None) Sounds.Play(Cue.Select);
         _notes++;
-        if (_retro.Settings.Walkers && _focus is { } played) scene.Pad = PadSketch.InHand(played.Game.Console);
+        Hands();
         scene.Say("note", null);
         (_coming, _arrived) = (false, false);
         Children.Add(_play = make(lent));
