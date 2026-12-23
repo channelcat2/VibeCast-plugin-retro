@@ -36,6 +36,7 @@ internal sealed class Scene : IDisposable
     private float _rate = 1;
     private long _touched = Environment.TickCount64;
     private Models? _models;
+    private (Renderer For, Task<Renderer.Load> Is)? _load;
     private static readonly Sharpness Sharp = new();
 
     /// <summary>The console was turned on, the game fills the screen, the console was turned off, and the box is back. On the room's thread.</summary>
@@ -497,8 +498,14 @@ internal sealed class Scene : IDisposable
                 _pictures!.Around(_shelf, _focus);
             }
             var r = Ready();
-            // The other looks come to it while nothing moves, or when one of them is wanted.
-            if (_models!.More && (still > 0 || _under || _world.Showing || !_revealed || !_models.Has(_skin))) { _models.Merge(); _models.Give(r); }
+            // The other looks come to it from another thread, so that nobody sees it.
+            if (_models!.More)
+            {
+                if (_load is null || _load.Value.For != r) _load = (r, Task.Run(() => _models.Prepare(r)));
+                else if (_load.Value.Is.IsCompletedSuccessfully) { r.Take(_load.Value.Is.Result); _models.Merge(); _load = null; }
+                else if (_load.Value.Is.IsFaulted) { _models.Merge(); _load = null; }
+            }
+            if (r.Shapes < _models.Count) _models.Give(r);
             var stage = _stage!;
             _world.Aspect = (float)stage.Size.W / stage.Size.H; // How long the room is depends on it.
             // The light of this room first, then that of the others.
