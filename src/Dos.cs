@@ -228,6 +228,12 @@ internal static partial class Dos
             .SelectMany(f => OnDrive().Matches(Text(f)).Select(m => m.Groups[1].Value)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return !said.Contains(top) && said.Overlaps(inside) ? top : null;
     }
+    /// <summary>
+    /// The only folder in there, when DOS can't have its name. The game can't know that name either, so it doesn't look for it, and without it the
+    /// emulator finds the program.
+    /// </summary>
+    private static string? Long(IReadOnlyList<Piece> files) => files.Count > 0 && files[0].Path.IndexOf('\\') is > 0 and var at && files[0].Path[..(at + 1)] is var top
+        && files.All(f => f.Path.StartsWith(top, StringComparison.OrdinalIgnoreCase)) && !Short(top[..at]) ? top[..at] : null;
     [GeneratedRegex(@"^\s*@?config\s+-set\s", RegexOptions.IgnoreCase | RegexOptions.Multiline)] private static partial Regex Collected();
     [GeneratedRegex(@"\bc:\\([^\\\s""<>|:*?/]+)", RegexOptions.IgnoreCase)] private static partial Regex OnDrive();
 
@@ -264,7 +270,7 @@ internal static partial class Dos
         {
             using var zip = Directory.Exists(g.Path) ? null : new ZipArchive(DiscFile.Open(g.Path), ZipArchiveMode.Read);
             List<Piece> files = [.. zip is null ? Pieces(g.Path, new DirectoryInfo(g.Path).EnumerateFiles("*", SearchOption.AllDirectories)) : Pieces(zip)];
-            within = Within(files);
+            within = Within(files) ?? Long(files);
             // A file of the collection can say when the game came out, which is surer than the year of a version that is known.
             if (!InBrackets().IsMatch(Path.GetFileName(g.Path)) && files.Where(f => Deep(f) <= 1 && f.Size < 1 << 14 && !IsProgram(f.Path)).Select(f => InBrackets().Match(Path.GetFileName(f.Path))).FirstOrDefault(m => m.Success) is { } m) year = int.Parse(m.Groups[1].Value);
             if (s.Program is null && program is not null && files.Find(f => f.Path == program) is { } first) keys = DosText.Follow(files, first, within, s.Card == "sbpro" ? "sb" : s.Card).Keys;
@@ -284,7 +290,13 @@ internal static partial class Dos
     /// <summary>What a game wrote when the drive was still taken to be around its folder is brought to where the game looks for it now.</summary>
     private static void Outside(string written, string within)
     {
-        using (var zip = ZipFile.OpenRead(written)) if (!zip.Entries.Any(e => e.FullName.StartsWith(within + "/", StringComparison.OrdinalIgnoreCase))) return;
+        // What the emulator made of a name that is too long begins and ends like it.
+        var made8 = Short(within) ? null : new Regex("^" + Regex.Escape(within[..2]) + "[^/]{0,5}" + Regex.Escape(within[^1..]) + "/", RegexOptions.IgnoreCase);
+        using (var zip = ZipFile.OpenRead(written))
+        {
+            if (made8 is not null && zip.Entries.Select(e => made8.Match(e.FullName)).FirstOrDefault(m => m.Success) is { } m) within = m.Value[..^1];
+            if (!zip.Entries.Any(e => e.FullName.StartsWith(within + "/", StringComparison.OrdinalIgnoreCase))) return;
+        }
         using (var zip = ZipFile.OpenRead(written))
         using (var to = new ZipArchive(File.Create(written + ".part"), ZipArchiveMode.Create))
         {
