@@ -194,6 +194,10 @@ internal static partial class Mac
             .Where(d => d is { Here: true, Inside: null } || far && !d.Here && d.Inside is null || Startup().IsMatch(d.Inside ?? "") || Startup().IsMatch(d.Game.Title))
             .Select(d => (d.Game, d.Path, Volume: (!d.Here ? LookAfar(d.Game, d.Path) : d.Inside is null ? Look(d.Path) : Packed.Volume(d.Path))!)).Where(d => d.Volume is { Starts: true })];
 
+    /// <summary>The disks of all other games that lie on this PC and are not in an archive.</summary>
+    public static IEnumerable<string> Loose(IEnumerable<Game> all, Game but) => all.Where(o => o.Console.Id == Id && o.Id != but.Id).SelectMany(o => o.Discs.Count > 1 ? o.Discs : [o.Inside is { } i ? Packed.At(o.Path, i) : o.Path])
+        .Where(d => Packed.Inside(d) is null && !d.EndsWith(".m3u", StringComparison.OrdinalIgnoreCase) && File.Exists(d)).Select(Track);
+
     /// <summary>What to start. The disks are written into a list, in their order.</summary>
     public static string List(string folder, IReadOnlyList<string> disks)
     {

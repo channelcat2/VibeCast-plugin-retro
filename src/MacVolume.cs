@@ -125,25 +125,42 @@ internal static class MacExtras
     private static readonly uint Extension = Sign("INIT"), Panel = Sign("cdev");
     private static uint Sign(string four) => BinaryPrimitives.ReadUInt32BigEndian(global::System.Text.Encoding.ASCII.GetBytes(four));
 
+    /// <summary>The Sound Manager, or QuickTime, which also brings the Component Manager that the first needs before system 7.1.</summary>
+    private static MacVolume.File? Sound(MacVolume v) => v.Files.Find(f => f.Type == Extension && f.Creator == Sign("sad ") && f.Resources.Length > 0);
+    private static MacVolume.File? QuickTime(MacVolume v) => v.Files.Find(f => f.Type == Extension && f.Resources.Length > 0 && MacApps.Text(f.Name).StartsWith("QuickTime", StringComparison.OrdinalIgnoreCase) && !MacApps.Text(f.Name).Contains("PowerPlug", StringComparison.OrdinalIgnoreCase));
+
+    /// <param name="others">Disks of other games, any of which may have QuickTime. They are only opened when it is needed.</param>
     /// <returns>The disk to start from: the same, or a copy with what the game needs.</returns>
-    public static string Start(string start, IEnumerable<string> own, string data, Action<string> log)
+    public static string Start(string start, IEnumerable<string> own, IEnumerable<string> others, string data, Action<string> log)
     {
         foreach (var disk in own)
             try
             {
                 using var from = new MacVolume(disk);
-                // Part of the system from 7.5 on.
-                if (from.Files.Find(f => f.Type == Extension && f.Creator == Sign("sad ") && f.Resources.Length > 0) is not { } sound) continue;
+                if (Sound(from) is not { } sound) continue;
                 using var to = new MacVolume(start);
-                if (to.System == 0 || Version(to) is not (>= 0x0607 and < 0x0750) || In(to, to.System, "Extensions") is not { } extensions) return start;
-                if (to.Files.Any(f => f.In == extensions.Id && f.Type == Extension && f.Creator == sound.Creator)) return start;
-                var panel = from.Files.Find(f => f.In == sound.In && f.Type == Panel && f.Creator == Sign("soun"));
-                var panels = In(to, to.System, "Control Panels");
-                return With(start, to, from, [(extensions, sound), .. panel is not null && panels is not null ? [(panels, panel)] : Array.Empty<(MacVolume.Folder, MacVolume.File)>()], "Sound Manager", data);
+                // It is part of the system from 7.5 on.
+                if (to.System == 0 || Version(to) is not (>= 0x0700 and < 0x0750 and var version) || In(to, to.System, "Extensions") is not { } extensions) return start;
+                if (Sound(to) is not null) return start;
+                var extras = new List<(MacVolume, MacVolume.Folder, MacVolume.File)> { (from, extensions, sound) };
+                if (from.Files.Find(f => f.In == sound.In && f.Type == Panel && f.Creator == Sign("soun")) is { } panel && In(to, to.System, "Control Panels") is { } panels) extras.Add((from, panels, panel));
+                if (version >= 0x0710 || QuickTime(to) is not null) return With(start, to, extras, "Sound Manager", data);
+                foreach (var other in own.Concat(others))
+                    try
+                    {
+                        using var third = new MacVolume(other);
+                        if (QuickTime(third) is not { } film) continue;
+                        extras.Add((third, extensions, film));
+                        return With(start, to, extras, "Sound Manager and QuickTime", data);
+                    }
+                    catch (Exception e) when (IsDamage(e)) { }
+                log("This game needs a newer Sound Manager, which needs QuickTime. No disk in the games folder has it.");
+                return start;
             }
-            catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException or IndexOutOfRangeException or OverflowException) { log($"{Path.GetFileName(disk)} was not looked through: {e.Message}"); }
+            catch (Exception e) when (IsDamage(e)) { log($"{Path.GetFileName(disk)} was not looked through: {e.Message}"); }
         return start;
     }
+    private static bool IsDamage(Exception e) => e is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException or IndexOutOfRangeException or OverflowException;
 
     private static MacVolume.Folder? In(MacVolume v, uint folder, string name) => v.Folders.Find(f => f.In == folder && MacApps.Text(f.Name).Equals(name, StringComparison.OrdinalIgnoreCase));
 
@@ -151,12 +168,12 @@ internal static class MacExtras
     private static int? Version(MacVolume v) => v.Files.Find(f => f.In == v.System && (f.Type == Sign("zsys") || f.Type == Sign("ZSYS"))) is { Resources.Length: > 0 and < 64 << 20 } system
         && MacPack.Resource(v.All(system.Resources), "vers"u8) is { Length: >= 2 } said ? said[0] << 8 | said[1] : null;
 
-    private static string With(string start, MacVolume to, MacVolume from, List<(MacVolume.Folder In, MacVolume.File File)> extras, string what, string data)
+    private static string With(string start, MacVolume to, List<(MacVolume From, MacVolume.Folder In, MacVolume.File File)> extras, string what, string data)
     {
         // What a game writes is kept by the name and size of a disk, so another disk to begin with gets another name.
         var sum = new Crc32();
         sum.Append(to.About);
-        foreach (var (_, f) in extras) sum.Append(from.All(f.Resources));
+        foreach (var (from, _, f) in extras) sum.Append(from.All(f.Resources));
         var place = Path.Combine(Directory.CreateDirectory(Path.Combine(data, "mac")).FullName, $"{Path.GetFileNameWithoutExtension(start)} with {what} {sum.GetCurrentHashAsUInt32():x8}.dsk");
         if (File.Exists(place)) return place;
         // Folders come before those in them.
@@ -169,7 +186,7 @@ internal static class MacExtras
             left.RemoveAll(now.Contains);
         }
         MacDisk.File Made(MacVolume of, uint folder, MacVolume.File f) => new(number[folder], f.Name, f.Type, f.Creator, f.Flags, f.Made, f.Changed, (f.Data.Length, () => of.Open(f.Data)), (f.Resources.Length, () => of.Open(f.Resources)));
-        var files = to.Files.Where(f => number.ContainsKey(f.In) && !extras.Any(e => e.In.Id == f.In && e.File.Type == f.Type && e.File.Name.AsSpan().SequenceEqual(f.Name))).Select(f => Made(to, f.In, f)).Concat(extras.Select(e => Made(from, e.In.Id, e.File)));
+        var files = to.Files.Where(f => number.ContainsKey(f.In) && !extras.Any(e => e.In.Id == f.In && e.File.Type == f.Type && e.File.Name.AsSpan().SequenceEqual(f.Name))).Select(f => Made(to, f.In, f)).Concat(extras.Select(e => Made(e.From, e.In.Id, e.File)));
         var disk = new MacDisk(to.Name, [.. order.Select(f => new MacDisk.Folder(number[f.In], f.Name, f.Made, f.Changed))], [.. files], to.Boot, number[to.System], to.Free);
         using (var file = new FileStream(place + ".part", FileMode.Create, FileAccess.ReadWrite, FileShare.None)) disk.Write(file, _ => { }, default);
         File.Move(place + ".part", place, true);
