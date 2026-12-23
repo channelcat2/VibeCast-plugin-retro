@@ -1,3 +1,53 @@
+diff --git a/src/ASCEMDEV.c b/src/ASCEMDEV.c
+index 86fe170..658d71c 100644
+--- a/src/ASCEMDEV.c
++++ b/src/ASCEMDEV.c
+@@ -55,6 +55,13 @@ LOCALVAR ui4b ASC_FIFO_Out = 0;
+ LOCALVAR ui4b ASC_FIFO_InA = 0;
+ LOCALVAR ui4b ASC_FIFO_InB = 0;
+ LOCALVAR blnr ASC_Playing = falseblnr;
++/*
++	VibeCast: the FIFOs fill up while the chip is off as well. The
++	Sound Manager of System 7 can still be filling them when it was
++	just turned off, and waits until they are full, for ever.
++*/
++LOCALVAR ui4b ASC_OffA = 0;
++LOCALVAR ui4b ASC_OffB = 0;
+ 
+ #define ASC_dolog (dbglog_HAVE && 0)
+ 
+@@ -191,6 +198,19 @@ GLOBALFUNC ui5b ASC_Access(ui5b Data, blnr WriteMem, CPTR addr)
+ 				dbglog_writeReturn();
+ #endif
+ 			} else {
++				if (0 == SoundReg801) {
++					if (0 == addr) {
++						if (++ASC_OffA >= 0x400) {
++							SoundReg804 |= 0x02;
++							ASC_OffA = 0;
++						}
++					} else if (0x400 == addr) {
++						if (++ASC_OffB >= 0x400) {
++							SoundReg804 |= 0x08;
++							ASC_OffB = 0;
++						}
++					}
++				}
+ 				ASC_SampBuff[addr] = Data;
+ 			}
+ 		} else {
+@@ -235,6 +255,11 @@ GLOBALFUNC ui5b ASC_Access(ui5b Data, blnr WriteMem, CPTR addr)
+ 								"ASC - unexpected ENABLE");
+ 						}
+ 					}
++					if (Data != SoundReg801) {
++						ASC_OffA = 0;
++						ASC_OffB = 0;
++						SoundReg804 &= ~ 0x0A;
++					}
+ 					SoundReg801 = Data;
+ 				} else {
+ 					Data = SoundReg801;
 diff --git a/src/FPCPEMDV.h b/src/FPCPEMDV.h
 index 752776e..b985f94 100644
 --- a/src/FPCPEMDV.h

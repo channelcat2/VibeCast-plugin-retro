@@ -171,7 +171,7 @@ internal static partial class Mac
     }
 
     /// <summary>How often the speed of the first Macs is doubled for a game, by its year. Games with music or in 3D need the faster Macs of their time, and older ones may run too fast on those.</summary>
-    internal static string Speed(Game g) => Year(g) switch { null => g.Size <= 801 << 10 ? "0" : "1", < 1990 => "0", < 1993 => "1", < 1995 => "2", _ => "3" };
+    internal static string Speed(Game g) => Year(g) switch { null => g.Size <= 801 << 10 ? "0" : g.Size <= 10 << 20 ? "1" : "2", < 1990 => "0", < 1993 => "1", < 1995 => "2", _ => "3" };
 
     public static Dictionary<string, string> Options(Game g, GameSettings s) => new()
     {
