@@ -60,11 +60,45 @@ internal sealed class Art(IPluginHost host, RetroSettings settings, ArtShelf she
     public static string? Address(GameSystem of, string folder, int? number) => number is { } n && Facts.Of(of).Pictures is var all && n < all.Length
         ? $"https://raw.githubusercontent.com/libretro-thumbnails/{of.Collection.Replace(' ', '_')}/master/{folder}/{Uri.EscapeDataString(all[n])}.png" : null;
 
+    /// <summary>Where a picture of its box may be, the best place first. The collection of libretro has none of many prototypes, but there can be a scan.</summary>
+    public static List<string> Boxes(Game g) => [.. new[] { Address(g.Console, "Named_Boxarts", g.Fact?.Box), Papers.Side(g, BoxSide.Front) }.OfType<string>()];
+
+    /// <summary>The picture of its box. When it can't be had now, it is asked for a few times more.</summary>
     public async Task<BitmapSource?> Cover(Game g, int width)
     {
-        if (await Task.Run(() => Endings.Select(e => System.IO.Path.ChangeExtension(g.Path, e)).FirstOrDefault(File.Exists)) is { } own) return await Task.Run(() => Open(own, width));
-        return await Find(g, "Named_Boxarts", g.Fact?.Box, width);
+        foreach (var pause in new[] { 3, 15, 60, 0 })
+            try { return await Box(g, width); }
+            catch (IOException) { if (pause > 0) await Task.Delay(pause * 1000); }
+        return null;
     }
+
+    /// <summary>The same, but once. Null when there is none. An <see cref="IOException"/> says that it may be there later.</summary>
+    public async Task<BitmapSource?> Box(Game g, int width)
+    {
+        if (await Task.Run(() => Endings.Select(e => System.IO.Path.ChangeExtension(g.Path, e)).FirstOrDefault(File.Exists)) is { } own) return await Task.Run(() => Open(own, width));
+        if (!settings.Covers) return null;
+        Exception? away = null;
+        foreach (var url in Boxes(g))
+            try { if (await Load(url, width) is { } picture) return picture; }
+            catch (Exception e) when (e is IOException or System.Net.Http.HttpRequestException or OperationCanceledException) { away = e; }
+        return away is null ? null : throw new IOException(away.Message, away);
+    }
+
+    /// <summary>Gets the picture of its box before anybody asks for it. False when there was nothing to get. An <see cref="IOException"/> says that it may be there later.</summary>
+    public async Task<bool> Ahead(Game g)
+    {
+        if (!settings.Covers) return false;
+        foreach (var url in Boxes(g))
+        {
+            if (shelf.Here(url)) return false;
+            try { if (await shelf.Get(url).ConfigureAwait(false) is not null) return true; }
+            catch (Exception e) when (e is System.Net.Http.HttpRequestException or OperationCanceledException) { throw new IOException(e.Message, e); }
+        }
+        return false;
+    }
+
+    /// <summary>The label of a game is on this PC or on the server.</summary>
+    public bool Close(Game g) => Room.Stickers.Address(g) is { } url && shelf.Close(url);
 
     /// <summary>A scan of its cartridge or its disc, as large as it is. Null when there is none. An <see cref="IOException"/> says that it may be there later.</summary>
     public Task<BitmapSource?> Scan(Game g) => Scan(g, Room.Stickers.Address(g));
@@ -92,20 +126,25 @@ internal sealed class Art(IPluginHost host, RetroSettings settings, ArtShelf she
     private async Task<BitmapSource?> Find(Game g, string folder, int? number, int width)
     {
         if (!settings.Covers || Address(g.Console, folder, number) is not { } url) return null;
+        try { return await Load(url, width); }
+        catch (Exception e) when (e is IOException or System.Net.Http.HttpRequestException or OperationCanceledException) { return null; }
+    }
+
+    /// <summary>Null when there is none. Throws what a connection throws when it can't be had now.</summary>
+    private async Task<BitmapSource?> Load(string url, int width)
+    {
         if (_shown.TryGetValue((url, width), out var weak) && weak.TryGetTarget(out var shown)) return shown;
-        try
-        {
-            var picture = await Task.Run(async () => await shelf.Get(url).ConfigureAwait(false) is { } bytes ? Open(bytes, width) : null);
-            if (picture is not null) _shown[(url, width)] = new(picture);
-            return picture;
-        }
+        BitmapSource? picture;
+        try { picture = await Task.Run(async () => await shelf.Get(url).ConfigureAwait(false) is { } bytes ? Open(bytes, width) : null); }
         catch (Exception e) when (e is IOException or System.Net.Http.HttpRequestException or OperationCanceledException)
         {
             // VibeCast may have it from before the shelf was there.
-            try { return await host.Picture(url, width); }
-            catch (Exception x) when (x is IOException or System.Net.Http.HttpRequestException or OperationCanceledException) { return null; }
+            picture = await host.Picture(url, width);
+            if (picture is null) throw;
         }
         catch (Exception e) when (e is NotSupportedException or FileFormatException or ArgumentException or System.Runtime.InteropServices.COMException) { return null; }
+        if (picture is not null) _shown[(url, width)] = new(picture);
+        return picture;
     }
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(string, int), WeakReference<BitmapSource>> _shown = [];
 

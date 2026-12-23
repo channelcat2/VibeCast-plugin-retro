@@ -62,12 +62,15 @@ internal sealed class Facts
             foreach (var f in Games.Values.Concat(More).OrderBy(f => f.Text is null).ThenBy(f => f.Box is null)) all.TryAdd(Dos.Plain(Game.Split(f.Name).Title), f);
             _like = all;
         }
-        return _like.GetValueOrDefault(Dos.Plain(name));
+        return _like.GetValueOrDefault(Dos.Plain(name)) ?? (_short ??= _like.GroupBy(l => Short(l.Key)).Where(l => l.Count() == 1).ToDictionary(l => l.Key, l => l.First().Value)).GetValueOrDefault(Short(Dos.Plain(name)));
     }
+    private Dictionary<string, Fact>? _short;
+    /// <summary>"Larry 1: In the Land of the Lizards" is also written "Larry 1 - Land of the Lizards".</summary>
+    private static string Short(string plain) => string.Join(' ', plain.Split(' ').Where(w => w is not ("in" or "of")));
 
     private Dictionary<string, List<Fact>>? _loose;
     /// <summary>
-    /// The cartridge game with this name, for a copy whose contents are in no list. Other releases and changed copies are often named
+    /// The game with this name, for a copy whose contents are in no list. Other releases and changed copies are often named
     /// "Mario Party (U) [!]" where the list says "Mario Party (USA)". The name has to be the whole name, so a sequel is never taken for the first part.
     /// </summary>
     public Fact? Alike(string file)
@@ -157,7 +160,7 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
         if (fact is null && system.Id is "gb" or "gbc" && GameSystem.Of(system.Id == "gb" ? "gbc" : "gb")! is var other && Facts.Of(other).Games.TryGetValue(crc.ToString("X8"), out var there))
             (system, facts, fact) = (other, Facts.Of(other), there);
         var byName = false;
-        if (fact is null && !system.Discs && system.Id != Dos.Id)
+        if (fact is null && system.Id != Dos.Id && system.Id != Mac.Id)
         {
             var file = called ?? DiscFile.Called(inside ?? path);
             fact = facts.Alike(file);
@@ -170,7 +173,7 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
         var (title, tags) = Split(name);
         // Which version it is, its file says better than the list.
         if (byName && Split(called ?? DiscFile.Called(inside ?? path)).Tags is { Length: > 0 } own)
-            tags = string.Join(", ", own.Split(", ").Select(t => t switch { "U" => "USA", "E" => "Europe", "J" => "Japan", _ => t }));
+            tags = string.Join(", ", own.Split(", ").Where(t => discs is not { Count: > 1 } || !t.StartsWith("Disc ", StringComparison.OrdinalIgnoreCase)).Select(t => t switch { "U" => "USA", "E" => "Europe", "J" => "Japan", _ => t }));
         var g = new Game(crc.ToString("x8"), path, inside, crc, size) { Console = system, Discs = discs ?? [], Fact = fact, ByName = byName, Title = title, Tags = tags, Sort = Regex.Replace(title, @"^(The|A|An) ", "", RegexOptions.IgnoreCase) };
         return g with { About = fact?.Text is { } t && t < facts.Texts.Length ? (facts.Texts[t][1], facts.Texts[t][0]) : (Sentence(g), null) };
     }

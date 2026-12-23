@@ -116,6 +116,37 @@ public class StickerTests
     }
 
     [Fact]
+    public void ABoxThatDidNotComeIsAskedForAgain()
+    {
+        var blue = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgr32, null, new byte[] { 230, 20, 20, 0 }, 4);
+        blue.Freeze();
+        var asked = 0;
+        var shelf = new Shelf([Known("n64", "Super Mario 64 (USA)")], [], []);
+        using var p = new Pictures(Directory.CreateTempSubdirectory("stickers").FullName, async _ => { await Task.Delay(1); return Interlocked.Increment(ref asked) < 12 ? throw new IOException("away") : blue; }, () => false, _ => { }) { Gap = -1, Pause = 50 };
+        var to = new Places();
+        p.Around(shelf, shelf.Places[0]);
+        for (var i = 0; i < 3000 && !(p.Real && asked >= 12); i++) { p.Take(to, 1, 40); Thread.Sleep(5); }
+        Assert.True(p.Real);
+        // From then on it is left alone.
+        var then = asked;
+        Thread.Sleep(600);
+        Assert.InRange(asked, then, then + 4);
+    }
+
+    [Fact]
+    public void TheBoxesOfAllAreFetchedAhead()
+    {
+        var shelf = new Shelf([.. Facts.Of(GameSystem.Of("n64")!).Games.Keys.Select(k => Game.Example(GameSystem.Of("n64")!, k)).Take(300)], [], []);
+        var (got, away) = (new System.Collections.Concurrent.ConcurrentBag<string>(), 3);
+        using var p = new Pictures(Directory.CreateTempSubdirectory("stickers").FullName, _ => Task.FromResult<BitmapSource?>(null), () => false, _ => { })
+            { Gap = 1, Pause = 50, Box = g => { if (Interlocked.Decrement(ref away) >= 0) throw new IOException("away"); got.Add(g.Id); return Task.FromResult(true); } };
+        p.Around(shelf, shelf.Places[0]);
+        var to = new Places();
+        for (var i = 0; i < 6000 && got.Count < 300; i++) { p.Take(to, 1, 40); Thread.Sleep(5); }
+        Assert.Equal(shelf.Places.Select(q => q.Game.Id).Distinct().Order(), got.Order());
+    }
+
+    [Fact]
     public void ALateLabelIsLaidOverTheFirstOne()
     {
         var scan = Scan(950, 636, 0.254, 0.086, 0.746, 0.912);

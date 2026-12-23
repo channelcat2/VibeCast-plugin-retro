@@ -3,6 +3,7 @@
 // With "bar" instead of a shot: the bar with the consoles, as it is on a 4K screen, for each part of it.
 // "stickers <folder>" shows what is cut out of the scans in it.
 // "instead" shows what stands in for the labels of games without a scan, for each console.
+// "missing <games.json of a server> <a list of the pictures it has>" says which of its games have no box, label or print.
 // "pages <folder>" shows how the manuals in it are cut into pages.
 // "tape=share,seconds,on,fold,swap" as one more part shows what the television shows while a game is on its way, with a share of -1 when nobody knows it.
 // A shot is console:time[:zoom[:wide]], such as snes:3.2, gb:6.35:1 or nes:0. With "look=x,y,z,x,y,z" instead of the time, the camera is there.
@@ -21,11 +22,37 @@ internal static class Shots
 {
     private static readonly HttpClient Client = new();
 
+    /// <summary>The games in the list of a server (its games.json) for which a picture is missing, and what they were taken for.</summary>
+    private static void Missing(string list, string? art, string folder)
+    {
+        var there = art is null ? [] : File.ReadAllLines(art).ToHashSet();
+        using var open = System.Text.Json.JsonDocument.Parse(File.ReadAllText(list));
+        var lines = new List<string>();
+        foreach (var f in open.RootElement.GetProperty("Files").EnumerateArray())
+        {
+            var path = f.GetProperty("Path").GetString()!;
+            var of = GameSystem.All.FirstOrDefault(s => s.Name == path.Split('/')[0]);
+            if (of is null) { lines.Add($"nosystem\t{path}"); continue; }
+            Game g;
+            if (f.GetProperty("Roms") is { ValueKind: System.Text.Json.JsonValueKind.Array } roms && roms.GetArrayLength() > 0)
+            {
+                var r = roms[0];
+                var name = r.GetProperty("Name").GetString();
+                g = Game.Of(path, name, Library.Sum(name ?? path, r.GetProperty("Crc").GetUInt32(), r.GetProperty("Bare").GetUInt32()), r.GetProperty("Length").GetInt64());
+            }
+            else g = Game.Of(path, null, 0, 1, null, null, of, DiscFile.Called(path.Split((char)47)[^1]));
+            string State(string? a) => a is null ? "none" : there.Contains(ArtShelf.Key(a)) ? "server" : "known";
+            lines.Add(string.Join('\t', g.Console.Id, path, g.Crc.ToString("X8"), g.Fact is null ? "unknown" : g.ByName ? "name" : "sure", g.Fact?.Name, State(Art.Address(g.Console, "Named_Boxarts", g.Fact?.Box)), State(Papers.Side(g, BoxSide.Front)), State(Stickers.Address(g)), Art.Address(g.Console, "Named_Boxarts", g.Fact?.Box)));
+        }
+        File.WriteAllLines(Path.Combine(folder, "missing.tsv"), lines);
+    }
+
     [STAThread]
     private static unsafe void Main(string[] args)
     {
         var folder = Directory.CreateDirectory(args[0]).FullName;
         var (w, h) = args[1].Split('x') is [var a, var b] ? (int.Parse(a), int.Parse(b)) : (1920, 1080);
+        if (args.Length > 2 && args[2] == "missing") { Missing(args[3], args.Length > 4 ? args[4] : null, folder); return; }
         D3D11.D3D11CreateDevice(null, DriverType.Hardware, DeviceCreationFlags.BgraSupport, [FeatureLevel.Level_11_0], out ID3D11Device? device, out ID3D11DeviceContext? context).CheckError();
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var models = new Models();

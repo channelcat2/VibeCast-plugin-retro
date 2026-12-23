@@ -6,6 +6,7 @@ Only the names of the pictures are kept. The plugin fetches the picture of a gam
 """
 import collections, gzip, html, json, os, re, sys, unicodedata, zipfile
 import xml.etree.ElementTree as ET
+from matching import ALSO
 
 PLATFORMS = {
     'snes': 'Super Nintendo Entertainment System', 'nes': 'Nintendo Entertainment System', 'gb': 'Nintendo Game Boy', 'gbc': 'Nintendo Game Boy Color', 'gba': 'Nintendo Game Boy Advance',
@@ -86,7 +87,7 @@ for ID in wanted:
     for name in sorted({f['n'] for f in facts.values()}):
         title = turned(re.sub(r'\s*[\(\[].*', '', name))
         titles.add(title)
-        tries = [plain(title)] + ([plain(title.split(' - ')[0] + title.split(' - ')[-1])] if title.count(' - ') > 1 else [])
+        tries = [plain(title)] + ([plain(title.split(' - ')[0] + title.split(' - ')[-1])] if title.count(' - ') > 1 else []) + ([plain(ALSO[name])] if name in ALSO else [])
         shown = next(([p for _, ps in sorted(by[t], key=lambda x: x[0]) for p in ps] for t in tries if t in by), None)
         if not shown: continue
         best = next((p for group in near(name) for p in sorted(shown, key=lambda p: p[0]) if p[2] in group), None)

@@ -68,7 +68,8 @@ internal static partial class DiscFile
 
     /// <summary>The first of these consoles that has a game of this name, or else the first.</summary>
     internal static string ByName(string name, params string[] systems)
-        => systems.FirstOrDefault(s => GameSystem.Of(s) is { } of && Facts.Of(of).Named(name) is not null) ?? systems[0];
+        => systems.FirstOrDefault(s => GameSystem.Of(s) is { } of && Facts.Of(of).Named(name) is not null)
+        ?? systems.FirstOrDefault(s => GameSystem.Of(s) is { } of && Facts.Of(of).Alike(name) is not null) ?? systems[0];
 
     /// <summary>A disc of the GameCube, which begins with four letters for the game, two for the maker and a mark. Null when it is another one.</summary>
     private static (string, string?)? Cube(string path)

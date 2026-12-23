@@ -66,6 +66,19 @@ public sealed class ArtShelfTests : IDisposable
     private static Game Zelda => Facts.Of(GameSystem.Of("snes")!).Games.Keys.Select(k => Game.Example(GameSystem.Of("snes")!, k)).First(g => g.Title.Contains("Link to the Past") && ArtShelf.Of(g).Count == 2);
 
     [Fact]
+    public void TheListAsksTheSecondPlaceAndAsksAgain()
+    {
+        var game = Facts.Of(GameSystem.Of("snes")!).Games.Keys.Select(k => Game.Example(GameSystem.Of("snes")!, k)).First(g => Art.Boxes(g).Count == 2);
+        var tries = 0;
+        using var shelf = Shelf(new Wall(), "list", a => a == Art.Boxes(game)[0] ? Task.FromResult<byte[]?>(null) : Interlocked.Increment(ref tries) < 3 ? Task.FromException<byte[]?>(new HttpRequestException("away")) : Task.FromResult<byte[]?>(Picture(9)));
+        using var boxes = new Boxes(_folder, new RetroSettings(), shelf, () => false, _ => { }) { Pause = 50 };
+        boxes.Want([game], 300);
+        for (var i = 0; i < 1000 && boxes.Get(game) is null; i++) Thread.Sleep(10);
+        Assert.NotNull(boxes.Get(game));
+        Assert.Equal(3, tries);
+    }
+
+    [Fact]
     public async Task ItComesOverTheInternetOnlyOnceForAllPcs()
     {
         var (wall, asked) = (new Wall(), 0);

@@ -7,6 +7,7 @@ The systems are those in SYSTEMS below.
 Names, makers, years, genres and players are from libretro-database, descriptions from the English Wikipedia. Both are CC BY-SA 4.0, and so is the result.
 """
 import collections, gzip, html, json, os, re, sys, time, unicodedata, urllib.parse, urllib.request
+from matching import EXTRA
 
 db = sys.argv[1]
 cache = sys.argv[2]
@@ -287,6 +288,7 @@ for key, folder in (('b', 'Named_Boxarts'), ('c', 'Named_Snaps'), ('i', 'Named_T
         if best not in index: index[best] = len(pictures); pictures.append(best)
         g[key] = index[best]
     print(folder, len(files), 'files, for', count, 'of', len(games))
+for crc, n in EXTRA.get(ID, {}).items(): games.setdefault(crc, {'n': n})
 # Those without a program that tells them.
 more = [games.pop(k) for k in [k for k in games if k[0] == '=']]
 out = dict(pictures=pictures, source='libretro-database and Wikipedia, CC BY-SA 4.0', texts=texts, games=games)
