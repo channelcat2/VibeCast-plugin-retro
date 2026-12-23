@@ -82,7 +82,7 @@ internal sealed class Ears(World world, Action<Heard> play, Random? chance = nul
     {
         var v = Voice.Of(k);
         // First what comes first.
-        return ((string[])[.. Shelves, .. There(k, w).OrderBy(m => m.At).Select(m => m.Name), .. k.Own is null ? new[] { "tube", "dark" } : [],
+        return ((string[])[.. Shelves, .. There(k, w).OrderBy(m => m.At).Select(m => m.Name), "tube", "dark", "caught",
             Off(v), Sized("on." + v.Reset, v), Sized("off." + v.Reset, v), .. v.Runs switch { "pc" => new[] { "pcoff" }, "" => [], _ => ["spun"] }, .. Back(k, w).Select(m => m.Name), Sized("stand", v), "blow"]).Distinct().Where(n => n != "blow" || k.Blown);
     }
 
@@ -164,7 +164,10 @@ internal sealed class Ears(World world, Action<Heard> play, Random? chance = nul
     }
 
     /// <summary>The first picture is on the tube, or the last one is gone.</summary>
-    public void Tube(bool on) { if (world.Station is { Own: null }) Say(on ? "tube" : "dark", 1, Spot.Tv); }
+    /// <param name="tape">It is what the television shows before that, also with a handheld.</param>
+    public void Tube(bool on, bool tape = false) { if (tape || world.Station is { Own: null }) Say(on ? "tube" : "dark", 1, Spot.Tv); }
+    /// <summary>The television goes over to the signal of the console.</summary>
+    public void Caught() => Say("caught", 1, Spot.Tv);
 
     public void PowerOff()
     {

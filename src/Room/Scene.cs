@@ -111,10 +111,36 @@ internal sealed class Scene : IDisposable
         if (_stage is not { } stage) return null;
         (_showing, var lent) = (how, new Lent(stage));
         _lent = lent;
-        Do(() => (_way, _hurry, _dark, _world!.Back, _world.Blow, _world.Warm, _world.Off) = (Way.Going, false, false, false, blow, 0, 0));
+        _telling = null;
+        Do(() =>
+        {
+            (_way, _hurry, _dark, _world!.Back, _world.Blow, _world.Warm, _world.Off) = (Way.Going, false, false, false, blow, 0, 0);
+            (_world.Tape, _world.Fold, _world.Swap, _seen) = (0, 0, 0, 0);
+        });
         return lent;
     }
     public Showing Showing { set => _showing = value; }
+
+    // ---- What the television shows until then ----
+
+    private sealed record Told(string Title, string What, double? Share, Showing How);
+    private volatile Told? _telling;
+    private Tape? _tape;
+    private Task<(byte[] Pixels, int W, int H)>? _box;
+    /// <summary>How long it was seen.</summary>
+    private float _seen;
+    private double _taped;
+    private bool _begins, _other;
+
+    /// <summary>The game takes a moment: the television says what is being done until its first picture is there. It can be said again and again, with what is new.</summary>
+    /// <param name="share">How much of it is done, when that is known.</param>
+    public void Tell(string title, string what, double? share, Showing how)
+    {
+        if (_telling is { } t && t.Title == title && t.What == what && t.Share == share) return;
+        _telling = new(title, what, share, how);
+        Say("tape", $"{title}|{what}|{share:P0}", new(Room.Tape.Width, Room.Tape.WordsHigh), _ => Room.Tape.Say(title, what, share));
+    }
+
     public void Hurry() => Do(() => _hurry = true);
     /// <summary>Out of the game to its console, with a finger on its reset button, or on its switch where it has none. There it waits for <see cref="Press"/> or <see cref="Spare"/>.</summary>
     public void Reach() => Do(() =>
@@ -196,7 +222,7 @@ internal sealed class Scene : IDisposable
         public (int W, int H) Size;
         public Sign? Next;
     }
-    private readonly Dictionary<string, Slot> _slots = new() { ["info"] = new(), ["keys"] = new(), ["hint"] = new(), ["tab"] = new(), ["letter"] = new(), ["tabs"] = new(), ["letters"] = new(), ["held"] = new(), ["note"] = new() };
+    private readonly Dictionary<string, Slot> _slots = new() { ["info"] = new(), ["keys"] = new(), ["hint"] = new(), ["tab"] = new(), ["letter"] = new(), ["tabs"] = new(), ["letters"] = new(), ["held"] = new(), ["note"] = new(), ["tape"] = new() };
 
     /// <summary>Puts words into one of the places for them: "info" at the left below, "keys" at the right below, "note" in the middle, "held" at the middle below, "hint" above. The bar above the shelves has "tabs" and "letters", and what lies behind the choice in each. Null for none.</summary>
     /// <param name="draw">Paints them, on another thread.</param>
@@ -226,15 +252,16 @@ internal sealed class Scene : IDisposable
                 if (job is null) { Monitor.Wait(_painting, 200); continue; }
             }
             var (at, key, draw, size) = job.Value;
-            var (width, height) = ((int)Math.Ceiling(size.Width * unit), (int)Math.Ceiling(size.Height * unit));
-            _painted.Enqueue((at, new(key, Ink.Pixels(draw(unit), Math.Max(1, width), Math.Max(1, height)), Math.Max(1, width), Math.Max(1, height))));
+            var fine = at == "tape" ? 1 : unit; // It is as fine as the picture it is on.
+            var (width, height) = ((int)Math.Ceiling(size.Width * fine), (int)Math.Ceiling(size.Height * fine));
+            _painted.Enqueue((at, new(key, Ink.Pixels(draw(fine), Math.Max(1, width), Math.Max(1, height)), Math.Max(1, width), Math.Max(1, height))));
             done[at] = (key, unit, turn);
             _wake.Set();
         }
     }
 
     /// <summary>All words are there, or gone.</summary>
-    private bool Said => _slots.Values.All(s => s.Seen is 0 or 1 && s.Shown == s.Wanted) && _bar.All(b => b.Rests) && _drop is 0 or 1;
+    private bool Said => _slots.All(p => p.Key == "tape" || p.Value is var s && s.Seen is 0 or 1 && s.Shown == s.Wanted) && _bar.All(b => b.Rests) && _drop is 0 or 1;
 
     // ---- The bar above the shelves ----
 
@@ -299,6 +326,7 @@ internal sealed class Scene : IDisposable
         var (unit, above) = (height / 1080f, (Ease.Out(_drop) - 1) * 70);
         foreach (var (name, s) in _slots)
         {
+            if (name == "tape") continue; // The television has that one.
             // Words can be painted before the order for them is seen here, so others than the wanted ones are kept, not thrown away.
             var next = s.Next is { } ready && ready.Key == s.Wanted ? s.Next : null;
             // A note that counts changes in its place.
@@ -384,6 +412,7 @@ internal sealed class Scene : IDisposable
             foreach (var s in _slots.Values) s.View?.Dispose();
             _pictures?.Dispose();
             _sheets.Dispose();
+            _tape?.Dispose();
             _renderer?.Dispose();
             _stage?.Dispose();
             _ = _sounds?.ContinueWith(s => s.Result.Dispose(), TaskContinuationOptions.OnlyOnRanToCompletion);
@@ -409,8 +438,8 @@ internal sealed class Scene : IDisposable
 
         void Drop()
         {
-            try { _renderer?.Dispose(); } catch (SharpGen.Runtime.SharpGenException) { }
-            _renderer = null;
+            try { _tape?.Dispose(); _renderer?.Dispose(); } catch (SharpGen.Runtime.SharpGenException) { }
+            (_renderer, _tape, _other) = (null, null, true);
             _pictures!.Forget();
             foreach (var s in _slots.Values) { s.View = null; s.Shown = null; s.Seen = 0; }
             _turn++; // So that all is painted again.
@@ -501,9 +530,11 @@ internal sealed class Scene : IDisposable
             var unit = h / 1080f;
             if (_unit != unit) { _unit = unit; lock (_painting) Monitor.PulseAll(_painting); }
             ID3D11ShaderResourceView? game = null;
-            if (_lent is { } lent && _showing is { } how && lent.Number > 0)
+            if (_world.Taped) game = Taped(stage, now);
+            else if (_lent is { } lent && _showing is { } how && lent.Number > 0)
             {
-                var fresh = lent.Take(out _aspect);
+                var fresh = lent.Take(out _aspect, _other);
+                _other = false;
                 if (stage.Tube(how, _aspect, now, fresh) is { } t)
                 {
                     game = t.View;
@@ -541,8 +572,8 @@ internal sealed class Scene : IDisposable
     private void Lost()
     {
         _log("the graphics card was lost, starting the room again");
-        try { _renderer?.Dispose(); } catch (SharpGen.Runtime.SharpGenException) { }
-        _renderer = null;
+        try { _tape?.Dispose(); _renderer?.Dispose(); } catch (SharpGen.Runtime.SharpGenException) { }
+        (_renderer, _tape, _other) = (null, null, true);
         try { _stage?.Dispose(); } catch (SharpGen.Runtime.SharpGenException) { }
         Thread.Sleep(300);
         _stage = new Stage(_window, _hdr, true);
@@ -563,13 +594,15 @@ internal sealed class Scene : IDisposable
                 _rate += (to - _rate) * Math.Min(1, seconds * 9);
                 w.T = Math.Min(w.End, w.T + seconds * _rate);
                 Heard(before, w.T);
+                var first = _lent is { Number: > 0 };
+                Tell(w, seconds, first);
                 // Its first picture may take a moment to come.
-                if (w.T >= w.On && _lent is { Number: > 0 })
+                if (w.T >= w.On && first && !w.Taped)
                 {
                     if (w.Warm == 0) _ears!.Tube(true);
                     w.Warm = Math.Min(1, w.Warm + seconds / 0.55f);
                 }
-                if (w.T >= w.End - 0.05f && w.Warm > 0.6f) w.Z = Math.Min(1, w.Z + seconds / (World.Zoom / (_hurry ? 1.5f : 1)));
+                if (w.T >= w.End - 0.05f && w.Warm > 0.6f && w.Swap is 0 or > 0.88f) w.Z = Math.Min(1, w.Z + seconds / (World.Zoom / (_hurry ? 1.5f : 1)));
                 break;
             case Way.Again:
                 var (was, now) = (w.R, _spared ? Math.Max(0, w.R - seconds * 1.15f) : Math.Min(_sure ? World.Done : World.Near, w.R + seconds * (_hurry ? 1.6f : 1)));
@@ -588,6 +621,8 @@ internal sealed class Scene : IDisposable
                 if (At(World.Again)) Switched?.Invoke();
                 break;
             case Way.Coming:
+                if (w.Tape > 0) Untell(w, seconds);
+                w.Watch = Math.Max(0, w.Watch - seconds / 0.7f);
                 // It was left while its button was pressed.
                 w.Reach = Math.Max(0, w.Reach - seconds / 0.5f);
                 if (w.R > 0) w.R = w.R < World.Cut ? 0 : w.R + seconds is var on && on < World.Done ? on : 0;
@@ -612,6 +647,78 @@ internal sealed class Scene : IDisposable
                 Home?.Invoke();
                 break;
         }
+    }
+
+    /// <summary>The television goes on for a game that takes a moment, and over to it when it is there.</summary>
+    private void Tell(World w, float seconds, bool first)
+    {
+        var own = w.Station?.Own is not null;
+        w.Watch = Math.Clamp(w.Watch + (own && w.Tape > 0 && w.Fold == 0 && w.T >= w.End && _seen > 0.4f ? seconds / 1.2f : -seconds / 0.8f), 0, 1);
+        if (w.Tape == 0)
+        {
+            if (first || _telling is null || w.T < 0.25f) return;
+            _seen = 0;
+            _begins = true;
+            _ears!.Tube(true, true);
+        }
+        w.Tape = Math.Min(1, w.Tape + seconds / 0.5f);
+        _seen += seconds;
+        // It is seen long enough to be read, and the box on it is whole.
+        if (w.Swap == 0 && w.Fold == 0 && !(first && w.T >= w.On && w.Tape >= 1 && _seen >= (_hurry ? 0.5f : 1.1f) && _tape is { Share: > 0.985f })) return;
+        if (own)
+        {
+            if (w.Fold == 0) _ears!.Tube(false, true);
+            w.Fold = Math.Min(1, w.Fold + seconds / 0.30f);
+            if (w.Fold < 1) return;
+        }
+        else
+        {
+            var was = w.Swap;
+            w.Swap = Math.Min(1, w.Swap + seconds / 0.85f);
+            if (was < World.Caught && w.Swap >= World.Caught) { (w.Warm, _other) = (1, true); _ears!.Caught(); }
+            if (w.Swap < 1) return;
+        }
+        (w.Tape, w.Fold, w.Swap) = (0, 0, 0);
+        Say("tape", null);
+    }
+
+    /// <summary>It is left before the game was there.</summary>
+    private void Untell(World w, float seconds)
+    {
+        if (w.Swap >= World.Caught) (w.Tape, w.Swap) = (0, 0);
+        else
+        {
+            if (w.Fold == 0) { _ears!.Tube(false, true); if (w.T >= w.Switch) _ears.PowerOff(); Dark(); }
+            (w.Swap, w.Fold) = (0, Math.Min(1, w.Fold + seconds / 0.30f));
+            if (w.Fold >= 1) (w.Tape, w.Fold) = (0, 0);
+        }
+        if (w.Tape == 0) { _telling = null; Say("tape", null); }
+    }
+
+    /// <summary>The picture of that on the glass.</summary>
+    private ID3D11ShaderResourceView? Taped(Stage stage, double now)
+    {
+        if (_telling is not { } told || _world is not { } w) return null;
+        if (_tape is null) { _tape = new(stage.Device, stage.Context); _begins = true; }
+        if (_begins)
+        {
+            (_begins, _taped) = (false, 0);
+            _tape.Begin(_focus!.Kit.Id);
+            var game = _focus.Game;
+            _box = Task.Run(async () => await _cover(game).ConfigureAwait(false) is { } c ? Tape.Points(c) : default);
+        }
+        if (_box is { IsCompleted: true } box) { _box = null; if (box is { IsCompletedSuccessfully: true, Result.Pixels: { } p }) _tape.Box(p, box.Result.W, box.Result.H); }
+        var words = _slots["tape"];
+        if (words.Next is { } sign) { words.Next = null; if (sign.Key == words.Wanted) _tape.Words(sign.Pixels); }
+        // As often as a console would.
+        var fresh = now - _taped > 1 / 61.0;
+        if (fresh)
+        {
+            _tape.Draw((float)Math.Clamp(now - _taped, 0, 0.05), _lent is { Number: > 0 } ? null : (float?)told.Share, Ease.Part(w.Swap, 0, World.Caught));
+            stage.Take(_tape.View, Tape.Width, Tape.Height);
+            _taped = now;
+        }
+        return stage.Tube(told.How, 4f / 3, now, fresh)?.View;
     }
 
     /// <summary>The game ends when its console is off.</summary>
