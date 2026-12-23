@@ -297,7 +297,7 @@ internal sealed class Cast(Ink ink, bool near, Matter skin)
     /// <summary>The sticker of the game. Its picture fills this outline.</summary>
     public void Label(Side s, Vector2[] line, float z = 0.05f) => s.On.Fill(line, z, true, Matter.Label);
 
-    /// <summary>The sticker goes on over the upper edge of a piece. Its picture goes on there as in a mirror.</summary>
+    /// <summary>The sticker goes on over the upper edge of a piece, in the colours that it has at its end.</summary>
     /// <param name="tall">How high the sticker is at the front.</param>
     /// <param name="top">The upper edge of the piece at a place, how round that is, and how far to the back the sticker goes.</param>
     public void Over(float x0, float x1, float front, Func<float, float> top, float round, float tall, float far)
@@ -315,7 +315,7 @@ internal sealed class Cast(Ink ink, bool near, Matter skin)
                 foreach (var (w, u) in new[] { (way[i], k), (way[i], k + 1), (way[i + 1], k + 1), (way[i + 1], k) })
                 {
                     var x = x0 + (x1 - x0) * u / across;
-                    m.Vertices.Add(new(new Vector3(x, top(x) + w.Y, w.Z) + w.N * 0.05f, w.N, new((float)u / across, Math.Min(0.9f, w.Gone / tall)), (int)Matter.Label));
+                    m.Vertices.Add(new(new Vector3(x, top(x) + w.Y, w.Z) + w.N * 0.05f, w.N, new((float)u / across, 0.006f * Math.Min(1, w.Gone / tall)), (int)Matter.Label));
                 }
                 foreach (var j in new[] { 0, 1, 2, 0, 2, 3 }) m.Indices.Add(first + j);
             }
