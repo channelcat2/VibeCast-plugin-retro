@@ -489,7 +489,7 @@ internal sealed class PlayScreen : Room.Running
         if (_game.Console.Moments) yield return new("Load", () => _retro.Host.Open(new SavesScreen(_retro, _game, _saves, GoTo, running: true)), Then.Leave) { Icon = MenuIcons.Update, Help = "Loads a saved position." };
         if (_retro.Papers.HasManual(_game)) yield return new("View manual", () =>
         {
-            if (_read is null) _retro.Host.Open(new BoxScreen(_retro, _game, true));
+            if (_read is null) _retro.Host.Open(new BoxScreen(_retro, _game, Wish.Manual));
             else { _away = true; _read(); }
         }, Then.Leave) { Icon = GameMenu.Book, Help = "The game is paused while the manual is open." };
         if (IsDos)

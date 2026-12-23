@@ -66,7 +66,29 @@ internal static class Stickers
     };
 
     /// <summary>The sticker or the print, as large as a cover is on the graphics card. Null when the scan shows something else than expected.</summary>
-    public static byte[]? Cut(BitmapSource scan, Kit kit, bool disc)
+    public static byte[]? Cut(BitmapSource scan, Kit kit, bool disc) => Found(scan, kit, disc) is { } v ? Ink.Pixels(v, N, N) : null;
+
+    /// <summary>The same as large as it is wanted, for looking at it from near by: out of the scan, or what stands in for that.</summary>
+    /// <param name="cover">The front of its box, for a game without a scan. Null when there is none of that either.</param>
+    public static Visual Large(BitmapSource? scan, Func<BitmapSource?> cover, Game g, Kit kit, int w, int h)
+    {
+        if ((scan is null ? null : Found(scan, kit, g.Console.Discs)) is not { } v)
+        {
+            BitmapSource from;
+            if (cover() is { } c)
+            {
+                const int sharp = 1024;
+                from = Picture(Ink.Pixels(Sheets.Whole(c, sharp, sharp, kit.Printed.X / kit.Printed.Y), sharp, sharp), sharp);
+            }
+            else from = Picture(Pictures.Front(null, g, kit), N);
+            v = Instead(from, g, kit);
+        }
+        v.Transform = new ScaleTransform((double)w / N, (double)h / N);
+        return new ContainerVisual { Children = { v } };
+    }
+
+    /// <summary>The same, drawn on a square of <see cref="N"/>.</summary>
+    private static DrawingVisual? Found(BitmapSource scan, Kit kit, bool disc)
     {
         var (w, h) = (scan.PixelWidth, scan.PixelHeight);
         if (w < 100 || h < 60 || (long)w * h > 40_000_000) return null;
@@ -155,7 +177,7 @@ internal static class Stickers
 
     private const int N = Renderer.CoverSize;
 
-    private static byte[] Paste(BitmapSource from, Rect part, double shape)
+    private static DrawingVisual Paste(BitmapSource from, Rect part, double shape)
     {
         var v = new DrawingVisual();
         RenderOptions.SetBitmapScalingMode(v, BitmapScalingMode.HighQuality);
@@ -172,7 +194,7 @@ internal static class Stickers
             }
             d.DrawRectangle(Part(from, part), null, to);
         }
-        return Ink.Pixels(v, N, N);
+        return v;
     }
 
     private static ImageBrush Part(BitmapSource from, Rect part) => new(from) { ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new(part.X * from.Width / from.PixelWidth, part.Y * from.Height / from.PixelHeight, part.Width * from.Width / from.PixelWidth, part.Height * from.Height / from.PixelHeight), Stretch = Stretch.Fill };
@@ -191,7 +213,7 @@ internal static class Stickers
     }
 
     /// <summary>A disc from edge to edge. Where one sees through it, there is the silver of ours.</summary>
-    private static byte[] Print(BitmapSource from, Rect part)
+    private static DrawingVisual Print(BitmapSource from, Rect part)
     {
         var v = new DrawingVisual();
         RenderOptions.SetBitmapScalingMode(v, BitmapScalingMode.HighQuality);
@@ -200,16 +222,18 @@ internal static class Stickers
             d.DrawRectangle(Silver, null, new Rect(0, 0, N, N));
             d.DrawRectangle(Part(from, part), null, new Rect(0, 0, N, N));
         }
-        return Ink.Pixels(v, N, N);
+        return v;
     }
     private static readonly Brush Silver = Ink.Solid(0x9A9DA6);
 
     /// <summary>Which part of the front of a box is its picture, from 0 to 1, and the colour of the strip beside it, if it has one.</summary>
-    private static (double First, double Last, Color? Colour) Strip(byte[] cover, Kit kit)
+    private static (double First, double Last, Color? Colour) Strip(BitmapSource from, Kit kit)
     {
         // Where it ends, and whether it is on the right.
         var (at, right) = kit.Id switch { "genesis" or "gb" => (0.15, false), "gg" or "gbc" => (0.16, false), "gba" => (0.19, false), "n64" => (0.84, true), _ => (0, false) };
         if (at == 0) return (0, 1, null);
+        var cover = new byte[N * N * 4];
+        (from.PixelWidth == N ? from : new TransformedBitmap(from, new ScaleTransform((double)N / from.PixelWidth, (double)N / from.PixelHeight))).CopyPixels(cover, N * 4, 0);
         var edge = Edge(cover, N, N * at, N * 0.055, 0, N, true, right ? -1 : 1, out var clear);
         if (clear < 26) return (0, 1, null);
         var colours = new List<Color>();
@@ -279,10 +303,20 @@ internal static class Stickers
 
     /// <summary>For a game without a scan: the cover of its box. The title in the pattern of the maker on the narrow strip of a Master System cartridge, which never had a picture.</summary>
     /// <param name="cover">The whole front of its box, as it is on the graphics card.</param>
-    public static byte[] Instead(byte[] cover, Game g, Kit kit)
+    public static byte[] Instead(byte[] cover, Game g, Kit kit) => Ink.Pixels(Instead(Picture(cover, N), g, kit), N, N);
+
+    private static BitmapSource Picture(byte[] pixels, int n)
     {
-        var from = BitmapSource.Create(N, N, 96, 96, PixelFormats.Bgr32, null, cover, N * 4);
-        from.Freeze();
+        var b = BitmapSource.Create(n, n, 96, 96, PixelFormats.Bgr32, null, pixels, n * 4);
+        b.Freeze();
+        return b;
+    }
+
+    private static DrawingVisual Instead(BitmapSource from, Game g, Kit kit)
+    {
+        // Parts of the cover are given as if it was as large as the label.
+        var fine = (double)from.PixelWidth / N;
+        ImageBrush Of(Rect r) => Part(from, new(r.X * fine, r.Y * fine, r.Width * fine, r.Height * fine));
         var v = new DrawingVisual();
         RenderOptions.SetBitmapScalingMode(v, BitmapScalingMode.HighQuality);
         using (var d = v.RenderOpen())
@@ -294,7 +328,7 @@ internal static class Stickers
             {
                 // It fills the disc, as real prints do.
                 var high = 0.96 * box;
-                d.DrawRectangle(Part(from, new(N * 0.02, N * (0.48 - high / 2), N * 0.96, N * high)), null, all);
+                d.DrawRectangle(Of(new(N * 0.02, N * (0.48 - high / 2), N * 0.96, N * high)), null, all);
                 double hub = N * (kit.Hole + 0.010) / kit.MediaSize.X;
                 d.DrawEllipse(Silver, null, new(N / 2.0, N / 2.0), hub, hub);
             }
@@ -305,7 +339,7 @@ internal static class Stickers
                 d.PushTransform(new ScaleTransform(1 / kit.Sticker, 1));
                 d.DrawRectangle(new LinearGradientBrush([new(Color.FromRgb(0x2A, 0x10, 0x5E), 0), new(Color.FromRgb(0xC4, 0x24, 0x86), 0.62), new(Color.FromRgb(0xFF, 0x9A, 0x3C), 1)], 90), null, new(0, 0, wide, N));
                 d.PushOpacityMask(new LinearGradientBrush([new(Colors.Black, 0.72), new(Colors.Transparent, 1)], 0));
-                d.DrawRectangle(Part(from, new(N * 0.015, N * 0.06, N * 0.97, N * 0.97 * box / (art / N))), null, new(0, 0, art, N));
+                d.DrawRectangle(Of(new(N * 0.015, N * 0.06, N * 0.97, N * 0.97 * box / (art / N))), null, new(0, 0, art, N));
                 d.Pop();
                 var (left, room) = (art + N * 0.02, wide - art - N * 0.10);
                 FormattedText Title(double size, Brush ink)
@@ -340,7 +374,7 @@ internal static class Stickers
                 // Laid out in its true shape, as the real ones were: the picture up to the edges, and the rest is a field in the colour of the console with its name and the title.
                 double wide = N * kit.Sticker, shape = kit.Sticker;
                 // Many boxes have the name of the console on a strip at their side. The label has that itself, in the same colour.
-                var (first, last, colour) = Strip(cover, kit);
+                var (first, last, colour) = Strip(from, kit);
                 box *= last - first;
                 d.PushTransform(new ScaleTransform(1 / shape, 1));
                 Rect art, field;
@@ -361,10 +395,10 @@ internal static class Stickers
                 var want = art.Width / art.Height;
                 var (pw, ph) = want > box ? (0.97, 0.97 * box / want) : (0.97 * want / box, 0.97);
                 (first, last) = (N * first, N * (last - first));
-                d.DrawRectangle(Part(from, new(first + last * (1 - pw) / 2, N * (0.015 + (0.97 - ph) * 0.05), last * pw, N * ph)), null, art);
+                d.DrawRectangle(Of(new(first + last * (1 - pw) / 2, N * (0.015 + (0.97 - ph) * 0.05), last * pw, N * ph)), null, art);
                 if (!field.IsEmpty) Field(d, field, g, colour ?? (kit.Id == "snes" ? Color.FromRgb(0x18, 0x18, 0x1C) : ((SolidColorBrush)Ink.Solid(kit.Band)).Color));
             }
         }
-        return Ink.Pixels(v, N, N);
+        return v;
     }
 }

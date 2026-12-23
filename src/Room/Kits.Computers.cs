@@ -9,6 +9,7 @@ internal sealed class DosPc : Kit
     public override Vector3 Box => new(0.146f, 0.184f, 0.034f);
     public override uint Band => 0x2B2E36;
     public override Vector3 MediaSize => new(0.090f, 0.094f, 0.0034f);
+    public override string Medium => "disk";
     public override bool Blown => false;
 
     private const float W = 0.300f, H = 0.0860f, D = 0.200f, Foot = 0.0050f, Front = D / 2, DriveX = 0.0620f, DriveY = 0.0640f;
@@ -204,6 +205,7 @@ internal sealed class Macintosh : Kit
     public override Vector3 Box => new(0.150f, 0.190f, 0.032f);
     public override uint Band => 0xE8E4DA;
     public override Vector3 MediaSize => new(0.090f, 0.094f, 0.0034f);
+    public override string Medium => "disk";
     public override bool Blown => false;
 
     private const float W = 0.190f, H = 0.240f, D = 0.190f, Foot = 0.0060f, Front = D / 2, DriveX = 0.0300f, DriveY = 0.0720f;

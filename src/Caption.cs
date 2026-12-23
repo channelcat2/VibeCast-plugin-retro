@@ -12,7 +12,8 @@ internal sealed record Caption(string Key, Size Size, Func<double, DrawingVisual
     private static readonly Brush Bright = Pieces.Solid(Color.FromRgb(0xF4, 0xF5, 0xF7)), Back = Pieces.Solid(Color.FromRgb(0x10, 0x11, 0x15), 0.94);
 
     /// <param name="manual">There is one to be taken out.</param>
-    public static Caption Of(Holding h, string title, bool manual)
+    /// <param name="medium">What the game is on, such as "disc". Null when it isn't in the box.</param>
+    public static Caption Of(Holding h, string title, bool manual, string? medium = null)
     {
         List<(Nav Does, string? Key, string Says)> all = [];
         var mouse = InHand.With == Hand.Mouse;
@@ -29,9 +30,13 @@ internal sealed record Caption(string Key, Size Size, Func<double, DrawingVisual
         {
             if (h.Near && !mouse) Add(Nav.Down, "\u2190 \u2191 \u2193 \u2192", "Move"); else Add(Nav.Right, sides, "Rotate");
             Add(Nav.Select, middle, h.Near ? "Zoom out" : "Zoom in");
-            if (manual) { var key = InHand.Name(Nav.PlayPause) is null || mouse ? Nav.Menu : Nav.PlayPause; Add(key, mouse ? "Wheel" : InHand.Name(key), "Manual"); }
+            if (h.Loose) Add(Nav.PlayPause, mouse ? "Wheel \u2193" : InHand.Name(Nav.PlayPause), "Box");
+            else if (medium is not null) Add(Nav.PlayPause, mouse ? "Wheel \u2193" : InHand.Name(Nav.PlayPause), char.ToUpperInvariant(medium[0]) + medium[1..]);
+            if (manual) Add(Nav.Menu, mouse ? "Wheel \u2191" : InHand.Name(Nav.Menu), "Manual");
         }
-        Add(Nav.Back, back, h.Near ? "Zoom out" : h.Reading ? h.Alone ? "Close" : "Back to box" : "Put back");
+        Add(Nav.Back, back, h.Near ? "Zoom out" : h.Reading ? h.Alone ? "Close" : "Back to box" : h.Loose && !h.Direct ? "Back to box" : "Put back");
+        // The two would say the same.
+        if (h.Loose && !h.Direct) all.RemoveAll(k => k.Does == Nav.PlayPause);
         // Twice the same would only take room.
         if (h.Near) all.RemoveAll(k => k.Does == Nav.Back);
         return Made(title, all);

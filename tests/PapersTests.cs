@@ -205,12 +205,12 @@ public class HoldingTests
         Assert.Equal(tight.Far * Sight.Air, held.Far, 4);
     }
 
-    private static Holding Book(int pages, double shape = 0.7) { var h = new Holding(true); h.Bring(pages, shape); return h; }
+    private static Holding Book(int pages, double shape = 0.7) { var h = new Holding(Wish.Manual); h.Bring(pages, shape); return h; }
 
     [Fact]
     public void ABoxTurnsRoundAndOnlyItsWideSidesAreLookedOver()
     {
-        var h = new Holding(false);
+        var h = new Holding(Wish.Box);
         Assert.Equal(Holding.Did.Turned, h.Press(Nav.Right));
         Assert.Equal(1, h.Quarter);
         h.Press(Nav.Left); h.Press(Nav.Left);
@@ -230,9 +230,9 @@ public class HoldingTests
     [Fact]
     public void TheManualComesOutOfTheFrontAndGoesBackIntoTheBox()
     {
-        var h = new Holding(false);
+        var h = new Holding(Wish.Box);
         for (var i = 0; i < 6; i++) h.Press(Nav.Right);
-        Assert.Equal(Holding.Did.Manual, h.Press(Nav.PlayPause));
+        Assert.Equal(Holding.Did.Manual, h.Press(Nav.Menu));
         Assert.Equal(0, h.Quarter % 4);
         Assert.Equal(Holding.Did.Nothing, h.Press(Nav.Right));
         h.Bring(20, 0.7);
@@ -242,9 +242,36 @@ public class HoldingTests
         // Asked for alone, there is nothing to go back to.
         Assert.Equal(Holding.Did.Away, Book(20).Press(Nav.Back));
         // But when there is none, its box is there.
-        var none = new Holding(true);
+        var none = new Holding(Wish.Manual);
         none.Without();
         Assert.Equal(Holding.Did.Turned, none.Press(Nav.Right));
+    }
+
+    [Fact]
+    public void TheCartridgeComesOutAndIsTurnedAndGoesBack()
+    {
+        var h = new Holding(Wish.Box, new(false, true));
+        for (var i = 0; i < 2; i++) h.Press(Nav.Right);
+        Assert.Equal(Holding.Did.Taken, h.Press(Nav.PlayPause));
+        Assert.True(h.Loose && h.Quarter % 4 == 0);
+        Assert.Equal(Holding.Did.Turned, h.Press(Nav.Right));
+        Assert.Equal((1, 0), (h.Spin, h.Quarter % 4));
+        // Its contacts are seen from right below.
+        h.Press(Nav.Up); h.Press(Nav.Up);
+        Assert.Equal((-2, Holding.Did.Nothing), (h.Tilt, h.Press(Nav.Up)));
+        h.Press(Nav.Select);
+        Assert.True(h.Near);
+        Assert.Equal((Holding.Did.Moved, true), (h.Press(Nav.Back), h.Loose));
+        Assert.Equal((Holding.Did.Shut, false), (h.Press(Nav.Back), h.Loose));
+        // From the one to the other without the box between them.
+        h.Press(Nav.PlayPause);
+        Assert.Equal(Holding.Did.Manual, h.Press(Nav.Menu));
+        Assert.True(h.Reading && !h.Loose);
+        // A disc has no narrow sides, and what was asked for by itself goes back at once.
+        var disc = new Holding(Wish.Game, new(true, false));
+        disc.Press(Nav.Right);
+        Assert.Equal(2, disc.Spin);
+        Assert.Equal(Holding.Did.Away, disc.Press(Nav.Back));
     }
 
     /// <summary>With only one button every page is read, from the top to the bottom, and back again.</summary>

@@ -28,7 +28,7 @@ internal sealed partial class World
     private float Full => Over ? Risen : Taken;
 
     /// <summary>Everything is where it belongs.</summary>
-    public bool Free => H <= 0 && M <= 0;
+    public bool Free => H <= 0 && M <= 0 && C <= 0;
     /// <summary>How much darker the room behind it is.</summary>
     public float Dim => 0.72f * Math.Max(Ease.Soft(H), Over ? Ease.Soft(M / Risen) : 0);
     /// <summary>The leaf that is being turned. For the ear.</summary>
@@ -48,7 +48,7 @@ internal sealed partial class World
     internal static float YawOf(int quarter) => quarter * 90 + (quarter & 3) switch { 1 => -14, 3 => 14, _ => 0 };
     private bool Reads => Hands is { Reading: true, Pages: > 0 };
     private (float Yaw, float Tilt, float Near, float X, float Y, float Leaf) Aim => Hands is { } h
-        ? (h.Reading ? 360 * MathF.Round(_yaw.Now / 360) : YawOf(h.Quarter), h.Reading ? 0 : h.Tilt * 38, h.Near ? 1 : 0, h.X, h.Y, h.Reading ? h.Leaf : 0)
+        ? (h.Reading || h.Loose ? 360 * MathF.Round(_yaw.Now / 360) : YawOf(h.Quarter), h.Reading || h.Loose ? 0 : h.Tilt * 38, h.Near ? 1 : 0, h.X, h.Y, h.Reading ? h.Leaf : 0)
         : (360 * MathF.Round(_yaw.Now / 360), 0, 0, 0, 0, 0);
 
     private bool Rests
@@ -56,7 +56,7 @@ internal sealed partial class World
         get
         {
             var a = Aim;
-            return Free && Hands is null || Hands is not null && (Over || H >= 1) && (Reads ? M >= Full : M <= 0) && _yaw.Rests(a.Yaw) && _tilt.Rests(a.Tilt) && _near.Rests(a.Near) && _panX.Rests(a.X) && _panY.Rests(a.Y) && _leaf.Rests(a.Leaf);
+            return Free && Hands is null || Hands is not null && (Over || H >= 1) && (Reads ? M >= Full : M <= 0) && Settles && _yaw.Rests(a.Yaw) && _tilt.Rests(a.Tilt) && _near.Rests(a.Near) && _panX.Rests(a.X) && _panY.Rests(a.Y) && _leaf.Rests(a.Leaf);
         }
     }
 
@@ -71,10 +71,12 @@ internal sealed partial class World
         _panY.Step(a.Y, 0.085f, seconds);
         _leaf.Step(a.Leaf, Hands is { Reading: true } ? 0.115f : 0.07f, seconds);
         // The box is in front of the eyes and shows its front before it is opened, and is closed before it goes home. The manual is closed before it goes back.
-        if (Reads ? Over || H > 0.72f && Math.Abs(_yaw.Now - a.Yaw) < 24 : false) M = Math.Min(Full, M + seconds);
+        var ready = H > 0.72f && Math.Abs(_yaw.Now - a.Yaw) < 24;
+        Freeing(seconds, ready);
+        if (Reads ? Over || ready && C <= 0 : false) M = Math.Min(Full, M + seconds);
         else if (M > 0 && (_leaf.Now < 1.2f || Over)) M = Math.Max(0, M - seconds * (Hands is null ? 1.7f : 1.25f));
         if (Over) return;
-        H = Hands is not null ? Math.Min(1, H + seconds / 0.55f) : M < 0.12f ? Math.Max(0, H - seconds / 0.48f) : H;
+        H = Hands is not null ? Math.Min(1, H + seconds / 0.55f) : M < 0.12f && C < 0.12f ? Math.Max(0, H - seconds / 0.48f) : H;
     }
 
     // ---- Where it is ----
@@ -98,20 +100,25 @@ internal sealed partial class World
         var x = -_panX.Now * Math.Max(0, k.Box.X / 2 * side - v * Aspect * Sight.Wide);
         var y = v * Sight.Middle - _panY.Now * Math.Max(0, k.Box.Y / 2 - v * Sight.High);
         // Somebody holds it, so it is never quite still. For reading it is.
-        var sway = (1 - _near.Now) * Life * (M > 0 ? 0 : 1);
+        var sway = (1 - _near.Now) * Life * (M > 0 || C > 0 ? 0 : 1);
         return new Pose(Vector3.Zero, Pose.Turned(_tilt.Now + (1.6f + 0.7f * MathF.Sin(Clock * 0.83f)) * sway, _yaw.Now + (6 + 1.5f * MathF.Sin(Clock * 0.61f)) * sway * side)).In(Before(eye, far + k.Box.Z / 2, x, y));
     }
 
     private Pose Grip(Place p, in Eye eye)
     {
-        var hand = Gripped(p.Kit, eye);
-        var r = Sight.Of(p.Kit.Box.X, p.Kit.Box.Y, p.Kit.Box.X, Aspect, Sight.Air);
+        var hand = Parted(p.Kit, eye, LidOf(Math.Max(M, C)), Math.Max(Ease.Soft(M, 0.38f, 1.08f), Ease.Soft(C, 0.62f, 1.22f)));
+        return H >= 1 ? hand : Pose.Between(Leaned(p, 1), hand, Ease.Soft(H));
+    }
+
+    private Pose Parted(Kit k, in Eye eye, float open, float gone)
+    {
+        var hand = Gripped(k, eye);
+        var r = Sight.Of(k.Box.X, k.Box.Y, k.Box.X, Aspect, Sight.Air);
         // It slides down off the manual.
         // One that opens at its end goes to the other side instead.
-        var (away, far) = p.Kit.Style == BoxStyle.End ? (Vector3.UnitX, Lens * r.Far * Aspect + p.Kit.Box.X) : (Vector3.UnitY, Lens * r.Far + p.Kit.Box.Y);
-        var sunk = Ease.Soft(M, 0.38f, 1.08f) * far * 1.25f;
-        hand = hand with { At = hand.At - Vector3.Transform(away, Before(eye, 1, 0, 0).Turn) * sunk };
-        return H >= 1 ? hand : Pose.Between(Leaned(p, 1), hand, Ease.Soft(H));
+        var (away, far) = k.Style == BoxStyle.End ? (Vector3.UnitX, Lens * r.Far * Aspect + k.Box.X) : (Vector3.UnitY, Lens * r.Far + k.Box.Y);
+        var sunk = gone * far * 1.25f;
+        return hand with { At = hand.At - Vector3.Transform(away, Before(eye, 1, 0, 0).Turn) * sunk };
     }
 
     private static float LidOf(float m) => Ease.Soft(m, 0, 0.46f);
