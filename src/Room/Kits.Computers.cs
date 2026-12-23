@@ -165,7 +165,6 @@ internal sealed class Macintosh : Kit
         // A groove around the foot of the front, and a small badge at the left.
         Fill(left + 0.0040f, right - 0.0040f, 0.0452f, 0.0460f, Front - 0.0004f, Front + 0.0002f, Matter.DmgDark, 0);
         Fill(left + 0.0150f, left + 0.0260f, 0.0560f, 0.0670f, Front - 0.0006f, Front + 0.0004f, Matter.DmgGrey, 0.0005f);
-        foreach (var (i, c) in new[] { (0, Matter.PadGreen), (1, Matter.PadYellow), (2, Matter.Orange), (3, Matter.NesRed), (4, Matter.Violet), (5, Matter.PadBlue) }) Fill(left + 0.0165f, left + 0.0245f, 0.0651f - i * 0.0014f - 0.0014f, 0.0651f - i * 0.0014f, Front, Front + 0.0007f, c, 0);
         // Slits low at both sides, and a hollow to carry it by.
         foreach (var s in new[] { -1, 1 }) for (var i = 0; i < 16; i++) Fill(s * W / 2 - 0.0004f, s * W / 2 + 0.0004f, 0.0560f, 0.0760f, -0.0800f + i * 0.0056f, -0.0774f + i * 0.0056f, Matter.Hole, 0);
         Fill(-0.0450f, 0.0450f, H - 0.0004f, H + 0.0003f, 0.0100f, 0.0330f, Matter.DmgDark, 0);
