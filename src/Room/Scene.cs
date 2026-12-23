@@ -577,6 +577,7 @@ internal sealed class Scene : IDisposable
             var most = Math.Min(1, MathF.Sqrt(8.3e6f / ((float)w * h)));
             if (pictures == 0) Sharp.Begin(stage.Spare, (float)w * h);
             var scale = Math.Min(Sharp.Scale, most);
+            r.People = _world.People;
             r.Draw(stage.Target!, w, h, scale, _world.Camera(), _world.Screen(), _world.Dark, things, motes, panels, game, stage.Hdr, white, _world.Time, _world.Room, seconds, _world.Dim);
             if (!stage.Present(1)) { Lost(); continue; }
             pictures++;

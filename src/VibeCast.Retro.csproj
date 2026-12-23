@@ -39,6 +39,9 @@
     <EmbeddedResource Include="data\manuals\*.json.gz" LogicalName="manuals.%(Filename)%(Extension)" />
     <Shader Include="Place;Whole;CastPlace;MotePlace;PanelPlace" Kind="vs_5_0" />
     <Shader Include="Cast;CastBlur;Near;Dark;DarkBlur;Solid;MoteLight;Down;Up;Final;PanelShow;TapePicture" Kind="ps_5_0" />
+    <!-- The characters that walk around in it. -->
+    <Shader Include="FigurePlace;FigureCast" Kind="vs_5_0" From="figure" />
+    <Shader Include="FigureNear;FigureShow" Kind="ps_5_0" From="figure" />
     <!-- What only one look of the game room has. -->
     <Shader Include="Drive;Arcade;Sea;Orbit;City;Machine;Keep;Pixels;Haunted" Kind="ps_5_0" From="skins\%(Identity)" />
     <EmbeddedResource Include="@(Shader->'Room\shaders\compiled\%(Identity).cso')" LogicalName="Room.%(Filename)" />

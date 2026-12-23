@@ -192,6 +192,55 @@ internal static class Shots
         using var read = device!.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm, (uint)w, (uint)h, 1, 1, BindFlags.None, ResourceUsage.Staging, CpuAccessFlags.Read));
         using var game = Pretend(device, context!, h * 4 / 3, h, out var meant);
         var (things, motes, panels) = (new List<Thing>(), new List<Mote>(), new List<Panel>());
+
+        void Film(string[] acts)
+        {
+            var to = Directory.CreateDirectory(Path.Combine(folder, "film")).FullName;
+            foreach (var old in Directory.GetFiles(to, "*.jpg")) File.Delete(old);
+            var (n, took, all) = (0, 0.0, 0.0);
+            var bytes = new byte[w * h * 4];
+            void One(Action<float>? moves = null)
+            {
+                for (var i = 0; i < 4; i++) { moves?.Invoke(1 / 120f); world.Step(1 / 120f); }
+                pictures.Take(r, 1 / 30f, 50);
+                world.Show(things, motes);
+                r.People = world.People;
+                r.Draw(target.Target, w, h, 1, world.Camera(), world.Screen(), world.Dark, things, motes, panels, game, false, 80, world.Time, world.Room, 1 / 30f, world.Dim);
+                (took, all) = (Math.Max(took, r.Took), all + r.Took);
+                context!.CopyResource(read, target.Texture);
+                var map = context.Map(read, 0, MapMode.Read);
+                for (var y = 0; y < h; y++) new ReadOnlySpan<byte>((byte*)map.DataPointer + y * map.RowPitch, w * 4).CopyTo(bytes.AsSpan(y * w * 4));
+                context.Unmap(read, 0);
+                using var f = File.Create(Path.Combine(to, $"{n++:00000}.jpg"));
+                var jpg = new JpegBitmapEncoder { QualityLevel = 92 };
+                jpg.Frames.Add(BitmapFrame.Create(BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, bytes, w * 4)));
+                jpg.Save(f);
+            }
+            panels.Clear();
+            foreach (var act in acts)
+            {
+                if (act[0] is '+' or '-') { var at = shelf.Places[Math.Clamp(world.Focus!.Index + int.Parse(act), 0, shelf.Places.Count - 1)]; world.Look(at); pictures.Around(shelf, at); }
+                else if (act == "go") { world.Back = false; while (world.T < world.End) One(t => { world.T = Math.Min(world.End, world.T + t); if (world.T >= world.On) world.Warm = Math.Min(1, world.Warm + t / 0.55f); }); }
+                else if (act == "near") while (world.Z < 1) One(t => { world.Warm = 1; world.Z = Math.Min(1, world.Z + t / World.Zoom); });
+                else if (act == "back")
+                {
+                    world.Back = true;
+                    while (world.Z > 0) One(t => world.Z = Math.Max(0, world.Z - t / 0.75f));
+                    while (world.T > 0) One(t => { world.Warm = Math.Max(0, world.Warm - t / 0.3f); world.T = Math.Max(0, world.T - t * World.Homeward(world.T, false)); });
+                    world.Back = false;
+                }
+                else for (var i = 0; i < float.Parse(act) * 30; i++) One();
+            }
+            Console.WriteLine($"{n} pictures in {to}, {all / n:0.00} ms on the graphics card, {took:0.00} at most");
+        }
+        // ROOM_PEOPLE are the characters in the room, such as "fox:6,cat:2" with the colours of their clothes. The first is whose shelf it is.
+        Figures.Waits = true;
+        if (Environment.GetEnvironmentVariable("ROOM_PEOPLE") is { Length: > 0 } people)
+        {
+            var guests = people.Split(',').Select((q, i) => new Guest("", q.Split(':')[0], int.Parse(q.Split(':').ElementAtOrDefault(1) ?? "0"), i == 0) { Key = i == 0 ? "" : $"p{i}" }).ToList();
+            foreach (var g in guests) AvatarPainter.Warm(g.Avatar).Wait();
+            world.Invite(guests);
+        }
         Sheets? sheets = null;
         Tape? tape = null;
         Place? held = null;
@@ -202,7 +251,7 @@ internal static class Shots
             var taped = shot.Split(':').FirstOrDefault(q => q.StartsWith("tape="))?[5..].Split(',').Select(float.Parse).ToArray();
             var bar = shot.Split(':').FirstOrDefault(q => q.StartsWith("bar="))?[4..].Split(',').Select(float.Parse).ToArray();
             var next = shot.Split(':').FirstOrDefault(q => q.StartsWith("next="))?[5..].Split(',');
-            var p = shot.Split(':').Where(q => !q.StartsWith("bar=") && q != hand && q != skin && q != time && !q.StartsWith("tape=") && !q.StartsWith("next=") && !q.StartsWith("title=")).ToArray();
+            var p = shot.Split(':').Where(q => !q.StartsWith("bar=") && q != hand && q != skin && q != time && !q.StartsWith("film=") && !q.StartsWith("tape=") && !q.StartsWith("next=") && !q.StartsWith("title=")).ToArray();
             var kit = p[0];
             var place = shelf.Places.Where(q => kit is "lately" ? q.Section == Section.Lately : kit is "favourites" ? q.Section == Section.Favourites : !q.Prized && q.Kit.Id == kit).Take(1 + int.Parse(p.ElementAtOrDefault(4) ?? "33")).Last();
             // ROOM_TITLE or "title=" names the game, ROOM_REGION is a part of the names of all, "(USA" unless it is given.
@@ -228,7 +277,10 @@ internal static class Shots
             var again = p[1].StartsWith('r') ? float.Parse(p[1][1..]) : -1;
             world.T = 0;
             world.Blow = place.Kit.Blown;
-            world.T = look is null && again < 0 ? float.Parse(p[1]) : world.End;
+            var hour = look is null && again < 0 ? float.Parse(p[1]) : world.End;
+            // Whoever is in the room comes along in the time that this takes.
+            for (var t = 0f; t < hour && world.Lively; t += 1 / 60f) { world.T = t; world.Step(1 / 60f); }
+            world.T = hour;
             world.Step(0.001f);
             world.Z = float.Parse(p.ElementAtOrDefault(2) is { Length: > 0 } z ? z : "0");
             world.Wide = float.Parse(p.ElementAtOrDefault(3) is { Length: > 0 } ww ? ww : "0");
@@ -289,9 +341,12 @@ internal static class Shots
                 for (var t = 0f; t < taped[1]; t += 1 / 60f) tape.Draw(1 / 60f, share, world.Swap / World.Caught);
                 glass = tape.View;
             }
+            // "film=2,+3,1.5,go,2,back,2": seconds, places to go along the shelf, and the game that starts and ends, as pictures of 30 in a second.
+            if (shot.Split(':').FirstOrDefault(q => q.StartsWith("film=")) is { } film) { Film(film[5..].Split(',')); continue; }
             // "next=dos,0.5" is so long after somebody went on to a game of that console.
             if (next is not null) { world.Look(shelf.Places.First(q => !q.Prized && q.Kit.Id == next[0])); for (var t = 0f; t < float.Parse(next[1]); t += 1 / 120f) world.Step(1 / 120f); }
             world.Show(things, motes, look is not null);
+            r.People = world.People;
             var eye = look is null ? world.Camera() : new Eye { At = new(look[0], look[1], look[2]), To = new(look[3], look[4], look[5]), Lens = World.Lens };
             var baking = System.Diagnostics.Stopwatch.StartNew();
             Baker.For(world.Room.To, world.Room.End).Wait();

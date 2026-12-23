@@ -21,7 +21,7 @@ internal sealed class Models
     public readonly int Shell, Table, Tv, TvGlass, TvLed, Lamp, Side, Sign, Star, Leaf;
     public readonly int[] Fillers;
     /// <summary>What belongs to each room: the numbers of its shapes, -1 for what it does not have.</summary>
-    internal sealed record Plot(int Shell, int Side, int Table, int Lamp, int Tv, int Claw, Dictionary<int, (int Bay, int End)> Bays, (Prop Prop, int Shape, bool Desk)[] Props);
+    internal sealed record Plot(int Shell, int Side, int Table, int Lamp, int Tv, int Claw, Dictionary<int, (int Bay, int End)> Bays, (Prop Prop, int Shape, bool Desk)[] Props) { public (int Foot, int Post, int Deck, int Seat) Perch { get; init; } }
     /// <summary>The rooms that are there by now, see <see cref="Merge"/>.</summary>
     public readonly Dictionary<Era, Plot> Rooms = [];
     /// <summary>For each shape, what draws the part of it that only its room can draw.</summary>
@@ -94,6 +94,8 @@ internal sealed class Models
             var shapes = new Dictionary<Mesh, int>();
             plot = new(One(f.Shell), One(f.Side), One(f.Table), One(f.Lamp), f.Tv is null ? Tv : One(f.Tv), One(f.Claw), Bays(f.Bay, f.BayEnd, Take), [.. f.Props.Select(p => (p, shapes.TryGetValue(p.Shape, out var s) ? s : shapes[p.Shape] = Take(p.Shape), OnDesk(p)))]);
         }
+        var perch = Perches.Of(e);
+        plot = plot with { Perch = (Take(perch.Foot), Take(perch.Post), Take(perch.Deck), Take(perch.Seat)) };
         if (e.Own is { } name) for (var i = from; i < before + to.Count; i++) own[i] = name;
         return plot;
     }
@@ -397,6 +399,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
             else if (T > 0 || _wait > 0.25f) { _other = Focus.Kit; _lift += seconds / 0.32f; if (_lift >= 1) (_other, Station, _lift) = (Station, Focus.Kit, 1); }
         }
         else { _wait = 0; if ((_lift = Math.Max(0, _lift - seconds / 0.36f)) == 0) _other = Station; }
+        Stroll(seconds);
     }
 
     private float _lift, _wait;
@@ -882,6 +885,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
             if (active) Dust(motes, MediaAt(p, T), p.Kit);
         }
         if (Focus is { } mine) ShowBook(things, motes, mine, eye);
+        ShowPerches(things);
         // What brings the games hangs over the one in focus, and goes up when that is taken.
         if (Focus is { } held_ && Math.Max(was.Claw, now.Claw) >= 0)
         {
