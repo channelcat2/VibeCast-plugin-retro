@@ -65,7 +65,7 @@ internal static partial class Skins
             for (var i = 0; i < 11; i++)
             {
                 var (k, from, y, z, speed) = (i, Any(0, 16), Any(1.9f, 3.4f), Any(-7.5f, -4f), Any(0.8f, 1.5f) * (i % 3 == 0 ? -1 : 1));
-                f.Props.Add(new(bat, Matrix4x4.Identity, NoShadow: true) { Every = 16, Sway = new(4.2f, Any(13, 18), i, 5), Moves = t => Matrix4x4.CreateScale(0.9f) * Matrix4x4.CreateRotationY(speed > 0 ? -MathF.PI / 2 : MathF.PI / 2) * Matrix4x4.CreateRotationX(0.3f * MathF.Sin(t * 1.1f + k)) * Matrix4x4.CreateTranslation(from + speed * t + 0.3f * MathF.Sin(t * 0.9f + k), y + 0.35f * MathF.Sin(t * 1.3f + k * 2) + 0.12f * MathF.Sin(t * 3.7f + k), z) });
+                f.Props.Add(new(bat, Matrix4x4.Identity, NoShadow: true) { Every = 16, Sway = new(1.5f, Any(13, 18), i, 5), Moves = t => Matrix4x4.CreateScale(0.9f) * Matrix4x4.CreateRotationY(speed > 0 ? -MathF.PI / 2 : MathF.PI / 2) * Matrix4x4.CreateRotationX(0.3f * MathF.Sin(t * 1.1f + k)) * Matrix4x4.CreateTranslation(from + speed * t + 0.3f * MathF.Sin(t * 0.9f + k), y + 0.35f * MathF.Sin(t * 1.3f + k * 2) + 0.12f * MathF.Sin(t * 3.7f + k), z) });
             }
             f.Lamp = new Mesh().Put(new Mesh().Turned(Matter.LampFoot, true, true, 30, (0.10f, 0), (0.105f, 0.008f), (0.09f, 0.012f)), Upright);
             f.Props.Add(new(pumpkin, At(-0.80f, Top + 0.125f, -0.47f, 8, 0.98f)));

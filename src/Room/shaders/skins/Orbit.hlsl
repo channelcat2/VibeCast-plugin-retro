@@ -1,7 +1,7 @@
 // The deck of a station that goes around a planet with rings.
 #include "skin.hlsli"
 
-static const float3 Sol = normalize(float3(0.86, 0.42, 0.20));
+static const float3 Sol = normalize(float3(0.78, 0.40, 0.62));
 static const float3 World = float3(-6.5, 11.0, -46);
 static const float Large = 9.6;
 static const float3 Axis = normalize(float3(-0.34, 1, 0.42));
