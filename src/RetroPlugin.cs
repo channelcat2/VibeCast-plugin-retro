@@ -21,6 +21,7 @@ public sealed class RetroPlugin : IPlugin
         copy.Brought += p => retro.Shelf.Bring(p.Art ?? []);
         retro.Shelf.Games = () => retro.Shared.Theirs;
         retro.Shared.Changed += retro.Shelf.Wake;
+        retro.Shelf.Manual = retro.Papers.ForServer;
         retro.Shelf.Start();
         _ = retro.Art; // Made here, since pages ask for it on several threads.
         // Whoever looks at its page sees it there.

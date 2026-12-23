@@ -7,10 +7,10 @@ Only the names of the files are kept. The plugin fetches one manual when somebod
 import collections, json, os, re, sys, time, urllib.parse, urllib.request
 from matching import AMERICA, EUROPE, JAPAN, lands, near, names, plain, tries, turned, write
 
-# Whole collections, one file for each game, most of them named as facts.py does.
+# Whole collections, one file for each game, most of them named as facts.py does. The sharpest come first.
 PACKS = {
-    'snes': ['SNESManuals'], 'nes': ['NESManuals', 'Game-Manuals-NES_032023'], 'gb': ['NintendoGameBoyManuals'], 'gbc': ['NintendoGameBoyColorManuals'], 'gba': ['NintendoGameBoyAdvanceManuals', 'Game-Manuals-GBA_032023'],
-    'genesis': ['SEGAGenesisMegaDriveManuals'], 'sms': ['SEGAMasterSystemManuals'], 'n64': ['N64-manuals'], 'psx': ['SonyPlaystationManuals'], 'ps2': ['SonyPlaystation2Manuals_201812'], 'gc': ['NintendoGameCubeManuals'], 'xbox': ['MicrosoftXboxManuals'], 'dc': ['SEGADreamcastManuals_201812'],
+    'snes': ['kirklands_manual_labor_-_super_nintendo_-_usa_-_2k_version', 'SNESManuals'], 'nes': ['NESManuals', 'Game-Manuals-NES_032023'], 'gb': ['kirklands-manual-labor-nintendo-game-boy-usa-4k-version', 'NintendoGameBoyManuals'], 'gbc': ['kirklands-manual-labor-nintendo-game-boy-color-usa-4k-version', 'NintendoGameBoyColorManuals'], 'gba': ['kirklands-manual-labor-nintendo-game-boy-advance-usa-4k-version', 'NintendoGameBoyAdvanceManuals', 'Game-Manuals-GBA_032023'],
+    'genesis': ['SEGAGenesisMegaDriveManuals'], 'sms': ['SEGAMasterSystemManuals'], 'n64': ['N64-manuals', 'N64Manuals'], 'psx': ['SonyPlaystationManuals'], 'ps2': ['kirklands-manual-labor-sony-playstation-2-usa-4k-version', 'SonyPlaystation2Manuals_201812'], 'gc': ['NintendoGameCubeManuals'], 'xbox': ['MicrosoftXboxManuals'], 'dc': ['SEGADreamcastManuals_201812'],
 }
 # Those that have a page of their own. Which file it is on that page is looked up when somebody opens it.
 SINGLES = {

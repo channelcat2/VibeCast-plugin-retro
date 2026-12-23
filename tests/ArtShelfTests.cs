@@ -15,7 +15,7 @@ public sealed class ArtShelfTests : IDisposable
     internal sealed class Wall : IServer
     {
         public Dictionary<string, byte[]> Art { get; } = [];
-        public bool Old, Full, May = true, Online_ = true;
+        public bool Old, Full, May = true, Online_ = true, Manuals;
         public int Asked, Read_;
         public bool Joined => true;
         public bool Online => Online_;
@@ -32,7 +32,7 @@ public sealed class ArtShelfTests : IDisposable
         {
             Asked++;
             if (Old) throw new ServerRefused(HttpStatusCode.NotFound, "The server answered 404.");
-            lock (Art) return Task.FromResult((T)(object)new ArtShelf.Index("r" + Art.Count, [.. Art.Keys], May));
+            lock (Art) return Task.FromResult((T)(object)new ArtShelf.Index("r" + Art.Count, [.. Art.Keys], May, Manuals));
         }
         public Task<Stream> Read(string path, long from, long? count, CancellationToken ct)
         {
@@ -63,7 +63,42 @@ public sealed class ArtShelfTests : IDisposable
     private ArtShelf Shelf(Wall wall, string pc, Func<string, Task<byte[]?>> web, params Game[] games) =>
         new(wall, Path.Combine(_folder, pc), () => true, () => false, _ => { }, web) { Gap = 0, Games = () => games };
 
-    private static Game Zelda => Facts.Of(GameSystem.Of("snes")!).Games.Keys.Select(k => Game.Example(GameSystem.Of("snes")!, k)).First(g => g.Title.Contains("Link to the Past") && ArtShelf.Of(g).Count == 2);
+    private static Game Zelda => Facts.Of(GameSystem.Of("snes")!).Games.Keys.Select(k => Game.Example(GameSystem.Of("snes")!, k)).First(g => g.Title.Contains("Link to the Past") && ArtShelf.Of(g).Count == 5 && Papers.Scanned(g) is { File: not null });
+
+    private sealed class Sites(HttpStatusCode first, HttpStatusCode second) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage m, CancellationToken ct) => Task.FromResult(new HttpResponseMessage(m.RequestUri!.Host.StartsWith("images.") ? first : second) { Content = new ByteArrayContent([1]) });
+    }
+
+    [Theory]
+    [InlineData(200, 404, "one")]
+    [InlineData(404, 200, "one")]
+    [InlineData(503, 200, "one")]
+    [InlineData(404, 404, "none")]
+    [InlineData(503, 404, "later")]
+    [InlineData(404, 503, "later")]
+    [InlineData(503, 503, "later")]
+    public async Task AScanIsOnlyMissingWhenBothAddressesSaySo(int first, int second, string expected)
+    {
+        var sites = new ArtSites(_ => { }, new HttpClient(new Sites((HttpStatusCode)first, (HttpStatusCode)second)));
+        string got;
+        try { got = await sites.Fetch("https://images.launchbox-app.com/x.png") is null ? "none" : "one"; }
+        catch (IOException) { got = "later"; }
+        Assert.Equal(expected, got);
+    }
+
+    [Fact]
+    public void TheListAsksTheSecondPlaceAndAsksAgain()
+    {
+        var game = Facts.Of(GameSystem.Of("snes")!).Games.Keys.Select(k => Game.Example(GameSystem.Of("snes")!, k)).First(g => Art.Boxes(g).Count == 2);
+        var tries = 0;
+        using var shelf = Shelf(new Wall(), "list", a => a == Art.Boxes(game)[0] ? Task.FromResult<byte[]?>(null) : Interlocked.Increment(ref tries) < 3 ? Task.FromException<byte[]?>(new HttpRequestException("away")) : Task.FromResult<byte[]?>(Picture(9)));
+        using var boxes = new Boxes(_folder, new RetroSettings(), shelf, () => false, _ => { }) { Pause = 50 };
+        boxes.Want([game], 300);
+        for (var i = 0; i < 1000 && boxes.Get(game) is null; i++) Thread.Sleep(10);
+        Assert.NotNull(boxes.Get(game));
+        Assert.Equal(3, tries);
+    }
 
     [Fact]
     public async Task ItComesOverTheInternetOnlyOnceForAllPcs()
@@ -87,15 +122,68 @@ public sealed class ArtShelfTests : IDisposable
     }
 
     [Fact]
-    public async Task GamesOfTheServerGetTheirBoxAndLabel()
+    public async Task GamesOfTheServerGetTheirBoxAndLabelAndAllSides()
     {
         var wall = new Wall();
-        Assert.Equal(2, ArtShelf.Of(Zelda).Count);
+        Assert.All(Enum.GetValues<BoxSide>(), s => Assert.Contains(Papers.Side(Zelda, s), ArtShelf.Of(Zelda)));
         using var shelf = Shelf(wall, "one", _ => Task.FromResult<byte[]?>(Picture(2)), Zelda);
         shelf.Bring(["https://a/just copied.png"]);
         await shelf.Fill();
         Assert.Equal(ArtShelf.Of(Zelda).Append("https://a/just copied.png").Select(ArtShelf.Key).Order(), wall.Art.Keys.Order());
-        Assert.Equal((2, 2), shelf.Count());
+        Assert.Equal((5, 5), shelf.Count());
+    }
+
+    [Fact]
+    public async Task ManualsComeFromTheServerAndGoThere()
+    {
+        var wall = new Wall { Manuals = true };
+        byte[] manual = [.. "%PDF-1.4 "u8, .. new byte[100_000]];
+        var key = ArtShelf.Key(Papers.Address(Zelda)!);
+        using (var one = Shelf(wall, "one", _ => Task.FromResult<byte[]?>(Picture(2)), Zelda))
+        {
+            var asked = 0;
+            one.Pause = 0;
+            one.Manual = (_, _) => ++asked == 1 ? throw new IOException("Later") : Task.FromResult<(byte[], bool)?>((manual, true));
+            await one.Fill();
+            Assert.DoesNotContain(key, wall.Art.Keys);
+            Assert.Equal((5, 6), one.Count());
+            await one.Fill();
+            Assert.Equal(manual, wall.Art[key]);
+            Assert.Equal((6, 6), one.Count());
+            await one.Fill();
+            Assert.Equal(2, asked);
+        }
+
+        // Another PC has no internet at all.
+        string Pc(string name) => Path.Combine(_folder, name);
+        var settings = RetroSettings.Load(Pc("two"), _ => { });
+        using (var two = Shelf(wall, "two", _ => throw new HttpRequestException("no internet")))
+        {
+            var read = wall.Read_;
+            var papers = new Papers(Pc("two"), settings, two, _ => { });
+            var file = await papers.Manual(Zelda, null, default);
+            Assert.Equal(manual, File.ReadAllBytes(file));
+            Assert.Equal(file, await papers.Manual(Zelda, null, default));
+            Assert.Equal(read + 1, wall.Read_); // It lies here now.
+            Assert.Equal((manual.Length, false), await papers.ForServer(Zelda, default) is { } own ? (own.All.Length, own.Far) : default);
+            // What lies here goes to a server that has lost it, although it is of no game there.
+            wall.Art.Clear();
+            wall.Online_ = false; wall.Tell(); wall.Online_ = true; wall.Tell();
+            await two.Fill();
+            Assert.Equal([key], wall.Art.Keys);
+            Assert.Single(Directory.GetFiles(Path.GetDirectoryName(file)!));
+        }
+
+        // What is no manual is not taken for one, and an older server is not asked for any.
+        wall.Art[key] = Picture(1);
+        using var three = Shelf(wall, "three", _ => Task.FromResult<byte[]?>(null), Zelda);
+        Assert.False(await three.Paper(Papers.Address(Zelda)!, Path.Combine(Pc("three"), "manuals", "a.pdf"), default));
+        Assert.Empty(Directory.GetFiles(Path.Combine(Pc("three"), "manuals")));
+        var older = new Wall();
+        using var four = Shelf(older, "four", _ => Task.FromResult<byte[]?>(Picture(1)), Zelda);
+        four.Manual = (_, _) => throw new InvalidOperationException("Nobody asks for it");
+        await four.Fill();
+        Assert.Equal((5, 5), four.Count());
     }
 
     [Fact]
@@ -116,7 +204,7 @@ public sealed class ArtShelfTests : IDisposable
             wall.Online_ = true;
             wall.Tell();
             await old.Fill();
-            Assert.Equal(3, wall.Art.Count);
+            Assert.Equal(6, wall.Art.Count); // The one above, and the box, the label and the three sides of the game.
         }
         var guests = new Wall { May = false };
         using (var guest = Shelf(guests, "guest", Web, Zelda)) { await guest.Get("https://a/1"); await guest.Fill(); }

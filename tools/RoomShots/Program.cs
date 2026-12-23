@@ -3,6 +3,7 @@
 // With "bar" instead of a shot: the bar with the consoles, as it is on a 4K screen, for each part of it.
 // "stickers <folder>" shows what is cut out of the scans in it.
 // "instead" shows what stands in for the labels of games without a scan, for each console.
+// "missing <games.json of a server> <a list of the pictures it has>" says which of its games have no box, label or print.
 // "pages <folder>" shows how the manuals in it are cut into pages.
 // "tape=share,seconds,on,fold,swap" as one more part shows what the television shows while a game is on its way, with a share of -1 when nobody knows it.
 // A shot is console:time[:zoom[:wide]], such as snes:3.2, gb:6.35:1 or nes:0. With "look=x,y,z,x,y,z" instead of the time, the camera is there.
@@ -21,11 +22,37 @@ internal static class Shots
 {
     private static readonly HttpClient Client = new();
 
+    /// <summary>The games in the list of a server (its games.json) for which a picture is missing, and what they were taken for.</summary>
+    private static void Missing(string list, string? art, string folder)
+    {
+        var there = art is null ? [] : File.ReadAllLines(art).ToHashSet();
+        using var open = System.Text.Json.JsonDocument.Parse(File.ReadAllText(list));
+        var lines = new List<string>();
+        foreach (var f in open.RootElement.GetProperty("Files").EnumerateArray())
+        {
+            var path = f.GetProperty("Path").GetString()!;
+            var of = GameSystem.All.FirstOrDefault(s => s.Name == path.Split('/')[0]);
+            if (of is null) { lines.Add($"nosystem\t{path}"); continue; }
+            Game g;
+            if (f.GetProperty("Roms") is { ValueKind: System.Text.Json.JsonValueKind.Array } roms && roms.GetArrayLength() > 0)
+            {
+                var r = roms[0];
+                var name = r.GetProperty("Name").GetString();
+                g = Game.Of(path, name, Library.Sum(name ?? path, r.GetProperty("Crc").GetUInt32(), r.GetProperty("Bare").GetUInt32()), r.GetProperty("Length").GetInt64());
+            }
+            else g = Game.Of(path, null, 0, 1, null, null, of, DiscFile.Called(path.Split((char)47)[^1]));
+            string State(string? a) => a is null ? "none" : there.Contains(ArtShelf.Key(a)) ? "server" : "known";
+            lines.Add(string.Join('\t', g.Console.Id, path, g.Crc.ToString("X8"), g.Fact is null ? "unknown" : g.ByName ? "name" : "sure", g.Fact?.Name, State(Art.Address(g.Console, "Named_Boxarts", g.Fact?.Box)), State(Papers.Side(g, BoxSide.Front)), State(Stickers.Address(g)), Art.Address(g.Console, "Named_Boxarts", g.Fact?.Box)));
+        }
+        File.WriteAllLines(Path.Combine(folder, "missing.tsv"), lines);
+    }
+
     [STAThread]
     private static unsafe void Main(string[] args)
     {
         var folder = Directory.CreateDirectory(args[0]).FullName;
         var (w, h) = args[1].Split('x') is [var a, var b] ? (int.Parse(a), int.Parse(b)) : (1920, 1080);
+        if (args.Length > 2 && args[2] == "missing") { Missing(args[3], args.Length > 4 ? args[4] : null, folder); return; }
         D3D11.D3D11CreateDevice(null, DriverType.Hardware, DeviceCreationFlags.BgraSupport, [FeatureLevel.Level_11_0], out ID3D11Device? device, out ID3D11DeviceContext? context).CheckError();
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var models = new Models();
@@ -109,6 +136,15 @@ internal static class Shots
                     using (var d = v.RenderOpen()) for (var i = 0; i < numbers.Count; i++) d.DrawImage(book.Page(numbers[i], wide, high).Result, new(i * (wide + 6), 0, wide, high));
                     time.Restart();
                     _ = book.Page(Math.Min(3, book.Count - 1), (int)(2048 * Math.Min(1, book.Shape)), (int)(2048 / Math.Max(1, book.Shape))).Result;
+                    var (bw, bh) = Sheets.SizeOf(book.Shape);
+                    book.Ahead(bw, bh);
+                    time.Restart();
+                    long third = 0;
+                    for (var i = 0; i < book.Count; i++) { _ = book.Page(i, bw, bh).Result; if (i == Math.Min(2, book.Count - 1)) third = time.ElapsedMilliseconds; }
+                    var ahead = time.ElapsedMilliseconds;
+                    time.Restart();
+                    _ = book.Page(book.Count / 2, bw, bh).Result;
+                    Console.WriteLine($"    the first three in {third} ms, all ahead in {ahead} ms, one that is ready in {time.ElapsedMilliseconds} ms");
                     Console.WriteLine($"{Path.GetFileName(f)}: {book.Count} pages, shape {book.Shape:0.00} {book.Said}, opened in {opened} ms, a large page in {time.ElapsedMilliseconds} ms");
                     using var o = File.Create(Path.Combine(folder, $"pages_{Path.GetFileNameWithoutExtension(f)}.png"));
                     var (across, png) = (numbers.Count * (wide + 6), new PngBitmapEncoder());
@@ -141,7 +177,8 @@ internal static class Shots
         }
         var some = games.Where(g => g.Crc % 7 == 0).OrderBy(g => g.Crc * 2654435761u).ToList();
         var shelf = new Shelf(games, some, some.Skip(5).Take(20));
-        using var pictures = new Pictures(folder, g => Environment.GetEnvironmentVariable("ROOM_PLAIN") is null ? Fetch(g, kept) : Task.FromResult<BitmapSource?>(null), () => false, Console.WriteLine, g => Environment.GetEnvironmentVariable("ROOM_NOSCAN") is null && Stickers.Address(g) is { } scan ? Fetch(scan, Path.Combine(kept, scan[(scan.LastIndexOf('/') + 1)..]), 0) : Task.FromResult<BitmapSource?>(null)) { Now = 2000, Gap = -1 };
+        using var pictures = new Pictures(folder, g => Environment.GetEnvironmentVariable("ROOM_PLAIN") is null ? Fetch(g, kept) : Task.FromResult<BitmapSource?>(null), () => false, Console.WriteLine, g => Environment.GetEnvironmentVariable("ROOM_NOSCAN") is null && Stickers.Address(g) is { } scan ? Fetch(scan, Path.Combine(kept, scan[(scan.LastIndexOf('/') + 1)..]), 0) : Task.FromResult<BitmapSource?>(null), Side) { Now = 2000, Gap = -1 };
+        Task<BitmapSource?> Side(Game g, BoxSide side) => Papers.Side(g, side) is { } url && Environment.GetEnvironmentVariable("ROOM_NOSCAN") is null ? Fetch(url, Path.Combine(kept, url[(url.LastIndexOf('/') + 1)..]), 0) : Task.FromResult<BitmapSource?>(null);
         var world = new World(models, shelf, pictures) { Aspect = (float)w / h, Wide = 0 };
         using var target = new Sheet(device!, w, h, Format.B8G8R8A8_UNorm);
         using var read = device!.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm, (uint)w, (uint)h, 1, 1, BindFlags.None, ResourceUsage.Staging, CpuAccessFlags.Read));
@@ -194,7 +231,7 @@ internal static class Shots
             (world.H, world.M) = (0, 0);
             if (hand is not null)
             {
-                sheets ??= new Sheets((g, side) => Papers.Side(g, side) is { } url && Environment.GetEnvironmentVariable("ROOM_NOSCAN") is null ? Fetch(url, Path.Combine(kept, url[(url.LastIndexOf('/') + 1)..]), 0) : Task.FromResult<BitmapSource?>(null), g => Fetch(g, kept),
+                sheets ??= new Sheets(Side, g => Fetch(g, kept),
                     g => Art.Address(g.Console, "Named_Snaps", g.Fact?.Scene) is { } url ? Fetch(url, Path.Combine(kept, $"{g.Console.Id}-{g.Id}-scene.png"), 0) : Task.FromResult<BitmapSource?>(null), Console.WriteLine);
                 world.Sheets = sheets;
                 var n = hand[5..].Split(',').Select(float.Parse).Concat([0f, 0, 0, 0, 0]).ToArray();
@@ -272,7 +309,10 @@ internal static class Shots
             {
                 // The box and its spine may ask for the same picture at once.
                 var part = $"{file}.{Guid.NewGuid():N}";
-                await File.WriteAllBytesAsync(part, await Client.GetByteArrayAsync(url).ConfigureAwait(false)).ConfigureAwait(false);
+                byte[] all;
+                // Of the two addresses of the scans, the second one mostly answers.
+                try { all = await Client.GetByteArrayAsync(Stickers.Other(url)).ConfigureAwait(false); } catch (HttpRequestException) when (Stickers.Other(url) != url) { all = await Client.GetByteArrayAsync(url).ConfigureAwait(false); }
+                await File.WriteAllBytesAsync(part, all).ConfigureAwait(false);
                 File.Move(part, file, true);
             }
             catch (HttpRequestException) { return null; }
