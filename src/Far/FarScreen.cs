@@ -232,10 +232,10 @@ internal sealed class FarScreen : Room.Running
             var game = library.Games.FirstOrDefault(g => g.Id == net.Id && g.Console == console);
             if (_far is not { } far) return (null, "the game was left");
             // The server is asked first, so that the host's line has nothing more to carry.
-            if (game is not null && _retro.Shared.Owns(game) && !_retro.Shared.Here(game))
+            if (game is not null && _retro.Shared.Owns(game))
                 try
                 {
-                    (_served, _part) = (true, 0);
+                    _served = true;
                     await _retro.Shared.Fetch(game, p => _part = p, ct, new(() => far.Delay));
                 }
                 catch (Exception e) when (Shared.IsTrouble(e) && e is not Shared.NoRoom && !ct.IsCancellationRequested && far.Info?.Lends is not null)
