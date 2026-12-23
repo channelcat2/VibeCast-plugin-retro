@@ -2,6 +2,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Text;
 using SDL;
+using VibeCast.Core;
 using Xunit;
 using static SDL.SDL3;
 
@@ -373,6 +374,34 @@ public sealed class PartsTests : IDisposable
             Assert.True(pads.Count >= 1);
         }
         finally { SDL_DetachVirtualJoystick(id); }
+    }
+
+    /// <summary>The filter and the mode are in one menu. Left and Right reach every choice of both, and so do their lists.</summary>
+    [Fact]
+    public void SoundInOneMenu()
+    {
+        var (filter, mode) = (SoundFilter.Off, new SoundChoice { Night = true });
+        List<MenuItem> Lines() => [.. GameMenu.SoundLines(() => filter, f => filter = f, () => new() { Filter = "crt", Preset = "arcade" }, () => mode, m => mode = m)];
+        Assert.Equal(["Sound filter", "Sound mode"], Lines().Take(2).Select(l => l.Label));
+
+        string[] filters = [SoundFilter.Off, SoundFilter.Match, .. SoundFilter.All.Select(f => f.Id)], modes = [SoundMode.Off, .. SoundMode.All.Select(m => m.Id)];
+        foreach (var id in filters) { Assert.Equal(id, filter); Lines()[0].Adjust!(1); }
+        foreach (var id in modes) { Assert.Equal(id, mode.Mode); Lines()[1].Adjust!(1); }
+        Assert.Equal((SoundFilter.Off, SoundMode.Off), (filter, mode.Mode)); // Around once.
+        Lines()[0].Adjust!(-1);
+        Assert.Equal(filters[^1], filter);
+
+        foreach (var (i, id) in filters.Index()) { Lines()[0].Sub!().ElementAt(i).Do(); Assert.Equal(id, filter); Assert.Equal(i, Lines()[0].Sub!().ToList().FindIndex(c => c.Current)); }
+        foreach (var (i, id) in modes.Index()) { Lines()[1].Sub!().ElementAt(i).Do(); Assert.Equal(id, mode.Mode); Assert.Equal(i, Lines()[1].Sub!().ToList().FindIndex(c => c.Current)); }
+        Assert.Equal((filters.Length, modes.Length), (Lines()[0].Sub!().Count(), Lines()[1].Sub!().Count()));
+        Assert.True(mode.Night); // What goes with a mode stays.
+        filter = SoundFilter.Match;
+        Assert.Equal(("Match picture filter", "Arcade cabinet"), (Lines()[0].Value!(), Lines()[0].Sub!().ElementAt(1).Value!()));
+
+        Assert.Equal("Off", GameMenu.SoundSaid(null, new()));
+        Assert.Equal("Video tape", GameMenu.SoundSaid("Video tape", new()));
+        Assert.Equal("Cinema", GameMenu.SoundSaid(null, new() { Mode = "cinema" }));
+        Assert.Equal("Video tape, Cinema", GameMenu.SoundSaid("Video tape", new() { Mode = "cinema" }));
     }
 
     /// <summary>Every sound filter is about as loud as none, never breaks, and does what its name says.</summary>

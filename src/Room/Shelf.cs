@@ -101,7 +101,7 @@ internal sealed class Shelf
             }
         }
 
-        Fill(Section.Lately, "Played lately", [.. (lately ?? []).Where(g => Kit.All.ContainsKey(g.Console.Id)).Take(Recent)], 3, RowsLately);
+        Fill(Section.Lately, "Recently played", [.. (lately ?? []).Where(g => Kit.All.ContainsKey(g.Console.Id)).Take(Recent)], 3, RowsLately);
         Fill(Section.Favourites, "Favourites", stars, 3, RowsLately);
         foreach (var system in games.Where(g => Kit.All.ContainsKey(g.Console.Id)).GroupBy(g => g.Console).OrderBy(g => GameSystem.All.ToList().IndexOf(g.Key)))
         {

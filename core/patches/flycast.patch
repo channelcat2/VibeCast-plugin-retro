@@ -1,0 +1,29 @@
+diff --git a/core/emulator.cpp b/core/emulator.cpp
+index e913f615..9135700d 100644
+--- a/core/emulator.cpp
++++ b/core/emulator.cpp
+@@ -1085,8 +1085,9 @@ void Emulator::vblank()
+ {
+ 	EventManager::event(Event::VBlank);
+ 	runner.execTasks();
+-	// Time out if a frame hasn't been rendered for 50 ms
+-	if (sh4_sched_now64() - startTime <= 50_sh4ms)
++	// Without a thread for drawing, each run is one refresh of the console, whether the game has drawn something or not. Otherwise a game
++	// that draws 20 pictures a second would run three times too fast.
++	if ((ggpo::active() || config::ThreadedRendering) && sh4_sched_now64() - startTime <= 50_sh4ms)
+ 		return;
+ 	if (ggpo::active())
+ 		ggpo::endOfFrame();
+diff --git a/core/hw/pvr/Renderer_if.cpp b/core/hw/pvr/Renderer_if.cpp
+index aabca22b..86c3f8e5 100644
+--- a/core/hw/pvr/Renderer_if.cpp
++++ b/core/hw/pvr/Renderer_if.cpp
+@@ -266,8 +266,6 @@ private:
+ 		if (renderer->Present())
+ 		{
+ 			presented = true;
+-			if (!config::ThreadedRendering && !ggpo::active())
+-				emu.getSh4Executor()->Stop();
+ #ifdef LIBRETRO
+ 			retro_rend_present();
+ #endif

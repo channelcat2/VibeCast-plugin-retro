@@ -4,6 +4,10 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Windows.Data.Pdf;
+using Windows.Graphics.Imaging;
+using BitmapDecoder = Windows.Graphics.Imaging.BitmapDecoder;
+using BitmapEncoder = Windows.Graphics.Imaging.BitmapEncoder;
+using BitmapFrame = System.Windows.Media.Imaging.BitmapFrame;
 using Windows.Storage.Streams;
 
 namespace VibeCast.Retro;
@@ -76,7 +80,7 @@ internal sealed class Booklet
             {
                 using var page = file.GetPage((uint)n);
                 using var made = new InMemoryRandomAccessStream();
-                await page.RenderToStreamAsync(made, new PdfPageRenderOptions { DestinationWidth = wide, BitmapEncoderId = Windows.Graphics.Imaging.BitmapEncoder.BmpEncoderId }).AsTask().ConfigureAwait(false);
+                await page.RenderToStreamAsync(made, new PdfPageRenderOptions { DestinationWidth = wide, BitmapEncoderId = BitmapEncoder.BmpEncoderId }).AsTask().ConfigureAwait(false);
                 made.Seek(0);
                 var b = new FormatConvertedBitmap(BitmapFrame.Create(made.AsStreamForRead(), BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnLoad), PixelFormats.Gray8, null, 0);
                 var p = new byte[b.PixelWidth * b.PixelHeight];
@@ -216,15 +220,45 @@ internal sealed class Booklet
             var fit = Math.Min(width / w, height / h);
             var stretch = Math.Max(width / w, height / h) < fit * 1.12; // A little out of shape is seen by nobody, a white edge is.
             var (pw, ph) = stretch ? (width, height) : ((int)Math.Round(w * fit), (int)Math.Round(h * fit));
-            var how = new PdfPageRenderOptions { DestinationWidth = (uint)pw, DestinationHeight = (uint)ph, BitmapEncoderId = Windows.Graphics.Imaging.BitmapEncoder.JpegEncoderId, BackgroundColor = Windows.UI.Color.FromArgb(255, 255, 255, 255) };
-            if (of > 1) how.SourceRect = new(w * part, 0, w, h);
+            var larger = _larger;
+            var plain = of == 1 && larger == 1;
+            var how = new PdfPageRenderOptions
+            {
+                DestinationWidth = (uint)Math.Ceiling(pw * of / larger), DestinationHeight = (uint)Math.Ceiling(ph / larger),
+                BitmapEncoderId = plain ? BitmapEncoder.JpegEncoderId : BitmapEncoder.BmpEncoderId, BackgroundColor = Windows.UI.Color.FromArgb(255, 255, 255, 255),
+            };
             using var made = new InMemoryRandomAccessStream();
             await page.RenderToStreamAsync(made, how).AsTask().ConfigureAwait(false);
+            made.Seek(0);
+            var whole = await BitmapDecoder.CreateAsync(made).AsTask().ConfigureAwait(false);
+            _larger = Math.Round((double)whole.PixelWidth / how.DestinationWidth, 2);
+            if (!plain || whole.PixelWidth != pw || whole.PixelHeight != ph) await Cut(made, whole, part, of, (uint)pw, (uint)ph).ConfigureAwait(false);
             var all = new byte[made.Size];
             await made.GetInputStreamAt(0).ReadAsync(all.AsBuffer(), (uint)all.Length, InputStreamOptions.None).AsTask().ConfigureAwait(false);
             return all;
         }
         catch (Exception e) when (e is not IOException) { throw new IOException("A page of this manual can't be read.", e); }
         finally { if (file is not null) _files.Add(file); _free.Release(); }
+    }
+
+    /// <summary>Windows draws a page larger than it was asked to, by the scaling of the display. How much is only seen on what it drew.</summary>
+    private static double _larger = 1;
+
+    /// <summary>Leaves one page of a drawn scan, in exactly this size.</summary>
+    private static async Task Cut(InMemoryRandomAccessStream made, BitmapDecoder whole, int part, int of, uint width, uint height)
+    {
+        // A few points too many are left out at the edge, for a page that is made smaller by so little gets soft. Only the first page can be much too large.
+        var (w, h) = (whole.PixelWidth, whole.PixelHeight);
+        if (w < width * of || h < height || w > width * of + 8 || h > height + 8) (w, h) = (width * (uint)of, height);
+        using var page = await whole.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore, new BitmapTransform
+        {
+            ScaledWidth = w, ScaledHeight = h, InterpolationMode = BitmapInterpolationMode.Fant,
+            Bounds = new() { X = Math.Min(w - width, w * (uint)part / (uint)of), Y = 0, Width = width, Height = height },
+        }, ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage).AsTask().ConfigureAwait(false);
+        made.Size = 0;
+        made.Seek(0);
+        var pack = await BitmapEncoder.CreateAsync(BitmapEncoder.JpegEncoderId, made).AsTask().ConfigureAwait(false);
+        pack.SetSoftwareBitmap(page);
+        await pack.FlushAsync().AsTask().ConfigureAwait(false);
     }
 }

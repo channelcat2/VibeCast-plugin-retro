@@ -40,7 +40,7 @@ unsafe
     void One(string rom)
     {
         var name = Path.GetFileNameWithoutExtension(rom);
-        var game = Game.Of(rom, null, 0, 0);
+        var game = Game.Of(rom, null, 0, 0, of: DiscFile.Look(rom) is ({ } c, _) ? GameSystem.Of(c) : null);
         var saves = given.TryGetValue("saves", out var keep) ? Directory.CreateDirectory(Path.Combine(Path.GetFullPath(keep), name)).FullName : Directory.CreateTempSubdirectory("pace").FullName;
         var options = Fit.Options(game, new());
         foreach (var (k, v) in given) if (k.StartsWith("set:")) options[k[4..]] = v;

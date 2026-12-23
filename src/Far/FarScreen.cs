@@ -351,7 +351,6 @@ internal sealed class FarScreen : Room.Running
         yield return ShareMenu.Beside(_retro, Beside);
         yield return GameMenu.Filter(_retro, _game, Refresh);
         yield return GameMenu.Sound(_retro, _game, Refresh);
-        yield return GameMenu.Mode(_retro, _game, Refresh);
         yield return new("Assign buttons", () => _retro.Host.Open(new PadsScreen(_retro, _game.Console)), Then.Leave) { Icon = MenuIcons.Settings };
         if (_runner is not null) yield return new("Netplay", () => { }, Then.Stay) { Icon = MenuIcons.About, Value = () => "On", Help = $"The game runs on this PC too, and only the buttons go between you and {Host}." };
         else if (_net is not null && _why is { } why) yield return new("Netplay", () => { }, Then.Stay) { Icon = MenuIcons.About, Value = () => _part < 0 ? "Streamed" : $"Getting the game, {Math.Floor(_part * 100):0} %", Help = _part < 0 ? $"The picture comes from {Host}, because {why}." : _served ? $"The game is on its way to this PC from the VibeCast server. Until it is here you see {Host}'s picture, and then it goes on by itself." : $"{Host}'s game is on its way to this PC. Until it is here you see {Host}'s picture, and then it goes on by itself. It is removed again when the party is over." };

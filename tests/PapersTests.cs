@@ -1,4 +1,7 @@
 using System.IO;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using VibeCast.Retro;
 using Xunit;
 
@@ -39,6 +42,55 @@ public class PapersTests
         Assert.Equal("0 1l 1r 2l 2r 3", Cut(false, 0.7, 1.4, 1.4, 0.7));
         // One that folds out in between, as in A Link to the Past.
         Assert.Equal("0r 1l 1r 2l 2r 2s 2t 3l 3r 4l 4r 0l", Cut(true, 1.37, 1.37, 2.64, 1.37, 1.5));
+    }
+
+    /// <summary>Every page has a green frame and a colour of its own, so a page that is zoomed in or cut at the wrong place shows it at its edges.</summary>
+    [Fact]
+    public async Task PagesOfAnOpenBookletAreWhole()
+    {
+        static string Framed(int left, string colour) => $"0 1 0 rg {left} 0 70 100 re f {colour} rg {left + 10} 10 50 80 re f ";
+        var path = Path.Combine(Path.GetTempPath(), $"vibecast-{Guid.NewGuid():N}.pdf");
+        try
+        {
+            File.WriteAllBytes(path, Scans((70, Framed(0, "1 0 0")), (140, Framed(0, "0 0 1") + Framed(70, "1 0 0")), (70, Framed(0, "0 0 1"))));
+            var book = await Booklet.Open(path);
+            Assert.Equal((4, 0.7), (book.Count, Math.Round(book.Shape, 2)));
+            foreach (var ahead in new[] { false, true })
+            {
+                if (ahead) book.Ahead(280, 400);
+                for (var n = 0; n < 4; n++)
+                {
+                    var page = new FormatConvertedBitmap(await book.Page(n, 280, 400), PixelFormats.Bgr24, null, 0);
+                    string At(int x, int y)
+                    {
+                        var c = new byte[3];
+                        page.CopyPixels(new Int32Rect(x, y, 1, 1), c, 3, 0);
+                        return c[0] > 150 ? "blue" : c[1] > 150 ? "green" : c[2] > 150 ? "red" : "none";
+                    }
+                    Assert.All(new[] { (15, 200), (265, 200), (140, 15), (140, 385) }, p => Assert.Equal("green", At(p.Item1, p.Item2)));
+                    Assert.All(new[] { (60, 60), (220, 60), (60, 340), (220, 340), (140, 200) }, p => Assert.Equal(n % 2 == 0 ? "red" : "blue", At(p.Item1, p.Item2)));
+                }
+            }
+            book.Close();
+        }
+        finally { File.Delete(path); }
+    }
+
+    /// <summary>A small PDF file with these scans, 100 high.</summary>
+    private static byte[] Scans(params (int Wide, string Drawn)[] scans)
+    {
+        var parts = new List<string> { "<</Type/Catalog/Pages 2 0 R>>", $"<</Type/Pages/Count {scans.Length}/Kids[{string.Join(' ', scans.Select((_, i) => $"{3 + i * 2} 0 R"))}]>>" };
+        foreach (var (wide, drawn) in scans)
+        {
+            parts.Add($"<</Type/Page/Parent 2 0 R/MediaBox[0 0 {wide} 100]/Resources<<>>/Contents {parts.Count + 2} 0 R>>");
+            parts.Add($"<</Length {drawn.Length}>>stream\n{drawn}\nendstream");
+        }
+        var (all, places) = (new System.Text.StringBuilder("%PDF-1.4\n"), new List<int>());
+        for (var i = 0; i < parts.Count; i++) { places.Add(all.Length); all.Append($"{i + 1} 0 obj{parts[i]}\nendobj\n"); }
+        var table = all.Length;
+        all.Append($"xref\n0 {parts.Count + 1}\n0000000000 65535 f \n").Append(string.Concat(places.Select(p => $"{p:0000000000} 00000 n \n")));
+        all.Append($"trailer<</Size {parts.Count + 1}/Root 1 0 R>>\nstartxref\n{table}\n%%EOF");
+        return System.Text.Encoding.ASCII.GetBytes(all.ToString());
     }
 
     [Fact]

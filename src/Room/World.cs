@@ -887,18 +887,6 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
         }
     }
 
-    /// <summary>The middle of the lower edge of the box that is out on the shelf, from -1 to 1 over the window, and how far out it is.</summary>
-    public (float X, float Y, float Out)? Foot()
-    {
-        if (T > 0 || Focus is not { } p || !Free) return null;
-        var eye = Camera();
-        var z = Vector3.Normalize(eye.To - eye.At);
-        var right = Vector3.Normalize(Vector3.Cross(z, Vector3.UnitY));
-        var to = Leaned(p, 1).At + new Vector3(0, -p.Kit.Box.Y / 2, p.Kit.Box.Z / 2) - eye.At;
-        var far = Vector3.Dot(to, z) * Lens;
-        return (Vector3.Dot(to, right) / (far * Aspect), Vector3.Dot(to, Vector3.Cross(right, z)) / far, _out.TryGetValue(p, out var s) ? Ease.Clamp(s.Now) : 0);
-    }
-
     /// <summary>The game at a place of the window, from -1 to 1 in both directions.</summary>
     public Place? Pick(float x, float y)
     {

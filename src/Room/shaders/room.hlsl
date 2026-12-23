@@ -28,7 +28,7 @@ cbuffer Frame : register(b0)
 struct Object { float4 X, Y, Z; float4 Tint; float4 Slots; float4 More; float4 Front; float4 Extra; float4 Held; float4 Leaf; }; // Slots: cover, spine, how far each has come in. More: led, screen, bulb, -. Front: small cover, how far it has come in, from one strip of light to the next, how much of it
 StructuredBuffer<Object> Objects : register(t0);
 cbuffer Draw : register(b1) { uint First; uint3 _; };
-cbuffer Finishes : register(b2) { float4 Finish[256]; }; // colour and roughness; metal, kind, grain, coat
+cbuffer Finishes : register(b2) { float4 Finish[512]; }; // colour and roughness; metal, kind, grain, coat
 
 cbuffer Rooms : register(b4)
 {
@@ -1197,20 +1197,56 @@ float4 TapePicture(W v) : SV_Target
 
 // ---- Words and signs over it ----
 
-cbuffer Panel : register(b3) { float4 Where; float4 Look; }; // from -1 to 1: middle and half size; x: how much is seen, y: 1 for a dark veil from below
+// From -1 to 1: middle and half size. x: how much is seen, y: its kind, z and w: how much it fades out at the left and right of the screen. The part of the picture. The colour. x: how round.
+cbuffer Panel : register(b3) { float4 Where; float4 Look; float4 From; float4 Tint; float4 Round; };
 W PanelPlace(uint id : SV_VertexID)
 {
     static const float2 c[6] = { float2(-1, -1), float2(1, 1), float2(1, -1), float2(-1, -1), float2(-1, 1), float2(1, 1) };
     W v;
     float2 q = c[id];
-    v.Uv = q * float2(0.5, -0.5) + 0.5;
+    v.Uv = lerp(From.xy, From.zw, q * float2(0.5, -0.5) + 0.5);
     v.Pos = float4(Where.xy + q * Where.zw, 0, 1);
     return v;
 }
 float4 PanelShow(W v) : SV_Target
 {
-    if (Look.y > 0.5) { float a = smoothstep(0, 1, v.Uv.y) * Look.x; return float4(Out(float3(0.0025, 0.003, 0.004)) * a, a); }
+    int kind = (int)(Look.y + 0.5);
+    float2 across = v.Pos.x * Size.z * float2(1, -1) + float2(0, 1), clear = lerp(1, smoothstep(0.004, 0.075, across), Look.zw);
+    float seen = Look.x * clear.x * clear.y;
+    if (kind == 1) { float a = smoothstep(0, 1, v.Uv.y) * Look.x; return float4(Out(float3(0.0025, 0.003, 0.004)) * a, a); }
+    if (kind == 2)
+    {
+        // The room out of focus. Its few points are spread, so that none of them is seen.
+        float w, h; A.GetDimensions(w, h);
+        float2 at = v.Pos.xy * Size.zw; float3 c = 0; float n = 0;
+        [unroll] for (int y = -2; y <= 2; y++) [unroll] for (int x = -2; x <= 2; x++) { float k = (3 - abs(x)) * (3 - abs(y)); c += min(A.SampleLevel(Smooth, at + float2(x, y) * 0.8 / float2(w, h), 0).rgb, 4) * k; n += k; }
+        c = Tone(c / n);
+        float grey = dot(c, float3(0.21, 0.72, 0.07));
+        c = lerp(grey, c, 1.15) * 0.125 / (1 + 1.6 * grey) + float3(0.0030, 0.0034, 0.0046);
+        float a = (1 - smoothstep(0.56, 1, v.Uv.y)) * Look.x, dirt = (Hash(float3(v.Pos.xy, 5)) - 0.5) / (Output.x > 0.5 ? 1023 : 255);
+        return float4((Out(max(c, 0)) + dirt) * a, a);
+    }
+    if (kind == 3)
+    {
+        float unit = Size.y / 1080, lit = Tint.a;
+        float2 size = Where.zw * Size.xy * 0.5 / unit, half_ = size - 34, p = (v.Uv * 2 - 1) * size;
+        float2 q = abs(p) - half_ + Round.x; float d = length(max(q, 0)) + min(max(q.x, q.y), 0) - Round.x;
+        float edge = 0.6 / unit, in_ = saturate(0.5 - d / (2 * edge)), up = saturate(0.5 - 0.5 * p.y / half_.y);
+        float3 light = Tint.rgb;
+        // Inside: a dark pane that the light comes through from above, brightest behind the picture.
+        float2 far = (p - float2(0, -half_.y * 0.30)) / float2(max(half_.x, 60) * 1.05, half_.y * 0.95);
+        float3 on = light * (0.050 + 0.13 * up * up + 0.22 * exp(-dot(far, far) * 2.2)), off = float3(0.055, 0.058, 0.066) * (0.6 + 0.8 * up);
+        float4 c = float4(lerp(off, on, lit), lerp(0.42, 0.88, lit)) * in_; c.rgb *= c.a;
+        // Its rim, brighter above, and a glow around it.
+        float rim = saturate(1 - (abs(d + 1.3) - 0.9) / (2 * edge)) * lerp(0.30, 1, lit);
+        c = lerp(c, float4(lerp(0.32, lerp(light, 1, 0.22 * up) * (0.62 + 0.38 * up), lit), 1), rim);
+        float glow = exp(-max(d, 0) / 9.0) * saturate(1 - d / 33) * lit * (1 - in_) * 0.42;
+        c += float4(light * glow, glow * 0.55) * (1 - c.a);
+        float3 s = c.rgb / max(c.a, 1e-4);
+        return float4(Out(s) * c.a, c.a) * seen;
+    }
     float4 c = A.SampleLevel(Smooth, v.Uv, 0); // premultiplied
+    c.rgb = min(c.rgb * Tint.rgb, c.a);
     if (Output.x > 0.5) { float3 s = c.rgb / max(c.a, 1e-4); c.rgb = Out(pow(saturate(s), 2.2)) * c.a; }
-    return c * Look.x;
+    return c * seen;
 }
