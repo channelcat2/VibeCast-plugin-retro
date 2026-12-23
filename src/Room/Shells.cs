@@ -50,13 +50,14 @@ internal static class Shells
         ["gba"] =
         [
             (0xA82C38, "Pokemon - Ruby Version"), (0x2C4CAC, "Pokemon - Sapphire Version"), (0x2C8A50, "Pokemon - Emerald Version"), (0xC8452A, "Pokemon - FireRed Version"), (0x479A45, "Pokemon - LeafGreen Version"),
-            (0x7F8690, "Boktai - The Sun Is in Your Hand|Boktai 2 - Solar Boy Django"), (0x4A4C50, "WarioWare - Twisted!"), (0x74432F, "Drill Dozer"), (0x217A50, "Yoshi Topsy-Turvy"),
+            (0x7F8690, "Boktai - The Sun Is in Your Hand|Boktai 2 - Solar Boy Django"), (0x1E1F22, "WarioWare - Twisted!"), (0xB4BEC6, "Mawaru - Made in Wario"), (0x6B4A3C, "Drill Dozer"), (0x8E5A46, "Screw Breaker - Goushin DoriRureRo"),
+            (0x1C7F4C, "Yoshi Topsy-Turvy|Yoshi's Universal Gravitation|Yoshi no Banyuuinryoku"),
         ],
         ["genesis"] = [(Red, "Spider-Man - Venom - Maximum Carnage")],
     };
 
     /// <summary>These are clear, so that their board is seen.</summary>
-    private static readonly HashSet<string> Clear = [.. "Pokemon - Ruby Version|Pokemon - Sapphire Version|Pokemon - Emerald Version|Boktai - The Sun Is in Your Hand|Boktai 2 - Solar Boy Django|WarioWare - Twisted!".Split('|')];
+    private static readonly HashSet<string> Clear = [.. "Pokemon - Ruby Version|Pokemon - Sapphire Version|Pokemon - Emerald Version|Boktai - The Sun Is in Your Hand|Boktai 2 - Solar Boy Django".Split('|')];
 
     private static readonly HashSet<string> Tengen = [.. "After Burner|Alien Syndrome|Fantasy Zone|Gauntlet|Klax|Ms. Pac-Man|Pac-Man|Pac-Mania|R.B.I. Baseball|R.B.I. Baseball 2|R.B.I. Baseball 3|Road Runner|Rolling Thunder|Shinobi|Skull & Crossbones|Super Sprint|Tetris|Toobin'|Vindicators|Indiana Jones and the Temple of Doom|Hard Drivin'".Split('|')];
 
@@ -99,6 +100,9 @@ internal static class Shells
             "gbc" when tags.Contains("GB Compatible") => "black",
             // Gold in front, and silver at the back.
             "n64" when title == "Pokemon Stadium 2" && colour != 0 => "pair",
+            "gba" when title is "Yoshi Topsy-Turvy" or "Yoshi's Universal Gravitation" or "Yoshi no Banyuuinryoku" => "tilt",
+            "gba" when title is "Drill Dozer" or "Screw Breaker - Goushin DoriRureRo" => "rumble",
+            "gba" when title is "WarioWare - Twisted!" or "Mawaru - Made in Wario" => "gyro",
             "gba" when Clear.Contains(title) => "clear",
             _ => "",
         };
