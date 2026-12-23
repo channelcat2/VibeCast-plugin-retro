@@ -12,11 +12,12 @@ internal sealed class Rest
     private readonly double[] _took = new double[Seen];
     private static readonly bool Off = Environment.GetEnvironmentVariable("VIBECAST_RETRO_REST") == "0"; // To compare.
     private int _at, _count, _wait, _again = 600;
-    private double _now;
+    private double _now, _period;
 
     /// <summary>In seconds, for a picture that has this long.</summary>
     public double Before(double period)
     {
+        _period = period;
         if (_wait > 0 || Off) { _wait--; return _now = 0; }
         if (_count < Seen) return _now = 0;
         var left = Math.Clamp(period - _took.Max() - Spare, 0, period * 0.6);
@@ -29,6 +30,7 @@ internal sealed class Rest
         _took[_at] = seconds;
         _at = (_at + 1) % Seen;
         if (_count < Seen) _count++;
+        if (_now + seconds > _period) Missed(); // Not every screen says when it showed a picture.
     }
 
     /// <summary>A picture came too late for its refresh. If it was for resting, there is none for a while, and each time for longer.</summary>

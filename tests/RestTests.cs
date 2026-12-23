@@ -28,9 +28,9 @@ public class RestTests
     {
         var r = new Rest();
         Run(r, 1000, 0.004);
-        r.Took(0.010);
-        Assert.InRange(r.Before(Period), 0, 0.0017);
-        Assert.InRange(Run(r, 200, 0.004), 0, 0.0017);
+        r.Took(0.008);
+        Assert.InRange(r.Before(Period), 0, 0.0037);
+        Assert.InRange(Run(r, 200, 0.004), 0, 0.0037);
         Assert.InRange(Run(r, 600, 0.004), 0.0076, 0.0077);
     }
 
@@ -45,5 +45,15 @@ public class RestTests
         Assert.True(Run(r, 1000, 0.004) > 0.007);
         r.Missed();
         Assert.Equal(0, Run(r, 1200, 0.004));
+    }
+
+    [Fact]
+    public void APictureThatTookTooLongWithTheRestCountsAsMissed()
+    {
+        var r = new Rest();
+        Run(r, 1000, 0.004);
+        r.Took(0.012); // Alone it would have been in time.
+        Assert.Equal(0, Run(r, 600, 0.004));
+        Assert.True(Run(r, 1000, 0.004) > 0.007);
     }
 }
