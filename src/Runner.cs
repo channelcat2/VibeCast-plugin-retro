@@ -188,7 +188,6 @@ internal sealed unsafe class Runner : IDisposable
     /// <summary>How much of each side of the picture is black, for the next time. Null while that isn't known.</summary>
     public float[]? Edges => _edges.Known;
 
-    /// <summary>The last picture, as the game made it.</summary>
     /// <summary>Where the last picture is on the graphics card, when it stayed there. Then <see cref="_frame"/> has an older one until it is fetched.</summary>
     private nint _place;
     private Action<nint, int, int>? _onCard;
@@ -212,6 +211,7 @@ internal sealed unsafe class Runner : IDisposable
     }
     private Core.Picture? _keep;
 
+    /// <summary>The last picture, as the game made it.</summary>
     private BitmapSource? Snapshot(Core core)
     {
         Bytes(core);
