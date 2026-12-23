@@ -208,7 +208,8 @@ internal sealed class RoomScreen : Screen
         _clicks = [.. keys.Select((k, n) => (k.Does, (float)((places[n] - 12) / wide), (float)((places[n] + KeyWide(pad, k) + SaysWide(k) + 12) / wide))).Where(k => k.Does == Nav.PlayPause)];
         scene.Say("keys", $"{play} {_bar is null} {pad} {string.Join(' ', keys.Select(k => k.Key))}", new Size(wide, 60), unit => Keys(unit, pad, keys, places, wide));
         // Both are in one line, and the words about the game make room.
-        var room = Math.Min(1080, 1920 - 2 * Scene.Edge - wide - 24 - (scene.Faces ? 56 : 0));
+        var page = _window.ActualHeight > 0 ? Math.Min(1920, _window.ActualWidth / _window.ActualHeight * 1080) : 1920;
+        var room = Math.Min(1080, page - 2 * Scene.Edge - wide - 24 - (scene.Faces ? 56 : 0));
         scene.Say("info", $"{title}|{facts}|{room}", new Size(room, 330), unit => Info(unit, title, facts, about, room));
     }
 
