@@ -34,6 +34,7 @@
     <EmbeddedResource Include="data\media\tall.txt" LogicalName="media.tall.txt" />
     <EmbeddedResource Include="data\media\*.json.gz" LogicalName="media.%(Filename)%(Extension)" />
     <EmbeddedResource Include="data\boxes\*.json.gz" LogicalName="boxes.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="data\covers\mac\*" LogicalName="covers.mac/%(Filename)" />
     <EmbeddedResource Include="data\sides\*.json.gz" LogicalName="sides.%(Filename)%(Extension)" />
     <EmbeddedResource Include="data\manuals\*.json.gz" LogicalName="manuals.%(Filename)%(Extension)" />
     <Shader Include="Place;Whole;CastPlace;MotePlace;PanelPlace" Kind="vs_5_0" />

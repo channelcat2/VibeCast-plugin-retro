@@ -66,7 +66,7 @@ internal static class Shots
         // Known games stand in for a collection. Their covers are fetched as the app does it, and kept.
         var kept = Directory.CreateDirectory(Path.Combine(folder, "covers")).FullName;
         var many = int.Parse(Environment.GetEnvironmentVariable("ROOM_GAMES") ?? "230");
-        var games = GameSystem.All.Where(s => Kit.All.ContainsKey(s.Id)).SelectMany(s => Facts.Of(s).Games.Where(f => f.Value.Box is not null && (s.Id is "dos" or "mac" || f.Value.Name.Contains(Environment.GetEnvironmentVariable("ROOM_REGION") ?? "(USA")) && (f.Value.Text is not null || Environment.GetEnvironmentVariable("ROOM_TITLE") is not null)).Take(many)
+        var games = GameSystem.All.Where(s => Kit.All.ContainsKey(s.Id)).SelectMany(s => Facts.Of(s).Games.Where(f => s.Id == "mac" ? Papers.Cover(Game.Example(s, f.Key)) is not null : f.Value.Box is not null && (s.Id == "dos" || f.Value.Name.Contains(Environment.GetEnvironmentVariable("ROOM_REGION") ?? "(USA")) && (f.Value.Text is not null || Environment.GetEnvironmentVariable("ROOM_TITLE") is not null)).OrderBy(f => f.Value.Made is null).Take(many)
             .Select(f => Game.Example(s, f.Key)).DistinctBy(g => g.Title).OrderBy(g => g.Sort)).ToList();
         if (args.Length > 2 && args[2] == "list") { foreach (var g in games) Console.WriteLine($"{g.Console.Id} {g.Crc:X8} {g.Console.Endings[0]}"); return; }
         if (args.Length > 3 && args[2] == "stickers")
@@ -342,7 +342,7 @@ internal static class Shots
         }
     }
 
-    private static Task<BitmapSource?> Fetch(Game g, string kept) => Art.Address(g.Console, "Named_Boxarts", g.Fact?.Box) is { } url
+    private static Task<BitmapSource?> Fetch(Game g, string kept) => Papers.Cover(g) is { } url
         ? Fetch(url, Path.Combine(kept, $"{g.Console.Id}-{g.Id}.png"), 640) : Task.FromResult<BitmapSource?>(null);
 
     private static async Task<BitmapSource?> Fetch(string url, string file, int width)
@@ -354,7 +354,8 @@ internal static class Shots
                 var part = $"{file}.{Guid.NewGuid():N}";
                 byte[] all;
                 // Of the two addresses of the scans, the second one mostly answers.
-                try { all = await Client.GetByteArrayAsync(Stickers.Other(url)).ConfigureAwait(false); } catch (HttpRequestException) when (Stickers.Other(url) != url) { all = await Client.GetByteArrayAsync(url).ConfigureAwait(false); }
+                if (Papers.IsMade(url)) all = Papers.ReadMade(url)!;
+                else try { all = await Client.GetByteArrayAsync(Stickers.Other(url)).ConfigureAwait(false); } catch (HttpRequestException) when (Stickers.Other(url) != url) { all = await Client.GetByteArrayAsync(url).ConfigureAwait(false); }
                 await File.WriteAllBytesAsync(part, all).ConfigureAwait(false);
                 File.Move(part, file, true);
             }

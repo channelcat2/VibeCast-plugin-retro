@@ -23,8 +23,8 @@ def title(name):
     return turned(re.sub(r'\s*[\(\[].*', '', name))
 
 
-# Prototypes that go by another name elsewhere.
-ALSO = {'NFL Football Game (USA) (Proto)': 'NFL Football (Proto)', "Dragon's Lair (USA) (Proto)": "Dragon's Lair: The Adventure Continues"}
+# Those that go by another name elsewhere.
+ALSO = {'NFL Football Game (USA) (Proto)': 'NFL Football (Proto)', "Dragon's Lair (USA) (Proto)": "Dragon's Lair: The Adventure Continues", 'Glider 4': 'Glider 4.0'}
 
 # Versions that are in no list of libretro, by the checksum of their file.
 EXTRA = {

@@ -62,8 +62,12 @@ internal sealed class Art(IPluginHost host, RetroSettings settings, ArtShelf she
     public static string? Address(GameSystem of, string folder, int? number) => number is { } n && Facts.Of(of).Pictures is var all && n < all.Length
         ? $"https://raw.githubusercontent.com/libretro-thumbnails/{of.Collection.Replace(' ', '_')}/master/{folder}/{Uri.EscapeDataString(all[n])}.png" : null;
 
-    /// <summary>Where a picture of its box may be, the best place first. The collection of libretro has none of many prototypes, but there can be a scan.</summary>
-    public static List<string> Boxes(Game g) => [.. new[] { Address(g.Console, "Named_Boxarts", g.Fact?.Box), Papers.Side(g, BoxSide.Front) }.OfType<string>()];
+    /// <summary>Where a picture of its box may be, the best place first. The collection of libretro has none of many prototypes, but there can be a scan. For the Macintosh it has the boxes of the same games for DOS.</summary>
+    public static List<string> Boxes(Game g)
+    {
+        var (first, scan) = (Address(g.Console, "Named_Boxarts", g.Fact?.Box), Papers.Side(g, BoxSide.Front));
+        return [.. (g.Console.Id == Mac.Id ? new[] { scan, Papers.Made(g), first } : [first, scan]).OfType<string>()];
+    }
 
     /// <summary>A picture that lies beside the game, with the same name.</summary>
     public static string? Own(Game g) => Endings.Select(e => System.IO.Path.ChangeExtension(g.Path, e)).FirstOrDefault(File.Exists);

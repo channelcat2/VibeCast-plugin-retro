@@ -26,6 +26,8 @@ internal sealed record Fact
     [JsonPropertyName("c")] public int? Scene { get; init; }
     [JsonPropertyName("i")] public int? Opening { get; init; }
     [JsonPropertyName("l")] public int? Logo { get; init; }
+    /// <summary>The cover in src/data/covers that was made for a game that never had a box.</summary>
+    [JsonPropertyName("m")] public string? Made { get; init; }
     /// <summary>1 when it knows a controller with sticks.</summary>
     [JsonPropertyName("a")] public int? Sticks { get; init; }
     // For the arcade: the name of its file, how many buttons it has, what it is played with instead of a stick, whether its screen stands upright, the file
