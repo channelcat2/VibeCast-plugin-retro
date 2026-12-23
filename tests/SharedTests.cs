@@ -85,6 +85,33 @@ public sealed class SharedTests : IDisposable
     private static List<SharedRom> Of(byte[] rom, string? name = null) => [new(name, rom.Length, Crc32.HashToUInt32(rom))];
 
     [Fact]
+    public async Task TheKeyOfALockedDiscGoesWhereverTheDiscGoes()
+    {
+        var (server, settings, library) = (new Pretend(), new RetroSettings(), new Library(_folder, _ => { }));
+        var disc = new byte[0x9000];
+        "PlayStation3\0\0\0\0BLUS-30443      "u8.CopyTo(disc.AsSpan(0x800));
+        var usb = Directory.CreateDirectory(Path.Combine(_folder, "usb")).FullName;
+        File.WriteAllBytes(Path.Combine(usb, "Locked.iso"), disc);
+        File.WriteAllText(Path.Combine(usb, "Locked.dkey"), new string('A', 32));
+        File.WriteAllText(Path.Combine(usb, "Other.dkey"), new string('B', 32));
+        using var shared = new Shared(server, settings, library, _folder, _ => { });
+        var elsewhere = new Library(Directory.CreateDirectory(Path.Combine(_folder, "elsewhere")).FullName, _ => { }) { Only = [usb] };
+        await elsewhere.Look(null);
+        await shared.Send([Shared.Pack(Assert.Single(elsewhere.Games))]);
+        Assert.Equal(["PlayStation 3/Locked/Locked.dkey", "PlayStation 3/Locked/Locked.iso"], server.Files.Keys.Order(StringComparer.Ordinal));
+
+        await shared.Sync();
+        await library.Look(null);
+        var game = Assert.Single(shared.Theirs);
+        Assert.Empty(shared.Others());
+        Assert.Equal([new("PlayStation 3/Locked/Locked.iso", "PlayStation 3/Locked/New.iso"), new("PlayStation 3/Locked/Locked.dkey", "PlayStation 3/Locked/New.dkey")], shared.Moves(game, "New"));
+        await shared.Fetch(game, null, default);
+        Assert.Equal(new string('A', 32), File.ReadAllText(Path.ChangeExtension(game.Path, ".dkey")));
+        File.Delete(Path.ChangeExtension(game.Path, ".dkey"));
+        Assert.False(shared.Here(game));
+    }
+
+    [Fact]
     public async Task ComesWhenItIsPlayedAndFollowsTheServer()
     {
         var (server, settings, library) = (new Pretend(), new RetroSettings(), new Library(_folder, _ => { }));
