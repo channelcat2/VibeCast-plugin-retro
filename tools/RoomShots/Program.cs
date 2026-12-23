@@ -216,7 +216,7 @@ internal static class Shots
             {
                 tape ??= new Tape(device, context!) { Light = true };
                 tape.Begin(place.Kit.Id);
-                if (Fetch(place.Game, kept).Result is { } cover && Tape.Points(cover) is var c) tape.Box(c.Pixels, c.W, c.H);
+                tape.Box(Pictures.Front(Fetch(place.Game, kept).Result, place.Game, place.Kit), place.Kit);
                 float? share = taped![0] < 0 ? null : taped[0];
                 var says = Environment.GetEnvironmentVariable("ROOM_SAYS")?.Replace("\\n", "\n") ?? "Coming from Living room server";
                 tape.Words(Ink.Pixels(Tape.Say(place.Game.Title, says, share), Tape.Width, Tape.WordsHigh));

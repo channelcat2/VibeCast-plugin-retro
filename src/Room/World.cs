@@ -151,6 +151,8 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
     public float Tape, Fold, Swap;
     public const float Caught = 0.42f;
     public bool Taped => Tape > 0 && Swap < Caught;
+    /// <summary>What turns in the console is at its speed.</summary>
+    public bool Turning => T >= Switch + 0.3f && Off == 0 && Fold == 0 && Press < 0.5f;
     /// <summary>The camera is where the television is seen, also with a handheld.</summary>
     public float Watch;
     /// <summary>Whether somebody blows on it this time. Changes only while nothing is on its way, or after <see cref="OverSlot"/>, where both ways are the same but for the hour.</summary>

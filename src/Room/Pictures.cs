@@ -606,6 +606,9 @@ internal sealed class Pictures : ICovers, IDisposable
         return Ink.Pixels(v, Renderer.SpineW, Renderer.SpineH);
     }
 
+    /// <summary>The front of its box, <see cref="Renderer.CoverSize"/> wide and high.</summary>
+    internal static byte[] Front(BitmapSource? cover, Game g, Kit kit) => cover is null ? PaintPlain(g, kit) : Fitted(cover, kit);
+
     /// <summary>A cover for a game that has no picture: its name, and a creature of its own that comes from its data, as from a game of that time.</summary>
     private static byte[] PaintPlain(Game g, Kit kit)
     {

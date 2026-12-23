@@ -692,7 +692,7 @@ internal sealed class PlayScreen : Room.Running
 
     private async void Autosave()
     {
-        if (_runner is not { } r) return;
+        if (!_began || _runner is not { } r) return;
         var (state, picture) = await r.Save();
         if (state is not null) await Task.Run(() => Keep("auto", state, picture));
     }
@@ -715,7 +715,8 @@ internal sealed class PlayScreen : Room.Running
             if (!r.Paused && !_leaving) Count();
             try
             {
-                if ((_last ?? (_lent is null || _powered ? r.Save() : Task.FromResult<(byte[], BitmapSource?)>(([], null)))) is var last && last.Wait(2000) && last.Result.State is { Length: > 0 } state) Keep("auto", state, last.Result.Picture);
+                // A game that is left before its first picture has no place worth keeping, and some emulators fall over one.
+                if (_began && (_last ?? (_lent is null || _powered ? r.Save() : Task.FromResult<(byte[], BitmapSource?)>(([], null)))) is var last && last.Wait(2000) && last.Result.State is { Length: > 0 } state) Keep("auto", state, last.Result.Picture);
             }
             catch (AggregateException e) { _retro.Host.Log($"the place could not be kept: {e.InnerException?.Message}"); }
             r.Dispose();
