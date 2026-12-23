@@ -392,7 +392,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
     }
 
     /// <summary>There is something to look at again for the reflections: then everything in the room is wanted, not only what the camera sees.</summary>
-    public bool Curious(in Look look) => _side < 6 || (look.Mix is <= 0 or >= 1) && (_mirrored is not { } m || m.To != look.To || m.End != look.End) && Known(look);
+    public bool Curious(in Look look) => _side < 6 || (look.Mix >= 1 || look.From == look.To) && (_mirrored is not { } m || m.To != look.To || m.End != look.End) && Known(look);
 
     /// <summary>One of the six sides of what is mirrored. After the last one it comes in.</summary>
     public void Reflect(List<Thing> things, in Look look)

@@ -54,8 +54,8 @@ internal static partial class Skins
                 Moves = t =>
                 {
                     var a = t * 0.20f;
-                    var at = new Vector3(2 + 11 * MathF.Cos(a), 7.0f + 1.3f * MathF.Sin(a * 2.3f) + 0.22f * MathF.Sin(t * 3.1f + 2.4f), -24 + 7.5f * MathF.Sin(a));
-                    var way = Vector3.Normalize(new(-11 * MathF.Sin(a), 1.3f * 2.3f * MathF.Cos(a * 2.3f), 7.5f * MathF.Cos(a)));
+                    var at = new Vector3(2 + 11 * MathF.Cos(a), 4.9f + 0.9f * MathF.Sin(a * 2.3f) + 0.22f * MathF.Sin(t * 3.1f + 2.4f), -24 + 7.5f * MathF.Sin(a));
+                    var way = Vector3.Normalize(new(-11 * MathF.Sin(a), 0.9f * 2.3f * MathF.Cos(a * 2.3f), 7.5f * MathF.Cos(a)));
                     var right = Vector3.Normalize(Vector3.Cross(way, Y));
                     var up = Vector3.Normalize(Vector3.Cross(right, way) + right * 0.35f);
                     right = Vector3.Normalize(Vector3.Cross(way, up));

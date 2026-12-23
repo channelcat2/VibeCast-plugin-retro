@@ -6,7 +6,7 @@ static const float3 SunAt = normalize(float3(-0.150, 0.150, -1));
 
 float Ridge(float a, float k) { return Noise(float3(a * 5, k, 3)) * 0.6 + Noise(float3(a * 11, k, 9)) * 0.28 + Noise(float3(a * 27, k, 5)) * 0.12; }
 
-float3 Sky(float3 d, float t)
+float3 Heaven(float3 d, float t)
 {
     float h = d.y;
     float3 c = lerp(float3(1.9, 0.42, 0.22), float3(0.95, 0.07, 0.48), smoothstep(0.0, 0.11, h));
@@ -62,7 +62,7 @@ float4 Drive(V v) : SV_Target
     uint part = v.Matter - OWN;
     float t = Eye.w;
     float3 d = normalize(v.At - Eye.xyz), c = 0;
-    if (part == 0) c = Sky(float3(d.x, max(d.y, 0.0005), d.z), t);
+    if (part == 0) c = Heaven(float3(d.x, max(d.y, 0.0005), d.z), t);
     else if (part == 1)
     {
         // The ground comes towards whoever looks.

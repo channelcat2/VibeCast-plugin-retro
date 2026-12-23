@@ -3,7 +3,7 @@
 
 float Hill(float a) { return 0.055 + 0.030 * sin(a * 2.3 + 0.5) + 0.012 * Noise(float3(a * 14, 1, 1)); }
 
-float3 Sky(float3 d, float t, out float flash)
+float3 Heaven(float3 d, float t, out float flash)
 {
     float h = d.y, a = atan2(d.x, -d.z);
     float n = floor(t / 13); float u = frac(t / 13) * 13; flash = (u < 0.10 || u > 0.18 && u < 0.45) && Any(n, 3) > 0.25 ? exp(-frac(u * 3.7) * 2.5) : 0;
@@ -41,7 +41,7 @@ float4 Haunted(V v) : SV_Target
     float3 d = normalize(v.At - Eye.xyz), n = normalize(v.Normal), c = 0;
     float u = frac(t / 13) * 13, flash = (u < 0.10 || u > 0.18 && u < 0.45) && Any(floor(t / 13), 3) > 0.25 ? exp(-frac(u * 3.7) * 2.5) : 0;
     float3 moon = normalize(float3(-0.02, 0.30, -1));
-    if (part == 0) { float f; c = Sky(d, t, f); return Behind(o, float4(c + edge, 0)); }
+    if (part == 0) { float f; c = Heaven(d, t, f); return Behind(o, float4(c + edge, 0)); }
     if (part == 1)
     {
         // Wet earth and dead grass.
