@@ -381,4 +381,28 @@ public sealed class SharedTests : IDisposable
         await shared.Discard([game]);
         Assert.Equal(["PlayStation/Long.7z"], Assert.IsType<RemoveAsk>(server.Asked.Last(a => a.Path == "v1/games/remove").Body).Files);
     }
+
+    [Fact]
+    public void AFetchGivesWayToAGameThatIsStreamed()
+    {
+        var (now, late) = (1000L, 40);
+        var gentle = new Shared.Gentle(() => late, () => now);
+        void Go(int seconds) { for (var end = now + seconds * 1000; now < end;) now += Math.Max(1, gentle.After(1 << 17)); }
+        Go(30);
+        var free = gentle.Rate;
+        Assert.True(free > 40 << 20); // Nothing suffers, so it goes ever faster.
+        late = 300;
+        Go(10);
+        Assert.True(gentle.Rate < free / 50);
+        Assert.True(gentle.Rate >= 256 << 10); // It never stops.
+        late = 45;
+        Go(20);
+        Assert.True(gentle.Rate > 10 << 20);
+        // It keeps to its rate.
+        (var bytes, late, var from) = (0L, 300, now);
+        Go(10);
+        from = now;
+        while (now < from + 4000) { now += Math.Max(1, gentle.After(1 << 17)); bytes += 1 << 17; }
+        Assert.InRange(bytes / ((now - from) / 1000.0), 200 << 10, 320 << 10);
+    }
 }
