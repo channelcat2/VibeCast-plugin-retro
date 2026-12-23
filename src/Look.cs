@@ -45,6 +45,7 @@ internal sealed record Retro(IPluginHost Host, RetroSettings Settings, Library L
         Settings.Save();
         NetplayChanged?.Invoke();
     }
+    public void TakeOver(bool on) { Settings.TakeOver = on; Settings.Save(); NetplayChanged?.Invoke(); }
     /// <summary>The games of whoever hosts the party.</summary>
     public Far.HostGames Theirs { get; } = new(Host, Library, Settings);
     /// <summary>The games that are shown: one's own, or those of the host.</summary>

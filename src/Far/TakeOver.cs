@@ -100,6 +100,8 @@ internal sealed class HostSide : IDisposable
     public Stand Stand { get { lock (_gate) return _stand; } }
     /// <summary>Who runs it, or is about to.</summary>
     public string? Person { get { lock (_gate) return _stand == Stand.Here ? null : _sharing.WhoIs(_number)?.Person; } }
+    /// <summary>The same as a number.</summary>
+    public byte? Number { get { lock (_gate) return _stand == Stand.Here ? null : _number; } }
     /// <summary>How much of the first moment is there, from 0 to 1.</summary>
     public double There { get { lock (_gate) return _stand == Stand.Giving && _carriers.TryGetValue(_number, out var c) ? c.There : 1; } }
     /// <summary>From a button here to the picture that answers it, while somebody else runs the game.</summary>

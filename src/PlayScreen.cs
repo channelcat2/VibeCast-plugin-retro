@@ -57,7 +57,7 @@ internal sealed class PlayScreen : Room.Running
         _view.Mouse += OnMouse;
         _watch.Tick += (_, _) => Watch();
         _count = retro.Pads.All.Count;
-        _crowd = new(retro);
+        (_crowd, _passes) = (new(retro), new(retro));
         retro.Pads.Changed += OnPads;
         retro.NetplayChanged += OnNetplay;
         Loaded += (_, _) => Start();
@@ -345,9 +345,10 @@ internal sealed class PlayScreen : Room.Running
     private bool Intro => ConsoleFiles.Intro(_retro.Host.Data, _retro.Settings, _game);
 
     /// <summary>The button is down. In the room the console stands still until it is up again.</summary>
-    public override void Reset()
+    public override async void Reset()
     {
         if (_closed || _leaving || _runner is not { } r) return;
+        await Home();
         if (_reach is not null) r.Paused = true;
         // A game that went on from a saved place was started without the intro. Now it is as if the console was turned on.
         var options = _game.Console.Id == "psx" ? Fit.Options(_game, _retro.Settings.Of(_game).Settings, Playing, Intro) : null;
@@ -376,13 +377,13 @@ internal sealed class PlayScreen : Room.Running
     {
         if (_leaving) return;
         _leaving = true;
+        if (_runner is { } now) _last = Now(now, _hands, 1500);
         Unshare(true);
         _watch.Stop();
         _retro.Pads.Taken = false;
         _view.TakeMouse(false);
         if (_runner is not { } r) return;
         if (_arrived && !r.Paused) Count();
-        _last = r.Save();
         (r.Keys, _keys, r.Deaf, r.Paused) = (0, 0, true, false);
     }
 
@@ -542,6 +543,7 @@ internal sealed class PlayScreen : Room.Running
     private IEnumerable<MenuItem> Items()
     {
         yield return new("Resume", () => { }) { Icon = MenuIcons.Play };
+        if (_hands is { Stand: not Far.Stand.Here } hands) yield return new("Take back", hands.Back) { Icon = MenuIcons.Pad, Value = () => NameOf(hands.Person ?? ""), Help = "The game continues on your PC." };
         yield return new("Exit game", () => { if (_leave is null) _retro.Host.CloseScreen(); else _leave(); }, _leave is null ? Then.Leave : Then.Close) { Icon = MenuIcons.Leave, Help = IsMyst ? "Your progress is saved. Next time, you continue at the linking book of the Age you're in." : _game.Console.Moments ? "You can continue from here next time." : "Save in the game first. Save states aren't available for this console." };
         if (_game.Console.Moments) yield return new("Save", () => _retro.Host.Open(new SavesScreen(_retro, _game, _saves, SaveTo, Resume)), Then.Leave) { Icon = MenuIcons.Save, Help = IsMyst ? $"Saves your progress in one of {Saves.Slots} slots. Loading it takes you to the linking book of the Age you were in. Not available during videos." : $"Saves your exact position in one of {Saves.Slots} slots." };
         if (_game.Console.Moments) yield return new("Load", () => _retro.Host.Open(new SavesScreen(_retro, _game, _saves, GoTo, running: true)), Then.Leave) { Icon = MenuIcons.Update, Help = "Loads a saved position." };
@@ -564,7 +566,7 @@ internal sealed class PlayScreen : Room.Running
         yield return GameMenu.Sound(_retro, _game, Refresh, _runner?.Speakers ?? 0, IsDos ? GameMenu.Card(_retro, _game, () => _card, () => _ = Rebuild(_retro.Settings.Of(_game).Settings.Card)) : null);
         yield return new("Game settings", () => { }) { Icon = MenuIcons.Settings, Sub = () => GameMenu.Settings(_retro, _game, Apply) };
         if (_runner?.Discs > 1) yield return new("Change disc", () => { }) { Icon = MenuIcons.Update, Value = () => $"{_runner?.Disc + 1} of {_runner?.Discs}", Help = "Use this when the game asks for another disc.",
-            Sub = () => Enumerable.Range(0, _runner?.Discs ?? 0).Select(i => new MenuItem($"Disc {i + 1}", () => { _ = _runner?.Insert(i); }, Then.Close, _runner?.Disc == i) { Radio = true }) };
+            Sub = () => Enumerable.Range(0, _runner?.Discs ?? 0).Select(i => new MenuItem($"Disc {i + 1}", async () => { await Home(); _ = _runner?.Insert(i); }, Then.Close, _runner?.Disc == i) { Radio = true }) };
         yield return new("Controllers", () => { }) { Icon = MenuIcons.Pad, Value = () => _retro.Pads.All.Count.ToString(), Sub = () => GameMenu.Controllers(_retro, _game.Console, _sharing) };
         const string kept = "Unsaved progress will be lost.";
         if (_reach is not null) yield return new("Reset", Reach, Then.Leave) { Icon = MenuIcons.Restart, Help = "Opens the console view, where you can press Reset or cancel. " + kept };
@@ -587,7 +589,7 @@ internal sealed class PlayScreen : Room.Running
         ForAll();
     }
     private bool _offered;
-    private IEnumerable<MenuItem> PartyLines() => Far.ShareMenu.Lines(_retro, _game.Console, () => _sharing, () => { _alone = null; ForAll(); });
+    private IEnumerable<MenuItem> PartyLines() => Far.ShareMenu.Lines(_retro, _game.Console, () => _sharing, () => { _alone = null; ForAll(); }, () => _hands);
     /// <summary>What is to be said over the picture, once there is one.</summary>
     private string? _news;
     private async void Tell()
@@ -628,6 +630,13 @@ internal sealed class PlayScreen : Room.Running
         if (_closed || _over || _leaving || _sharing is not null) { Far.ShareMenu.Ask(_retro, new(PartyDo.Stop)); return; }
         var sharing = _sharing = new(server, _game, key, _runner?.Sticks ?? Fit.Sticks(_game, _retro.Settings.Of(_game).Settings), id => server.People.FirstOrDefault(p => p.Id == id)?.Name ?? "Someone", () => _retro.Pads.All.Select(p => p.Player), _retro.Host.Log) { Paused = _began && _runner is { Paused: true } };
         sharing.Changed += () => _retro.Host.Later(() => { if (!_closed && _sharing == sharing) OnShared(); });
+        if (Far.Over.Knows(_game.Console))
+        {
+            var hands = _hands = new(sharing, _game.Console, () => _runner, _retro.Host.Log);
+            sharing.Shaken = m => { if (m.Length == 4 && sharing.Mine(0) == m[1]) _retro.Pads.Shake(0, m[2] / 255f, m[3] / 255f); };
+            hands.Lost += why => _retro.Host.Later(() => { if (!_closed && _hands == hands) Say($"{why} The game continues on your PC"); });
+            hands.Moments += all => _retro.Host.Later(() => Moment(hands, all));
+        }
         _known = false;
         server.Changed += OnParty;
         OnParty();
@@ -644,7 +653,7 @@ internal sealed class PlayScreen : Room.Running
         if (_sharing is not { } s) return;
         var settings = _retro.Settings.Of(_game).Settings;
         Far.NetGame? net = null;
-        if (_retro.Settings.Netplay && Far.Netplay.Knows(_game.Console) && Far.Netplay.Plugs(Fit.First(_game, settings), Fit.Second(_game, settings, Playing)))
+        if ((_retro.Settings.Netplay || _retro.Settings.TakeOver) && Far.Netplay.Knows(_game.Console) && Far.Netplay.Plugs(Fit.First(_game, settings), Fit.Second(_game, settings, Playing)))
             try
             {
                 var (program, system) = (Path.Combine(_retro.Host.Folder, _game.Console.Library), ConsoleFiles.Folder(_retro, _game.Console));
@@ -653,14 +662,64 @@ internal sealed class PlayScreen : Room.Running
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { _retro.Host.Log($"{(net is null ? "no netplay" : "the game can't be lent")}: {e.Message}"); }
         // It may have been chosen anew meanwhile.
-        if (_closed || _sharing != s || _retro.Settings.Netplay != (net is not null) && net is not null || s.Net == net) return;
+        if (_closed || _sharing != s) return;
+        s.Takes = _retro.Settings is { TakeOver: true, Netplay: false } ? net : null;
+        if (s.Takes is null) _hands?.Back();
+        if (!_retro.Settings.Netplay) net = null;
+        if (s.Net == net) return;
         s.Net = net;
         Apply();
     }
 
     private int _playing;
     /// <summary>Somebody came, went or changed places. A third player plugs the adapter in.</summary>
-    private void OnShared() { if (Playing is var now && now != _playing) { _playing = now; Apply(); } Beside(); }
+    private void OnShared() { if (Playing is var now && now != _playing) { _playing = now; Apply(); } Beside(); Passes(); }
+
+    // ---- When somebody else goes on with it ----
+
+    private Far.HostSide? _hands;
+    private readonly Far.PassingOver _passes;
+    private bool _elsewhere;
+    private long _kept;
+    private string? _stays;
+
+    /// <summary>What is seen of a game that goes over to somebody else, or that somebody else has paused.</summary>
+    private void Passes()
+    {
+        if (_runner is not { } r) return;
+        r.Passing = _passes.See(this, _sharing?.Pass, _game.Console);
+        var there = _hands is { Stand: Far.Stand.Away or Far.Stand.Returning };
+        if (_elsewhere && !there) Apply(); // It came back with the options that it had there.
+        _elsewhere = there;
+        var says = _sharing is { PausedThere: true, Paused: false } && _hands?.Person is { } by ? $"{NameOf(by)} paused the game" : null;
+        if (says == _stays) return;
+        r.Stays = (_stays = says) is null ? null : Drawn(says!);
+    }
+    private string NameOf(string person) => _retro.Host.Server.People.FirstOrDefault(p => p.Id == person)?.Name ?? "Someone";
+
+    /// <summary>Where it stands on the other PC. Once a minute that is kept here, as it is for a game that runs here.</summary>
+    private async void Moment(Far.HostSide hands, byte[] all)
+    {
+        if (_closed || _leaving || _hands != hands || _runner is not { } r || Environment.TickCount64 - _kept < 60_000) return;
+        _kept = Environment.TickCount64;
+        var (state, picture) = await r.Keep(all);
+        if (state is { Length: > 0 }) await Task.Run(() => Keep("auto", state, picture));
+    }
+
+    /// <summary>The place where the game stands now, wherever it runs. On any thread.</summary>
+    private static async Task<(byte[] State, BitmapSource? Picture)> Now(Runner r, Far.HostSide? hands, int ms)
+    {
+        if (hands is not null) await hands.Fresh(ms).ConfigureAwait(false);
+        return await r.Save().ConfigureAwait(false);
+    }
+
+    /// <summary>For what can only be done with the game here: takes it back first.</summary>
+    private async Task Home()
+    {
+        if (_hands is not { } h || h.Stand == Far.Stand.Here) return;
+        h.Back();
+        for (var i = 0; i < 1000 && h.Stand != Far.Stand.Here && !_closed; i++) await Task.Delay(10);
+    }
 
     /// <summary>The people beside the picture, as they are now.</summary>
     private void Beside() { if (_runner is { } r) r.Sides = _crowd.Of(this, _game.Console, _sharing?.Sides); }
@@ -682,11 +741,21 @@ internal sealed class PlayScreen : Room.Running
         if (_sharing is not { } s) return;
         (_sharing, _alone) = (null, _retro.Host.Server.Party?.Id);
         _retro.Host.Server.Changed -= OnParty;
-        if (_runner is { } r) r.Shares = null;
+        var (last, hands) = (_last, _hands);
+        _hands = null;
+        if (_runner is { } r)
+        {
+            r.Shares = null;
+            // Only this game ends for the others; here it goes on.
+            if (hands is { Stand: not Far.Stand.Here } && !_closed && !_leaving) last = Bring(r, hands);
+        }
         if (s.Net is not null && !_closed && !_leaving) Apply();
         if (tell) Far.ShareMenu.Ask(_retro, new(PartyDo.Stop));
-        Task.Run(s.Dispose);
+        // What is still to be saved comes over the line first.
+        Task.Run(async () => { try { if (last is not null) await last; } catch (Exception e) { _retro.Host.Log($"the place could not be fetched: {e.Message}"); } s.Dispose(); });
         if (!_closed) OnShared();
+
+        static async Task<(byte[], BitmapSource?)> Bring(Runner r, Far.HostSide hands) { await hands.Fresh(1500).ConfigureAwait(false); await r.GoOn().ConfigureAwait(false); return ([], null); }
     }
 
     /// <summary>The game goes on while the buttons change its filter.</summary>
@@ -761,7 +830,7 @@ internal sealed class PlayScreen : Room.Running
     private async Task<bool> SaveTo(string slot)
     {
         if (_runner is not { } r) return false;
-        var (state, picture) = await r.Save();
+        var (state, picture) = await Now(r, _hands, 2000);
         return state is not null && await Task.Run(() => Keep(slot, state, picture));
     }
 
@@ -769,6 +838,7 @@ internal sealed class PlayScreen : Room.Running
     {
         if (_runner is { } r)
         {
+            await Home();
             var (state, card) = await Task.Run(() => Read(slot));
             if (state is not null && IsDos && card != _card) await Rebuild(card);
             if (state is null || !await r.Restore(state, _saves.Disc(slot))) _retro.Host.Log($"save {slot} could not be read");
@@ -802,7 +872,7 @@ internal sealed class PlayScreen : Room.Running
     private void Watch()
     {
         if (IsVisible && !_over && _lent is null) _view.UpdateWindowPos(); // Costs nothing when it is right already.
-        if (_sharing is not null) Beside(); // Somebody may have another face, and the window another size.
+        if (_sharing is not null) { Beside(); Passes(); } // Somebody may have another face, and the window another size.
         // In a check VibeCast is never in front.
         var front = _retro.Host.InFront;
         if (_front && !front && _wasFront) { if (OnTop && _runner is { Paused: false }) { Pause(true); Autosave(); } }
@@ -817,7 +887,7 @@ internal sealed class PlayScreen : Room.Running
     private async void Autosave()
     {
         if (!_began || _runner is not { } r) return;
-        var (state, picture) = await r.Save();
+        var (state, picture) = await Now(r, _hands, 2000);
         if (state is not null) await Task.Run(() => Keep("auto", state, picture));
     }
 
@@ -829,6 +899,7 @@ internal sealed class PlayScreen : Room.Running
         _closed = true;
         _retro.Host.Server.Changed -= ForAll;
         if (_retro.PartyLines == PartyLines) _retro.PartyLines = null;
+        if (_began && _hands is { Stand: not Far.Stand.Here } far && _runner is { } at) _last ??= Now(at, far, 1500);
         Unshare(true);
         _crowd.Gone();
         _gone.Cancel();
@@ -841,7 +912,7 @@ internal sealed class PlayScreen : Room.Running
             try
             {
                 // A game that is left before its first picture has no place worth keeping, and some emulators fall over one.
-                if (_began && (_last ?? (_lent is null || _powered ? r.Save() : Task.FromResult<(byte[], BitmapSource?)>(([], null)))) is var last && last.Wait(2000) && last.Result.State is { Length: > 0 } state) Keep("auto", state, last.Result.Picture);
+                if (_began && (_last ?? (_lent is null || _powered ? r.Save() : Task.FromResult<(byte[], BitmapSource?)>(([], null)))) is var last && last.Wait(2500) && last.Result.State is { Length: > 0 } state) Keep("auto", state, last.Result.Picture);
             }
             catch (AggregateException e) { _retro.Host.Log($"the place could not be kept: {e.InnerException?.Message}"); }
             r.Dispose();

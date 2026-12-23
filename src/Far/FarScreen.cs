@@ -18,6 +18,11 @@ internal sealed class FarScreen : Room.Running
     private readonly TextBlock _note = Ui.Label("", 30, Ui.Dim);
     private readonly DispatcherTimer _watch = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private readonly Crowd _crowd;
+    private readonly PassingOver _passes;
+    private GuestSide? _side; // For taking the game over.
+    private Runner? _own; // It waits, or runs here in place of the host's.
+    private bool _taking, _stepped, _offers;
+    private string? _getting;
     private Joining? _far;
     private Runner? _runner; // With netplay.
     private Following? _follow;
@@ -39,7 +44,7 @@ internal sealed class FarScreen : Room.Running
     /// <param name="room">The game room, when it is seen there: its window, the screen that it lends, and the way back. Null for a page of its own.</param>
     public FarScreen(Retro retro, PartyItem item, GameSystem? console = null, (GameView View, Room.Lent Lent, Action Leave)? room = null)
     {
-        (_retro, _item, _crowd) = (retro, item, new(retro));
+        (_retro, _item, _crowd, _passes) = (retro, item, new(retro), new(retro));
         (_view, _lent, _leave) = (room?.View ?? new(), room?.Lent, room?.Leave);
         _game = Stand(console ?? GameSystem.Snes);
         retro.With = this;
@@ -75,6 +80,10 @@ internal sealed class FarScreen : Room.Running
         UpdateLayout();
         Settle();
         var far = _far = new Joining(_retro.Host.Server, _item.Key, _view.Handle, _retro.Host.Hdr.On, _retro.Pads, Showing(), _retro.Host.Log, _lent) { Deaf = _lent is not null, Silent = _lent is not null && !_powered, MenuWith = _retro.Settings.MenuWith, Taken = () => _retro.Host.ButtonsTaken };
+        var side = _side = new GuestSide(far, _retro.Host.Log) { Step = Step };
+        side.Changed += () => _retro.Host.Later(OnSide);
+        side.Refused += why => _retro.Host.Later(() => Refused(why));
+        side.Offered += () => _retro.Host.Later(() => { _offers = true; TakeOver(); });
         Refresh();
         far.Started += () => _retro.Host.Later(Begin);
         far.Changed += () => _retro.Host.Later(OnFar);
@@ -105,7 +114,7 @@ internal sealed class FarScreen : Room.Running
     {
         if (_closed || _leaving || _far is not { } f) return;
         _arrived = true;
-        f.Deaf = _retro.Host.MenuOpen;
+        Deafen(_retro.Host.MenuOpen);
         _retro.Pads.Taken = !f.Deaf;
         _watch.Start();
         Beside();
@@ -121,6 +130,8 @@ internal sealed class FarScreen : Room.Running
         if (_far is not { } f) return;
         (f.Deaf, f.Keys, _keys, f.Sides, f.Says) = (true, 0, 0, null, null);
         if (_runner is { } r) (r.Sides, r.Stays) = (null, null);
+        if (_own is { } o) (o.Deaf, o.Keys, o.Sides, o.Stays, o.Passing) = (true, 0, null, null, null);
+        Handed();
     }
 
     private void Settle() { if (_lent is not null) return; RenderTransform = Transform.Identity; _view.UpdateWindowPos(); _view.Measure(); }
@@ -134,12 +145,116 @@ internal sealed class FarScreen : Room.Running
             if (_game.Console != console || _retro.Pads.For != console.Id) { _game = Stand(console); _retro.Pads.For = console.Id; Refresh(); }
             _retro.Pads.Sticks = info.Sticks;
             Choose(info.Net, console);
+            if (_offers) TakeOver();
         }
         Beside();
         Say();
     }
 
-    private void Beside() { if (_far is { } f && !_gone && !_leaving && (_lent is null || _arrived) && _crowd.Of(this, _game.Console, f.Info?.People) is var sides) { f.Sides = sides; if (_runner is { } r) r.Sides = sides; } }
+    private void Beside() { if (_far is { } f && !_gone && !_leaving && (_lent is null || _arrived) && _crowd.Of(this, _game.Console, f.Info?.People) is var sides) { f.Sides = sides; if (_runner is { } r) r.Sides = sides; if (_own is { } o) o.Sides = sides; } }
+
+    // ---- Taking the game over ----
+
+    private bool Runs => _side?.Runs == true;
+    private void Deafen(bool on)
+    {
+        if (_far is { } f) f.Deaf = on;
+        if (_own is { } o) o.Deaf = on;
+        if (on && _own is { } r) r.Keys = 0;
+    }
+
+    /// <summary>Gets the game ready here while it goes on there, and then asks for it.</summary>
+    private async void TakeOver()
+    {
+        if (_taking || _closed || _gone || _leaving || _side is not { Runs: false, Coming: false } side || _far?.Info is not { Takes: { } net } info || GameSystem.Of(info.Console) is not { } console) return;
+        (_taking, _offers) = (true, false);
+        try
+        {
+            if (_own is null)
+            {
+                _getting = "Getting ready to take over";
+                Say();
+                using var trying = _trying = CancellationTokenSource.CreateLinkedTokenSource(_end.Token);
+                var (began, first) = (DateTime.UtcNow, 0.0);
+                var getting = Ready(net, console, trying.Token);
+                while (await Task.WhenAny(getting, Task.Delay(500)) != getting)
+                {
+                    if (_part < 0) continue;
+                    if (first == 0) (first, began) = (Math.Max(_part, 0.0001), DateTime.UtcNow);
+                    var took = (DateTime.UtcNow - began).TotalSeconds;
+                    var left = took > 2 && _part > first ? took * (1 - _part) / (_part - first) : -1;
+                    _getting = $"Downloading the game to take over, {Math.Floor(_part * 100):0}%" + (left < 0 ? "" : $", {Left(left)} left");
+                    _far?.Say(false, Coming());
+                    Say();
+                }
+                var (session, why) = await getting;
+                if (_trying == trying) _trying = null;
+                _part = -1;
+                _far?.Say(false, null);
+                if (_closed || _gone || _leaving || _net is not null) return;
+                if (session is null) { if (!trying.IsCancellationRequested) Refused(why ?? "something went wrong"); return; }
+                _getting = "Getting ready to take over";
+                Say();
+                var warm = new TaskCompletionSource<bool>();
+                var own = _own = new Runner(session with { Standby = true }, _view.Handle, _retro.Pads, Showing(), _retro.Host.Log, _lent) { Taken = () => _retro.Host.ButtonsTaken, Deaf = _retro.Host.MenuOpen };
+                (own.MenuWith, own.Sticks) = (_retro.Settings.MenuWith, info.Sticks); // The menu itself is opened by the line to the host, which looks for its button too.
+                own.Warmed += () => warm.TrySetResult(true);
+                own.Failed += why => { warm.TrySetResult(false); _retro.Host.Later(() => { if (_own != own) return; _retro.Host.Log($"{_item.Title} stopped here: {why}"); _side?.Broken(); DropOwn(); }); };
+                Refresh();
+                Beside();
+                if (!await warm.Task || _own != own || _closed || _gone || _leaving) return;
+                side.Runner = own;
+            }
+            side.Ask(net);
+        }
+        catch (Exception e) { _retro.Host.Log($"take over: {e}"); Refused("something went wrong"); }
+        finally { (_taking, _getting) = (false, null); if (!_closed) Say(); }
+    }
+    internal static string Left(double seconds) => seconds < 55 ? $"{Math.Max(5, Math.Ceiling(seconds / 5) * 5):0} seconds" : Math.Round(seconds / 60) is var m && m <= 1 ? "1 minute" : $"{m:0} minutes";
+
+    /// <summary>The screen goes from the stream to the game here, without a moment in between. Waits for that.</summary>
+    private Task Step(Runner r)
+    {
+        var done = new TaskCompletionSource();
+        _retro.Host.Later(() =>
+        {
+            try { if (_own == r && !_closed && _far is { } f) { r.Step(f.HandOver()); _stepped = true; } }
+            finally { done.TrySetResult(); }
+        });
+        return done.Task;
+    }
+
+    private void OnSide()
+    {
+        if (_closed || _gone) return;
+        if (_side is { } s) s.Rests = Runs && OnTop && _retro.Host.MenuOpen;
+        Beside();
+        Say();
+    }
+
+    private void Refused(string why)
+    {
+        if (_closed || _gone || _leaving) return;
+        _retro.Host.Log($"{_item.Title}: not taken over, {why}");
+        _retro.Host.Tell("Couldn't take over", $"{char.ToUpper(why[0])}{why[1..]}.", MenuIcons.About);
+    }
+
+    /// <summary>The game here is not needed any more, and what comes from afar is shown again.</summary>
+    private void DropOwn()
+    {
+        if (_own is not { } r) return;
+        _own = null;
+        if (_side is { } s) { s.Broken(); s.Runner = null; }
+        r.HandsOver = true;
+        r.Dispose();
+        _retro.Host.Log($"{_item.Title}: {r.Describe()}");
+        if (_stepped && !_closed && !_leaving && _net is null) _far?.Stream(true);
+        _stepped = false;
+    }
+
+    private Task? _handed;
+    /// <summary>Whoever leaves gives the game back first.</summary>
+    private void Handed() { if (_side is { } s) _handed ??= Task.Run(() => s.Leave(1500)); }
 
     // ---- Netplay, or the stream ----
 
@@ -148,6 +263,7 @@ internal sealed class FarScreen : Room.Running
     {
         if (_asked && net == _net || _gone || _leaving) return;
         (_asked, _net) = (true, net);
+        if (net is not null) DropOwn();
         _trying?.Cancel();
         if (net is null) { Streamed(null); return; }
         _ = Try(net, console);
@@ -299,11 +415,21 @@ internal sealed class FarScreen : Room.Running
         _note.Text = _gone ? $"{Host} ended the game.\n\n{InHand.Say("Press Back.")}"
             : info is { Paused: true } ? $"{Host} paused {_item.Title}" : $"Joining {Host}'s game\n{_item.Title}";
         // The window of the game lies over the page, so once there is a picture the words are drawn into it.
-        var over = _far?.Connected == false ? $"Connection to {Host} lost. Reconnecting" : info?.Paused == true ? $"{Host} paused the game" : null;
+        var me = _retro.Host.Server.Me?.Id;
+        string NameOf(string person) => _retro.Host.Server.People.FirstOrDefault(p => p.Id == person)?.Name ?? "Someone";
+        var over = _far?.Connected == false ? $"Connection to {Host} lost. Reconnecting" : info?.Paused == true ? info.By == me && me is not null ? null : $"{(info.By is { } by ? NameOf(by) : Host)} paused the game"
+            : _getting ?? (_side is { Coming: true } ? "Taking over" : info?.Pass is { Now: false } to && to.To != me ? $"{NameOf(to.To)} is taking over" : null);
+        if (_far is { } line && !_leaving && _lent is null | _arrived)
+        {
+            var passing = _passes.See(this, info?.Pass, _game.Console);
+            line.Passing = passing;
+            if (_own is { } o) o.Passing = passing;
+        }
         if (over != _over && _far is { } f)
         {
             f.Says = (_over = over) is null ? null : PlayScreen.Drawn(this, over!, null);
             if (_runner is { } r) r.Stays = over is null ? null : PlayScreen.Drawn(this, over, null);
+            if (_own is { } w) w.Stays = over is null ? null : PlayScreen.Drawn(this, over, null);
         }
         // Whoever becomes a player hears of it.
         var player = _far?.Mine.Select(s => s.Player).DefaultIfEmpty(-1).First() ?? -1;
@@ -318,6 +444,7 @@ internal sealed class FarScreen : Room.Running
         f.Showing = Showing();
         (f.Filter, f.Mode) = (GameMenu.SoundNow(_retro, _game), GameMenu.ModeOf(_retro, _game));
         if (!_closed) _ = _retro.Host.UseSurround(f.Mode.Surround);
+        if (_own is { } o) { o.Showing = f.Showing; _ = o.Sound(f.Filter); _ = o.Mode(f.Mode); }
         if (_runner is not { } r) return;
         r.Showing = f.Showing;
         _ = r.Sound(f.Filter);
@@ -332,19 +459,25 @@ internal sealed class FarScreen : Room.Running
     private void OpenMenu()
     {
         if (!OnTop || _gone || _far is not { } f || _retro.Host.MenuOpen) return;
-        (f.Deaf, f.Keys, _keys) = (true, 0, 0);
+        Deafen(true);
+        (f.Keys, _keys) = (0, 0);
+        if (_side is { } side) side.Rests = Runs;
         _retro.Pads.Taken = false;
         _retro.Host.ShowMenu(Items, _item.Title, null, () =>
         {
             if (_closed || _gone || !OnTop) return;
-            f.Deaf = false;
+            Deafen(false);
+            if (_side is { } s) s.Rests = false;
             _retro.Pads.Taken = true;
         });
     }
 
     private IEnumerable<MenuItem> Items()
     {
-        yield return new("Resume", () => { }) { Icon = MenuIcons.Play, Help = _runner is null ? $"The game keeps running while this menu is open." : "The game keeps running while this menu is open." };
+        yield return new("Resume", () => { }) { Icon = MenuIcons.Play, Help = Runs ? "The game is paused for everyone while this menu is open." : "The game keeps running while this menu is open." };
+        if (Runs) yield return new("Give back", () => _side!.Back()) { Icon = MenuIcons.Screen, Help = $"The game continues on {Host}'s PC." };
+        else if (_taking || _side is { Coming: true }) yield return new("Cancel take over", () => { _trying?.Cancel(); _side!.Back(); }) { Icon = MenuIcons.Leave };
+        else if (_far?.Info is { Takes: not null, Net: null }) yield return new("Take over", TakeOver) { Icon = MenuIcons.Pad, Help = "The game continues on your PC, so your buttons have almost no input lag. Everyone else sees your stream." };
         yield return new("Leave game", Out, _leave is null ? Then.Leave : Then.Close) { Icon = MenuIcons.Leave, Help = "You stay in the party and can rejoin from Party." };
         yield return new("Leave party", () => { ShareMenu.Ask(_retro, new(PartyDo.Leave)); Out(); }, _leave is null ? Then.Leave : Then.Close) { Icon = MenuIcons.Leave, Help = "You also leave the game." };
         if (_far is { } f)
@@ -377,12 +510,17 @@ internal sealed class FarScreen : Room.Running
         _retro.Pads.For = _game.Console.Id;
         _retro.Pads.Sticks = f.Info?.Sticks ?? false;
         (f.MenuWith, f.Deaf, _retro.Pads.Taken) = (_retro.Settings.MenuWith, false, true);
+        Deafen(false);
+        if (_side is { } s) s.Rests = false;
     }
 
     /// <summary>First the game that runs here, for the line goes with the other.</summary>
     private void End()
     {
         _end.Cancel();
+        if (!_gone) { Handed(); try { _handed?.Wait(2000); } catch (AggregateException e) { _retro.Host.Log($"take over: {e.InnerException?.Message}"); } }
+        DropOwn();
+        _side?.Dispose();
         if (_runner is { } r)
         {
             _runner = null;
@@ -394,7 +532,7 @@ internal sealed class FarScreen : Room.Running
 
     private void Watch()
     {
-        if (IsVisible && _began && !_gone) { if (_lent is null) _view.UpdateWindowPos(); SetThreadExecutionState(3); Beside(); }
+        if (IsVisible && _began && !_gone) { if (_lent is null) _view.UpdateWindowPos(); SetThreadExecutionState(3); Beside(); Say(); }
     }
 
     public override void Close()
@@ -426,6 +564,7 @@ internal sealed class FarScreen : Room.Running
         if (_gone || _far is not { Deaf: false } f || !PlayScreen.Keyboard.TryGetValue(key, out var b)) return false;
         _keys = down ? _keys | 1 << (int)b : _keys & ~(1 << (int)b);
         f.Keys = _keys;
+        if (_own is { } o) o.Keys = _keys;
         return true;
     }
 
@@ -446,8 +585,11 @@ internal sealed class FarScreen : Room.Running
         if (_far is not { Deaf: false } f) return;
         var turn = ++_pulses;
         f.Keys = _keys | 1 << (int)b;
+        if (_own is { } o) o.Keys = f.Keys;
         await Task.Delay(110);
-        if (turn == _pulses) f.Keys = _keys;
+        if (turn != _pulses) return;
+        f.Keys = _keys;
+        if (_own is { } r) r.Keys = _keys;
     }
 
     [System.Runtime.InteropServices.DllImport("kernel32")] private static extern uint SetThreadExecutionState(uint flags);

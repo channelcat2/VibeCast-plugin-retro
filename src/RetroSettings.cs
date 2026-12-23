@@ -100,6 +100,8 @@ internal sealed class RetroSettings
     public string? SavesServer { get; set; }
     /// <summary>In a party everybody runs the game themselves, and only the buttons are shared. Off, it is streamed.</summary>
     [Personal] public bool Netplay { get; set; }
+    /// <summary>Others in the party may go on with a streamed game on their PC when it is their turn.</summary>
+    [Personal] public bool TakeOver { get; set; } = true;
     /// <summary>The people of a shared game are beside its picture, with what they press.</summary>
     [Personal] public bool Beside { get; set; } = true;
     public bool PadsMove { get; set; } = true;
