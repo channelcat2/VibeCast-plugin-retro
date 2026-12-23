@@ -1,3 +1,4 @@
+using System.IO;
 using VibeCast.Core;
 namespace VibeCast.Retro;
 
@@ -43,7 +44,7 @@ internal static class GameMenu
         if (Whose(r, g, changed) is { } whose) yield return whose;
         yield return new("Favourite", () => { var rec = r.Settings.Of(g); rec.Favourite = !rec.Favourite; r.Settings.Save(); changed(); }, Then.Stay) { Icon = Star, On = () => r.Settings.Of(g).Favourite };
         if (FromServer(r, g, changed) is { } server) yield return server;
-        yield return new("Settings of this game", () => { }) { Icon = MenuIcons.Settings, Help = "Its picture, its sound, and how the console is set up.", Sub = () => [Filter(r, g, null), Sound(r, g, null), Mode(r, g, null), .. Settings(r, g, null)] };
+        yield return new("Settings of this game", () => { }) { Icon = MenuIcons.Settings, Help = "Its picture, its sound, and how the console is set up.", Sub = () => [Filter(r, g, null), Sound(r, g, null), Mode(r, g, null), .. g.Console.Id == Dos.Id ? new[] { Card(r, g) } : [], .. Settings(r, g, null)] };
     }
 
     /// <summary>Brings a game of the VibeCast server here to stay, or takes it off this PC. Null for one's own.</summary>
@@ -130,6 +131,49 @@ internal static class GameMenu
                     { Icon = MenuIcons.Check, Help = "Every game gets this mode, except those that have one of their own.", Value = () => r.Settings.Games.GetValueOrDefault(g.Id)?.Settings.Mode is null ? "It is" : "" }),
         };
     }
+
+    /// <summary>The sound card in the PC of a game for DOS.</summary>
+    /// <param name="inside">The one in the PC that runs. Null when none does.</param>
+    /// <param name="again">Turns that PC on again, with the card that is chosen.</param>
+    public static MenuItem Card(Retro r, Game g, Func<string?>? inside = null, Action? again = null)
+    {
+        string? Now() => r.Settings.Games.GetValueOrDefault(g.Id)?.Settings.Card;
+        void Set(string? to) { r.Settings.Of(g).Settings.Card = to; r.Settings.Save(); }
+        var folder = ConsoleFiles.Folder(r, g.Console);
+        MenuItem One(SoundCard c, bool offered) => new(c.Name, () => Set(c.Id), Then.Stay, Now() == c.Id)
+        {
+            Radio = true, Value = () => SoundCard.Ready(c.Id, folder) ? offered ? "Offered" : "" : c.Id == "mt32" ? "Needs two files" : "Not on this PC",
+            Help = SoundCard.Ready(c.Id, folder) ? c.Help : SoundCard.Missing(c.Id),
+        };
+        IEnumerable<MenuItem> All()
+        {
+            if (!SoundCard.Ready("mt32", folder)) _ = Task.Run(() => FindCard(r));
+            yield return new("Automatic", () => Set(null), Then.Stay, Now() is null) { Radio = true, Help = "The best that the game offers when it starts. With one it doesn't offer, it may stay silent." };
+            var asked = SoundCard.All.Where(c => g.Cards.Contains(c.Id) || c.Id == "sbpro" && g.Cards.Contains("sb")).ToList();
+            // Without headings between them, since only neighbours take the mark from each other.
+            foreach (var c in asked) yield return One(c, true);
+            foreach (var c in SoundCard.All.Except(asked)) yield return One(c, false);
+            if (again is not null)
+            {
+                yield return MenuItem.Heading("In this game");
+                yield return new("Start the game again with it", again, Then.Close) { Icon = MenuIcons.Restart, Value = () => inside?.Invoke() == Now() ? "It has it" : "", Help = "What the game itself has saved stays. The rest is lost." };
+            }
+            else if (Dos.Setup(g) is { } setup)
+            {
+                yield return MenuItem.Heading("In the game");
+                yield return new("Set up its sound", () => r.Host.Open(new PlayScreen(r, g, null) { Program = setup }), Then.Leave) { Icon = MenuIcons.Settings, Value = () => Path.GetFileName(setup), Help = "Starts the program that came with the game for that. Your saves stay." };
+            }
+        }
+        return new("Sound card", () => { }) { Icon = MenuIcons.Chip, Sub = All, Value = () => SoundCard.Of(Now())?.Name ?? "Automatic", Help = "Counts when the game begins. A place you continue from has the card it was saved with." };
+    }
+
+    /// <summary>Looks among the games for DOS on this PC for the files of the MT-32, which some bring along.</summary>
+    internal static bool FindCard(Retro r)
+    {
+        var dos = GameSystem.Of(Dos.Id)!;
+        lock (Finding) return SoundCard.Find(ConsoleFiles.Folder(r, dos), r.Settings.Folder, r.Library.Games.Where(g => g.Console == dos && File.Exists(g.Path)).Select(g => g.Path), r.Host.Log);
+    }
+    private static readonly Lock Finding = new();
 
     private static void SetFilter(Retro r, Game g, FilterChoice? c, Action? changed) { r.Settings.Of(g).Settings.Filter = c; r.Settings.Save(); changed?.Invoke(); }
 
@@ -275,7 +319,7 @@ internal static class GameMenu
             [((string?)null, Fit.Port1(g) == "mouse" ? "Automatic: mouse" : "Automatic: controller"), ("pad", "Controller"), ("mouse", "Mouse")], () => s.Port1, v => s.Port1 = v);
         if (super) yield return Choice("Second port", MenuIcons.Pad, "Automatic plugs in the adapter for five players as soon as three controllers are there. The Super Scope aims with the mouse or a stick.",
             [((string?)null, tap), ("pad", "Controller"), ("multitap", "Five players"), ("mouse", "Mouse"), ("scope", "Super Scope")], () => s.Port2, v => s.Port2 = v);
-        yield return new("Everything as it was made", () => { r.Settings.Of(g).Settings = new() { Filter = s.Filter, Sound = s.Sound, Mode = s.Mode }; Now(); }, Then.Close) { Icon = MenuIcons.Restart, Help = "Forgets what was changed for this game. The filters and the sound mode stay." };
+        yield return new("Everything as it was made", () => { r.Settings.Of(g).Settings = new() { Filter = s.Filter, Sound = s.Sound, Mode = s.Mode, Card = s.Card }; Now(); }, Then.Close) { Icon = MenuIcons.Restart, Help = of.Id == Dos.Id ? "Forgets what was changed for this game. The filters, the sound mode and the sound card stay." : "Forgets what was changed for this game. The filters and the sound mode stay." };
     }
 
     /// <summary>Who plays with which controller.</summary>

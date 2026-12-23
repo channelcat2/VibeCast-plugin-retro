@@ -16,7 +16,7 @@ internal static partial class Dos
     /// <summary>What it is called for the emulator, which names the file with everything the game wrote after it.</summary>
     private const string Name = "game", Written = Name + ".pure.zip";
     /// <summary>Raised when the program that starts a game is chosen in another way.</summary>
-    public const int Rules = 2;
+    public const int Rules = 3;
     private static readonly string[] Endings = [".exe", ".com", ".bat"];
     private static readonly string[] Images = [".cue", ".iso", ".chd", ".ins"];
     /// <summary>Cartridges and discs. With one of these, the programs beside it are tools for that.</summary>
@@ -35,7 +35,11 @@ internal static partial class Dos
     /// <summary>What was found.</summary>
     /// <param name="Programs">The most likely one first.</param>
     /// <param name="Fact">The program by which the list of known games knows it.</param>
-    internal sealed record Found(uint Sum, long Length, List<string> Programs, string? Fact);
+    internal sealed record Found(uint Sum, long Length, List<string> Programs, string? Fact)
+    {
+        /// <summary>The sound cards that it asks for when it starts, by their ids in <see cref="SoundCard"/>. None when it doesn't ask.</summary>
+        public List<string> Cards { get; init; } = [];
+    }
 
     public static bool IsProgram(string file) => Endings.Contains(Path.GetExtension(file).ToLowerInvariant());
     /// <summary>Cartridges and discs lie there, so it is nothing for DOS.</summary>
@@ -74,7 +78,10 @@ internal static partial class Dos
         // The largest other file tells apart what has the same program, such as the free and the whole version of a game.
         var large = files.Where(f => !IsProgram(f.Path)).Select(f => f.Size).DefaultIfEmpty(0).Max();
         var parts = programs.Select(f => $"{Path.GetFileName(f.Path).ToUpperInvariant()}:{f.Size}").Order(StringComparer.Ordinal).Append(large.ToString());
-        return new(Crc32.HashToUInt32(Encoding.UTF8.GetBytes(string.Join('|', parts))), files.Sum(f => f.Size), [.. all.Take(24).Select(r => r.File.Path)], all.FirstOrDefault(r => r.Fact is not null).Fact);
+        return new(Crc32.HashToUInt32(Encoding.UTF8.GetBytes(string.Join('|', parts))), files.Sum(f => f.Size), [.. all.Take(24).Select(r => r.File.Path)], all.FirstOrDefault(r => r.Fact is not null).Fact)
+        {
+            Cards = all[0].File.Path.EndsWith(".bat", StringComparison.OrdinalIgnoreCase) ? [.. DosText.Follow(files, all[0].File, drive).Cards.Where(c => SoundCard.Of(c) is not null).Distinct()] : [],
+        };
     }
 
     [GeneratedRegex(@"^(run|start|play|go|game|menu|pick|choose|begin|launch)$", RegexOptions.IgnoreCase)] private static partial Regex Leads();
@@ -190,6 +197,13 @@ internal static partial class Dos
 
     // ---- Playing ----
 
+    private static readonly string[] Setups = ["setsound", "sndsetup", "soundset", "setsnd", "sound", "setup", "setblast", "sbsetup", "config"];
+    /// <summary>Some collections have a second version of the game in a folder of its own, which is not the one that starts.</summary>
+    [GeneratedRegex(@"\\(floppy|cga|ega|older|demo)\\", RegexOptions.IgnoreCase)] private static partial Regex OtherVersion();
+    /// <summary>The program that came with a game to choose its sound, or null.</summary>
+    public static string? Setup(Game g) => g.Programs.Where(p => !p.EndsWith(".bat", StringComparison.OrdinalIgnoreCase) && !OtherVersion().IsMatch(p) && Setups.Contains(Path.GetFileNameWithoutExtension(p).ToLowerInvariant()))
+        .OrderBy(p => Array.IndexOf(Setups, Path.GetFileNameWithoutExtension(p).ToLowerInvariant())).ThenBy(p => p.Count(c => c == '\\')).FirstOrDefault();
+
     /// <summary>The program that starts, or null when it is chosen in the menu that the emulator shows then.</summary>
     public static string? Starts(Game g, GameSettings s) => s.Program is { } own && g.Programs.Contains(own) ? own : g.Programs.FirstOrDefault();
 
@@ -224,25 +238,7 @@ internal static partial class Dos
     /// <param name="folder">Where the saves are.</param>
     public static string Prepare(Game g, string data, string folder, GameSettings s)
     {
-        var (program, within, keys, year) = (Starts(g, s), (string?)null, "", Year(g));
-        try
-        {
-            using var zip = Directory.Exists(g.Path) ? null : new ZipArchive(DiscFile.Open(g.Path), ZipArchiveMode.Read);
-            List<Piece> files = [.. zip is null ? Pieces(g.Path, new DirectoryInfo(g.Path).EnumerateFiles("*", SearchOption.AllDirectories)) : Pieces(zip)];
-            within = Within(files);
-            // A file of the collection can say when the game came out, which is surer than the year of a version that is known.
-            if (!InBrackets().IsMatch(Path.GetFileName(g.Path)) && files.Where(f => Deep(f) <= 1 && f.Size < 1 << 14 && !IsProgram(f.Path)).Select(f => InBrackets().Match(Path.GetFileName(f.Path))).FirstOrDefault(m => m.Success) is { } m) year = int.Parse(m.Groups[1].Value);
-            if (s.Program is null && program is not null && files.Find(f => f.Path == program) is { } first) keys = DosText.Follow(files, first, within).Keys;
-        }
-        // The emulator says what is wrong with it.
-        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { }
-        var own = Directory.CreateDirectory(Path.Combine(data, "dos", g.Id)).FullName;
-        if (year is not null) own = Directory.CreateDirectory(Path.Combine(own, year.ToString()!)).FullName;
-        var list = Path.Combine(own, Name + ".m3u");
-        if (within is not null) program = program?.StartsWith(within + "\\") == true ? program[(within.Length + 1)..] : null;
-        var plain = Directory.Exists(g.Path);
-        File.WriteAllText(list, (keys.Length > 0 ? $"#EXT-VIBECAST-KEYS {keys}\n" : "") + (within is not null && !plain ? "#EXT-VIBECAST-INSIDE\n" : "")
-            + $"#EXT-DOSBOX-PURE-OVERLAY\n{Place(within is not null && plain ? Path.Combine(g.Path, within) : g.Path, own)}\n");
+        var (list, program, within) = Listed(g, data, s);
         var written = Path.Combine(folder, Written);
         // From the server it comes under a shorter name.
         if (Path.Combine(folder, Name + ".zip") is var came && File.Exists(came)) File.Move(came, written, true);
@@ -258,6 +254,31 @@ internal static partial class Dos
             catch (InvalidDataException) { }
         // The emulator looks for the folder as DOS writes it, in capitals.
         return program is not null && Short(program) ? $"{list}#{program.ToUpperInvariant()}" : list;
+    }
+
+    /// <summary>Writes the list, which the emulator reads again whenever the PC is turned on.</summary>
+    internal static (string List, string? Program, string? Within) Listed(Game g, string data, GameSettings s)
+    {
+        var (program, within, keys, year) = (Starts(g, s), (string?)null, "", Year(g));
+        try
+        {
+            using var zip = Directory.Exists(g.Path) ? null : new ZipArchive(DiscFile.Open(g.Path), ZipArchiveMode.Read);
+            List<Piece> files = [.. zip is null ? Pieces(g.Path, new DirectoryInfo(g.Path).EnumerateFiles("*", SearchOption.AllDirectories)) : Pieces(zip)];
+            within = Within(files);
+            // A file of the collection can say when the game came out, which is surer than the year of a version that is known.
+            if (!InBrackets().IsMatch(Path.GetFileName(g.Path)) && files.Where(f => Deep(f) <= 1 && f.Size < 1 << 14 && !IsProgram(f.Path)).Select(f => InBrackets().Match(Path.GetFileName(f.Path))).FirstOrDefault(m => m.Success) is { } m) year = int.Parse(m.Groups[1].Value);
+            if (s.Program is null && program is not null && files.Find(f => f.Path == program) is { } first) keys = DosText.Follow(files, first, within, s.Card == "sbpro" ? "sb" : s.Card).Keys;
+        }
+        // The emulator says what is wrong with it.
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { }
+        var own = Directory.CreateDirectory(Path.Combine(data, "dos", g.Id)).FullName;
+        if (year is not null) own = Directory.CreateDirectory(Path.Combine(own, year.ToString()!)).FullName;
+        var list = Path.Combine(own, Name + ".m3u");
+        if (within is not null) program = program?.StartsWith(within + "\\") == true ? program[(within.Length + 1)..] : null;
+        var plain = Directory.Exists(g.Path);
+        File.WriteAllText(list, (keys.Length > 0 ? $"#EXT-VIBECAST-KEYS {keys}\n" : "") + (within is not null && !plain ? "#EXT-VIBECAST-INSIDE\n" : "")
+            + $"#EXT-DOSBOX-PURE-OVERLAY\n{Place(within is not null && plain ? Path.Combine(g.Path, within) : g.Path, own)}\n");
+        return (list, program, within);
     }
 
     /// <summary>What a game wrote when the drive was still taken to be around its folder is brought to where the game looks for it now.</summary>
