@@ -9,7 +9,7 @@ internal static partial class Skins
     {
         Id = "arcade", Systems = [], Wall = None, Floor = new(0, 0x0B0920, 0x0B0920), Rug = None, Own = "Arcade",
         Sun = V(-0.30f, 0.82f, 0.48f), SunColour = V(1.95f, 1.44f, 2.46f), Lamp = V(0.36f, 0.13f, 0.62f), Ceiling = default, Track = V(3.12f, 2.48f, 3.36f), Strip = V(0.45f, 0.80f, 1.25f), Exposure = 1.15f, Gobo = (2, 0.85f),
-        Fog = V(0.040f, 0.010f, 0.075f), Thick = 0.02f, Comes = V(0.9f, 0.25f, 1.7f), Back = 0.24f, Whole = (V(0.50f, 1.12f, 3.00f), V(0.42f, 1.02f, -0.4f)),
+        Fog = V(0.040f, 0.010f, 0.075f), Thick = 0.02f, Comes = V(0.9f, 0.25f, 1.7f), Back = 0.24f, Whole = (V(1.30f, 1.52f, 3.70f), V(0.36f, 0.72f, 0.0f)),
         Small = [(V(-0.8f, 1.1f, -1.6f), V(0.5f, 0.1f, 0.4f)), (V(1.2f, 1.1f, -1.6f), V(0.1f, 0.35f, 0.5f))],
         Far = d => d.Y > 0.5f ? V(0.05f, 0.03f, 0.09f) : V(0.20f, 0.07f, 0.30f) + (d.Z < 0 ? V(0.10f, 0.12f, 0.20f) : default),
         Lives = t => new() { Sun = 1, Strip = 0.94f + 0.06f * MathF.Sin(t * 2.1f), Lamp = 0.75f + 0.35f * MathF.Sin(t * 9.1f) * MathF.Sin(t * 3.7f + 1), Moving = new(0.35f + 2.4f * MathF.Sin(t * 0.5f), 1.9f, -0.9f), MovingColour = Colour(t * 0.045f) * 0.55f },
@@ -21,21 +21,19 @@ internal static partial class Skins
         },
         Finishes = new()
         {
+            [Matter.Chrome] = new(0xD0D4E4, 0.18f, 0.55f, 0), [Matter.Cloth] = Shiny(0xB81840, 0.30f, 0.5f), [Matter.ClothB] = Shiny(0x1480A0, 0.30f, 0.5f),
             [Matter.TvShell] = Shiny(0x5A4B86, 0.34f, 0.4f), [Matter.TvFront] = Shiny(0x6C5A9C, 0.28f, 0.5f), [Matter.Wood] = Shiny(0x342A55, 0.20f, 0.5f), [Matter.DarkWood] = Shiny(0x251D40, 0.26f, 0.4f), [Matter.LampFoot] = new(0x2A2830, 0.3f, 0.6f, 0), [Matter.Sign] = Lit(0x35D6FF, 1.3f), [Matter.Strip] = new(0x8FE6FF, 0.9f, Kind: 8),
         },
         Build = ink =>
         {
-            var f = new Fittings { Table = Furniture.Table(), Bay = Furniture.OpenBay };
+            var f = new Fittings { Table = ArcadeTable(ink), Tv = ArcadeTv(ink), Claw = ArcadeClaw(), Bay = (r, p) => ArcadeBay(ink, r, p), BayEnd = ArcadeEnd };
             const float wall = -2.72f, high = 2.72f, front = 3.9f, far = 60;
             f.Shell = new Mesh().Quad(new(0, high / 2, wall), X * 2 * far, Y * high, Matter.Own).Quad(new(0, high / 2, front), -X * 2 * far, Y * high, Matter.Own)
                 .Quad(new(0, high, (wall + front) / 2), X * 2 * far, Z * (front - wall), Matter.Own).Quad(new(0, 0, (wall + front) / 2), X * 2 * far, -Z * (front - wall), Matter.OwnB);
             string[] names = ["VOID RAIDERS", "TURBO COAST", "HUNGRY HEX", "ROCKFALL", "WALLBANGER", "GEM TOWER"];
             for (var i = 0; i < names.Length; i++)
                 f.Props.Add(new(Machine(ink, names[i]), At(-0.96f + i * 0.98f, 0, -2.10f, i % 3 - 1), NoShadow: true) { Every = names.Length * 0.98f, Tint = new(i / 8f, 0, 0) });
-            // Edges of the table and the bookcase.
-            const float l = -1.062f, r = 0.762f, edge = Plan.TableFront + 0.002f, back = Plan.WallZ + 0.018f;
-            f.Props.Add(new(Straight(Matter.OwnH, 0.004f, new(l, Top - 0.016f, back), new(l, Top - 0.016f, edge), new(r, Top - 0.016f, edge), new(r, Top - 0.016f, back)), Matrix4x4.Identity, NoShadow: true));
-            f.Props.Add(new(Straight(Matter.OwnG, 0.0045f, default, new(Plan.BayStep, 0, 0)), At(Plan.ShelfX, Plan.ShelfHigh + 0.071f, Plan.ShelfFront + 0.012f), NoShadow: true) { InBays = true });
+            f.Props.Add(new(ArcadeSeat(), At(-0.42f, 0, 1.50f), NoShadow: true));
             // Signs on the wall above the machines.
             var tint = new Vector3(0.95f);
             const float up = 2.24f, along = 11.76f;

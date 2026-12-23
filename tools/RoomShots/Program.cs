@@ -140,7 +140,7 @@ internal static class Shots
             return;
         }
         var some = games.Where(g => g.Crc % 7 == 0).OrderBy(g => g.Crc * 2654435761u).ToList();
-        var shelf = new Shelf(games, some, some.Skip(5).Take(20));
+        var shelf = new Shelf(games, some, some.Skip(5).Take(20), Skin.Of(Environment.GetEnvironmentVariable("ROOM_SKIN")).Line);
         using var pictures = new Pictures(folder, g => Environment.GetEnvironmentVariable("ROOM_PLAIN") is null ? Fetch(g, kept) : Task.FromResult<BitmapSource?>(null), () => false, Console.WriteLine, g => Environment.GetEnvironmentVariable("ROOM_NOSCAN") is null && Stickers.Address(g) is { } scan ? Fetch(scan, Path.Combine(kept, scan[(scan.LastIndexOf('/') + 1)..]), 0) : Task.FromResult<BitmapSource?>(null)) { Now = 2000, Gap = -1 };
         var world = new World(models, shelf, pictures) { Aspect = (float)w / h, Wide = 0 };
         using var target = new Sheet(device!, w, h, Format.B8G8R8A8_UNorm);

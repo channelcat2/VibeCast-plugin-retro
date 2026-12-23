@@ -31,6 +31,10 @@ internal sealed class Floating(List<Mote> to)
 internal sealed class Fittings
 {
     public Mesh? Shell, Side, Table, Lamp;
+    /// <summary>The television without its glass. Null for the one of every room.</summary>
+    public Mesh? Tv;
+    /// <summary>One board of a wheel, see <see cref="Rack.Roll"/>, and what comes down to the game in focus, from its top.</summary>
+    public Mesh? Board, Claw;
     /// <summary>One part of the bookcase with this many boards, and its right end.</summary>
     public Func<int, float, Mesh> Bay = Furniture.Bay, BayEnd = Furniture.BayEnd;
     public List<Prop> Props = [];
@@ -45,6 +49,8 @@ internal sealed record Skin(string Id, string Name, string About, Era[] Rooms)
 
     public static Skin Of(string? id) => All.FirstOrDefault(s => s.Id == id) ?? All[0];
     public Era For(Kit k) => Rooms.Length == 1 ? Rooms[0] : Rooms.FirstOrDefault(e => e.Systems.Contains(k.Id)) ?? Rooms[1];
+    /// <summary>Its games are in one long line, see <see cref="Rack.Flow"/>.</summary>
+    public bool Line => Rooms[0].Rack.Flow;
     /// <summary>The one after it, or before it.</summary>
     public Skin Next(int by) => All[((Array.IndexOf(All, this) + by) % All.Length + All.Length) % All.Length];
 }

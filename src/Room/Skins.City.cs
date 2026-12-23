@@ -9,7 +9,7 @@ internal static partial class Skins
     {
         Id = "city", Systems = [], Wall = None, Floor = new(0, 0x1C1A24, 0x1C1A24), Rug = None, Own = "City",
         Sun = Vector3.Normalize(new(-0.46f, 0.70f, 0.52f)), SunColour = V(1.05f, 0.62f, 1.25f), Lamp = V(0.62f, 0.13f, 0.34f), Ceiling = default, Track = V(1.85f, 1.50f, 2.00f), Strip = V(1.05f, 0.34f, 0.85f), Exposure = 1.10f,
-        Comes = V(1.5f, 0.20f, 1.1f), Back = 0.24f, Whole = (V(0.50f, 1.12f, 3.00f), V(0.42f, 1.04f, -0.4f)),
+        Comes = V(1.5f, 0.20f, 1.1f), Back = 0.24f, Whole = (V(1.30f, 1.52f, 3.70f), V(0.36f, 0.72f, 0.0f)),
         Small = [(V(0.3f, 0.10f, -1.1f), V(0.05f, 0.45f, 0.60f))],
         Far = d => d.Z < -0.2f ? V(0.34f, 0.12f, 0.36f) + V(0.10f, 0.20f, 0.26f) * Ease.Clamp(-d.Y + 0.4f) : V(0.05f, 0.03f, 0.07f),
         Lives = t =>
@@ -31,12 +31,14 @@ internal static partial class Skins
         },
         Finishes = new()
         {
+            [Matter.Chrome] = new(0xB8BCD0, 0.22f, 0.55f, 0), [Matter.Cloth] = new(0x3B4482, 0.80f, 0, 0), [Matter.ClothB] = new(0x1FA7B8, 0.80f, 0, 0),
             [Matter.Wood] = Shiny(0x4A4260, 0.24f, 0.5f), [Matter.DarkWood] = Shiny(0x332D44, 0.30f, 0.4f), [Matter.LampFoot] = new(0x37333F, 0.4f, 0.3f, 0), [Matter.Sign] = Lit(0xFF4FA8, 1.4f), [Matter.Strip] = new(0xFF8AD6, 0.9f, Kind: 8),
             [Matter.TvShell] = Shiny(0x3A3546, 0.34f, 0.3f), [Matter.TvFront] = Shiny(0x4A4458, 0.28f, 0.4f), [Matter.Pot] = Shiny(0x2C5A66, 0.22f, 0.6f),
         },
-        Build = _ =>
+        Rack = new() { Curl = -1 / 1.06f, Sided = true },
+        Build = ink =>
         {
-            var f = new Fittings { Table = Furniture.Table(), Bay = Furniture.OpenBay };
+            var f = new Fittings { Table = CityTable(ink), Tv = CityTv(ink), Bay = (r, p) => CityBay(ink, r, p), BayEnd = (_, _) => new() };
             const float glass = -1.32f, high = 2.55f, front = 3.9f, every = 1.844f;
             f.Shell = new Mesh().Quad(new(0, high / 2, glass), X * 120, Y * high, Matter.Own).Quad(new(0, 0, (glass + front) / 2), X * 120, -Z * (front - glass), Matter.OwnB)
                 .Quad(new(0, high, (glass + front) / 2), X * 120, Z * (front - glass), Matter.OwnC).Quad(new(0, high / 2, front), -X * 120, Y * high, Matter.OwnC);
@@ -47,9 +49,7 @@ internal static partial class Skins
             f.Props.Add(new(Straight(Matter.OwnD, 0.008f, default, new(every, 0, 0)), At(0.46f, high - 0.115f, glass + 0.085f), NoShadow: true) { Every = every });
             // A sign hangs in one of the windows.
             f.Props.Add(new(Glowing("GAME", Matter.OwnD, 0.20f, 0.0085f).Put(Glowing("ON", Matter.OwnE, 0.20f, 0.0085f), 0, -0.29f, 0), At(-0.46f, 1.66f, glass + 0.07f), NoShadow: true) { Every = every * 5, Tint = new(0.95f) });
-            const float l = -1.062f, r = 0.762f, rim = Plan.TableFront + 0.002f, back = Plan.WallZ + 0.018f;
-            f.Props.Add(new(Straight(Matter.OwnE, 0.004f, new(l + 0.03f, 0.082f, back + 0.02f), new(l + 0.03f, 0.082f, rim - 0.03f), new(r - 0.03f, 0.082f, rim - 0.03f), new(r - 0.03f, 0.082f, back + 0.02f)), Matrix4x4.Identity, NoShadow: true));
-            f.Props.Add(new(Straight(Matter.OwnD, 0.0045f, default, new(Plan.BayStep, 0, 0)), At(Plan.ShelfX, Plan.ShelfHigh + 0.071f, Plan.ShelfFront + 0.012f), NoShadow: true) { InBays = true });
+            f.Props.Add(new(CitySeat(), At(-0.42f, 0, 1.50f), NoShadow: true));
             f.Lamp = Bonsai();
             return f;
         },

@@ -80,13 +80,14 @@ internal struct FrameValues
 [StructLayout(LayoutKind.Sequential)]
 internal struct RoomValues
 {
-    public Vector4 VolMin, VolInv, BoxMin, BoxMax, BoxAt, WinAt, WinX, WinY, WinZ, Cone, WallA, WallA2, WallB, WallB2, FloorA, FloorA2, FloorB, FloorB2, RugA, RugA2, RugB, RugB2, Track, Mix, Wave, WaveColour, Moving, MovingColour, Strip, Air, Fog;
+    public Vector4 VolMin, VolInv, BoxMin, BoxMax, BoxAt, WinAt, WinX, WinY, WinZ, Cone, WallA, WallA2, WallB, WallB2, FloorA, FloorA2, FloorB, FloorB2, RugA, RugA2, RugB, RugB2, Track, Mix, Wave, WaveColour, Moving, MovingColour, Strip, Air, Fog, Shelf;
 }
 
 /// <summary>Which room it is, or how far it has changed from one to the other.</summary>
 /// <param name="End">Where the bookcase ends: the room is as long as it has to be.</param>
 /// <param name="Crossing">The one goes over into the other behind a wave of light.</param>
-internal readonly record struct Look(Era From, Era To, float Mix, float End, Live Lights, bool Crossing = false);
+/// <param name="Curl">How the bookcase is bent, see <see cref="Rack.Curl"/>, and before which x whoever looks stands.</param>
+internal readonly record struct Look(Era From, Era To, float Mix, float End, Live Lights, bool Crossing = false, float Curl = 0, float Hub = 0);
 
 [StructLayout(LayoutKind.Sequential)]
 internal struct ObjectValues { public Vector4 X, Y, Z, Tint, Slots, More, Front, Extra, Held, Leaf; }
@@ -381,6 +382,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         _r.Track = new(Vector3.Lerp(a.Track, b.Track, mix) * live.Track, 0);
         (_r.Wave, _r.WaveColour) = (new(Plan.TvScreen, look.Crossing ? 9.2f * MathF.Pow(Ease.Clamp(look.Mix), 1.35f) - 0.1f : -1), new(b.Comes, 0));
         (_r.Moving, _r.MovingColour) = (new(live.Moving, 0), new(live.MovingColour, live.MovingColour == Vector3.Zero ? 0 : 1));
+        _r.Shelf = new(look.Curl, look.Hub, 0, 0);
         _r.Strip = new(Vector3.Lerp(a.Strip, b.Strip, mix) * live.Strip, 0);
         var gobo = mix < 0.5f ? a.Gobo : b.Gobo;
         _r.Air = new(gobo.Kind, gobo.Much * MathF.Abs(1 - 2 * mix), M(a.Thick, b.Thick), 0);

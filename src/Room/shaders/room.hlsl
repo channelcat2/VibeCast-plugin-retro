@@ -44,7 +44,7 @@ cbuffer Rooms : register(b4)
     float4 Wave, WaveColour;           // one look of the room comes in the place of another, inside of a ball of light: its middle and how large it is, or -1
     float4 Moving, MovingColour;       // one light that goes around. w: 1 when there is one
     float4 Strip;                      // the light under the boards
-    float4 Air, Fog;                   // what falls over the sun: which, how much; z: how thick the air is
+    float4 Air, Fog, Shelf;                   // what falls over the sun: which, how much; z: how thick the air is. How the shelf is bent, and before which x
 };
 Texture3D<float4> GridR : register(t11);
 Texture3D<float4> GridG : register(t12);
@@ -451,12 +451,25 @@ void Glow(float3 at, float3 n, float3 v, float3 albedo, float3 f0, float rough, 
 
 /// The strips of light under the boards of the shelves. Each is as long as the shelf, so only the distance from its line counts.
 static const float ShelfLow = 0.10, ShelfHigh = 1.36, Board = 0.016, StripZ = -0.553;
+/// How deep in the shelf this is, as if it was straight, and which way its front looks there.
+float Depth(float3 at, out float3 out_)
+{
+    out_ = float3(0, 0, 1);
+    if (abs(Shelf.x) < 1e-4) return at.z;
+    float r = 1 / Shelf.x, s = sign(r);
+    float2 d = float2(Shelf.y, -0.555 + r) - at.xz;
+    float far = max(length(d), 1e-4);
+    out_ = float3(s * d.x / far, 0, s * d.y / far);
+    return -0.555 + r - s * far;
+}
 void Strips(float3 at, float3 n, float3 v, float3 albedo, float3 f0, float rough, float ao, float pitch, float lit, inout float3 sum)
 {
     if (pitch <= 0 || lit <= 0) return;
     float y = ShelfLow + (floor((at.y + 0.004 - ShelfLow) / pitch) + 1) * pitch - Board - 0.004; // The top of a board belongs to what is above it.
     if (y > ShelfHigh || at.y < ShelfLow - Board) return;
-    float3 l = float3(0, y - at.y, StripZ - at.z);
+    float3 front;
+    float deep = Depth(at, front);
+    float3 l = float3(0, y - at.y, 0) + front * (StripZ - deep);
     float r = length(l); l /= max(r, 1e-4);
     float down = saturate(l.y * 0.92 + 0.30); // It shines down, and a little into the shelf.
     float3 light = Strip.rgb * lit * 0.62 * down / (r + 0.13);
@@ -494,7 +507,8 @@ float3 Shade(float3 at, Surface s, float3 geo, float ao, float4 shelf, float pic
     if (shelf.z > 0 && shelf.w > 0)
     {
         float up = ShelfLow + (floor((at.y + 0.004 - ShelfLow) / shelf.z) + 1) * shelf.z - Board - at.y;
-        over = smoothstep(-0.03, 0.03, at.z + t.z / t.y * up - (StripZ + 0.012));
+        float3 front;
+        over = smoothstep(-0.03, 0.03, Depth(at, front) + t.z / t.y * up - (StripZ + 0.012));
     }
     else if (at.y < 0.50 && at.x > -1.10 && at.x < 0.80) over = smoothstep(-0.04, 0.04, at.z + t.z / max(t.y, 0.05) * (0.52 - at.y) - 0.13) * 0.85 + 0.15;
     sum += Track.rgb * over * ao / (0.35 + td) * (albedo * saturate(dot(n, t) * 0.9 + 0.1 + abs(n.x) * 0.32) + Shine(n, v, t, f0, max(rough, 0.30)) * 0.6);

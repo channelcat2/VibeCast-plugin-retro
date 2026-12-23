@@ -312,6 +312,36 @@ internal sealed class Mesh
     public Mesh Put(Mesh other) => Put(other, Matrix4x4.Identity);
     public Mesh Put(Mesh other, float x, float y, float z) => Put(other, Matrix4x4.CreateTranslation(x, y, z));
 
+    /// <summary>Cuts triangles until none of them is wider than this along x, so that they can be bent.</summary>
+    public Mesh Cut(float most)
+    {
+        var left = new Stack<(int, int, int)>();
+        for (var i = 0; i < Indices.Count; i += 3) left.Push((Indices[i], Indices[i + 1], Indices[i + 2]));
+        Indices.Clear();
+        var halves = new Dictionary<(int, int), int>();
+        int Half(int a, int b)
+        {
+            var key = a < b ? (a, b) : (b, a);
+            if (halves.TryGetValue(key, out var h)) return h;
+            var (p, q) = (Vertices[a], Vertices[b]);
+            var n = p.Normal + q.Normal;
+            return halves[key] = Add((p.At + q.At) / 2, n.LengthSquared() < 1e-8f ? p.Normal : Vector3.Normalize(n), (p.Uv + q.Uv) / 2, (Matter)(int)p.Matter);
+        }
+        float Wide(int a, int b) => MathF.Abs(Vertices[a].At.X - Vertices[b].At.X);
+        while (left.Count > 0)
+        {
+            var (a, b, c) = left.Pop();
+            var (ab, bc, ca) = (Wide(a, b), Wide(b, c), Wide(c, a));
+            if (MathF.Max(ab, MathF.Max(bc, ca)) <= most) { Tri(a, b, c); continue; }
+            // Always the widest side, so that whoever shares it cuts it at the same point.
+            if (bc >= ab && bc >= ca) (a, b, c) = (b, c, a); else if (ca >= ab) (a, b, c) = (c, a, b);
+            var h = Half(a, b);
+            left.Push((a, h, c));
+            left.Push((h, b, c));
+        }
+        return this;
+    }
+
     /// <summary>Bends everything. The normals follow.</summary>
     public Mesh Bend(Func<Vector3, Vector3> how)
     {

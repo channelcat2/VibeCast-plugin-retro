@@ -9,7 +9,7 @@ internal static partial class Skins
     {
         Id = "pixels", Systems = [], Wall = None, Floor = new(0, 0x4F9A34, 0x4F9A34), Rug = None, Own = "Pixels",
         Sun = Vector3.Normalize(new(-0.50f, 0.74f, 0.46f)), SunColour = V(2.9f, 2.55f, 1.95f), Lamp = V(0.55f, 0.32f, 0.09f), Ceiling = default, Track = V(1.00f, 1.05f, 1.15f), Strip = V(1.0f, 0.85f, 0.55f), Exposure = 1.0f, Soft = 0.004f,
-        Comes = V(1.6f, 1.3f, 0.3f), Back = 0.24f, Whole = (V(0.50f, 1.02f, 3.00f), V(0.42f, 0.96f, -0.4f)),
+        Comes = V(1.6f, 1.3f, 0.3f), Back = 0.24f, Whole = (V(1.30f, 1.60f, 3.70f), V(0.36f, 0.72f, 0.0f)),
         Far = d => d.Y < 0 ? V(0.12f, 0.24f, 0.08f) : Vector3.Lerp(V(0.52f, 0.66f, 0.78f), V(0.24f, 0.40f, 0.72f), Ease.Clamp(d.Y * 1.5f)),
         Lives = t => { var late = Ease.Clamp((0.5f - 0.5f * MathF.Cos(t * MathF.Tau / 150) - 0.35f) / 0.40f); late = late * late * (3 - 2 * late); return new() { Sun = 1 - 0.45f * late, Track = 1 - 0.25f * late, Lamp = 0.6f + 1.1f * late }; },
         Floats = f =>
@@ -30,12 +30,14 @@ internal static partial class Skins
             [Matter.Wood] = new(0xC98A4B, 0.70f, 0, 0), [Matter.DarkWood] = new(0x8A5427, 0.75f, 0, 0), [Matter.LampFoot] = new(0xFFC83D, 0.35f, 0.2f, 0), [Matter.Sign] = new(0xF2D27A, 0.5f, 0, 0), [Matter.Strip] = new(0xFFE9B0, 0.9f, Kind: 8),
             [Matter.TvShell] = new(0xC63A2E, 0.45f, 0, 0), [Matter.TvFront] = new(0xE0493A, 0.40f, 0, 0), [Matter.TvTrim] = new(0x2A1512, 0.5f, 0, 0),
         },
-        Build = _ =>
+        Rack = new() { Hangs = 0.8f, Sways = (i, t) => new(0, 0.018f * MathF.Round(3 * MathF.Sin(t * 1.1f + i * 2.1f)) / 3, 0) },
+        Build = ink =>
         {
             const float b = 0.40f;
-            var f = new Fittings { Shell = Dome().Put(Ground()), Table = Furniture.Table(), Bay = Furniture.OpenBay };
+            var f = new Fittings { Shell = Dome().Put(Ground()), Table = PixelTable(), Tv = PixelTv(ink), Bay = PixelBay, BayEnd = (_, _) => new() };
             Mesh Cubes(params (int X, int Y, int Z)[] at) { var m = new Mesh(); foreach (var (x, y, z) in at) m.Put(Box(Matter.OwnC, (x + 0.5f) * b, (y + 0.5f) * b, (z + 0.5f) * b, b, b, b)); return m; }
             void Many(Mesh m, float x, float y, float z, float every, float kind, Func<float, Matrix4x4>? moves = null) => f.Props.Add(new(m, At(x, y, z), NoShadow: true) { Every = every, Tint = new(kind / 8, 0, 0), Moves = moves });
+            f.Props.Add(new(PixelSeat(), At(-0.42f, 0, 1.50f), NoShadow: true));
             // Steps of earth, walls of brick, and blocks that hang in the air as they do.
             Many(Cubes((0, 0, 0), (1, 0, 0), (2, 0, 0), (1, 1, 0), (2, 1, 0), (2, 2, 0), (3, 0, 0), (3, 1, 0), (3, 2, 0), (3, 3, 0)), 2.6f, 0, -3.6f, 12.8f, 0);
             Many(Cubes((0, 0, 0), (1, 0, 0), (0, 1, 0)), -3.0f, 0, -2.9f, 12.8f, 0);

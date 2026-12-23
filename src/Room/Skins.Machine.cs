@@ -4,12 +4,14 @@ namespace VibeCast.Retro.Room;
 
 internal static partial class Skins
 {
+    /// <summary>The radius of the wheel on which the games turn.</summary>
+    private const float Drum = 0.40f;
     /// <summary>Where the games really happen.</summary>
     private static Skin Machine() => One("Inside the machine", "As small as an electron, on the board of a console: chips like houses, light that runs through copper, and a fan as large as a wheel at the fair.", new()
     {
         Id = "machine", Systems = [], Wall = None, Floor = new(0, 0x0E3A26, 0x0E3A26), Rug = None, Own = "Machine",
         Sun = Vector3.Normalize(new(-0.44f, 0.78f, 0.46f)), SunColour = V(1.35f, 1.75f, 1.60f), Lamp = V(0.12f, 0.50f, 0.24f), Ceiling = default, Track = V(1.15f, 1.50f, 1.40f), Strip = V(0.40f, 1.20f, 0.62f), Exposure = 1.10f,
-        Comes = V(0.25f, 1.6f, 0.75f), Back = 0.24f, Whole = (V(0.50f, 1.22f, 3.00f), V(0.42f, 0.98f, -0.4f)),
+        Comes = V(0.25f, 1.6f, 0.75f), Back = 0.24f, Whole = (V(1.30f, 1.60f, 3.70f), V(0.36f, 0.72f, 0.0f)),
         Far = d => d.Y < 0 ? V(0.02f, 0.10f, 0.06f) : Vector3.Lerp(V(0.03f, 0.22f, 0.19f), V(0.03f, 0.06f, 0.09f), Ease.Clamp(d.Y * 2)) + V(0.35f, 0.45f, 0.42f) * MathF.Pow(Math.Max(0, d.Y), 4),
         Lives = t => { var beat = MathF.Pow(0.5f + 0.5f * MathF.Sin(t * 2.6f), 6); return new() { Strip = 0.88f + 0.3f * beat, Lamp = 0.7f + 0.6f * beat, Moving = new(-3 + 7 * Floating.Part(t * 0.21f), 0.25f, -1.2f), MovingColour = V(0.12f, 0.75f, 0.55f) * MathF.Sin(MathF.PI * Floating.Part(t * 0.21f)) }; },
         Floats = f =>
@@ -30,12 +32,15 @@ internal static partial class Skins
         },
         Finishes = new()
         {
-            [Matter.Wood] = Shiny(0x2C463D, 0.26f, 0.5f), [Matter.DarkWood] = Shiny(0x1E312B, 0.32f, 0.4f), [Matter.LampFoot] = new(0xE8C06A, 0.22f, 1, 0), [Matter.Sign] = new(0xE8C06A, 0.22f, 1), [Matter.Strip] = new(0x8CFFB8, 0.9f, Kind: 8),
+            [Matter.Silver] = new(0xB4BCC2, 0.30f, 0.5f, 0), [Matter.Orange] = new(0xD97A45, 0.25f, 0.5f, 0), [Matter.Cloth] = new(0x3A8F68, 0.80f, 0, 0),
+            [Matter.Wood] = Shiny(0x2C463D, 0.26f, 0.5f), [Matter.DarkWood] = Shiny(0x1E312B, 0.32f, 0.4f), [Matter.LampFoot] = new(0xE8B95C, 0.24f, 0.45f, 0), [Matter.Sign] = new(0xE8C06A, 0.22f, 1), [Matter.Strip] = new(0x8CFFB8, 0.9f, Kind: 8),
             [Matter.TvShell] = Shiny(0x2C3A36, 0.34f, 0.3f), [Matter.TvFront] = Shiny(0x374843, 0.28f, 0.4f),
         },
-        Build = _ =>
+        Rack = new() { Roll = 1 / Drum },
+        Build = ink =>
         {
-            var f = new Fittings { Shell = Dome().Put(Ground()), Table = Furniture.Table(), Bay = Furniture.OpenBay };
+            var f = new Fittings { Shell = Dome().Put(Ground()), Table = MachineTable(ink), Tv = MachineTv(ink), Board = MachineBoard(), Bay = (_, _) => MachineBay(Drum), BayEnd = (_, _) => new() };
+            f.Props.Add(new(MachineSeat(), At(-0.42f, 0, 1.50f), NoShadow: true));
             const float every = 13.2f;
             void Many(Mesh m, float x, float y, float z, Vector3 tint, float yaw = 0, float size = 1) => f.Props.Add(new(m, At(x, y, z, yaw, size), NoShadow: true) { Every = every, Tint = tint });
             var flat = Chip(1.0f, 0.13f, 1.0f, 12, true);
