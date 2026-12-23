@@ -32,6 +32,7 @@ internal sealed unsafe class Audio : IDisposable
     private double _least = 0.02; // Seconds that have to wait, so that the sound card always finds some.
     private short[]? _cut; // The beginning of what was left out.
     private int _dry, _left;
+    private long _came; // When the game was last done with a picture.
 
     /// <param name="wanted">Seconds of sound that should wait. More for what comes from far, which does not come evenly.</param>
     public Audio(int rate, Action<string> log, double wanted = 0.045)
@@ -61,6 +62,7 @@ internal sealed unsafe class Audio : IDisposable
 
     public void Add(short* data, int frames)
     {
+        _came = Environment.TickCount64;
         if (_stream is null || frames == 0) return;
         lock (_gate)
         {
@@ -109,7 +111,9 @@ internal sealed unsafe class Audio : IDisposable
             Thread.Sleep(4);
             lock (_gate)
             {
-                if (_over || !_playing || _trying || _heard == 0 || _mend.Made > 0.15 || Waiting >= _least) continue;
+                if (_over || !_playing || _trying || _heard == 0 || _mend.Made > 0.15) continue;
+                // Between two pictures little may wait. Only when the next is overdue, the sound card must not come too near to the end.
+                if (Waiting >= (Environment.TickCount64 - Volatile.Read(ref _came) > 28 ? _least : 0.004)) continue;
                 if (_mend.Made == 0) _dry++;
                 Fill(_rate / 100);
             }
