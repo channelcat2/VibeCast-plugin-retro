@@ -44,7 +44,7 @@ internal sealed class LibraryScreen : Screen
     private readonly GamesScreen _around;
     private string? _from;
     private readonly Chip _swap;
-    private void ShowSwap() => _swap.Label = _around.SwapKey is { } key ? $"Game room  ({key})" : "Game room";
+    private void ShowSwap() => _swap.Label = GamesScreen.ThemeKey is { } key ? $"Theme  ({key})" : "Theme";
     private Chip? _padChip, _consoles;
     private readonly TextBlock _name;
     private List<Game> _games = []; // Those that are shown: of all consoles or of one.
@@ -74,7 +74,7 @@ internal sealed class LibraryScreen : Screen
         var name = _name = Ui.Label("Retro games", 34, bold: true);
         name.VerticalAlignment = VerticalAlignment.Center;
         _consoles = _chips.Add("All consoles", Consoles, 21);
-        _swap = _chips.Add("", around.Swap, 21);
+        _swap = _chips.Add("", around.Themes, 21);
         ShowSwap();
         _chips.Add("Jump to letter", Letters, 21);
         _padChip = _chips.Add("Controllers", () => _retro.Host.Open(new PadsScreen(_retro)), 21);
@@ -260,8 +260,8 @@ internal sealed class LibraryScreen : Screen
             case Nav.Down when _line < _all.Count - 1: Go(_line + 1); break;
             case Nav.PageDown or Nav.PageUp: Leap(key == Nav.PageDown ? 1 : -1); break;
             case Nav.Select: Open(); return true;
-            case Nav.Menu when Current is { } g: _retro.Host.ShowMenu(() => GameMenu.For(_retro, g, () => Fill(), swap: _around.SwapItem), g.Title, CardOf(g)); return true;
-            case Nav.Forward when Current is { } g && VibeCast.Retro.Room.Kit.All.ContainsKey(g.Console.Id): _retro.Host.Open(new BoxScreen(_retro, g, false)); return true;
+            case Nav.Menu when Current is { } g: _retro.Host.ShowMenu(() => GameMenu.For(_retro, g, () => Fill(), swap: _around.ThemeItem), g.Title, CardOf(g)); return true;
+            case Nav.PlayPause when Current is { } g && VibeCast.Retro.Room.Kit.All.ContainsKey(g.Console.Id): _retro.Host.Open(new BoxScreen(_retro, g, false)); return true;
             case Nav.PlayPause or Nav.Play when Current is { Theirs: true } g: _retro.Theirs.Suggest(g); return true;
             case Nav.PlayPause or Nav.Play when Current is { } g: _retro.Host.Open(new PlayScreen(_retro, g, "auto")); return true;
             case Nav.Left or Nav.Right or Nav.Down: return true;

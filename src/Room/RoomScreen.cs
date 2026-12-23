@@ -39,8 +39,8 @@ internal sealed class RoomScreen : Screen
         InHand.Changed += Say;
         Background = Brushes.Black;
         _window.Visibility = Visibility.Hidden;
-        _window.Clicked += (x, y) => { if (_looks is not null) _retro.Host.Later(() => { if (_looks is not null) OnNav(x < -0.4 ? Nav.Left : x > 0.4 ? Nav.Right : Nav.Select); }); else if (_asks) _retro.Host.Later(Press); else if (_held is not null) _retro.Host.Later(() => { if (_held is { } h) Handle(h.Click(x, y)); }); else if (!_letting && _play is null && !Above(x, y) && !Pressed(x, y)) _scene?.Pick(x, y, p => _retro.Host.Later(() => Click(p))); };
-        _window.RightClicked += () => { if (_held is not null || _asks || _looks is not null) _retro.Host.Later(() => OnNav(Nav.Back)); else if (!_letting && _play is null) _retro.Host.Later(() => { if (_play is null && !_closed) OnNav(Nav.Menu); }); };
+        _window.Clicked += (x, y) => { if (_themes is not null) _retro.Host.Later(() => Point(x, y)); else if (_asks) _retro.Host.Later(Press); else if (_held is not null) _retro.Host.Later(() => { if (_held is { } h) Handle(h.Click(x, y)); }); else if (!_letting && _play is null && !Above(x, y) && !Pressed(x, y)) _scene?.Pick(x, y, p => _retro.Host.Later(() => Click(p))); };
+        _window.RightClicked += () => { if (_held is not null || _asks || _themes is not null) _retro.Host.Later(() => OnNav(Nav.Back)); else if (!_letting && _play is null) _retro.Host.Later(() => { if (_play is null && !_closed) OnNav(Nav.Menu); }); };
         _window.Wheel += by => { if (_held is { Reading: false } h && _retro.Papers.HasManual(_focus!.Game)) Handle(h.Press(Nav.Menu)); else if (_held is not null || _play is null) OnNav(by > 0 ? Nav.Left : Nav.Right); };
         Children.Add(_window);
         _retro.Library.Changed += OnLibrary;
@@ -198,13 +198,13 @@ internal sealed class RoomScreen : Screen
         var play = g.Theirs ? "Suggest" : resumes ? "Continue" : "Play";
         // Without a button for the list, the menu has it.
         (Nav Does, string? Key, string Says)[] keys = _bar is not null ? InHand.With == Hand.Mouse ? [] : [(Nav.Select, InHand.Name(Nav.Select), "Select"), (Nav.Back, InHand.Name(Nav.Back), "Cancel")]
-            : InHand.With == Hand.Mouse ? [(Nav.Select, "Click", play), (Nav.Forward, "Look at the box", ""), (Nav.Menu, "Right-click", "More")]
-            : [(Nav.Select, InHand.Name(Nav.Select), play), (Nav.Forward, GamesScreen.LookKey, "Look at the box"), (Nav.PlayPause, _around.SwapKey, "Theme"), (Nav.Menu, InHand.Name(Nav.Menu), "More")];
+            : InHand.With == Hand.Mouse ? [(Nav.Select, "Click", play), (Nav.PlayPause, "View box", ""), (Nav.Forward, "Theme", ""), (Nav.Menu, "Right-click", "More")]
+            : [(Nav.Select, InHand.Name(Nav.Select), play), (Nav.PlayPause, GamesScreen.LookKey, "View box"), (Nav.Forward, GamesScreen.ThemeKey, "Theme"), (Nav.Menu, InHand.Name(Nav.Menu), "More")];
         PadStyle? pad = InHand.With == Hand.Controller ? InHand.Pad : null;
         keys = [.. keys.Where(k => k.Key is not null)];
         var (places, wide) = Along(pad, keys);
         // A mouse that nobody has moved yet can click it too.
-        _lookAt = Array.FindIndex(keys, k => k.Does == Nav.Forward) is >= 0 and var n ? ((float)((places[n] - 12) / wide), (float)((places[n] + KeyWide(pad, keys[n]) + SaysWide(keys[n]) + 12) / wide)) : null;
+        _clicks = [.. keys.Select((k, n) => (k.Does, (float)((places[n] - 12) / wide), (float)((places[n] + KeyWide(pad, k) + SaysWide(k) + 12) / wide))).Where(k => k.Does is Nav.PlayPause or Nav.Forward)];
         scene.Say("keys", $"{play} {_bar is null} {pad} {string.Join(' ', keys.Select(k => k.Key))}", new Size(wide, 60), unit => Keys(unit, pad, keys, places, wide));
         // Both are in one line, and the words about the game make room.
         var room = Math.Min(1080, 1920 - 2 * Scene.Edge - wide - 24 - (scene.Faces ? 56 : 0));
@@ -330,7 +330,7 @@ internal sealed class RoomScreen : Screen
             return true;
         }
         if (_held is { } held) { Handle(held.Press(key)); return true; }
-        if (_looks is not null) { Choose(key); return true; }
+        if (_themes is not null) { Choose(key); return true; }
         if (_letting) { if (_play is null && Moves(key)) _then = key; return true; }
         if (_play is { } play)
         {
@@ -350,8 +350,9 @@ internal sealed class RoomScreen : Screen
                 if (_shelf.Next(at, key) is var next && next != at) { Tick(); To(next); }
                 else if (key == Nav.Up) Open();
                 return true;
-            case Nav.Select or Nav.Play or Nav.PlayPause: if (at.Game.Theirs) _retro.Theirs.Suggest(at.Game); else Play(HasPlace(at.Game) ? "auto" : null); return true;
-            case Nav.Forward: Take(false); return true;
+            case Nav.Select or Nav.Play: if (at.Game.Theirs) _retro.Theirs.Suggest(at.Game); else Play(HasPlace(at.Game) ? "auto" : null); return true;
+            case Nav.PlayPause: Take(false); return true;
+            case Nav.Forward: Looks(); return true;
             case Nav.Menu:
                 _scene.Under = true; // Before it is made, not when it is there.
                 _free = 0;
@@ -435,13 +436,13 @@ internal sealed class RoomScreen : Screen
         return true;
     }
 
-    /// <summary>From where to where in the words at the right below a click looks at the box, from 0 to 1.</summary>
-    private (float From, float To)? _lookAt;
-    /// <summary>A click on "Look at the box".</summary>
+    /// <summary>From where to where in the words at the right below a click does something else than on the shelf, from 0 to 1.</summary>
+    private (Nav Does, float From, float To)[] _clicks = [];
+    /// <summary>A click on "View box" or "Theme".</summary>
     private bool Pressed(float x, float y)
     {
-        if (!_revealed || _bar is not null || _lookAt is not { } look || _scene?.AlongKeys(x, y) is not { } at || at < look.From || at > look.To) return false;
-        _retro.Host.Later(() => Take(false));
+        if (!_revealed || _bar is not null || _scene?.AlongKeys(x, y) is not { } at || _clicks.FirstOrDefault(c => at >= c.From && at <= c.To) is not { To: > 0 } hit) return false;
+        _retro.Host.Later(() => { if (_play is null && _themes is null) OnNav(hit.Does); });
         return true;
     }
 
@@ -471,7 +472,7 @@ internal sealed class RoomScreen : Screen
 
     public override void OnLetter(char c)
     {
-        if (_play is not null || _held is not null || _letting || _looks is not null || _focus is null || _shelf is null) return;
+        if (_play is not null || _held is not null || _letting || _themes is not null || _focus is null || _shelf is null) return;
         if (_bar is { } bar) Shut(bar.Goal);
         var at = _focus;
         c = char.ToUpperInvariant(c);
@@ -486,7 +487,7 @@ internal sealed class RoomScreen : Screen
         foreach (var i in GameMenu.For(_retro, at.Game, () => Fill(), Play, null, Take)) yield return i;
         yield return MenuItem.Heading("Game room");
         yield return new("Jump to", () => { }) { Icon = MenuIcons.Rows, Value = () => at.Section == Section.Console ? at.Game.Console.Name : shelf.Bays[at.Bay].Name, Help = "Jump to a console, a letter, favourites or recent games.", Sub = () => Places(shelf, at) };
-        yield return new("Room theme", () => { }) { Icon = MenuIcons.Screen, Value = () => _scene?.Skin.Name ?? "", Help = _around.SwapKey is { } key ? $"Shortcut: {key}" : "Change the look of the game room or switch to list view.", Sub = AllLooks };
+        yield return new("Theme", Looks) { Icon = MenuIcons.Screen, Value = () => _scene?.Skin.Name ?? "", Help = "Change the look of the game room or switch to list view." + (GamesScreen.ThemeKey is { } key ? $" Shortcut: {key}" : "") };
         yield return new("Controllers", () => _retro.Host.Open(new PadsScreen(_retro)), Then.Leave) { Icon = MenuIcons.Pad };
         yield return new("Settings", () => _retro.Host.ShowSettings(_retro.Host.Manifest.Name), Then.Leave) { Icon = MenuIcons.Settings };
     }
@@ -507,59 +508,81 @@ internal sealed class RoomScreen : Screen
 
     // ---- The look of the room ----
 
-    /// <summary>All looks by their names, and the list as one of them.</summary>
-    private IEnumerable<MenuItem> AllLooks()
+    /// <summary>The strip to choose from, while it is there, and the look that the room had before.</summary>
+    private Themes? _themes;
+    private Skin? _before;
+    private int _tries;
+
+    private void Looks()
     {
-        yield return new("Live preview", Looks) { Icon = MenuIcons.Screen, Help = "Browse the themes in the room itself." };
-        foreach (var s in Skin.All) yield return new(s.Name, () => Wear(s), Current: _scene?.Skin == s) { Radio = true, Help = s.About };
-        yield return new("List view", _around.Swap) { Radio = true, Help = "Covers in rows, without the 3D room." };
+        if (_closed || !_revealed || _scene is not { } scene || _play is not null || _held is not null || _letting || _themes is not null) return;
+        if (_bar is { } bar) Shut(bar.Goal);
+        (_before, _themes) = (scene.Skin, new(Themes.Of(scene.Skin)));
+        _notes++;
+        scene.Say("note", null);
+        scene.Whole = true;
+        scene.Themes(_themes.At);
+        Sounds.Play(Cue.Move);
+        Say();
+    }
+
+    private void Choose(Nav key)
+    {
+        if (_themes is not { } t || _scene is null) return;
+        switch (key)
+        {
+            case Nav.Left or Nav.Up or Nav.PageUp: t.Go(-1); Chosen(t); break;
+            case Nav.Right or Nav.Down or Nav.PageDown or Nav.Forward: t.Go(1); Chosen(t); break;
+            case Nav.Select or Nav.Play: Take(t.Now); break;
+            case Nav.Back or Nav.Stop or Nav.Menu: Sounds.Play(Cue.Move); Done(_before!); break;
+        }
+    }
+
+    /// <summary>A click on one of the strip chooses it, and a second one takes it. So does a click on the room that is seen.</summary>
+    private void Point(float x, float y)
+    {
+        if (_themes is not { } t || _window.ActualHeight <= 0) return;
+        var wide = 1080 * _window.ActualWidth / _window.ActualHeight;
+        var hit = t.Hit((x + 1) / 2 * wide - (wide - Math.Min(wide, Themes.Page)) / 2, (1 - y) / 2 * 1080);
+        if (hit is { } i && i != t.At) { t.To(i); Chosen(t); } else if (hit is not null) Take(t.Now);
+    }
+
+    private async void Chosen(Themes t)
+    {
+        Sounds.Play(Cue.Move);
+        _scene?.Themes(t.At);
+        Say();
+        // The room goes along when somebody stays at one for a moment, so that running along the strip stays light.
+        var mine = ++_tries;
+        await Task.Delay(170);
+        if (mine == _tries && !_closed && _themes == t && t.Now.Skin is { } s) Wear(s);
     }
 
     private void Wear(Skin s)
     {
         if (_scene is not { } scene || scene.Skin == s) return;
         scene.Skin = s;
-        _retro.Settings.RoomSkin = s.Id;
-        _retro.Settings.Save();
         Fill();
     }
 
-    /// <summary>The button for the looks: it begins to go through them. Pressed again, it goes on to the list. False when it is for something else just now.</summary>
-    public bool Restyle()
+    private void Take(Themes.Choice c)
     {
-        if (_looks is null) { Looks(); return _looks is not null; }
-        (_retro.Settings.RoomSkin, _looks) = (_scene!.Skin.Id, null);
-        _retro.Settings.Save();
-        _around.Swap();
-        return true;
+        Sounds.Play(Cue.Select);
+        Themes.Keep(_retro.Settings, c);
+        if (c.Skin is null) { _around.Again(); (_themes, _before) = (null, null); return; } // The list takes the place of all this.
+        Done(c.Skin);
     }
 
-    /// <summary>What it was before somebody began to choose another. Null while nobody does.</summary>
-    private Skin? _looks;
-
-    private void Looks()
+    private void Done(Skin s)
     {
-        if (_closed || _scene is not { } scene || _play is not null || _held is not null || _letting || _looks is not null) return;
-        if (_bar is { } bar) Shut(bar.Goal);
-        _looks = scene.Skin;
-        _notes++;
-        scene.Say("note", null);
-        scene.Whole = true;
-        Say();
-    }
-
-    private void Choose(Nav key)
-    {
-        if (_looks is not { } was || _scene is not { } scene) return;
-        switch (key)
-        {
-            case Nav.Left or Nav.Up or Nav.PageUp: Go(scene.Skin.Next(-1)); break;
-            case Nav.Right or Nav.Down or Nav.PageDown: Go(scene.Skin.Next(1)); break;
-            case Nav.Select or Nav.Play: (_retro.Settings.RoomSkin, _looks) = (scene.Skin.Id, null); _retro.Settings.Save(); Sounds.Play(Cue.Select); Done(); break;
-            case Nav.Back or Nav.Stop or Nav.Menu: _looks = null; if (scene.Skin != was) { scene.Skin = was; Fill(); } Sounds.Play(Cue.Move); Done(); break;
-        }
-        void Go(Skin to) { scene.Skin = to; Fill(); Sounds.Play(Cue.Move); Say(); }
-        void Done() { scene.Whole = false; scene.Say("held", null); if (_want is not null) Wanted(); }
+        (_themes, _before) = (null, null);
+        _tries++;
+        Wear(s);
+        if (_scene is not { } scene) return;
+        scene.Themes(null);
+        scene.Whole = false;
+        scene.Say("held", null);
+        if (_want is not null) Wanted();
     }
 
     // ---- In the hand ----
@@ -594,9 +617,9 @@ internal sealed class RoomScreen : Screen
     /// <summary>What it is, and which button does what.</summary>
     private void Say()
     {
-        if (_looks is not null && _scene is { } room)
+        if (_themes is { } themes && _scene is { } room)
         {
-            var look = Caption.Of(room.Skin, _around.SwapKey);
+            var look = Caption.Of(themes.Now);
             room.Say("held", look.Key, look.Size, look.Draw);
             return;
         }
@@ -688,7 +711,7 @@ internal sealed class RoomScreen : Screen
 
     private void Play(string? slot)
     {
-        if (_closed || _play is not null || _looks is not null || _scene is not { } scene || _focus is not { } at) return;
+        if (_closed || _play is not null || _themes is not null || _scene is not { } scene || _focus is not { } at) return;
         if (!IsVisible) { _next = (slot, true); _retro.Host.CloseScreen(); return; } // From the page of the saves.
         // Nobody blows on what was played not long ago.
         var dusty = at.Kit.Blown && Dusty(_retro.Settings.Games.GetValueOrDefault(at.Game.Id)?.Played, DateTime.UtcNow);
@@ -734,7 +757,7 @@ internal sealed class RoomScreen : Screen
     private async void Wanted()
     {
         if (_want is not { } item || _play is not null || _scene is not { } scene || !_revealed || !IsVisible) return;
-        if (_looks is not null) { Choose(Nav.Back); return; } // It comes here again.
+        if (_themes is not null) { Choose(Nav.Back); return; } // It comes here again.
         if (_held is not null) LetGo();
         if (_letting) return; // It goes on when that is back.
         var far = HostGames.IdOf(item);
@@ -839,7 +862,7 @@ internal sealed class RoomScreen : Screen
         _retro.Host.Later(Settle);
         if (_held is not null || _letting || _asks) { _scene?.Touch(); return; }
         if (_play is { } play && _arrived) { play.OnShown(); return; }
-        if (_scene is { } s) { s.Hdr = _retro.Host.Hdr.On; s.Touch(); if (_looks is null && s.Skin.Id != _retro.Settings.RoomSkin) { s.Skin = Skin.Of(_retro.Settings.RoomSkin); _filled = ""; } }
+        if (_scene is { } s) { s.Hdr = _retro.Host.Hdr.On; s.Touch(); if (_themes is null && s.Skin.Id != _retro.Settings.RoomSkin) { s.Skin = Skin.Of(_retro.Settings.RoomSkin); _filled = ""; } }
         if (_next is { There: true } next) { _next = default; Play(next.Slot); return; }
         Fill();
         Wanted();
@@ -849,7 +872,7 @@ internal sealed class RoomScreen : Screen
     public override bool OnKey(Key key, bool down, bool repeat) => _held is null && !_letting && !_asks && _arrived && !_coming && _play?.OnKey(key, down, repeat) == true;
     public override bool OnEscape()
     {
-        if (_held is not null || _letting || _asks || _looks is not null) return OnNav(Nav.Back);
+        if (_held is not null || _letting || _asks || _themes is not null) return OnNav(Nav.Back);
         if (_play is null)
         {
             if (_bar is not { } bar) return false;

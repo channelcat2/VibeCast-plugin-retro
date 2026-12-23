@@ -46,14 +46,13 @@ internal sealed record Caption(string Key, Size Size, Func<double, DrawingVisual
         return Made("", [.. all.Where(k => k.Key is not null)]);
     }
 
-    /// <summary>While all looks of the game room go by, one after the other.</summary>
-    /// <param name="list">What is pressed for the plain list.</param>
-    public static Caption Of(Skin s, string? list)
+    /// <summary>Below the strip of themes.</summary>
+    public static Caption Of(Themes.Choice c)
     {
         var mouse = InHand.With == Hand.Mouse;
-        List<(Nav Does, string? Key, string Says)> all = [(Nav.Right, mouse ? "Click the sides" : "\u2190  \u2192", $"{Array.IndexOf(Skin.All, s) + 1} of {Skin.All.Length}"), (Nav.Select, mouse ? "Click the middle" : InHand.Name(Nav.Select), "Select"),
-            (Nav.PlayPause, mouse ? null : list, "List view"), (Nav.Back, mouse ? "Right-click" : InHand.Name(Nav.Back), "Cancel")];
-        return Made(s.Name, [.. all.Where(k => k.Key is not null)]);
+        List<(Nav Does, string? Key, string Says)> all = [(Nav.Right, mouse ? "Click" : "\u2190  \u2192", "Browse"), (Nav.Select, mouse ? "Click again" : InHand.Name(Nav.Select), "Select"),
+            (Nav.Back, mouse ? "Right-click" : InHand.Name(Nav.Back), "Cancel")];
+        return Made(c.Name, [.. all.Where(k => k.Key is not null)]);
     }
 
     private static Caption Made(string title, List<(Nav Does, string? Key, string Says)> all)

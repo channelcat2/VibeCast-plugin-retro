@@ -425,7 +425,8 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
     private void Dress(float seconds)
     {
         var want = Skin.For(Focus!.Kit);
-        if (_change < 1) { _change = Math.Min(1, _change + seconds / (Crossing ? 1.9f : 0.7f)); return; }
+        // Whoever is already at the next theme does not wait for this one.
+        if (_change < 1) { _change = Math.Min(1, _change + seconds / (!Crossing ? 0.7f : want != _is ? 0.45f : Showing ? 1.2f : 1.9f)); return; }
         if (want == _is) { _asked = 0; _was = _is; return; }
         _asked += seconds;
         if (T <= 0 && _asked < 0.30f && !Showing || models?.Rooms.ContainsKey(want) == false || !Renderer.Known(new(_is, want, 0, Ends, new()))) return;
@@ -950,6 +951,6 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
         }
         // The one that is out is in front of the others.
         if (Hit(Focus, Leaned(Focus, 1)) is not null) return Focus;
-        return Shelf.Places.Where(p => !Gone(Here(p.At.X)) && Math.Abs(Here(p.At.X) - Hub) < 5).Select(p => (Place: p, Far: Hit(p, Kept(p)))).Where(h => h.Far is not null).MinBy(h => h.Far).Place;
+        return Shelf.Places.Where(p => !Gone(Here(p.At.X)) && Math.Abs(Here(p.At.X) - Hub) < 5).Select(p => (Place: p, Far: Hit(p, Kept(p)))).Where(h => h.Far is not null).OrderBy(h => h.Far).FirstOrDefault().Place; // Null beside all of them.
     }
 }
