@@ -194,7 +194,20 @@ internal static partial class Mac
             .Where(d => d is { Here: true, Inside: null } || far && !d.Here && d.Inside is null || Startup().IsMatch(d.Inside ?? "") || Startup().IsMatch(d.Game.Title))
             .Select(d => (d.Game, d.Path, Volume: (!d.Here ? LookAfar(d.Game, d.Path) : d.Inside is null ? Look(d.Path) : Packed.Volume(d.Path))!)).Where(d => d.Volume is { Starts: true })];
 
-    /// <summary>The disks of all other games that lie on this PC and are not in an archive.</summary>
+    /// <summary>The disks of all other games on this PC. Those in archives come last, and each is unpacked only when somebody gets that far.</summary>
+    public static IEnumerable<string> Others(Retro r, Game but, CancellationToken ct)
+    {
+        foreach (var d in Loose(r.Library.Games, but)) yield return d;
+        foreach (var o in r.Library.Games.Where(o => o.Console.Id == Id && o.Id != but.Id && File.Exists(o.Path) && Unpacked.Needs(o)).OrderBy(o => o.Path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ? 0 : 1).ThenBy(o => new FileInfo(o.Path).Length))
+        {
+            IReadOnlyList<string> disks = [];
+            try { disks = r.Unpacked.Open(o, null, ct).GetAwaiter().GetResult(); }
+            catch (OperationCanceledException) { yield break; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { r.Host.Log($"{o.Title} was not looked through: {e.Message}"); }
+            foreach (var d in disks) yield return Track(d);
+        }
+    }
+    /// <summary>Those that are not in an archive.</summary>
     public static IEnumerable<string> Loose(IEnumerable<Game> all, Game but) => all.Where(o => o.Console.Id == Id && o.Id != but.Id).SelectMany(o => o.Discs.Count > 1 ? o.Discs : [o.Inside is { } i ? Packed.At(o.Path, i) : o.Path])
         .Where(d => Packed.Inside(d) is null && !d.EndsWith(".m3u", StringComparison.OrdinalIgnoreCase) && File.Exists(d)).Select(Track);
 

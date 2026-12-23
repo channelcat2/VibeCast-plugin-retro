@@ -157,12 +157,16 @@ internal static class MacExtras
                 var extras = new List<(MacVolume, MacVolume.Folder, MacVolume.File)> { (from, extensions, sound) };
                 if (from.Files.Find(f => f.In == sound.In && f.Type == Panel && f.Creator == Sign("soun")) is { } panel && In(to, to.System, "Control Panels") is { } panels) extras.Add((from, panels, panel));
                 if (version >= 0x0710 || QuickTime(to) is not null) return With(start, to, extras, "Sound Manager", data);
-                foreach (var other in own.Concat(others))
+                // What was found once is kept on a small disk, so no archive has to be unpacked for it again.
+                var kept = Path.Combine(data, "mac", "QuickTime.dsk");
+                foreach (var other in new[] { kept }.Where(File.Exists).Concat(own).Concat(others))
                     try
                     {
                         using var third = new MacVolume(other);
                         if (QuickTime(third) is not { } film) continue;
                         extras.Add((third, extensions, film));
+                        if (other != kept)
+                            Write(kept, new MacDisk("QuickTime"u8.ToArray(), [], [new(-1, film.Name, film.Type, film.Creator, film.Flags, film.Made, film.Changed, (film.Data.Length, () => third.Open(film.Data)), (film.Resources.Length, () => third.Open(film.Resources)))]));
                         return With(start, to, extras, "Sound Manager and QuickTime", data);
                     }
                     catch (Exception e) when (IsDamage(e)) { }
@@ -200,8 +204,13 @@ internal static class MacExtras
         MacDisk.File Made(MacVolume of, uint folder, MacVolume.File f) => new(number[folder], f.Name, f.Type, f.Creator, f.Flags, f.Made, f.Changed, (f.Data.Length, () => of.Open(f.Data)), (f.Resources.Length, () => of.Open(f.Resources)));
         var files = to.Files.Where(f => number.ContainsKey(f.In) && !extras.Any(e => e.In.Id == f.In && e.File.Type == f.Type && e.File.Name.AsSpan().SequenceEqual(f.Name))).Select(f => Made(to, f.In, f)).Concat(extras.Select(e => Made(e.From, e.In.Id, e.File)));
         var disk = new MacDisk(to.Name, [.. order.Select(f => new MacDisk.Folder(number[f.In], f.Name, f.Made, f.Changed))], [.. files], to.Boot, number[to.System], to.Free);
+        Write(place, disk);
+        return place;
+    }
+    private static void Write(string place, MacDisk disk)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(place)!);
         using (var file = new FileStream(place + ".part", FileMode.Create, FileAccess.ReadWrite, FileShare.None)) disk.Write(file, _ => { }, default);
         File.Move(place + ".part", place, true);
-        return place;
     }
 }
