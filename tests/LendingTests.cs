@@ -1,5 +1,6 @@
 using System.IO;
 using System.Net.WebSockets;
+using VibeCast.Core;
 using VibeCast.Retro.Far;
 using Xunit;
 
@@ -128,6 +129,17 @@ public sealed class LendingTests : IDisposable
         near.Party = new("p1", "a", ["a", "b", "c"], [], [], null, false);
         await Task.Delay(300);
         Assert.True(File.Exists(game.Path)); // Only somebody came.
+        // The host ends the game, but the party goes on.
+        var one = new PartyItem("i1", PartyItem.Game, "k1", "Two Pads", null, "a");
+        near.Party = near.Party with { Now = new(one, false, 0, 0) };
+        game = await Get(id, zip.ToArray(), "Two Pads.zip");
+        near.Party = near.Party with { Now = new(one, true, 5, 0) };
+        await Task.Delay(300);
+        Assert.True(File.Exists(game.Path)); // It is only paused.
+        near.Party = near.Party with { Now = null };
+        for (var i = 0; i < 200 && File.Exists(game.Path); i++) await Task.Delay(50);
+        Assert.False(File.Exists(game.Path));
+        game = await Get(id, zip.ToArray(), "Two Pads.zip");
         using (File.OpenRead(game.Path)) { near.Party = null; await Task.Delay(300); }
         for (var i = 0; i < 40 && File.Exists(game.Path); i++) await Task.Delay(50);
         Assert.False(File.Exists(game.Path));

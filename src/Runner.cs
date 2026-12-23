@@ -177,8 +177,10 @@ internal sealed unsafe class Runner : IDisposable
     {
         if (!Settle(c, all)) return false;
         Look(null);
+        _unseen = true;
         return true;
     });
+    private bool _unseen; // It has not made a picture since it came here.
     /// <summary>Brings the game that waits here to that place, so that it can be saved.</summary>
     public Task<bool> Place(byte[] all) => Do(c => _afar is not null && Settle(c, all));
     /// <summary>The same with a picture, for the place that is kept every minute.</summary>
@@ -188,7 +190,7 @@ internal sealed unsafe class Runner : IDisposable
     /// <summary>The game goes on from where it waits.</summary>
     public Task<bool> GoOn() => Do(_ => { Look(null); return true; });
     /// <summary>It gets the screen now, and begins.</summary>
-    public void Step(Stage? stage) { _given = stage; _lent?.Bind(() => _wake.Set()); _standing = false; _wake.Set(); }
+    public void Step(Stage? stage) { (_given, _stayed) = (stage, true); /* What the stream had written there goes. */ _lent?.Bind(() => _wake.Set()); _standing = false; _wake.Set(); }
 
     private bool Settle(Core c, byte[] all)
     {
@@ -455,6 +457,15 @@ internal sealed unsafe class Runner : IDisposable
             if (_paused)
             {
                 if (sounding) { core.Untype(); _pads.Calm(); _audio!.Play(sounding = false); _battery?.Keep(core); }
+                if (_unseen)
+                {
+                    // It came here while it is paused, and there must be something to see, for the others too.
+                    (_unseen, core.OnSound, core.OnCard) = (false, null, null);
+                    core.Run();
+                    core.OnSound = heard;
+                    if (_shares is not null && Bytes(core) is { } first) _shares.Seen(first, _frameSize.W, _frameSize.H, core.Aspect, core.Fps);
+                    _redraw = true;
+                }
                 var how = _showing;
                 if (away) { if (_redraw) { _redraw = false; Give(core); } _wake.WaitOne(100); }
                 else if (_redraw || how.Filter.Moves || Passes || stage.Size != Seen())
@@ -468,6 +479,7 @@ internal sealed unsafe class Runner : IDisposable
                 due = Now();
                 continue;
             }
+            _unseen = false;
             if (_lent is not null) stage = _lent.Stage;
             if (Now() - looked > 3) { looked = Now(); hz = Stage.RefreshOf(_window); }
             // A 60 Hz screen shows each picture once, a 120 Hz one twice. When the rates are further apart than sound can follow unheard, a clock sets the pace.

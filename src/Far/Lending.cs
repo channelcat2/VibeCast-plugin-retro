@@ -217,14 +217,14 @@ internal sealed class Borrowing(IReadOnlyList<Loan> files, string folder)
     internal sealed class Full() : IOException("This PC doesn't have enough free space for this game.");
 }
 
-/// <summary>The games that were lent to this PC. They are here for as long as the party lasts, and nobody finds them among one's own.</summary>
+/// <summary>The games that were lent to this PC. They are here until the host ends the game or the party is over, and nobody finds them among one's own.</summary>
 internal sealed class Borrowed : IDisposable
 {
     private readonly IServer _server;
     private readonly string _folder;
     private readonly Action<string> _forget, _log;
     private readonly Dictionary<string, (Borrowing From, Game? Game)> _all = [];
-    private string? _party;
+    private (string? Party, string? Game) _party;
     /// <summary>For tests: how long the last game has to close.</summary>
     internal TimeSpan Wait { get; init; } = TimeSpan.FromSeconds(2);
 
@@ -232,18 +232,21 @@ internal sealed class Borrowed : IDisposable
     public Borrowed(IServer server, string data, Action<string> forget, Action<string> log)
     {
         (_server, _folder, _forget, _log) = (server, Path.Combine(data, "borrowed"), forget, log);
-        _party = server.Party?.Id;
+        _party = On;
         server.Changed += OnServer;
         _ = Task.Run(() => Remove(_folder)); // From a party that ended while VibeCast was off.
     }
+
+    /// <summary>The party and what it plays. A game that is opened again has another key.</summary>
+    private (string?, string?) On => _server.Party is { } p ? (p.Id, p.Now?.Item is { App: PartyItem.Game } i ? i.Key : null) : default;
 
     private void OnServer()
     {
         if (!_server.Online) return; // It may be back in a moment, with the same party.
         lock (_all)
         {
-            if (_server.Party?.Id == _party) return;
-            _party = _server.Party?.Id;
+            if (On == _party) return;
+            _party = On;
             _all.Clear();
         }
         _ = Task.Run(Clear);
@@ -311,5 +314,10 @@ internal sealed class Borrowed : IDisposable
         return game;
     }
 
-    public void Dispose() => _server.Changed -= OnServer;
+    /// <summary>VibeCast closes. What can't be removed now goes at the next start.</summary>
+    public void Dispose()
+    {
+        _server.Changed -= OnServer;
+        for (var i = 0; i < 10 && Directory.Exists(_folder); i++) { if (i > 0) Thread.Sleep(100); Remove(_folder); }
+    }
 }
