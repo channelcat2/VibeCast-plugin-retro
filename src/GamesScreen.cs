@@ -2,6 +2,8 @@ using VibeCast.Core;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using VibeCast.Retro.Room;
+using Strip = VibeCast.Retro.Room.Themes;
 
 namespace VibeCast.Retro;
 
@@ -9,11 +11,6 @@ namespace VibeCast.Retro;
 internal sealed class GamesScreen : Screen
 {
     public const string List = "list", Room = "room";
-    public static readonly (string Id, string Name, string Icon, string Help)[] Views =
-    [
-        (List, "List", MenuIcons.Rows, "Shows all games as boxes, with details about each game."),
-        (Room, "Game room", MenuIcons.Screen, "A 3D room with your games on a shelf, the original consoles and a TV."),
-    ];
 
     private readonly Retro _retro;
     private Screen? _inner;
@@ -48,6 +45,7 @@ internal sealed class GamesScreen : Screen
         var view = _retro.Settings.View == Room && !_broken && !none ? Room : List;
         if (view == _view) return;
         if (_inner is Room.RoomScreen { Busy: true } or Room.RoomScreen { Holds: true }) return;
+        Shut(true);
         var old = _inner;
         _view = view;
         if (old is not null) Children.Remove(old);
@@ -118,40 +116,92 @@ internal sealed class GamesScreen : Screen
 
     // ---- From one way to the other ----
 
-    private (string Id, string Name, string Icon, string Help) Other => Views[(Views.ToList().FindIndex(v => v.Id == _view) + 1) % Views.Length];
-    public string OtherName => Other.Name;
-    /// <summary>What is pressed for that on what is used now. Null when it has nothing for it, and the menu does it.</summary>
-    public string? SwapKey => InHand.With == Hand.Keyboard ? "Tab" : InHand.Name(Nav.PlayPause);
-
-    /// <summary>What is pressed to look at the box of the game one is at. Null when what is used has nothing for it, and the menu does it.</summary>
-    public static string? LookKey => InHand.With switch
+    /// <summary>What is pressed to choose a theme on what is used now. Null when it has nothing for it, and the menu does it.</summary>
+    public static string? ThemeKey => InHand.With switch
     {
-        Hand.Keyboard => "F4", Hand.Controller => PadNames.Of(InHand.Pad, PadButton.RightTrigger),
+        Hand.Keyboard => "Tab", Hand.Controller => PadNames.Of(InHand.Pad, PadButton.RightTrigger),
         // A remote without Play/Pause has no other keys for films either.
         Hand.Remote when InHand.Name(Nav.PlayPause) is not null => "▶▶", _ => null,
     };
+    /// <summary>The same for looking at the box of the game one is at.</summary>
+    public static string? LookKey => InHand.With == Hand.Keyboard ? "F4" : InHand.Name(Nav.PlayPause);
 
     /// <summary>A box or a manual is in the hand, and the buttons are for that.</summary>
     private bool Holds => _inner is Room.RoomScreen { Holds: true };
-    public void Swap()
+
+    /// <summary>The strip of themes over the list. The room has its own, in its picture.</summary>
+    private Strip? _themes;
+    private ThemesBar? _strip;
+
+    /// <summary>Opens that. It begins at the room they had last, so that the way back there is two presses.</summary>
+    public void Themes()
     {
-        if (_closed || Busy || Holds || _retro.Games.Count == 0) return;
-        Sounds.Play(Cue.Select);
-        _broken = false;
-        _retro.Settings.View = Other.Id;
-        _retro.Settings.Save();
-        _retro.Host.Later(Pick);
+        if (_closed || _themes is not null || _inner is not LibraryScreen || _loader is not null || _retro.Games.Count == 0) return;
+        Sounds.Play(Cue.Move);
+        Shut(true);
+        _themes = new(Strip.Of(Skin.Of(_retro.Settings.RoomSkin)));
+        ThemesBar? strip = null;
+        Children.Add(_strip = strip = new(_themes, () => { Children.Remove(strip); if (_strip == strip) _strip = null; }));
     }
-    /// <summary>What the button does: in the room it goes through its looks and then to the list, and from the list to the room.</summary>
-    private void Turn() { if (_inner is not Room.RoomScreen room) Swap(); else room.Restyle(); }
-    /// <summary>The way from the list to the room as a line of a menu.</summary>
-    public MenuItem SwapItem => new("Switch to game room", Swap) { Icon = Other.Icon, Value = () => SwapKey ?? "", Help = Other.Help };
+    private void Shut(bool now = false)
+    {
+        _themes = null;
+        if (!now) { _strip?.Leave(); return; }
+        if (_strip is { } s) Children.Remove(s);
+        _strip = null;
+    }
+    private void Choose(Strip t, Nav key)
+    {
+        switch (key)
+        {
+            case Nav.Left or Nav.Up or Nav.PageUp: Move(() => t.Go(-1)); break;
+            case Nav.Right or Nav.Down or Nav.PageDown or Nav.Forward: Move(() => t.Go(1)); break;
+            case Nav.Select or Nav.Play: Take(t); break;
+            case Nav.Back or Nav.Stop or Nav.Menu: Sounds.Play(Cue.Move); Shut(); break;
+        }
+    }
+    private void Move(Action how) { how(); Sounds.Play(Cue.Move); _strip?.Show(); }
+    private void Take(Strip t)
+    {
+        Sounds.Play(Cue.Select);
+        Strip.Keep(_retro.Settings, t.Now);
+        Shut();
+        _broken = false;
+        Again();
+    }
+    /// <summary>While the strip is there, the mouse is for that.</summary>
+    protected override void OnPreviewMouseDown(MouseButtonEventArgs e)
+    {
+        base.OnPreviewMouseDown(e);
+        if (_themes is not { } t || _strip is not { } strip) return;
+        (e.Handled, _eats) = (true, true);
+        if (e.ChangedButton == MouseButton.Right) Choose(t, Nav.Back);
+        else if (e.ChangedButton == MouseButton.Left && strip.Hit(e.GetPosition(strip)) is { } i) { if (i == t.At) Take(t); else Move(() => t.To(i)); }
+    }
+    /// <summary>The end of such a click is not for the game that lies below it either.</summary>
+    protected override void OnPreviewMouseUp(MouseButtonEventArgs e)
+    {
+        base.OnPreviewMouseUp(e);
+        if (_eats) (e.Handled, _eats) = (true, false);
+    }
+    private bool _eats;
+    protected override void OnPreviewMouseWheel(MouseWheelEventArgs e)
+    {
+        base.OnPreviewMouseWheel(e);
+        if (_themes is not { } t) return;
+        e.Handled = true;
+        Choose(t, e.Delta > 0 ? Nav.Left : Nav.Right);
+    }
+
+    /// <summary>The themes as a line of the menu of the list.</summary>
+    public MenuItem ThemeItem => new("Theme", Themes) { Icon = MenuIcons.Screen, Value = () => "List view", Help = "Show your games in a 3D room with the original consoles and a TV." + (ThemeKey is { } key ? $" Shortcut: {key}" : "") };
 
     // ---- Everything goes on to the one that is there ----
 
     public override bool OnNav(Nav key)
     {
-        if (key == Nav.PlayPause && !Busy && !Holds && _retro.Games.Count > 0) { Turn(); return true; }
+        if (_themes is { } t) { Choose(t, key); return true; }
+        if (key == Nav.Forward && _inner is LibraryScreen && _retro.Games.Count > 0) { Themes(); return true; }
         return _inner?.OnNav(key) ?? key != Nav.Back;
     }
     public override void OnShown()
@@ -161,7 +211,7 @@ internal sealed class GamesScreen : Screen
         Pick(); // The settings may have been open over it.
         if (_inner == was) _inner?.OnShown();
     }
-    public override void OnLetter(char c) => _inner?.OnLetter(c);
+    public override void OnLetter(char c) { if (_themes is null) _inner?.OnLetter(c); }
     public override bool OnText(string text) => _inner?.OnText(text) ?? false;
     public override void OnHidden() => _inner?.OnHidden();
     public override void SetActive(bool active) => _inner?.SetActive(active);
@@ -170,13 +220,12 @@ internal sealed class GamesScreen : Screen
     {
         if (_inner?.OnKey(key, down, repeat) == true) return true;
         if (Busy || !down) return false;
-        if (key == Key.F4 && Keyboard.Modifiers == ModifierKeys.None) { if (!repeat) OnNav(Nav.Forward); return true; }
+        if (key == Key.F4 && Keyboard.Modifiers == ModifierKeys.None) { if (!repeat) OnNav(Nav.PlayPause); return true; }
         if (key != Key.Tab || Keyboard.Modifiers != ModifierKeys.None) return false;
-        if (Holds) { if (!repeat) OnNav(Nav.PlayPause); }
-        else if (!repeat) Turn();
+        if (!repeat) OnNav(Holds ? Nav.PlayPause : Nav.Forward); // The manual, while a box is held.
         return true;
     }
-    public override bool OnEscape() => _inner?.OnEscape() ?? false;
+    public override bool OnEscape() => _themes is not null ? OnNav(Nav.Back) : _inner?.OnEscape() ?? false;
     public override bool Busy => _inner?.Busy ?? false;
     public override void OnLeaving() => _inner?.OnLeaving();
     public override void Close()

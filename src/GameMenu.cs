@@ -14,7 +14,7 @@ internal static class GameMenu
 
     /// <summary>For a game in the list.</summary>
     /// <param name="play">Starts it from a saved place, or from the beginning with null. As a page of its own when this is not said.</param>
-    /// <param name="swap">To the other way of showing the games, with its name.</param>
+    /// <param name="swap">The line for the themes.</param>
     /// <param name="hold">Takes its box into the hand, its manual or what it comes on. Pages of their own when this is not said.</param>
     public static IEnumerable<MenuItem> For(Retro r, Game g, Action changed, Action<string?>? play = null, MenuItem? swap = null, Action<Wish>? hold = null)
     {
