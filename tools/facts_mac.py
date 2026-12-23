@@ -1,11 +1,14 @@
 """Makes src/data/mac.json.gz: what the plugin knows about games for the first Macintosh computers. They are known by their name alone.
 
-  python tools/facts_mac.py <folder that keeps answers for another run>
+  python tools/facts_mac.py <folder that keeps answers for another run> <Metadata.zip from https://gamesdb.launchbox-app.com/Metadata.zip>
 
 Which games there are and what they are about is from the English Wikipedia (CC BY-SA 4.0), makers, years and kinds are from Wikidata (CC0). There is no
-collection of their boxes, so a game that came out for DOS as well has the box and the title from there. Run it again after facts.py dos.
+collection of their boxes, so a game that came out for DOS as well has the box and the title from there. The names of games that nobody wrote an article about are from the LaunchBox Games Database, for their boxes, which
+boxes.py finds. Those in OWN are from the games themselves, mostly shareware, and tools/mac_covers.py makes a cover for them. Run it again after facts.py
+dos, and boxes.py mac after it.
 """
-import gzip, html, json, os, re, sys, time, unicodedata, urllib.parse, urllib.request
+import gzip, html, json, os, re, sys, time, unicodedata, urllib.parse, urllib.request, zipfile
+import xml.etree.ElementTree as ET
 
 cache = sys.argv[1]
 os.makedirs(cache, exist_ok=True)
@@ -105,6 +108,41 @@ for t in titles:
         for k in 'bl':
             if k in b: f[k] = picture(b[k])
     more.append({k: v for k, v in f.items() if v is not None})
+
+# Games without an article: who made them and what they are, as the games say it themselves. The year is left out where only that of a later version is known.
+RAGNEMALM = 'Ingemar Ragnemalm'
+OWN = [('Bachman', RAGNEMALM, 'Action', None), ('Battle Tanks', 'Niklas Frykholm', 'Action', None), ('Bert', RAGNEMALM, 'Action', None), ('Classic Daleks', RAGNEMALM, 'Puzzle', None),
+       ('Continuum', 'The Wilson Brothers', 'Shooter', None), ('Escape!', 'John V. Holder', 'Puzzle', None), ('GNU Chess', None, 'Board and cards', None), ('Galactic Frontiers', 'Human Media', 'Strategy', None),
+       ('Gold Digger - The Lost Mines', 'T&T Software', 'Platform', None), ('Golf', 'David Hjelle', 'Sports', None), ('HeartQuest', RAGNEMALM, None, None), ('Hexmines', RAGNEMALM, 'Puzzle', None),
+       ("Ingemar's Skiing Game", RAGNEMALM, 'Sports', None), ('Invaders!', 'Simone Bettini', "Shoot 'em up", None), ('Klondike', 'Michael A. Casteel', 'Board and cards', None), ('Lunar Phantom', 'Rolf Staflin', None, None),
+       ('Mac Pong II', "David L. O'Connor", 'Sports', 1987), ('MacSokoban', RAGNEMALM, 'Puzzle', None), ('Missile', 'Robert P. Munafo', "Shoot 'em up", 1984), ('SideMinder!', 'John V. Holder', 'Puzzle', None),
+       ('Slime Invaders', RAGNEMALM, "Shoot 'em up", None), ('Solarian II', 'Stick Software', "Shoot 'em up", 1989), ('The Dungeon of Doom', 'John Raymonds', 'Role-playing', 1986), ('Glider 4', None, 'Action', 1991),
+       ('Same Game', 'Takahiro Sumiya', 'Puzzle', None), ('Diamonds & More', None, 'Action', 1992)]
+by = {f['n']: f for f in more}
+# Another edition of a game that has an article, which is about it too.
+OF = {'Glider 4': 'Glider', 'Same Game': 'SameGame', 'Diamonds & More': 'Diamonds'}
+for n, d, g, y in OWN:
+    assert plain(n) not in seen, n
+    seen.add(plain(n))
+    by[n] = {k: v for k, v in dict(n=n, d=d, y=y, g=g, t=by.get(OF.get(n), {}).get('t')).items() if v is not None}
+    more.append(by[n])
+# The covers that were made for games that never had a box, by the name of their file.
+MADE = {'Same Game': 'Same Game', 'SameGame': 'Same Game', 'Diamonds & More': 'Diamonds'}
+for f in os.listdir(f'{here}/src/data/covers/mac'): MADE.setdefault(f.rsplit('.', 1)[0], f.rsplit('.', 1)[0])
+for n, cover in MADE.items(): by[n]['m'] = cover
+
+# Only their names: which year it was for this computer, that list does not say.
+found, boxed = {}, set()
+with zipfile.ZipFile(sys.argv[2]) as z, z.open('Metadata.xml') as f:
+    steps = ET.iterparse(f, events=('start', 'end'))
+    _, root = next(steps)
+    for event, e in steps:
+        if event != 'end' or e.tag not in ('Game', 'GameImage', 'GameAlternateName'): continue
+        if e.tag == 'Game' and e.findtext('Platform') == 'Apple Mac OS' and '1984' <= (e.findtext('ReleaseDate') or e.findtext('ReleaseYear') or '')[:4] <= '1999': found[e.findtext('DatabaseID')] = e.findtext('Name')
+        elif e.tag == 'GameImage' and e.findtext('Type') == 'Box - Front': boxed.add(e.findtext('DatabaseID'))
+        root.clear()
+for i, n in sorted(found.items(), key=lambda x: x[1]):
+    if i in boxed and plain(n) and plain(n) not in seen and plain(re.sub(r'\s*[\(\[].*', '', n)) not in seen: seen.add(plain(n)); more.append(dict(n=n))
 out = json.dumps(dict(texts=texts, pictures=pictures, games={f['n']: f for f in more}, more=[]), ensure_ascii=False, separators=(',', ':')).encode()
 open(f'{here}/src/data/mac.json.gz', 'wb').write(gzip.compress(out, 9, mtime=0))
 print(len(more), 'games', len(texts), 'texts', sum('b' in f for f in more), 'boxes', sum('y' in f for f in more), 'years', sum('d' in f for f in more), 'makers', sum('g' in f for f in more), 'kinds', len(gzip.compress(out, 9)) >> 10, 'KB')

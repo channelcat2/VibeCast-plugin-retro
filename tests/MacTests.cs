@@ -206,6 +206,15 @@ public sealed class MacTests(ITestOutputHelper say) : IDisposable
     public void TheSpeedFitsTheYear(string name, int size, string? chosen, string speed) =>
         Assert.Equal(speed, Mac.Options(new Game("1", name + ".dsk", null, 1, size << 10) { Title = Game.Split(name).Title, Tags = Game.Split(name).Tags }, new() { Speed = chosen })["mac_speed"]);
 
+    /// <summary>Of many games only the name and the box are known, and then the file may say the year.</summary>
+    [Theory, InlineData("MacWars (1994).dsk", "2", true), InlineData("MacWars (1986).dsk", "0", false), InlineData("Solarian II.dsk", "0", true)]
+    public void TheFileMaySayTheYearOfAKnownGame(string file, string speed, bool later)
+    {
+        var g = Game.Of(file, null, 1, 2000 << 10, null, null, GameSystem.Of(Mac.Id));
+        Assert.NotNull(g.Fact);
+        Assert.Equal((speed, later), (Mac.Options(g, new())["mac_speed"], Mac.Later(g, null)));
+    }
+
     // ---- With the emulators ----
 
     private int _wide;

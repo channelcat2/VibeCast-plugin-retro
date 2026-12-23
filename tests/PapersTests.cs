@@ -30,6 +30,37 @@ public class PapersTests
         }
     }
 
+    /// <summary>The disks this was made for, as their files are called.</summary>
+    [Theory, InlineData("Angband"), InlineData("Bachman"), InlineData("Battle Tanks"), InlineData("Bert"), InlineData("Bolo"), InlineData("Cap'n Magneto"), InlineData("Classic Daleks"), InlineData("Continuum"), InlineData("Diamonds & More"), InlineData("Escape!"),
+     InlineData("GNU Chess"), InlineData("Galactic Frontiers"), InlineData("Gold Digger - The Lost Mines"), InlineData("Golf"), InlineData("HeartQuest"), InlineData("Hexmines"), InlineData("Ingemar's Skiing Game"), InlineData("Invaders!"), InlineData("Klondike"),
+     InlineData("Lunar Phantom"), InlineData("Mac Pong II"), InlineData("MacSokoban"), InlineData("Missile"), InlineData("Ray's Maze"), InlineData("Same Game"), InlineData("Scarab of RA"), InlineData("SideMinder!"), InlineData("Slime Invaders"),
+     InlineData("Solarian II (1989)"), InlineData("Spacestation Pheta"), InlineData("System's Twilight"), InlineData("The Dungeon of Doom"), InlineData("Glider 4", true), InlineData("Rogue", true), InlineData("Marathon 2 - Durandal (1995)", true)]
+    public async Task GamesOfTheMacHaveTheirBoxOrACoverMadeForThem(string name, bool real = false)
+    {
+        var g = Game.Of(name + ".dsk", null, 1, 1, null, null, GameSystem.Of(Mac.Id));
+        var box = Papers.Cover(g)!;
+        Assert.Equal((real, !real), (box.StartsWith("https://images.launchbox-app.com/"), Papers.IsMade(box)));
+        if (real) { Assert.Contains(box, ArtShelf.Of(g)); return; }
+        // It comes with the plugin, so nothing is asked for it, and nobody gets it from here.
+        Assert.DoesNotContain(ArtShelf.Of(g), Papers.IsMade);
+        var folder = Directory.CreateTempSubdirectory("retro made ").FullName;
+        using (var shelf = new ArtShelf(new ArtShelfTests.Wall(), folder, () => true, () => false, _ => { }, _ => throw new InvalidOperationException("the internet was asked")))
+        {
+            Assert.True(shelf.Here(box) && shelf.Close(box));
+            var picture = BitmapFrame.Create(new MemoryStream((await shelf.Get(box))!));
+            Assert.InRange((double)picture.PixelWidth / picture.PixelHeight, 0.77, 0.81);
+        }
+        Directory.Delete(folder, true);
+    }
+
+    [Fact]
+    public void EveryCoverBelongsToAGame()
+    {
+        var made = Facts.Of(GameSystem.Of(Mac.Id)!).Games.Values.Where(f => f.Made is not null).ToList();
+        Assert.All(made, f => Assert.NotNull(Papers.ReadMade("vibecast:cover/mac/" + f.Made)));
+        Assert.Equal(typeof(Papers).Assembly.GetManifestResourceNames().Where(n => n.StartsWith("covers.mac/")).Order(), made.Select(f => "covers.mac/" + f.Made).Distinct().Order());
+    }
+
     [Fact]
     public void NarrowSidesAreCutOutOfUnfoldedBoxes()
     {
