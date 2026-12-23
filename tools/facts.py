@@ -129,11 +129,13 @@ GENRES = {'Role-playing (RPG)': 'Role-playing', "Beat'em Up": "Beat 'em up", "Sh
           'Gun': 'Light gun', 'Dancing': 'Music', 'Chess': 'Board and cards', 'Shogi': 'Board and cards', 'Mahjong': 'Board and cards', 'Basketball': 'Sports', 'Football': 'Sports', 'Tennis': 'Sports',
           'Boxing': 'Sports', 'Wrestling': 'Sports', 'Mini Games': 'Party', 'Interactive Comic': 'Adventure', 'Interactive Movie': 'Adventure', 'Sound Novel': 'Adventure', 'Breakout': 'Puzzle', 'Data': None}
 games = collections.OrderedDict()
+# The first disc names a game, not a later one that has the number of another game (Halo 3 and the second of ODST), and then the American name.
+first = lambda name: (not re.search(r'\(Dis(c|k|que) [2-9]', name), '(USA' in name)
 for folder in ('dat',) if ID == 'dos' else ('redump', 'no-intro', 'libretro-dats', 'homebrew', 'tosec'):
     if ID == 'dos' or os.path.exists(f'{db}/metadat/{folder}/{SYSTEM}'):
         for crc, f in read(folder):
             # Two countries can share a number.
-            if 'name' in f and (crc not in games or '(Korea)' in games[crc]['n'] or ID in ('xbox', 'x360') and '(USA' in f['name'] and '(USA' not in games[crc]['n']): games[crc] = {'n': f['name']}
+            if 'name' in f and (crc not in games or '(Korea)' in games[crc]['n'] or ID in ('xbox', 'x360') and first(f['name']) > first(games[crc]['n'])): games[crc] = {'n': f['name']}
 for folder, field, key in (('developer', 'developer', 'd'), ('publisher', 'publisher', 'p'), ('genre', 'genre', 'g'), ('releaseyear', 'releaseyear', 'y'),
                            ('maxusers', 'users', 'u'), ('franchise', 'franchise', 's'), ('enhancement_hw', 'enhancement_hw', 'h'),
                            *([('', k, k[0]) for k in ('developer', 'publisher', 'genre', 'releaseyear', 'users')] if DISCS else [('dat', k, k[0]) for k in ('developer', 'genre', 'releaseyear')] if ID == 'dos' else [])):
