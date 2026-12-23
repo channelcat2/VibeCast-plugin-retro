@@ -230,7 +230,7 @@ internal sealed class Scene : IDisposable
         public (int W, int H) Size;
         public Sign? Next;
     }
-    private readonly Dictionary<string, Slot> _slots = new() { ["info"] = new(), ["keys"] = new(), ["hint"] = new(), ["icons"] = new(), ["tabs"] = new(), ["letters"] = new(), ["held"] = new(), ["note"] = new(), ["tape"] = new(), ["themes"] = new() };
+    private readonly Dictionary<string, Slot> _slots = new() { ["info"] = new(), ["keys"] = new(), ["hint"] = new(), ["icons"] = new(), ["tabs"] = new(), ["letters"] = new(), ["held"] = new(), ["note"] = new(), ["tape"] = new(), ["themes"] = new(), ["list"] = new() };
     /// <summary>Where the words at the right below are, from -1 to 1 over the window: their middle and half their size.</summary>
     /// <summary>How far words stay away from the sides, on a screen 1080 high.</summary>
     public const int Edge = 81;
@@ -316,6 +316,13 @@ internal sealed class Scene : IDisposable
         var unit = height / 1080f;
         _bar.Step(seconds, Room.Bar.Light(_world!.Room.To));
         if (_slots["themes"].View is not null) _themes.Step(seconds); // Not before there is something to see.
+        if (_slots["list"] is { View: { } list, Seen: > 0 } l)
+        {
+            // The list itself, over all of the room. Beside the page it goes on in its colour.
+            var shown = Ease.Soft(l.Seen);
+            panels.Add(new(list, new(0, 0, 1, 1), shown) { From = new(0.002f, 0.4f, 0.003f, 0.401f) });
+            panels.Add(new(list, new(0, -(1 - shown) * 0.05f, page / width, 1), shown) { From = new(0, 0, Math.Min(1, page / unit / 1920), 1) });
+        }
         _themes.Draw(panels, _slots["themes"].View, Room.Bar.Light(_world.Room.To), left, unit, width, height);
         _keys = null;
         foreach (var (name, s) in _slots)
@@ -324,7 +331,7 @@ internal sealed class Scene : IDisposable
             // Words can be painted before the order for them is seen here, so others than the wanted ones are kept, not thrown away.
             var next = s.Next is { } ready && ready.Key == s.Wanted ? s.Next : null;
             // A note that counts changes in its place.
-            var counts = name is "note" or "held" or "icons" or "tabs" or "letters" && s.Shown is not null && s.Wanted is not null;
+            var counts = name is "note" or "held" or "list" or "icons" or "tabs" or "letters" && s.Shown is not null && s.Wanted is not null;
             var right = counts || s.Shown == s.Wanted && next is null && s.Shown is not null;
             s.Seen = Math.Clamp(s.Seen + seconds * (right ? 7 : -11), 0, 1);
             if (counts && next is not null || !right && s.Seen <= 0)
@@ -337,7 +344,7 @@ internal sealed class Scene : IDisposable
                     (s.Shown, s.Size, s.Next) = (n.Key, (n.Width, n.Height), null);
                 }
             }
-            if (s.View is null || s.Seen <= 0 || name is "icons" or "tabs" or "letters" or "themes") continue;
+            if (s.View is null || s.Seen <= 0 || name is "icons" or "tabs" or "letters" or "themes" or "list") continue;
             float w = s.Size.W, h = s.Size.H;
             var (x, y) = name switch
             {
@@ -530,11 +537,12 @@ internal sealed class Scene : IDisposable
                 Direct(seconds);
                 _world.Life = Math.Clamp(_world.Life + (idle ? -seconds : seconds) / 1.5f, 0, 1);
                 _sheets.Give(r, seconds);
-                var (h0, m0, c0) = (_world.H, _world.M, _world.C);
+                var (h0, m0, c0, o0) = (_world.H, _world.M, _world.C, _world.O);
                 _world.Step(seconds);
                 _ears!.Step(seconds);
                 _ears.Held(h0, _world.H, m0, _world.M);
                 _ears.Loosened(c0, _world.C);
+                _ears.Opened(o0, _world.O);
                 Released();
                 if (_lent?.Room == false) continue; // The game has the screen again.
             }

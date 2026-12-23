@@ -15,14 +15,13 @@ internal static class GameMenu
     /// <summary>For a game in the list.</summary>
     /// <param name="play">Starts it from a saved place, or from the beginning with null. As a page of its own when this is not said.</param>
     /// <param name="swap">The line for the themes.</param>
-    /// <param name="hold">Takes its box into the hand, its manual or what it comes on. Pages of their own when this is not said.</param>
+    /// <param name="hold">Takes its box into the hand, its manual or what it comes on. Only said where no button does it: everywhere else these have one, or are on the page of the game.</param>
     public static IEnumerable<MenuItem> For(Retro r, Game g, Action changed, Action<string?>? play = null, MenuItem? swap = null, Action<Wish>? hold = null)
     {
         IEnumerable<MenuItem> Papers()
         {
-            // In the room they are things, and otherwise a page.
-            var how = hold is null ? Then.Leave : Then.Close;
-            hold ??= what => r.Host.Open(new BoxScreen(r, g, what));
+            if (hold is null) yield break;
+            var how = Then.Close;
             // The manual lies in the box, so one line is enough for both.
             var manual = r.Papers.HasManual(g);
             if (Room.Kit.All.ContainsKey(g.Console.Id)) yield return new(manual ? "Box and manual" : "View box", () => hold(Wish.Box), how) { Icon = Box, Help = manual ? "See the box from every side and read the original manual." : "See the box from every side." };
@@ -40,14 +39,14 @@ internal static class GameMenu
         var then = play is null ? Then.Leave : Then.Close;
         play ??= slot => r.Host.Open(new PlayScreen(r, g, slot));
         var saves = r.Saves.Of(g);
-        if (saves.When("auto") is not null) yield return new("Continue", () => play("auto"), then) { Icon = MenuIcons.Play, Help = "Continue where you left off." };
-        yield return new(saves.When("auto") is null ? "Play" : "Start over", () => play(null), then) { Icon = saves.When("auto") is null ? MenuIcons.Play : MenuIcons.Restart, Help = "Starts from the title screen. In-game saves are kept." };
+        yield return new("Favourite", () => { var rec = r.Settings.Of(g); rec.Favourite = !rec.Favourite; r.Settings.Save(); changed(); }, Then.Stay) { Icon = Star, On = () => r.Settings.Of(g).Favourite };
+        // OK plays it, and goes on where they left off. Only the way back to the beginning needs a line.
+        if (saves.When("auto") is not null) yield return new("Start over", () => play(null), then) { Icon = MenuIcons.Restart, Help = "Starts from the title screen. In-game saves are kept." };
         foreach (var i in Papers()) yield return i;
         if (swap is not null) yield return swap;
         if (r.Theirs.Turn is { } theirs) yield return theirs;
         if (Slots(saves).Any()) yield return new("Load save", () => r.Host.Open(new SavesScreen(r, g, saves, play)), Then.Leave) { Icon = MenuIcons.Update };
         if (Whose(r, g, changed) is { } whose) yield return whose;
-        yield return new("Favourite", () => { var rec = r.Settings.Of(g); rec.Favourite = !rec.Favourite; r.Settings.Save(); changed(); }, Then.Stay) { Icon = Star, On = () => r.Settings.Of(g).Favourite };
         if (FromServer(r, g, changed) is { } server) yield return server;
         yield return new("Game settings", () => { }) { Icon = MenuIcons.Settings, Help = "Picture, sound and console settings for this game.", Sub = () => [Filter(r, g, null), Sound(r, g, null, card: g.Console.Id == Dos.Id ? Card(r, g) : null), .. Settings(r, g, null)] };
     }

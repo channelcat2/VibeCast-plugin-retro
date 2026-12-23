@@ -16,6 +16,10 @@ internal readonly record struct Hands(bool Reading, int Quarter, float Tilt, boo
     public bool Loose { get; init; }
     /// <summary>How many quarter turns that has made, counted as those of the box are.</summary>
     public int Spin { get; init; }
+    /// <summary>The box is open, so that one can look into it.</summary>
+    public bool Open { get; init; }
+    /// <summary>The game has a manual, which is seen in there then.</summary>
+    public bool Manual { get; init; }
 }
 
 /// <summary>What of a game somebody wants to look at.</summary>
@@ -31,7 +35,7 @@ internal readonly record struct Medium(bool Flat, bool Contacts);
 internal sealed class Holding(Wish what, Medium kind = default)
 {
     /// <summary>What came of a press.</summary>
-    internal enum Did { Nothing, Moved, Turned, Leafed, Manual, Shut, Taken, Away }
+    internal enum Did { Nothing, Moved, Turned, Leafed, Manual, Shut, Taken, Lid, Away }
 
     /// <summary>The manual was asked for alone, so there is no box to go back to.</summary>
     public readonly bool Alone = what == Wish.Manual;
@@ -50,6 +54,11 @@ internal sealed class Holding(Wish what, Medium kind = default)
     public int Leaf { get; private set; }
     public int Pages { get; private set; }
     public double Shape { get; private set; } = 0.7;
+    /// <summary>The box can be opened where it is shown now, and it is open.</summary>
+    public bool Opens { get; init; }
+    public bool Open { get; private set; }
+    /// <summary>The game has a manual.</summary>
+    public bool Manual;
     /// <summary>How much of the manual has come in, and whether it takes so long that somebody would wonder.</summary>
     public double Got;
     public bool Slow;
@@ -64,7 +73,7 @@ internal sealed class Holding(Wish what, Medium kind = default)
     /// <summary>From near by, not the whole height of a page is seen.</summary>
     private bool Tall => Sight.Of(Shape * 2, 1, Shape, Aspect).Tall;
 
-    public Hands Now => new(Reading, Quarter, Near ? 0 : Tilt, Near, Reading ? Near && Both ? X : 0 : Near ? X : 0, Near ? Y : 0, Leaf, Pages, (float)Shape, (float)Got) { Loose = Loose, Spin = Spin };
+    public Hands Now => new(Reading, Quarter, Near ? 0 : Tilt, Near, Reading ? Near && Both ? X : 0 : Near ? X : 0, Near ? Y : 0, Leaf, Pages, (float)Shape, (float)Got) { Loose = Loose, Spin = Spin, Open = Open, Manual = Manual };
 
     /// <summary>The manual is there.</summary>
     public void Bring(int pages, double shape) => (Pages, Shape, Leaf) = (pages, shape, Math.Min(Leaf, pages / 2));
@@ -105,7 +114,7 @@ internal sealed class Holding(Wish what, Medium kind = default)
         {
             // Asked for by itself, all of it goes back at once.
             case Nav.Back when Direct: return Did.Away;
-            case Nav.Back or Nav.PlayPause or Nav.Play or Nav.Forward: Front(); Loose = false; return Did.Shut;
+            case Nav.Back or Nav.PlayPause or Nav.Play: Front(); Loose = false; return Did.Shut;
             case Nav.Menu: Front(); (Loose, Reading) = (false, true); return Did.Manual;
             case Nav.Left or Nav.Right or Nav.PageUp or Nav.PageDown:
                 var by = key is Nav.Right or Nav.PageDown ? 1 : -1;
@@ -131,12 +140,15 @@ internal sealed class Holding(Wish what, Medium kind = default)
         {
             case Nav.Back: return Did.Away;
             case Nav.Menu: Front(); Reading = true; return Did.Manual;
-            // Forward is F4, the key for the box on a keyboard.
-            case Nav.PlayPause or Nav.Play or Nav.Forward: Front(); (Loose, Spin) = (true, 0); return Did.Taken;
+            case Nav.Forward when Opens: Front(); Open = !Open; return Did.Lid;
+            case Nav.PlayPause or Nav.Play: Front(); (Loose, Spin) = (true, 0); return Did.Taken;
             // The side of a box is so narrow that all of it is seen from near by too.
             case Nav.Left or Nav.Right or Nav.PageUp or Nav.PageDown:
                 var by = key is Nav.Right or Nav.PageDown ? 1 : -1;
                 if (Near && key is Nav.Left or Nav.Right && Near && Quarter % 2 == 0 && Math.Abs(X + by) <= 1) { X += by; return Did.Moved; }
+                // An open box is turned closed.
+                if (Open && Near) return Did.Nothing;
+                if (Open) { Front(); Open = false; }
                 Quarter += by;
                 (X, Tilt) = (Near && Quarter % 2 == 0 ? -by : 0, 0);
                 return Did.Turned;

@@ -1,3 +1,4 @@
+using VibeCast.Core;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -14,7 +15,7 @@ namespace VibeCast.Retro;
 /// </summary>
 internal sealed class LibraryScreen : Screen
 {
-    private const double Edge = 90, CardW = 292, CardH = 206, Gap = 26, LineH = CardH + 62, HeadH = 52, Top = 548;
+    internal const double Edge = 90, CardW = 292, CardH = 206, Gap = 26, LineH = CardH + 62, HeadH = 52, Top = 548;
 
     private sealed class Line(string? heading, List<Game> games)
     {
@@ -44,7 +45,17 @@ internal sealed class LibraryScreen : Screen
     private readonly GamesScreen _around;
     private string? _from;
     private readonly Chip _swap;
-    private void ShowSwap() => _swap.Label = GamesScreen.ThemeKey is { } key ? $"Theme  ({key})" : "Theme";
+    /// <summary>What opens the themes, as it looks on what is used now.</summary>
+    private void ShowSwap()
+    {
+        FrameworkElement sign;
+        if (InHand.With == Hand.Controller) sign = PadGlyph.Draw(InHand.Pad, 34, PadButton.RightTrigger);
+        else if (GamesScreen.ThemeKey is { } key)
+            sign = new Border { BorderBrush = Pieces.Solid(Colors.White, 0.6), BorderThickness = new Thickness(1.5), Background = Ui.Background, CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 3, 10, 5), Child = Ui.Label(key, 17, Ui.Text, bold: true) };
+        else sign = MenuIcons.Draw(MenuIcons.Screen, 26, Ui.Dim, 2);
+        sign.VerticalAlignment = VerticalAlignment.Center;
+        _swap.Show(sign);
+    }
     private Chip? _padChip, _consoles;
     private readonly TextBlock _name;
     private List<Game> _games = []; // Those that are shown: of all consoles or of one.
@@ -74,7 +85,7 @@ internal sealed class LibraryScreen : Screen
         var name = _name = Ui.Label("Retro games", 34, bold: true);
         name.VerticalAlignment = VerticalAlignment.Center;
         _consoles = _chips.Add("All consoles", Consoles, 21);
-        _swap = _chips.Add("", around.Themes, 21);
+        _swap = _chips.Add("Theme", around.Themes, 21);
         ShowSwap();
         _chips.Add("Jump to letter", Letters, 21);
         _padChip = _chips.Add("Controllers", () => _retro.Host.Open(new PadsScreen(_retro)), 21);
@@ -159,22 +170,8 @@ internal sealed class LibraryScreen : Screen
         _from = null;
         var heading = _line < _all.Count ? Section(_line) : null;
 
-        var wide = ActualWidth > 0 ? ActualWidth : _retro.Wide;
-        var columns = Math.Max(2, (int)((wide - 2 * Edge + Gap) / (CardW + Gap)));
-        var records = _retro.Settings.Games;
-        GameRecord? Of(Game g) => theirs ? null : records.GetValueOrDefault(g.Id);
-        var lines = new List<Line>();
-        void Shelf(string name, IEnumerable<Game> of) { if (of.ToList() is { Count: > 0 } l) lines.Add(new(name, l)); }
-        Shelf("Continue", games.Where(g => Of(g)?.Played is not null).OrderByDescending(g => Of(g)!.Played).Take(20));
-        Shelf("Favourites", games.Where(g => Of(g)?.Favourite == true));
-        if (_several && of is null)
-            foreach (var s in GameSystem.All) Shelf(s.Name, games.Where(g => g.Console == s).OrderByDescending(g => g.Fact?.Text is not null).ThenByDescending(g => g.Fact?.Box is not null).Take(40));
-        else if (games.Count > columns * 2)
-        {
-            Shelf("Multiplayer (3+ players)", games.Where(g => g.Players > 2));
-            foreach (var genre in games.Where(g => g.Fact?.Genre is not null).GroupBy(g => g.Fact!.Genre!).Where(g => g.Count() >= 4).OrderByDescending(g => g.Count()).Take(8)) Shelf(genre.Key, genre);
-        }
-        for (var i = 0; i < games.Count; i += columns) lines.Add(new(i == 0 ? $"All {(of is null ? "" : of.Name + " ")}games, {games.Count} total" : null, games.GetRange(i, Math.Min(columns, games.Count - i))));
+        GameRecord? Of(Game g) => theirs ? null : _retro.Settings.Games.GetValueOrDefault(g.Id);
+        var lines = Lines(_retro, games, of, _several, ActualWidth > 0 ? ActualWidth : _retro.Wide).Select(l => new Line(l.Heading, l.Games)).ToList();
         // Mostly nothing has changed, and then everything stays as it is.
         var filled = $"{ActualWidth}x{ActualHeight} {_retro.Settings.Covers} {theirs} " + string.Join('|', lines.Select(l => $"{l.Heading}:{string.Join(',', l.Games.Select(g => g.Id + (Of(g)?.Favourite == true ? "*" : "")))}"));
         if (filled == _filled) return;
@@ -207,6 +204,27 @@ internal sealed class LibraryScreen : Screen
                 Ui.Move(up, TranslateTransform.YProperty, 0, 620, 80 + i * 90, 130, new QuinticEase { EasingMode = EasingMode.EaseOut });
                 Ui.Animate(box, OpacityProperty, 1, 420, 0, 80 + i * 90);
             }
+    }
+
+    /// <summary>What stands in which row.</summary>
+    internal static List<(string? Heading, List<Game> Games)> Lines(Retro retro, List<Game> games, GameSystem? of, bool several, double wide)
+    {
+        var (theirs, records) = (retro.Theirs.Shown, retro.Settings.Games);
+        GameRecord? Of(Game g) => theirs ? null : records.GetValueOrDefault(g.Id);
+        var columns = Math.Max(2, (int)((wide - 2 * Edge + Gap) / (CardW + Gap)));
+        var lines = new List<(string? Heading, List<Game> Games)>();
+        void Shelf(string name, IEnumerable<Game> of) { if (of.ToList() is { Count: > 0 } l) lines.Add((name, l)); }
+        Shelf("Continue", games.Where(g => Of(g)?.Played is not null).OrderByDescending(g => Of(g)!.Played).Take(20));
+        Shelf("Favourites", games.Where(g => Of(g)?.Favourite == true));
+        if (several && of is null)
+            foreach (var s in GameSystem.All) Shelf(s.Name, games.Where(g => g.Console == s).OrderByDescending(g => g.Fact?.Text is not null).ThenByDescending(g => g.Fact?.Box is not null).Take(40));
+        else if (games.Count > columns * 2)
+        {
+            Shelf("Multiplayer (3+ players)", games.Where(g => g.Players > 2));
+            foreach (var genre in games.Where(g => g.Fact?.Genre is not null).GroupBy(g => g.Fact!.Genre!).Where(g => g.Count() >= 4).OrderByDescending(g => g.Count()).Take(8)) Shelf(genre.Key, genre);
+        }
+        for (var i = 0; i < games.Count; i += columns) lines.Add((i == 0 ? $"All {(of is null ? "" : of.Name + " ")}games, {games.Count} total" : null, games.GetRange(i, Math.Min(columns, games.Count - i))));
+        return lines;
     }
 
     private string? Section(int line) { while (line > 0 && _all[line].Heading is null) line--; return _all[line].Heading?.Split(',')[0]; }

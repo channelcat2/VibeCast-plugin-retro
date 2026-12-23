@@ -23,6 +23,17 @@ internal sealed partial class World
     public float H;
     /// <summary>The time since the box began to open for its manual, or since that came up over a game that runs. While the manual is being loaded, it stands at <see cref="Opened"/>.</summary>
     public float M;
+    /// <summary>How far the box has been opened to look into it, whatever is taken out of it then.</summary>
+    public float O;
+    /// <summary>Its manual lies there from then on when a box was open already.</summary>
+    private const float Ready = 0.56f, Shines = 3.0f;
+    private float _since;
+    private float Peeping => Ease.Soft(O);
+    /// <summary>It is open, and stays so.</summary>
+    private bool Standing => O >= 1 && Hands is { Open: true };
+    /// <summary>How far its lid is open, and how far it has gone where that is seen.</summary>
+    private float Lids => Math.Max(Math.Max(LidOf(M), LooseLid(C)), Ease.Soft(O, 0.08f, 1));
+    private float Apart => Math.Max(Math.Max(OpenOf(M), LooseLid(C)), Ease.Soft(O, 0, 0.92f));
     internal const float Opened = 0.62f, Taken = 1.75f, Risen = 0.70f;
     private Spring _yaw, _tilt, _near, _panX, _panY, _leaf, _rise, _form;
     private Hands _held;
@@ -31,7 +42,7 @@ internal sealed partial class World
     private float Full => _held.Pages > 0 ? Over ? Risen : Taken : Over ? Risen * (0.17f + 0.11f * _rise.Now) : Opened;
 
     /// <summary>Everything is where it belongs.</summary>
-    public bool Free => H <= 0 && M <= 0 && C <= 0;
+    public bool Free => H <= 0 && M <= 0 && C <= 0 && O <= 0;
     /// <summary>How much darker the room behind it is.</summary>
     public float Dim => 0.72f * Math.Max(Ease.Soft(H), Over ? Ease.Soft(M / Risen) : 0);
     /// <summary>The leaf that is being turned. For the ear.</summary>
@@ -61,7 +72,7 @@ internal sealed partial class World
         get
         {
             var a = Aim;
-            return Free && Hands is null || Hands is not null && (Over || H >= 1) && (Reads ? M >= Full && _held.Pages > 0 && _form.Rests(ShapeFor(_held)) : M <= 0) && Settles && _yaw.Rests(a.Yaw) && _tilt.Rests(a.Tilt) && _near.Rests(a.Near) && _panX.Rests(a.X) && _panY.Rests(a.Y) && _leaf.Rests(a.Leaf);
+            return Free && Hands is null || Hands is not null && (Over || H >= 1) && (Reads ? M >= Full && _held.Pages > 0 && _form.Rests(ShapeFor(_held)) : M <= 0) && Settles && (Hands is { Open: true } ? O >= 1 && _since >= Shines : O <= 0) && _yaw.Rests(a.Yaw) && _tilt.Rests(a.Tilt) && _near.Rests(a.Near) && _panX.Rests(a.X) && _panY.Rests(a.Y) && _leaf.Rests(a.Leaf);
         }
     }
 
@@ -81,10 +92,16 @@ internal sealed partial class World
         // The box is in front of the eyes and shows its front before it is opened, and is closed before it goes home. The manual is closed before it goes back.
         var ready = H > 0.72f && Math.Abs(_yaw.Now - a.Yaw) < 24;
         Freeing(seconds, ready);
-        if (Reads ? Over || ready && C <= 0 : false) M = Math.Max(Math.Min(Full, M + seconds), Math.Min(M, Full));
-        else if (M > 0 && (_leaf.Now < 1.2f || Over)) M = Math.Max(0, M - seconds * (Hands is null ? 1.75f : 1.35f));
+        if (Hands is { Open: true } && !Over ? ready || O > 0 : false) O = Math.Min(1, O + seconds / 0.60f);
+        // What is out of it has to be back before.
+        else if (M <= Ready && C <= Begins) O = Math.Max(0, O - seconds / 0.50f);
+        _since = O >= 1 ? Math.Min(Shines, _since + seconds) : 0;
+        // From a box that is open already it comes at once, and nothing closes when it is back.
+        var least = Standing && !Over ? Ready : 0;
+        if (Reads ? Over || ready && C <= 0 && (O <= 0 || O >= 1) : false) M = Math.Max(Math.Min(Full, Math.Max(M, least) + seconds), Math.Min(M, Full));
+        else if (M > 0 && (_leaf.Now < 1.2f || Over)) M = M - seconds * (Hands is null ? 1.75f : 1.35f) is var m && m > least ? m : 0;
         if (Over) return;
-        H = Hands is not null ? Math.Min(1, H + seconds / 0.55f) : M < 0.22f && C < 0.22f ? Math.Max(0, H - seconds / 0.48f) : H;
+        H = Hands is not null ? Math.Min(1, H + seconds / 0.55f) : M < 0.22f && C < 0.22f && O < 0.35f ? Math.Max(0, H - seconds / 0.48f) : H;
     }
 
     // ---- Where it is ----
@@ -107,14 +124,15 @@ internal sealed partial class World
         var r = Sight.Of(k.Box.X, k.Box.Y, k.Box.X, Aspect, Sight.Air);
         var far = Ease.Mix(r.Far, r.Near, _near.Now);
         var (v, side) = (Lens * far, MathF.Abs(MathF.Cos(_yaw.Now * MathF.PI / 180)));
-        var x = -_panX.Now * Math.Max(0, k.Box.X / 2 * side - v * Aspect * Sight.Wide);
+        // An open case is twice as wide, and from near by either half can be looked at.
+        var x = -_panX.Now * Math.Max(0, k.Box.X * (k.Kind == BoxKind.Case ? Ease.Mix(0.5f, 0.92f, Peeping) : 0.5f) * side - v * Aspect * Sight.Wide);
         var y = v * Sight.Middle - _panY.Now * Math.Max(0, k.Box.Y / 2 - v * Sight.High);
         // What it opens at comes a little towards the eyes, and the other half of it, or what comes out, needs as much room as the box itself.
         var (back, right, up, tilt, yaw) = k.Style switch
         {
             BoxStyle.Top => (1.26f, 0f, -0.50f * k.Box.Y, 19f, -7f),
             BoxStyle.End => (1.22f, -0.42f * k.Box.X, -0.06f * k.Box.Y, 7f, -19f),
-            BoxStyle.Jewel => (1.22f, 0.46f * k.Box.X, 0f, 7f, 0f),
+            BoxStyle.Jewel => (1.30f, 0.52f * k.Box.X, 0f, 7f, 0f),
             _ => (1.12f, 0.46f * k.Box.X, 0f, 7f, 0f),
         };
         far *= Ease.Mix(1, back, open);
@@ -127,7 +145,7 @@ internal sealed partial class World
     private Pose Grip(Place p, in Eye eye)
     {
         // The cartridge has a shorter way out than the manual, so the box opens and leaves sooner for it.
-        var hand = Parted(p.Kit, eye, Math.Max(OpenOf(M), LooseLid(C)), Math.Max(GoneOf(M), Sunk(p.Kit, C)));
+        var hand = Parted(p.Kit, eye, Apart, Math.Max(GoneOf(M), Sunk(p.Kit, C)));
         return H >= 1 ? hand : Pose.Between(Leaned(p, 1), hand, Ease.Soft(H));
     }
 
