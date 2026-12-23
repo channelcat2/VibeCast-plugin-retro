@@ -42,7 +42,7 @@ internal sealed class PlayScreen : Room.Running
         if (room is null) Background = Brushes.Transparent; // Until the game is there: see GamesScreen.
         if (room is null)
         {
-            Children.Add(_loader = new Loader(game.Title, Telling, [game.Crc], retro.Boxes.Get(game), 0.35, 0.4));
+            Children.Add(_loader = new Loader(game.Title, Telling, [game.Crc], retro.Boxes.Get(game), 0.35, 0.4) { Scale = () => retro.Host.UiScale });
             SizeChanged += (_, _) => Spread();
         }
         _note.HorizontalAlignment = HorizontalAlignment.Center;
@@ -180,6 +180,7 @@ internal sealed class PlayScreen : Room.Running
             runner.Failed += why => _retro.Host.Later(() => Fail(why));
             runner.Over += () => _retro.Host.Later(() => { if (_runner == runner) Quit(); });
             runner.MenuAsked += () => _retro.Host.Later(OpenMenu);
+            runner.TooFast += () => _retro.Host.Later(() => { if (!_closed && _runner == runner) Say("No fast forward while everybody runs the game"); });
             runner.Minute += (s, picture) => Task.Run(() => Keep("auto", s, picture));
             runner.Sticks = Fit.Sticks(_game, settings);
             runner.MenuWith = _retro.Settings.MenuWith;

@@ -660,6 +660,56 @@ public class PadNameTests
         Assert.Equal(0, Held(Pad.OtherLeft));
     }
 
+    [Theory]
+    [InlineData("nes", true, true), InlineData("sms", true, true), InlineData("genesis", true, true), InlineData("gb", true, true), InlineData("gg", true, true), InlineData("snes", true, true), InlineData("gbc", true, true), InlineData("gba", true, true)]
+    [InlineData("n64", true, false), InlineData("gc", true, false), InlineData("mac", true, false)]
+    [InlineData("psx", false, false), InlineData("ps2", false, false), InlineData("ps3", false, false), InlineData("xbox", false, false), InlineData("dos", false, false)]
+    public void The_right_stick_pressed_in_is_fast_forward_where_no_game_needs_it(string console, bool stick, bool trigger)
+    {
+        var pad = new Pads.Pretended(0) { For = console, Sticks = GameSystem.Of(console)!.Sticks };
+        bool Fast(int input) { pad.Down1.Clear(); pad.Down1.Add(input); return pad.Holds(Button.Fast); }
+        Assert.Equal((stick, trigger, false), (Fast(Pad.OtherIn), Fast(Pad.RightTrigger), Fast(Pad.StickIn)));
+        // Buttons bound for every console before there was a choice change nothing about it, though the other consoles' own are among them.
+        pad.Bound = Enum.GetValues<Button>().Where(b => b != Button.Fast).ToDictionary(b => b, b => Pad.Usual[b]);
+        Assert.Equal((stick, false), (Fast(Pad.OtherIn), Fast(Pad.StickIn)));
+        Assert.Equal(0, pad.Buttons & 1 << (int)Button.Fast);
+        // The menu comes first where it was given the same button.
+        pad.Bound = [];
+        pad.MenuWith = () => MenuButton.Stick;
+        Assert.False(Fast(Pad.OtherIn));
+        Assert.Equal(trigger, Fast(Pad.RightTrigger));
+    }
+
+    [Fact]
+    public void Somebodys_own_buttons_come_before_fast_forward()
+    {
+        var pad = new Pads.Pretended(0) { For = "snes" };
+        pad.Own["snes"] = new(Pad.Usual.Where(u => u.Key != Button.Fast)) { [Button.L] = [Pad.OtherIn] };
+        Assert.Equal([Pad.RightTrigger], pad.InputsOf(Button.Fast));
+        pad.Own["snes"][Button.R] = [Pad.RightTrigger];
+        Assert.Equal("not bound", pad.Say(Button.Fast));
+    }
+
+    [Fact]
+    public void Fast_forward_can_be_bound()
+    {
+        static Dictionary<Button, int[]> Bind(Pad pad, Button b, int to) { var all = new Binding(pad, [b]); all.Look([]); Assert.True(all.Look([to])); return all.Bound; }
+        var pad = new Pads.Pretended(0);
+        Assert.False(Bind(pad, Button.B, Pad.East).ContainsKey(Button.Fast)); // It stays what it is by itself.
+        // For every console: it gives way where a console needs the button, whose own binding is left alone.
+        pad.Bound = Bind(pad, Button.Fast, Pad.StickIn);
+        Assert.Equal([Pad.StickIn], pad.InputsOf(Button.Fast));
+        Assert.Equal([Pad.StickIn], pad.InputsOf(Button.L3));
+        pad.For = "psx";
+        Assert.Empty(pad.InputsOf(Button.Fast));
+        // For one: whoever wants it more than the button of the console can have that.
+        pad.Own["psx"] = Bind(pad, Button.Fast, Pad.OtherIn);
+        Assert.Equal([Pad.OtherIn], pad.InputsOf(Button.Fast));
+        Assert.Empty(pad.InputsOf(Button.R3));
+        pad.For = "n64";
+        Assert.Equal([Pad.StickIn], pad.InputsOf(Button.Fast));
+    }
+
     [Fact]
     public void A_picture_lights_what_is_held()
     {

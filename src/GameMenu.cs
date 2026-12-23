@@ -283,6 +283,6 @@ internal static class GameMenu
         yield return MenuItem.Heading(Pieces.Count(r.Pads));
         foreach (var p in r.Pads.All)
             yield return new(p.Title, () => { }, Then.Stay) { Icon = MenuIcons.Pad, Value = () => $"Player {p.Player + 1}", Adjust = way => r.Pads.Seat(p, (p.Player + way + 5) % 5), Help = "Left and Right give it to another player." };
-        yield return new("Try and bind the buttons", () => r.Host.Open(new PadsScreen(r, of)), Then.Leave) { Icon = MenuIcons.Settings };
+        yield return new("Assign buttons", () => r.Host.Open(new PadsScreen(r, of)), Then.Leave) { Icon = MenuIcons.Settings };
     }
 }
