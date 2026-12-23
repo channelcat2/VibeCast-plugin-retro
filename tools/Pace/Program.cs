@@ -1,0 +1,210 @@
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using VibeCast.Retro;
+
+// How evenly games run, without VibeCast and without a window: Pace <folder for results> <game> [more games] [name=value ...]
+//
+//   seconds=60      of the console
+//   real=1          at the pace of the console, as in VibeCast. Without it, as fast as it goes.
+//   play="..."      what is pressed: the second, a button of Button or a stick (X-1, Y0.5), and how long, such as "5 Start 0.2; 9 B 20; 9 X-0.5 3".
+//                   Without it, Start and the lower button in turn, and then the lower button held with the stick moving.
+//   set:<option>=<value>     another setting of the emulator
+//   saves=folder    what the games keep, such as the shaders they made. Without it, each run is the first one.
+//   state=file      goes to a saved place first
+//   cores=8         only so many threads of the processor
+//   shots=6         pictures of the run
+//
+// For each game one line with how long a picture took, how much sound came, and what the sound buffer of VibeCast would have done with it.
+unsafe
+{
+    var folder = Path.GetFullPath(args[0]);
+    Directory.CreateDirectory(folder);
+    var games = args.Skip(1).Where(a => !a.Contains('=') || File.Exists(a)).ToList();
+    var given = args.Skip(1).Except(games).Select(a => a.Split('=', 2)).ToDictionary(a => a[0], a => a[1]);
+    var seconds = double.Parse(given.GetValueOrDefault("seconds", "60"));
+    var real = given.GetValueOrDefault("real") == "1";
+    var shots = int.Parse(given.GetValueOrDefault("shots", "6"));
+    if (given.TryGetValue("cores", out var some)) Process.GetCurrentProcess().ProcessorAffinity = (nint)((1L << int.Parse(some)) - 1);
+    Core.OnTrouble = s => Console.WriteLine("    " + s);
+    foreach (var rom in games.Select(Path.GetFullPath))
+    {
+        // Each on a thread of its own, as in VibeCast.
+        var thread = new Thread(() => { try { One(rom); } catch (Exception e) { Console.WriteLine($"{Path.GetFileName(rom)}: {e}"); } });
+        thread.Start();
+        thread.Join();
+    }
+
+    void One(string rom)
+    {
+        var name = Path.GetFileNameWithoutExtension(rom);
+        var game = Game.Of(rom, null, 0, 0);
+        var saves = given.TryGetValue("saves", out var keep) ? Directory.CreateDirectory(Path.Combine(Path.GetFullPath(keep), name)).FullName : Directory.CreateTempSubdirectory("pace").FullName;
+        var options = Fit.Options(game, new());
+        foreach (var (k, v) in given) if (k.StartsWith("set:")) options[k[4..]] = v;
+        Core.Patience = 60;
+        var core = Core.Load(Path.Combine(AppContext.BaseDirectory, game.Console.Library), rom, saves, AppContext.BaseDirectory, options, Fit.First(game, new()), Fit.Second(game, new(), 1));
+        if (core is null) { Console.WriteLine($"{name}: does not start"); return; }
+        byte[] picture = [];
+        var (w, h, seen, last) = (0, 0, 0, 0UL);
+        var changes = new List<int>(); // Pictures that differ from the one before, by the run they came in.
+        var came = 0;
+        var i = 0;
+        core.OnPicture = (data, wide, high, pitch) =>
+        {
+            came++;
+            if (picture.Length != wide * high * 4) picture = new byte[wide * high * 4];
+            (w, h) = (wide, high);
+            for (var y = 0; y < high; y++) Marshal.Copy(data + y * pitch, picture, y * wide * 4, wide * 4);
+            var sum = System.IO.Hashing.XxHash3.HashToUInt64(picture);
+            if (sum != last) { last = sum; seen++; changes.Add(i); }
+        };
+        var sound = new List<short>();
+        var got = 0;
+        core.OnSound = (data, frames) => { got += frames; for (var n = 0; n < frames * 2; n++) sound.Add(data[n]); };
+        if (given.TryGetValue("state", out var place))
+        {
+            using var z = new System.IO.Compression.ZLibStream(File.OpenRead(place), System.IO.Compression.CompressionMode.Decompress);
+            using var all = new MemoryStream();
+            z.CopyTo(all);
+            var there = false;
+            for (var t = 0; t < 120 && !(there = core.Restore(all.ToArray())); t++) core.Run();
+            Console.WriteLine($"    the saved place {(there ? "was read" : "could not be read")}");
+            sound.Clear();
+        }
+        var runs = (int)(seconds * 60);
+        var took = new double[runs];
+        var heard = new int[runs];
+        var play = given.TryGetValue("play", out var p) ? p.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Select(s => s.Split(' ')).Select(s => (From: double.Parse(s[0]), What: s[1], For: double.Parse(s[2]))).ToList() : null;
+        var clock = Stopwatch.StartNew();
+        var timer = Runner.Timer();
+        var due = clock.Elapsed.TotalSeconds;
+        var fps0 = core.Fps;
+        for (; i < runs && !core.Ended; i++)
+        {
+            Press(core, i / 60.0, play);
+            if (real)
+            {
+                var wait = due - clock.Elapsed.TotalSeconds;
+                if (wait > 0) Runner.Sleep(timer, wait); else if (wait < -0.05) due -= wait;
+                due += 1 / core.Fps;
+            }
+            got = 0;
+            var from = Stopwatch.GetTimestamp();
+            core.Run();
+            took[i] = Stopwatch.GetElapsedTime(from).TotalMilliseconds;
+            heard[i] = got;
+            if (shots > 0 && w > 0 && (i + 1) % (runs / shots) == 0) Shot(Path.Combine(folder, $"{name}-{(i + 1) / 60:000}.jpg"), picture, w, h);
+        }
+        var n = i;
+        if (n == 0) return;
+        // The first seconds are the start of the emulator.
+        var skip = Math.Min(n / 4, 300);
+        var part = took.Skip(skip).Take(n - skip).ToArray();
+        var sorted = part.Order().ToArray();
+        double At(double q) => sorted[Math.Min(sorted.Length - 1, (int)(q * sorted.Length))];
+        var limit = 1000 / core.Fps;
+        var wanted = core.SampleRate / core.Fps;
+        var after = heard.Skip(skip).Take(n - skip).ToArray();
+        var (dry, dropped, low, high2) = Buffer(took, heard, n, core.Fps, core.SampleRate, skip);
+        var gaps = Gaps(sound, skip * (int)wanted, core.SampleRate);
+        // How many pictures of the game there were each second, in the middle half.
+        var steps = changes.Where(c => c >= skip).Zip(changes.Where(c => c >= skip).Skip(1), (a, b) => b - a).GroupBy(s => Math.Min(s, 9)).OrderByDescending(g => g.Count()).Take(4).Select(g => $"{g.Key}:{g.Count()}");
+        Console.WriteLine($"{name}{(core.Ended ? " ENDED" : "")} | {w}x{h} at {core.Fps:0.000}{(core.Fps != fps0 ? $" (said {fps0:0.000})" : "")} | ms: mid {At(0.5):0.0}, 99% {At(0.99):0.0}, most {sorted[^1]:0.0}, over {part.Count(t => t > limit)} of {part.Length} | sound {after.Average():0.0} of {wanted:0.0} each, from {after.Min()} to {after.Max()} | buffer ran dry {dry}, thrown away {dropped}, from {low * 1000:0} to {high2 * 1000:0} ms | gaps {gaps} | steps {string.Join(' ', steps)}");
+        var news = changes.ToHashSet();
+        File.WriteAllLines(Path.Combine(folder, name + ".csv"), Enumerable.Range(0, n).Select(k => $"{k},{took[k]:0.00},{heard[k]},{(news.Contains(k) ? 1 : 0)}"));
+        Wave(Path.Combine(folder, name + ".wav"), sound, core.SampleRate);
+        core.Close();
+        if (keep is null) try { Directory.Delete(saves, true); } catch (IOException) { }
+    }
+
+    static void Press(Core core, double at, List<(double From, string What, double For)>? play)
+    {
+        core.Held[0] = 0;
+        core.Sticks[0] = default;
+        if (play is null)
+        {
+            // Through the menus, and then something like playing.
+            var beat = at % 2;
+            if (at > 4 && beat < 0.15) core.Held[0] |= 1 << (int)Button.Start;
+            if (at > 4 && beat is > 1 and < 1.15) core.Held[0] |= 1 << (int)Button.B;
+            if (at > 25) core.Sticks[0] = ((float)Math.Sin(at) * 0.6f, -0.8f, 0, 0);
+            if (at > 25 && beat is > 0.3 and < 0.9) core.Held[0] |= 1 << (int)Button.B;
+        }
+        else
+            foreach (var (from, what, how) in play)
+                if (at >= from && at < from + how)
+                {
+                    if (Enum.TryParse<Button>(what, out var b)) { core.Held[0] |= 1 << (int)b; continue; }
+                    var s = core.Sticks[0];
+                    var v = float.Parse(what[1..]);
+                    core.Sticks[0] = what[0] == 'X' ? s with { X = v } : s with { Y = v };
+                }
+        core.Held[0] = core is { } ? core.Held[0] : 0;
+    }
+
+    // What Audio.cs does, with a sound card that takes the sound evenly in pieces of 10 ms.
+    static (int Dry, int Dropped, double Low, double High) Buffer(double[] took, int[] heard, int n, double fps, int rate, int skip)
+    {
+        const double wanted = 0.045;
+        var (time, due, waiting, level, ratio) = (0.0, 0.0, 0.0, wanted, 1.0);
+        var (dry, dropped, low, high, card) = (0, 0, 9.0, 0.0, 0.0);
+        for (var i = 0; i < n; i++)
+        {
+            var before = time;
+            time = Math.Max(time, due);
+            if (time - due > 1.5 / fps) due = time;
+            due += 1 / fps;
+            time += took[i] / 1000;
+            for (; card + 0.01 <= time; card += 0.01) { waiting -= 0.01 * ratio; if (waiting < 0) waiting = 0; }
+            if (heard[i] > 0)
+            {
+                if (waiting > wanted * 3) { if (i > skip) dropped++; }
+                else
+                {
+                    if (waiting < 0.002) { if (i > skip) dry++; waiting += wanted; level = wanted; }
+                    waiting += (double)heard[i] / rate;
+                }
+            }
+            level += (waiting - level) * 0.05;
+            ratio = 1 + Math.Clamp((level - wanted) / wanted, -1, 1) * 0.004;
+            if (i > skip) (low, high) = (Math.Min(low, waiting), Math.Max(high, waiting));
+        }
+        return (dry, dropped, low, high);
+    }
+
+    // Moments of perfect silence of 2 to 200 ms in the middle of sound.
+    static string Gaps(List<short> sound, int from, int rate)
+    {
+        var (gaps, run, loud) = (0, 0, 0);
+        for (var i = from; i < sound.Count / 2; i++)
+        {
+            var quiet = Math.Abs((int)sound[i * 2]) <= 1 && Math.Abs((int)sound[i * 2 + 1]) <= 1;
+            if (quiet) { run++; continue; }
+            if (run > rate / 500 && run < rate / 5 && loud > rate / 100) gaps++;
+            if (run > 0) loud = 0;
+            run = 0;
+            loud++;
+        }
+        return gaps.ToString();
+    }
+
+    static void Shot(string file, byte[] picture, int w, int h)
+    {
+        var b = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, picture, w * 4);
+        var jpg = new JpegBitmapEncoder { QualityLevel = 80 };
+        jpg.Frames.Add(BitmapFrame.Create(new TransformedBitmap(b, new ScaleTransform(320.0 / w, 240.0 / h))));
+        using var f = File.Create(file);
+        jpg.Save(f);
+    }
+
+    static void Wave(string file, List<short> sound, int rate)
+    {
+        using var f = new BinaryWriter(File.Create(file));
+        var size = sound.Count * 2;
+        f.Write("RIFF"u8); f.Write(36 + size); f.Write("WAVEfmt "u8); f.Write(16); f.Write((short)1); f.Write((short)2); f.Write(rate); f.Write(rate * 4); f.Write((short)4); f.Write((short)16); f.Write("data"u8); f.Write(size);
+        f.Write(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(sound)));
+    }
+}

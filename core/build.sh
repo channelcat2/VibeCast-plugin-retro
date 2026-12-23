@@ -105,6 +105,67 @@ BRIDGE
   # The console only looks at the lower bits of where sound lies and how much there is. Without that, some games reach for memory that isn't there.
   sed -i 's|dram\[ai->fifo\[0\].address/4\]|dram[(ai->fifo[0].address \& 0xfffff8)/4]|; s/ai->regs\[AI_LEN_REG\] & ~UINT32_C(7)/ai->regs[AI_LEN_REG] \& 0x3fff8/' mupen64plus-core/src/device/rcp/ai/ai_controller.c
   grep -c '0xfffff8\|0x3fff8' mupen64plus-core/src/device/rcp/ai/ai_controller.c | grep -qx 4
+  # The shaders of a game are only kept when the program behind the pictures is closed, which here never happened, so each run made them all again
+  # while it was played. Now they are kept when the game ends, in the folder that the plugin names. No text over the picture meanwhile.
+  python3 - << 'SHADERS'
+def change(path, *pairs):
+    text = open(path).read()
+    for old, new in pairs:
+        assert text.count(old) == 1, (path, old, text.count(old))
+        text = text.replace(old, new)
+    open(path, 'w').write(text)
+change('GLideN64/src/Combiner.h', ('\tvoid destroy();', '\tvoid destroy();\n\tvoid keep() const { if (!m_combiners.empty()) _saveShadersStorage(); }'))
+change('GLideN64/src/CommonPluginAPI.cpp', ('EXPORT void CALL gln64DestroyGfxContext(void)', 'EXPORT void CALL gln64KeepShaders(void) { CombinerInfo::get().keep(); }\n\nEXPORT void CALL gln64DestroyGfxContext(void)'),
+    ('#include "PluginAPI.h"', '#include "PluginAPI.h"\n#include "Combiner.h"'))
+change('GLideN64/src/DisplayLoadProgress.cpp', ('\tva_list args;', '\treturn;\n\tva_list args;'))
+change('libretro/libretro.c', ('static void context_destroy(void)\n{\n    if(current_rdp_type == RDP_PLUGIN_GLIDEN64)\n    {', 'extern void gln64KeepShaders(void);\nstatic void context_destroy(void)\n{\n    if(current_rdp_type == RDP_PLUGIN_GLIDEN64)\n    {\n       if (emu_initialized) gln64KeepShaders();'))
+change('custom/GLideN64/mupenplus/CommonAPIImpl_mupenplus.cpp', ('void PluginAPI::GetUserCachePath(wchar_t * _strPath)\n{', """void PluginAPI::GetUserCachePath(wchar_t * _strPath)
+{
+	retro_variable named = { "vibecast_shaders", nullptr };
+	if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &named) && named.value && *named.value) {
+		_getWSPath((std::string(named.value) + "/").c_str(), _strPath);
+		return;
+	}"""))
+SHADERS
+  # Drawing takes no time here, so some games come to more pictures than the console ever drew, some of which stay twice as long as others, which looks
+  # choppy. For those the plugin says for how many pictures of the television each of theirs stays at least: drawing then takes as long as that needs.
+  # When the last one came is kept in a register that no game uses, because that is part of a saved moment.
+  python3 - << 'EVEN'
+def change(path, *pairs):
+    text = open(path).read()
+    for old, new in pairs:
+        assert text.count(old) == 1, (path, old, text.count(old))
+        text = text.replace(old, new)
+    open(path, 'w').write(text)
+change('mupen64plus-core/src/device/rcp/rsp/rsp_core.c',
+    ('void do_SP_Task(struct rsp_core* sp)', """int even_pictures = 1;
+
+/* until a picture may be ready, so that the last one stays for long enough */
+static uint32_t drawing_takes(struct rsp_core* sp)
+{
+    uint32_t *last = &sp->dp->dps_regs[DPS_BUFTEST_DATA_REG];
+    const uint32_t* next = get_event(&sp->mi->r4300->cp0.q, VI_INT);
+    uint32_t now = r4300_cp0_regs(&sp->mi->r4300->cp0)[CP0_COUNT_REG], one = g_dev.vi.delay;
+    if (even_pictures > 1 && next && one) {
+        /* right after the television began with the picture that is so much later than the last one */
+        int32_t left = (int32_t)(*last + one * even_pictures + one / 16 - now);
+        if (left > 4000 && (uint32_t)left <= one * even_pictures + one / 16) {
+            *last += one * even_pictures;
+            return left;
+        }
+        *last = *next - one;
+    }
+    return 4000;
+}
+
+void do_SP_Task(struct rsp_core* sp)"""),
+    ('DP_INT, 4000);', 'DP_INT, drawing_takes(sp));'))
+change('libretro/libretro.c', ('static void update_variables(bool startup)\n{', """extern int even_pictures;
+static void update_variables(bool startup)
+{
+    struct retro_variable even = { "vibecast_even", NULL };
+    even_pictures = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &even) && even.value ? atoi(even.value) : 1;"""))
+EVEN
   # GLideN64 draws. Angrylion says nothing about its licence, and paraLLEl needs Vulkan from whoever shows the picture.
   MSYSTEM=MINGW64 make $jobs platform=win $tools CC_AS=$cross-gcc STRINGS=$cross-strings HAVE_THR_AL=0 HAVE_PARALLEL_RDP=0 HAVE_PARALLEL_RSP=0 LLE=0
   keep mupen64plus_next_libretro.dll

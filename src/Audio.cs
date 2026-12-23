@@ -13,8 +13,6 @@ internal sealed unsafe class Audio : IDisposable
     private const double Most = 0.004;
     /// <summary>Seconds of sound that should wait.</summary>
     private readonly double _wanted;
-    private const int Piece = 26880; // Whole samples with any number of speakers.
-    private static readonly byte[] Quiet = new byte[Piece]; // Not on the stack: some emulators call from one of their own, which is far too small for it.
     private readonly SDL_AudioStream* _stream;
     private int _second; // Bytes in one, as they go into the stream.
     private double _level, _ratio = 1;
@@ -27,12 +25,19 @@ internal sealed unsafe class Audio : IDisposable
     private readonly short[] _last; // The last seconds as the game made them, to try a filter on.
     private long _heard;
     private bool _playing, _trying;
+    private readonly Mend _mend;
+    private readonly Lock _gate = new();
+    private readonly Thread? _guard;
+    private volatile bool _over;
+    private double _least = 0.02; // Seconds that have to wait, so that the sound card always finds some.
+    private short[]? _cut; // The beginning of what was left out.
+    private int _dry, _left;
 
     /// <param name="wanted">Seconds of sound that should wait. More for what comes from far, which does not come evenly.</param>
     public Audio(int rate, Action<string> log, double wanted = 0.045)
     {
         _wanted = _level = wanted;
-        (_rate, _second, _last) = (rate, rate * 4, new short[rate * 2 * 3]);
+        (_rate, _second, _last, _mend) = (rate, rate * 4, new short[rate * 2 * 3], new(rate));
         if (Environment.GetEnvironmentVariable("VIBECAST_RETRO_QUIET") == "1") SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy"); // For checks.
         SDL_SetHint(SDL_HINT_AUDIO_DEVICE_STREAM_NAME, "VibeCast");
         if (!SDL_InitSubSystem(SDL_InitFlags.SDL_INIT_AUDIO)) { log($"no sound: {SDL_GetError()}"); return; }
@@ -40,6 +45,8 @@ internal sealed unsafe class Audio : IDisposable
         _stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, null, 0);
         if (_stream is null) { log($"no sound: {SDL_GetError()}"); return; }
         Look();
+        _guard = new Thread(Guard) { IsBackground = true, Name = "Retro sound", Priority = ThreadPriority.Highest };
+        _guard.Start();
     }
 
     /// <summary>How many speakers Windows has for this sound. 2 also when that isn't known.</summary>
@@ -47,31 +54,66 @@ internal sealed unsafe class Audio : IDisposable
 
     /// <summary>Seconds of sound that wait, and how much faster than usual it plays.</summary>
     public (double Waiting, double Ratio) State => (_level, _ratio);
+    /// <summary>How often the game had no sound in time, and how often some had to be left out because there was too much.</summary>
+    public (int Dry, int Left) Trouble => (_dry, _left);
+
+    private double Waiting => (double)SDL_GetAudioStreamQueued(_stream) / _second;
 
     public void Add(short* data, int frames)
     {
-        if (_stream is null) return;
-        if (_trying) { _trying = false; SDL_ClearAudioStream(_stream); }
-        var waiting = (double)SDL_GetAudioStreamQueued(_stream) / _second;
-        if (waiting > _wanted * 3) return; // Fast forward, or a long wait.
-        if (waiting < 0.002)
+        if (_stream is null || frames == 0) return;
+        lock (_gate)
         {
-            // It ran dry. A little silence first, so that it doesn't at once again.
-            var one = _second / _rate;
-            fixed (byte* quiet = Quiet)
-                for (var left = (int)(_wanted * _rate) * one; left > 0; left -= Piece) SDL_PutAudioStreamData(_stream, (nint)quiet, Math.Min(left, Piece));
-            _level = _wanted;
-        }
-        var sound = new ReadOnlySpan<short>(data, frames * 2);
-        foreach (var v in sound) _last[_heard++ % _last.Length] = v;
-        if (_run is not null)
-        {
+            if (_trying) { _trying = false; SDL_ClearAudioStream(_stream); _mend.Heard(new short[_rate]); }
+            var sound = new ReadOnlySpan<short>(data, frames * 2);
+            var waiting = Waiting;
+            if (waiting > _wanted * 3)
+            {
+                // Fast forward, or a long wait. What comes next begins as this does, so that nobody hears where something is missing.
+                if (_cut is null) { _cut = sound[..Math.Min(sound.Length, _mend.Soft * 2)].ToArray(); _left++; }
+                return;
+            }
+            // Once some is left out, enough of it is that it doesn't happen again at once.
+            if (_cut is not null && waiting > _wanted * 1.3) return;
+            foreach (var v in sound) _last[_heard++ % _last.Length] = v;
             if (_work.Length < sound.Length) _work = new short[sound.Length];
-            sound.CopyTo(_work);
-            _run.Work(_work.AsSpan(0, sound.Length));
-            sound = _work.AsSpan(0, sound.Length);
+            var work = _work.AsSpan(0, sound.Length);
+            sound.CopyTo(work);
+            if (_cut is not null) { Mend.Blend(_cut, work); _cut = null; }
+            _run?.Work(work);
+            if (_mend.Made > 0 || waiting < 0.002)
+            {
+                // It ran dry, or nearly. A little more is made up first, so that it doesn't at once again.
+                var more = (int)((_wanted * 0.8 - waiting) * _rate);
+                if (more > 0) Fill(more);
+                _mend.Join(work);
+                _level = Waiting;
+            }
+            _mend.Heard(work);
+            Put(work, _spread);
         }
-        Put(sound, _spread);
+    }
+
+    private void Fill(int frames)
+    {
+        var made = new short[frames * 2]; // Not on the stack: some emulators call from one of their own, which is far too small for it.
+        _mend.Go(made);
+        Put(made, _spread);
+    }
+
+    /// <summary>Makes up some sound whenever the game takes too long. After a while that is silence, and the sound card gets no more.</summary>
+    private void Guard()
+    {
+        while (!_over)
+        {
+            Thread.Sleep(4);
+            lock (_gate)
+            {
+                if (_over || !_playing || _trying || _heard == 0 || _mend.Made > 0.15 || Waiting >= _least) continue;
+                if (_mend.Made == 0) _dry++;
+                Fill(_rate / 100);
+            }
+        }
     }
 
     private void Put(ReadOnlySpan<short> sound, Spread? spread)
@@ -88,11 +130,20 @@ internal sealed unsafe class Audio : IDisposable
     {
         SDL_AudioSpec there;
         int samples;
-        if (SDL_GetAudioDeviceFormat(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &there, &samples)) Speakers = there.channels;
+        if (SDL_GetAudioDeviceFormat(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &there, &samples))
+        {
+            Speakers = there.channels;
+            if (there.freq > 0) _least = Math.Clamp((double)samples / there.freq + 0.006, 0.014, _wanted * 0.6);
+        }
     }
 
     /// <summary>Another sound mode. With none, the sound goes out in stereo as the game made it.</summary>
     public void Mode(SoundChoice mode)
+    {
+        lock (_gate) Change(mode);
+    }
+
+    private void Change(SoundChoice mode)
     {
         if (mode == _mode) return;
         _mode = mode;
@@ -115,9 +166,12 @@ internal sealed unsafe class Audio : IDisposable
     public void Filter(SoundFilter? filter)
     {
         if (filter == _filter) return;
-        _filter = filter;
-        _run = filter is null ? null : new(filter, _rate);
-        Again();
+        lock (_gate)
+        {
+            _filter = filter;
+            _run = filter is null ? null : new(filter, _rate);
+            Again();
+        }
     }
 
     /// <summary>Plays the last seconds again as they sound now, while the game stands still.</summary>
@@ -144,15 +198,15 @@ internal sealed unsafe class Audio : IDisposable
     public void Steer(double speed)
     {
         if (_stream is null) return;
-        _level += ((double)SDL_GetAudioStreamQueued(_stream) / _second - _level) * 0.05;
+        _level += (Waiting - _level) * 0.05;
         _ratio = speed + Math.Clamp((_level - _wanted) / _wanted, -1, 1) * Most;
         SDL_SetAudioStreamFrequencyRatio(_stream, (float)_ratio);
     }
 
     public void Play(bool on)
     {
-        _playing = on;
-        if (_stream is null) return;
+        if (_stream is null) { _playing = on; return; }
+        lock (_gate) _playing = on;
         if (on) SDL_ResumeAudioStreamDevice(_stream);
         else SDL_PauseAudioStreamDevice(_stream);
     }
@@ -161,6 +215,8 @@ internal sealed unsafe class Audio : IDisposable
 
     public void Dispose()
     {
+        _over = true;
+        _guard?.Join();
         if (_stream is not null) SDL_DestroyAudioStream(_stream);
         SDL_QuitSubSystem(SDL_InitFlags.SDL_INIT_AUDIO);
     }
