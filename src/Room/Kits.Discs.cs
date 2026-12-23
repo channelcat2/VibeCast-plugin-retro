@@ -270,6 +270,113 @@ internal sealed class Xbox : Kit
     }
 }
 
+/// <summary>The white one whose sides are drawn in, as if it held its breath. It lies, and four lights go around its power button.</summary>
+internal sealed class Xbox360 : Kit
+{
+    public override string Id => "x360";
+    public override Vector3 Box => new(0.130f, 0.184f, 0.0145f);
+    public override BoxStyle Style => BoxStyle.Keep;
+    public override Matter Shell => Matter.XboxCase;
+    public override Matter Under => Matter.XboxCase;
+    public override uint Band => 0x6DA32F;
+    public override Vector3 MediaSize => new(0.120f, 0.120f, 0.0014f);
+    public override bool Blown => false;
+    public override bool HasLid => true;
+    // It has none: its power button is pressed twice.
+    public override bool HasReset => false;
+
+    private const float W = 0.309f, D = 0.214f, Middle = 0.0455f, f = D / 2, TrayX = -0.0420f, TrayY = 0.0560f, TrayZ = 0.0300f, PowerX = 0.1130f, Port = 0.0560f;
+    public override Vector3 Slides => new(0, 0, 0.1380f);
+    public override Pose Above => new(TrayX, 0.1750f, TrayZ + 0.1900f, -62);
+    public override Pose? Between => Slot with { At = Slot.At + Slides };
+    public override Pose Slot => new(TrayX, TrayY + 0.0030f, TrayZ, -90);
+    public override (Vector3 At, Vector3 To) Close => (new(0.12f, 0.98f, 0.68f), new(0.01f, 0.588f, 0.02f));
+    public override Vector3 Button => new(PowerX, Middle, f);
+
+    public override Mesh Media(Ink ink, string form, bool near) => new Mesh().Disc(0.0600f, 0.0075f, 0.0012f);
+    internal override void Tray(Mesh body, float floor) => PlayStation.Holder(body, 0.0600f, floor, Hub, Lining);
+
+    /// <summary>Half of its height here. It is lowest in its middle.</summary>
+    private static float Half(float x) => 0.0415f - 0.0060f * (1 - MathF.Pow(x / (W / 2), 2));
+    /// <summary>It from the front, this much smaller all around.</summary>
+    private static Vector2[] Waist(float inset)
+    {
+        const int n = 24;
+        var top = Enumerable.Range(0, n + 1).Select(i => { var x = (W / 2 - inset) * (1 - 2f * i / n); return new Vector2(x, Half(x) - inset); }).ToArray();
+        return Soften([.. top, .. top.Reverse().Select(p => p with { Y = -p.Y })], 0.0050f);
+    }
+
+    /// <summary>A slice of it with round edges. Its ends are made of upright strips, since triangles across a curved one would be long and thin.</summary>
+    private static Mesh Loaf(float back, float front, Matter c)
+    {
+        const float round = 0.0026f;
+        const int steps = 4;
+        var edge = Enumerable.Range(0, steps + 1).Select(i => MathF.PI / 2 * i / steps).Select(a => (In: round * (1 - MathF.Sin(a)), Z: round * (1 - MathF.Cos(a)))).ToArray();
+        var all = new Mesh().Skin([.. edge.Select(e => (Waist(e.In), back + e.Z)), .. edge.Reverse().Select(e => (Waist(e.In), front - e.Z))], c);
+        var line = Waist(round);
+        for (var i = 0; i < line.Length / 2 - 1; i++)
+        {
+            Vector2[] strip = [line[i], line[i + 1], line[^(i + 2)], line[^(i + 1)]];
+            all.Fill(strip, front, true, c).Fill(strip, back, false, c);
+        }
+        return all;
+    }
+
+    public override IEnumerable<Part> Console(Ink ink)
+    {
+        var m = new Mesh();
+        void Fill(float x0, float x1, float y0, float y1, float z0, float z1, Matter c, float r = 0.0012f, int steps = 2) => m.Block(new((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), new(x1 - x0, y1 - y0, z1 - z0), r, c, steps);
+        const float seam = f - 0.0090f, right = W / 2;
+        foreach (var (x, z) in new[] { (-1, -1), (-1, 1), (1, -1), (1, 1) }) m.Block(new(x * 0.1250f, 0.0030f, z * 0.0800f), new(0.0240f, 0.0060f, 0.0140f), 0.0010f, Matter.Rubber, 1);
+        // The body, and the plate before it that could be changed, with a dark gap between them.
+        m.Put(Loaf(-f, seam, Matter.CaseWhite), 0, Middle, 0);
+        m.Put(new Mesh().Skin([(Waist(0.0016f), seam - 0.0010f), (Waist(0.0016f), seam + 0.0020f)], Matter.Hole), 0, Middle, 0);
+        m.Put(Loaf(seam + 0.0010f, f, Matter.CaseWhite), 0, Middle, 0);
+        // Holes for the air in rows at both ends, and the box for the disk at the left one.
+        for (var i = 0; i < 17; i++) for (var y = 0; y < 5; y++) Fill(right - 0.0006f, right + 0.0002f, 0.0205f + y * 0.0110f, 0.0265f + y * 0.0110f, -0.0850f + i * 0.0100f, -0.0790f + i * 0.0100f, Matter.Hole, 0);
+        Fill(-right - 0.0050f, -right + 0.0020f, 0.0130f, 0.0780f, -0.0850f, 0.0350f, Matter.CaseWhite, 0.0030f);
+        Fill(-right - 0.0054f, -right, 0.0260f, 0.0650f, 0.0100f, 0.0260f, Matter.SteelGrey, 0.0006f, 1);
+        // The opening for the tray.
+        Fill(TrayX - 0.0745f, TrayX + 0.0745f, TrayY - 0.0068f, TrayY + 0.0094f, f - 0.0010f, f + 0.0002f, Matter.Hole, 0);
+        // Below it two slots for memory units, and a flap over the sockets for controllers, which is open.
+        foreach (var x in new[] { -0.0900f, -0.0480f })
+        {
+            Fill(x - 0.0185f, x + 0.0185f, 0.0215f, 0.0335f, f - 0.0010f, f + 0.0002f, Matter.Hole, 0);
+            Fill(x - 0.0180f, x + 0.0180f, 0.0220f, 0.0330f, f - 0.0010f, f + 0.0007f, Matter.SteelGrey, 0.0005f, 1);
+        }
+        Fill(Port - 0.0310f, Port + 0.0230f, 0.0200f, 0.0350f, f - 0.0010f, f + 0.0003f, Matter.SteelGrey, 0.0003f, 1);
+        foreach (var x in new[] { Port, Port - 0.0200f })
+        {
+            Fill(x - 0.0068f, x + 0.0068f, 0.0246f, 0.0304f, f, f + 0.0006f, Matter.Hole, 0);
+            Fill(x - 0.0055f, x + 0.0055f, 0.0278f, 0.0292f, f, f + 0.0009f, Matter.White, 0);
+        }
+        m.Put(new Mesh().Turned(Matter.Silver, true, false, 28, (0.0042f, 0), (0.0040f, 0.0012f), (0.0030f, 0.0014f), (0.0002f, 0.0010f)), Port + 0.0150f, 0.0275f, f + 0.0003f);
+        // The ring of lights in its hollow, of which one is lit while one plays.
+        m.Put(new Mesh().Turned(Matter.SteelGrey, false, false, 72, (0.0190f, 0), (0.0184f, 0.0010f), (0.0172f, 0.0010f), (0.0166f, 0.0002f)), PowerX, Middle, f);
+        for (var q = 0; q < 4; q++) if (q != 1) m.Put(Arc(q, Matter.ButtonGrey), PowerX, Middle, f + 0.0002f);
+        yield return new(m);
+        yield return new(Arc(1, Matter.LedGreen), _ => Move(PowerX, Middle, f + 0.0003f)) { Led = true };
+        yield return new(Knob(0.0112f, 0.0032f, Matter.Silver, 0.0005f), a => Move(PowerX, Middle, f - 0.0014f * a.On));
+        // The button that opens the tray, beside it.
+        yield return new(Knob(0.0042f, 0.0024f, Matter.Silver, 0.0003f), a => Move(TrayX + 0.0830f, TrayY + 0.0013f, f - 0.0014f * Ease.Clamp(4 * a.Lid * (1 - a.Lid))));
+        var tray = PlayStation2.Tray(TrayZ, f, 0.1480f, 0.0150f, Matter.SteelGrey);
+        ink.Write(tray, "XBOX 360", 0x55585F, new(-0.0480f, 0.0013f, f + 0.0023f), X, Y, 0.0080f, false, "Bahnschrift");
+        yield return new(tray, a => Move(TrayX, TrayY, 0) * Matrix4x4.CreateTranslation(Slides * a.Lid));
+        foreach (var part in Wired(Grips.Breath(ink), -0.22f, new(0.276f, 0.0210f, 0.085f), W / 2, new(Port, 0.0275f, f))) yield return part;
+        yield return new(new Mesh().Put(new Mesh().Plate(Mesh.Round(0.0150f, 0.0080f, 0.0020f), 0.0200f, 0.0016f, Matter.PsxDark), Port, 0.0275f, f + 0.0090f));
+    }
+
+    /// <summary>A quarter of the ring, counted from the right upwards.</summary>
+    private static Mesh Arc(int quarter, Matter m)
+    {
+        const int n = 10;
+        var line = new List<Vector2>();
+        for (var i = 0; i <= n; i++) { var a = MathF.PI / 2 * (quarter + 0.06f + 0.88f * i / n); line.Add(new Vector2(MathF.Cos(a), MathF.Sin(a)) * 0.0162f); }
+        for (var i = n; i >= 0; i--) { var a = MathF.PI / 2 * (quarter + 0.06f + 0.88f * i / n); line.Add(new Vector2(MathF.Cos(a), MathF.Sin(a)) * 0.0134f); }
+        return new Mesh().Fill([.. line], 0.0003f, true, m);
+    }
+}
+
 /// <summary>The large shining one with a rounded roof. It draws the disc in through a slot.</summary>
 internal sealed class PlayStation3 : Kit
 {

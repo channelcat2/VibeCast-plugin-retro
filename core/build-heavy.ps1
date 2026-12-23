@@ -1,7 +1,7 @@
-# Builds the emulators that run in a program of their own, and that program: .\core\build-heavy.ps1 [dolphin] [pcsx2] [player] [dosbox] [mac] [guard]
+# Builds the emulators that run in a program of their own, and that program: .\core\build-heavy.ps1 [dolphin] [pcsx2] [xenia] [player] [dosbox] [mac] [guard]
 # They need Visual Studio with C++ (the newest for dolphin, 2022 for the others), CMake and Ninja, which come with it.
 # The sources go into core\build, each at a fixed version. All that is changed in them is in core\patches.
-param([string[]]$Which = @('dolphin', 'pcsx2', 'player', 'dosbox', 'mac', 'guard'))
+param([string[]]$Which = @('dolphin', 'pcsx2', 'xenia', 'player', 'dosbox', 'mac', 'guard'))
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $build = Join-Path $here 'build'
@@ -48,6 +48,25 @@ if ($Which -contains 'pcsx2') { # PlayStation 2. GPL 3 or later.
         "cmake -S `"$from`" -B `"$from\out`" -G Ninja -DCMAKE_BUILD_TYPE=Release -DLIBRETRO=ON",
         "cmake --build `"$from\out`"")
     Copy-Item "$from\out\libretro\pcsx2_libretro.dll" $here
+}
+
+if ($Which -contains 'xenia') { # Xbox 360. BSD. It needs Python as well.
+    $from = Get-Source 'xenia' 'https://github.com/WizzardSK/xenia-libretro.git' 'a663297a9b0487c6c266b598d1eb697b63effb37'
+    # The part of Microsoft's shader compiler that signs shaders goes into it.
+    $dxc = Join-Path $build 'dxc'
+    if (-not (Test-Path "$dxc\dxil.dll")) {
+        New-Item -ItemType Directory -Force $dxc | Out-Null
+        Invoke-WebRequest 'https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.9.2609/dxc_2026_09_29.zip' -OutFile "$dxc\dxc.zip"
+        Expand-Archive "$dxc\dxc.zip" "$dxc\all" -Force
+        Copy-Item "$dxc\all\bin\x64\dxil.dll" $dxc
+    }
+    $env:XENIA_LIBRETRO_DXIL = "$dxc\dxil.dll".Replace('\', '/')
+    Push-Location $from
+    try {
+        python xenia-build.py build --config=Release --target=xenia-libretro
+        if ($LASTEXITCODE) { throw 'It did not build' }
+    } finally { Pop-Location }
+    Copy-Item "$from\build\bin\Windows\Release\xenia_edge_libretro.dll" $here
 }
 
 if ($Which -contains 'player') { # The program they run in. It takes libretro.h from the source of the PlayStation 2.

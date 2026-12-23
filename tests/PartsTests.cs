@@ -692,7 +692,7 @@ public class PadNameTests
     [Theory]
     [InlineData("nes", true, true), InlineData("sms", true, true), InlineData("genesis", true, true), InlineData("gb", true, true), InlineData("gg", true, true), InlineData("snes", true, true), InlineData("gbc", true, true), InlineData("gba", true, true)]
     [InlineData("n64", true, false), InlineData("gc", true, false), InlineData("mac", true, false)]
-    [InlineData("psx", false, false), InlineData("ps2", false, false), InlineData("ps3", false, false), InlineData("xbox", false, false), InlineData("dos", false, false)]
+    [InlineData("psx", false, false), InlineData("ps2", false, false), InlineData("ps3", false, false), InlineData("xbox", false, false), InlineData("x360", false, false), InlineData("dos", false, false)]
     public void The_right_stick_pressed_in_is_fast_forward_where_no_game_needs_it(string console, bool stick, bool trigger)
     {
         var pad = new Pads.Pretended(0) { For = console, Sticks = GameSystem.Of(console)!.Sticks };

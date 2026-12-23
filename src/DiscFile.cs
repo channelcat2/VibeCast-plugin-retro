@@ -7,6 +7,9 @@ namespace VibeCast.Retro;
 /// <summary>Reads what a disc image is, without unpacking or loading it.</summary>
 internal static partial class DiscFile
 {
+    /// <summary>Goes up by one when there are discs of another console among those that are known, so that files which were none until now are looked at again.</summary>
+    public const int Rules = 1;
+
     /// <summary>Files that are not on this PC, or null for one that is nowhere.</summary>
     public static Func<string, Stream?>? Elsewhere { get; set; }
     internal static Stream Open(string path) => File.Exists(path) ? File.OpenRead(path) : Elsewhere?.Invoke(path) ?? File.OpenRead(path);
@@ -16,8 +19,11 @@ internal static partial class DiscFile
     /// <summary>The console a disc is for, and the number that is printed on it, such as SLUS-00594. Null when it is for none we know.</summary>
     public static (string System, string? Serial)? Look(string path)
     {
-        switch (Path.GetExtension(path).ToLowerInvariant())
+        switch (Ending(path))
         {
+            case Download or ".xex": return Three(path);
+            // Its only sign is at the very end.
+            case ".zar": using (var f = Open(path)) return f.Length > 144 && Head(f, 4, f.Length - 4).AsSpan().SequenceEqual((ReadOnlySpan<byte>)[0x16, 0x9F, 0x52, 0xD6]) ? ("x360", null) : null;
             case ".m3u": return Listed(path).FirstOrDefault(Exists) is { } first && !first.EndsWith(".m3u", StringComparison.OrdinalIgnoreCase) ? Look(first) : null;
             case ".cue":
                 // The game on a disc of the Dreamcast begins with the third track. What a CD player finds comes before it.
@@ -100,7 +106,7 @@ internal static partial class DiscFile
         return ("gc", id.All(char.IsAsciiLetterOrDigit) ? id : null);
     }
 
-    /// <summary>A disc of the Xbox, whose files are in a tree of its maker's own. Null when it is another one, such as of the Xbox 360, which begins with a different program.</summary>
+    /// <summary>A disc of the Xbox or the Xbox 360, whose files are in a tree of their maker's own. The program it begins with tells them apart. Null when it is another one.</summary>
     private static (string, string?)? Box(string path)
     {
         using var f = Open(path);
@@ -110,18 +116,24 @@ internal static partial class DiscFile
             if (Part(from + 0x10000, 28) is not { } about || !about.AsSpan().StartsWith("MICROSOFT*XBOX*MEDIA"u8)) continue;
             var size = BitConverter.ToInt32(about, 24);
             if (size is <= 0 or > 1 << 20 || Part(from + BitConverter.ToUInt32(about, 20) * 2048L, size) is not { } folder) return null;
-            // Names that come before this one are at the left, others at the right.
+            if (Find(folder, "default.xex") is { } later) return ("x360", Numbered(f, from + later * 2048L));
+            return Find(folder, "default.xbe") is { } first ? ("xbox", Title(from + first * 2048L)) : null;
+        }
+        return null;
+
+        // Names that come before this one are at the left, others at the right.
+        static uint? Find(byte[] folder, string name)
+        {
             for (int at = 0, steps = 0; at + 14 <= folder.Length && at + 14 + folder[at + 13] <= folder.Length && steps < 64; steps++)
             {
-                var order = string.Compare("default.xbe", Encoding.ASCII.GetString(folder, at + 14, folder[at + 13]), StringComparison.OrdinalIgnoreCase);
-                if (order == 0) return ("xbox", Title(from + BitConverter.ToUInt32(folder, at + 4) * 2048L));
+                var order = string.Compare(name, Encoding.ASCII.GetString(folder, at + 14, folder[at + 13]), StringComparison.OrdinalIgnoreCase);
+                if (order == 0) return BitConverter.ToUInt32(folder, at + 4);
                 var next = BitConverter.ToUInt16(folder, at + (order < 0 ? 0 : 2));
                 if (next is 0 or 0xFFFF) return null;
                 at = next * 4;
             }
             return null;
         }
-        return null;
 
         byte[]? Part(long at, int count) { var b = new byte[count]; if (at + count > f.Length) return null; f.Position = at; f.ReadExactly(b); return b; }
         // Two letters for the maker and a number, as they are printed on the disc.
@@ -133,6 +145,44 @@ internal static partial class DiscFile
             var (number, second, first) = (BitConverter.ToUInt16(about, 8), (char)about[10], (char)about[11]);
             return char.IsAsciiLetterOrDigit(first) && char.IsAsciiLetterOrDigit(second) ? $"{first}{second}-{number:000}" : null;
         }
+    }
+
+    // ---- Xbox 360 ----
+
+    /// <summary>Stands for the ending of a download from the shop of the Xbox 360. Those have none: their names are 40 letters and digits, or a few more.</summary>
+    public const string Download = ".live";
+    /// <summary>The ending of a file in small letters, by which its console is found.</summary>
+    public static string Ending(string path) => Path.GetExtension(path) is { Length: > 0 } e ? e.ToLowerInvariant() : Path.GetFileName(path) is { Length: >= 40 and <= 42 } name && name.All(char.IsAsciiHexDigit) ? Download : "";
+
+    /// <summary>The number of a program for the Xbox 360, as it is printed on its disc. Everything in there has its highest byte first.</summary>
+    private static string? Numbered(Stream f, long program)
+    {
+        var head = Head(f, 0x1000, program);
+        if (!head.AsSpan().StartsWith("XEX2"u8)) return null;
+        // What is known of it comes in pairs: what it is, and where that is.
+        for (int i = 0, at = 0x18; i < Big(head, 0x14) && at + 8 <= head.Length; i++, at += 8)
+            if (Big(head, at) == 0x00040006) return Printed(Big(Head(f, 16, program + Big(head, at + 4)), 12));
+        return null;
+    }
+    private static uint Big(byte[] from, int at) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(from.AsSpan(at));
+    /// <summary>Two letters for the maker and a number. Programs that people made themselves have none.</summary>
+    internal static string? Printed(uint title) => ((char)(title >> 24), (char)(title >> 16 & 255)) is var (first, second) && char.IsAsciiLetterOrDigit(first) && char.IsAsciiLetterOrDigit(second) ? $"{first}{second}-{title & 0xFFFF:0000}" : null;
+
+    /// <summary>A program for the Xbox 360, or a download with everything in it. Updates and extras of a game come in such files too, and are none.</summary>
+    private static (string, string?)? Three(string path)
+    {
+        using var f = Open(path);
+        if (Ending(path) == ".xex") return Head(f, 4).AsSpan().SequenceEqual("XEX2"u8) ? ("x360", Numbered(f, 0)) : null;
+        return Head(f, 0x364) is var head && IsDownload(head) ? ("x360", Printed(Big(head, 0x360))) : null;
+    }
+    /// <summary>Discs that were bought in the shop, games that were only sold there, and samples of games.</summary>
+    private static bool IsDownload(byte[] head) => Encoding.ASCII.GetString(head, 0, 4) is "LIVE" or "PIRS" or "CON " && Big(head, 0x344) is 0x7000 or 0xD0000 or 0x80000;
+
+    /// <summary>The name that a download has written in it, first in English.</summary>
+    private static string? Inscribed(string path)
+    {
+        try { using var f = Open(path); return Encoding.BigEndianUnicode.GetString(Head(f, 0x100, 0x411)).Split('\0')[0].Trim() is { Length: > 0 } name ? name : null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 
     /// <summary>A disc of the PlayStation 3. Its name and number stand before everything else, also when the rest is locked. Null when it is another one.</summary>
@@ -149,11 +199,15 @@ internal static partial class DiscFile
         return false;
     }
 
+    /// <summary>Whether a file stands for all of its folder: the program a game of the Xbox 360 begins with, and two kinds for the PlayStation 3.</summary>
+    public static bool Stands(string path) => Path.GetExtension(path).ToLowerInvariant() is ".sfb" or ".sfo" || Path.GetFileName(path).Equals("default.xex", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>What a game is called that is in no list: by its file, or by its folder when it is one.</summary>
     public static string Called(string path)
     {
-        if (Path.GetExtension(path).ToLowerInvariant() is not (".sfb" or ".sfo") || Path.GetDirectoryName(path) is not { } folder) return Path.GetFileNameWithoutExtension(path);
-        return Path.GetFileName(folder) is { Length: > 0 } name ? name : "PlayStation 3";
+        if (Ending(path) == Download) return Inscribed(path) ?? Path.GetFileName(path);
+        if (!Stands(path) || Path.GetDirectoryName(path) is not { } folder) return Path.GetFileNameWithoutExtension(path);
+        return Path.GetFileName(folder) is { Length: > 0 } name ? name : path.EndsWith(".xex", StringComparison.OrdinalIgnoreCase) ? "Xbox 360" : "PlayStation 3";
     }
 
     private static (string, string?)? Folder(string path)

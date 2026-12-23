@@ -197,6 +197,43 @@ internal static class Grips
         return new Mesh().Put(m, Mesh.Lying);
     }
 
+    // ---- Xbox 360 ----
+
+    /// <summary>The white one, with a silver button in its middle that has a ring of lights around it.</summary>
+    public static Mesh Breath(Ink ink)
+    {
+        var bridge = Clay.Loaf(Mesh.Round(0.092f, 0.048f, 0.012f, 5, 0, 0.0060f), _ => -0.0120f, _ => 0.0105f, 0.0060f, 0.0080f);
+        var shoulder = Clay.Ball(new(0.0430f, 0.0070f, -0.0030f), new(0.0310f, 0.0300f, 0.0170f));
+        var handle = Clay.Bar(new(0.0500f, 0.0000f, -0.0040f), new(0.0620f, -0.0560f, -0.0160f), 0.0190f, 0.0125f);
+        var foot = Clay.Loaf(Clay.Ring(0.0170f, 0.0215f, -0.0170f), _ => -0.0120f, _ => 0.0085f, 0.0050f, 0.0070f);
+        var form = Clay.Twice(Clay.Join(0.0100f, shoulder, bridge, handle, foot));
+        var m = Clay.Cast(form, new(-0.084f, -0.076f, -0.034f), new(0.084f, 0.042f, 0.018f), 0.00125f, Matter.CaseWhite);
+        Matrix4x4 On(float x, float y, float tilt = 0.6f) => Clay.On(form, x, y, 0, tilt);
+        foreach (var (x, y) in new[] { (-0.0430f, 0.0110f), (0.0215f, -0.0170f) })
+        {
+            m.Put(new Mesh().Turned(Matter.CaseWhite, true, false, 48, (0.0142f, -0.0020f), (0.0142f, 0.0012f), (0.0134f, 0.0020f), (0.0122f, 0.0018f), (0.0114f, 0.0004f)), On(x, y));
+            m.Put(new Mesh().Turned(Matter.Hole, true, false, 36, (0.0115f, 0.0006f), (0.0108f, 0.0007f)), On(x, y));
+            m.Put(Stick(0.0092f, 0.0125f, Matter.SteelGrey, true), On(x, y));
+        }
+        m.Put(new Mesh().Turned(Matter.CaseWhite, true, false, 48, (0.0138f, -0.0010f), (0.0136f, 0.0010f), (0.0124f, 0.0014f), (0.0010f, 0.0004f)), On(-0.0215f, -0.0170f));
+        m.Put(Key(CrossOf(0.0205f, 0.0068f, 0.0011f), 0.0036f, 0.0010f, Matter.SteelGrey), On(-0.0215f, -0.0170f));
+        foreach (var (x, y, c, t) in new[] { (0.0430f, 0.0005f, Matter.PadGreen, "A"), (0.0535f, 0.0110f, Matter.NesRed, "B"), (0.0325f, 0.0110f, Matter.PadBlue, "X"), (0.0430f, 0.0215f, Matter.PadYellow, "Y") })
+            m.Put(Button(0.0050f, 0.0038f, c, 0, 0.0008f), On(x, y)).Put(Say(ink, t, 0xF4F4F0, 0.0048f), Move(0, 0, 0.0047f) * On(x, y));
+        foreach (var s in new[] { -1, 1 })
+        {
+            m.Put(Key(Mesh.Round(0.0072f, 0.0040f, 0.0019f), 0.0014f, 0.0006f, Matter.SteelGrey), On(s * 0.0165f, 0.0110f));
+            m.Put(new Mesh().Fill(Kit.Soft([new(s * 0.0011f, 0), new(-s * 0.0008f, s * 0.0011f), new(-s * 0.0008f, -s * 0.0011f)], 0.0001f), 0, true, Matter.PsxDark), Move(0, 0, 0.0016f) * On(s * 0.0165f, 0.0110f));
+            m.Put(new Mesh().Plate(Mesh.Round(0.0300f, 0.0080f, 0.0036f), 0.0090f, 0.0030f, Matter.CaseWhite, 4), Turn(-s * 0.13f) * Move(s * 0.0430f, 0.0360f, 0.0015f));
+            m.Put(new Mesh().Plate(Mesh.Round(0.0200f, 0.0130f, 0.0050f), 0.0110f, 0.0046f, Matter.SteelGrey, 4), Turn(-s * 0.13f) * Move(s * 0.0450f, 0.0365f, -0.0110f));
+        }
+        m.Put(new Mesh().Turned(Matter.SteelGrey, true, false, 48, (0.0098f, -0.0010f), (0.0096f, 0.0008f), (0.0084f, 0.0009f)), On(0, 0.0130f));
+        m.Put(new Mesh().Turned(Matter.Silver, true, false, 48, (0.0076f, 0.0004f), (0.0072f, 0.0016f), (0.0046f, 0.0024f), (0.0002f, 0.0027f)), On(0, 0.0130f));
+        foreach (var turn in new[] { 0.72f, -0.72f }) m.Put(new Mesh().Block(new(0, 0, 0.0025f), new(0.0094f, 0.0011f, 0.0007f), 0.0003f, Matter.PadGreen, 1), Turn(turn) * On(0, 0.0130f));
+        // The first of four players.
+        m.Put(new Mesh().Fill([.. Enumerable.Range(0, 7).Select(i => MathF.PI / 2 * (1.08f + 0.84f * i / 6)).Select(a => new Vector2(MathF.Cos(a), MathF.Sin(a)) * 0.0094f), .. Enumerable.Range(0, 7).Select(i => MathF.PI / 2 * (1.92f - 0.84f * i / 6)).Select(a => new Vector2(MathF.Cos(a), MathF.Sin(a)) * 0.0084f)], 0, true, Matter.LedGreen), Move(0, 0, 0.0012f) * On(0, 0.0130f));
+        return new Mesh().Put(m, Mesh.Lying);
+    }
+
     // ---- Genesis ----
 
     /// <summary>Like a small boomerang, with a round hollow for the cross and three buttons in a bow.</summary>

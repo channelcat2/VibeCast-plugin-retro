@@ -1,0 +1,228 @@
+diff --git a/libretro/libretro.cpp b/libretro/libretro.cpp
+index b02df2b6b..e99027340 100644
+--- a/libretro/libretro.cpp
++++ b/libretro/libretro.cpp
+@@ -739,6 +739,8 @@ static const char *opt_get(const char *key) {
+ static std::mutex s_notice_mutex;
+ static std::string s_notice;
+ // Dialog Notifications: whether an answered dialog is shown as one
++// The title quit to the dashboard or powered off; retro_run tells the frontend
++static std::atomic<bool> s_title_ended{false};
+ static std::atomic<bool> s_dialog_notices{true};
+ 
+ // system/Xenia-Edge, where the core keeps everything (xenia_setup_and_launch)
+@@ -1285,6 +1287,23 @@ static void update_video_d3d12(void) {
+         return;
+     }
+ 
++    // A frontend without a queue of its own (VibeCast) opens the picture where
++    // it is, and takes it with its 10 bits
++    if (!d3d12_hw->queue) {
++        uint32_t sw = 0, sh = 0;
++        ID3D12Resource *shared = lr_graphics && lr_graphics->presenter()
++            ? libretro_d3d12_share_guest_output(lr_graphics->presenter(), sw, sh)
++            : nullptr;
++        if (!shared) {
++            core_state.video_cb(nullptr, 0, 0, 0);
++            return;
++        }
++        d3d12_hw->set_texture(d3d12_hw->handle, shared,
++                              DXGI_FORMAT_R10G10B10A2_UNORM);
++        core_state.video_cb(RETRO_HW_FRAME_BUFFER_VALID, sw, sh, 0);
++        return;
++    }
++
+     // Step 1: Capture with persistent resources (no per-frame alloc)
+     const void* blit_data = nullptr;
+     uint32_t w = 0, h = 0;
+@@ -1740,6 +1759,16 @@ static bool xenia_setup_and_launch(const char *path) {
+             s_notice = text;
+         });
+         xenia_emulator->set_disc_request(disc::request);
++        // A game that quits to the dashboard, or turns the console off, asks
++        // the frontend to close it. Without a handler the kernel ends the
++        // process. The title's thread parks until the frontend unloads.
++        const auto ended = [] {
++            s_title_ended = true;
++            return true;
++        };
++        s_title_ended = false;
++        xenia_emulator->set_on_exit_to_dashboard(ended);
++        xenia_emulator->set_on_power_off(ended);
+         static bool s_patches_listed;
+         s_patches_listed = false;
+         xe::kernel::before_title_patches =
+@@ -2352,6 +2381,8 @@ static void run_stats_end(std::chrono::steady_clock::time_point run_start, doubl
+ }
+ 
+ RETRO_API void retro_run(void) {
++    if (s_title_ended.exchange(false))
++        core_state.environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, nullptr);
+     {
+         std::string notice;
+         {
+diff --git a/libretro/libretro_d3d12_presenter.cc b/libretro/libretro_d3d12_presenter.cc
+index 4fbd102b4..60af76836 100644
+--- a/libretro/libretro_d3d12_presenter.cc
++++ b/libretro/libretro_d3d12_presenter.cc
+@@ -17,3 +17,13 @@ bool libretro_d3d12_capture_gpu_blit(xe::ui::Presenter* presenter,
+     return d3d12_presenter->CaptureGuestOutputGPUBlit(data_out, width_out,
+                                                        height_out);
+ }
++
++ID3D12Resource* libretro_d3d12_share_guest_output(xe::ui::Presenter* presenter,
++                                                  uint32_t& width_out,
++                                                  uint32_t& height_out) {
++  auto* d3d12_presenter =
++      dynamic_cast<xe::ui::d3d12::D3D12Presenter*>(presenter);
++  return d3d12_presenter
++             ? d3d12_presenter->ShareGuestOutput(width_out, height_out)
++             : nullptr;
++}
+diff --git a/libretro/libretro_d3d12_presenter.h b/libretro/libretro_d3d12_presenter.h
+index d45e0b57b..1e657531d 100644
+--- a/libretro/libretro_d3d12_presenter.h
++++ b/libretro/libretro_d3d12_presenter.h
+@@ -18,4 +18,11 @@ bool libretro_d3d12_capture_gpu_blit(xe::ui::Presenter* presenter,
+                                       uint32_t& width_out,
+                                       uint32_t& height_out);
+ 
++// The guest output in a texture that other devices can open, see
++// D3D12Presenter::ShareGuestOutput.
++struct ID3D12Resource;
++ID3D12Resource* libretro_d3d12_share_guest_output(xe::ui::Presenter* presenter,
++                                                  uint32_t& width_out,
++                                                  uint32_t& height_out);
++
+ #endif // LIBRETRO_D3D12_PRESENTER_H
+diff --git a/src/xenia/ui/d3d12/d3d12_presenter.cc b/src/xenia/ui/d3d12/d3d12_presenter.cc
+index f412fb552..be0cbe95e 100644
+--- a/src/xenia/ui/d3d12/d3d12_presenter.cc
++++ b/src/xenia/ui/d3d12/d3d12_presenter.cc
+@@ -272,6 +272,92 @@ bool D3D12Presenter::CaptureGuestOutputGPUBlit(const void*& data_out,
+   height_out = h;
+   return true;
+ }
++
++ID3D12Resource* D3D12Presenter::ShareGuestOutput(uint32_t& width_out,
++                                                 uint32_t& height_out) {
++  Microsoft::WRL::ComPtr<ID3D12Resource> guest_output_resource;
++  {
++    uint32_t guest_output_mailbox_index;
++    std::unique_lock<std::mutex> guest_output_consumer_lock(
++        ConsumeGuestOutput(guest_output_mailbox_index, nullptr, nullptr));
++    if (guest_output_mailbox_index != UINT32_MAX) {
++      guest_output_resource =
++          guest_output_resources_[guest_output_mailbox_index].second;
++    }
++  }
++  if (!guest_output_resource) {
++    return nullptr;
++  }
++
++  D3D12_RESOURCE_DESC texture_desc = guest_output_resource->GetDesc();
++  const uint32_t w = uint32_t(texture_desc.Width);
++  const uint32_t h = texture_desc.Height;
++  ID3D12Device* device = provider_.GetDevice();
++  SharedOutput& shared = shared_output_;
++
++  // Each call waits for its own copy, so nothing is in flight here.
++  if (!shared.fence &&
++      (FAILED(device->CreateCommandAllocator(
++           D3D12_COMMAND_LIST_TYPE_DIRECT,
++           IID_PPV_ARGS(&shared.command_allocator))) ||
++       FAILED(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT,
++                                        shared.command_allocator.Get(),
++                                        nullptr,
++                                        IID_PPV_ARGS(&shared.command_list))) ||
++       FAILED(shared.command_list->Close()) ||
++       FAILED(device->CreateFence(0, D3D12_FENCE_FLAG_NONE,
++                                  IID_PPV_ARGS(&shared.fence))))) {
++    XELOGE("D3D12Presenter: Failed to prepare sharing the guest output");
++    shared = {};
++    return nullptr;
++  }
++  if (!shared.texture || shared.width != w || shared.height != h) {
++    shared.texture.Reset();
++    // Direct3D 11 only opens textures of this kind.
++    texture_desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET |
++                         D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS;
++    if (FAILED(device->CreateCommittedResource(
++            &util::kHeapPropertiesDefault, D3D12_HEAP_FLAG_SHARED,
++            &texture_desc, D3D12_RESOURCE_STATE_COMMON, nullptr,
++            IID_PPV_ARGS(&shared.texture)))) {
++      XELOGE("D3D12Presenter: Failed to create the shared guest output");
++      return nullptr;
++    }
++    shared.width = w;
++    shared.height = h;
++  }
++
++  shared.command_allocator->Reset();
++  shared.command_list->Reset(shared.command_allocator.Get(), nullptr);
++  D3D12_RESOURCE_BARRIER barrier;
++  barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
++  barrier.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
++  barrier.Transition.pResource = guest_output_resource.Get();
++  barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
++  barrier.Transition.StateBefore = kGuestOutputInternalState;
++  barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
++  shared.command_list->ResourceBarrier(1, &barrier);
++  // With simultaneous access the other one needs no barrier.
++  shared.command_list->CopyResource(shared.texture.Get(),
++                                    guest_output_resource.Get());
++  std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
++  shared.command_list->ResourceBarrier(1, &barrier);
++  if (FAILED(shared.command_list->Close())) {
++    XELOGE("D3D12Presenter: Failed to close the sharing command list");
++    return nullptr;
++  }
++  ID3D12CommandQueue* const direct_queue = provider_.GetDirectQueue();
++  ID3D12CommandList* execute_list = shared.command_list.Get();
++  direct_queue->ExecuteCommandLists(1, &execute_list);
++  if (FAILED(direct_queue->Signal(shared.fence.Get(), ++shared.fence_value)) ||
++      FAILED(shared.fence->SetEventOnCompletion(shared.fence_value, nullptr))) {
++    XELOGE("D3D12Presenter: Failed to await the shared guest output");
++    return nullptr;
++  }
++  width_out = w;
++  height_out = h;
++  return shared.texture.Get();
++}
+ #endif  // XENIA_LIBRETRO
+ 
+ bool D3D12Presenter::CaptureGuestOutput(RawImage& image_out) {
+diff --git a/src/xenia/ui/d3d12/d3d12_presenter.h b/src/xenia/ui/d3d12/d3d12_presenter.h
+index 0adfdefbe..669e0cf2e 100644
+--- a/src/xenia/ui/d3d12/d3d12_presenter.h
++++ b/src/xenia/ui/d3d12/d3d12_presenter.h
+@@ -108,6 +108,11 @@ class D3D12Presenter final : public Presenter {
+   // Returns pointer to converted 8bpc buffer (valid until next call).
+   bool CaptureGuestOutputGPUBlit(const void*& data_out, uint32_t& width_out,
+                                  uint32_t& height_out);
++  // The same without leaving the graphics card: the guest output, as it is
++  // with 10 bits, in a texture that other devices can open. It is finished and
++  // stays the presenter's own; the next call writes over it. Null when there is
++  // none yet.
++  ID3D12Resource* ShareGuestOutput(uint32_t& width_out, uint32_t& height_out);
+ #endif
+ 
+   void AwaitUISubmissionCompletionFromUIThread(uint64_t submission_index) {
+@@ -337,6 +342,17 @@ class D3D12Presenter final : public Presenter {
+   void DestroyGPUBlitResources();
+   bool CreateGPUBlitResources(uint32_t w, uint32_t h,
+                               const D3D12_RESOURCE_DESC& texture_desc);
++
++  struct SharedOutput {
++    Microsoft::WRL::ComPtr<ID3D12CommandAllocator> command_allocator;
++    Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> command_list;
++    Microsoft::WRL::ComPtr<ID3D12Fence> fence;
++    UINT64 fence_value = 0;
++    Microsoft::WRL::ComPtr<ID3D12Resource> texture;
++    uint32_t width = 0;
++    uint32_t height = 0;
++  };
++  SharedOutput shared_output_;
+ #endif
+ 
+   // The first is the refresher completion timeline submission index at which

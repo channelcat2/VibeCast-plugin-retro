@@ -327,6 +327,8 @@ internal static class GameMenu
             [(1, "Original"), (2, "2 times"), (3, "3 times"), (4, "4 times"), (6, "6 times")], () => s.Sharper ?? 3, v => s.Sharper = v == 3 ? null : v);
         if (of.Id == "ps3") yield return Choice("Rendering resolution", MenuIcons.Sun, "Higher values make 3D graphics sharper but need a faster graphics card. Applies the next time you start the game.",
             [(1, "Original"), (2, "2 times"), (3, "3 times"), (4, "4 times")], () => s.Sharper ?? 2, v => s.Sharper = v == 2 ? null : v);
+        if (of.Id == "x360") yield return Choice("Rendering resolution", MenuIcons.Sun, "Higher values make 3D graphics sharper but need a faster graphics card. Can cause glitches in a few games. Applies the next time you start the game.",
+            [(1, "Original"), (2, "2 times"), (3, "3 times")], () => s.Sharper ?? 2, v => s.Sharper = v == 2 ? null : v);
         if (of.Id == "ps2") yield return Choice("Rendering resolution", MenuIcons.Sun, "Higher values make 3D graphics sharper but need a faster graphics card. Applies the next time you start the game.",
             [(1, "Original"), (2, "2 times"), (4, "4 times"), (8, "8 times")], () => s.Sharper ?? 4, v => s.Sharper = v == 4 ? null : v);
         if (of.Id == "psx") yield return Choice("PlayStation intro", MenuIcons.Play, ConsoleFiles.Has(r, of) ? "Plays the console's startup screen before the game. Turn it off if the game doesn't start." : "Plays the console's startup screen before the game. Needs a BIOS file, which is missing. See the settings of Retro games.",

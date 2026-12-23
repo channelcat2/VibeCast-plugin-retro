@@ -84,6 +84,7 @@ internal sealed class Tunes(Random chance)
         ["gc"] = [("nachtmusik", "Dance Dance Revolution: Mario Mix"), ("turca", "Dance Dance Revolution: Mario Mix"), ("toreador", "Dance Dance Revolution: Mario Mix"), ("swanee", "Dance Dance Revolution: Mario Mix"), ("twinkle", "Dance Dance Revolution: Mario Mix"), ("bingo", "Donkey Konga"), ("spider", "Donkey Konga"), ("moonlight", "Resident Evil"), ("danube", "Barnyard"), ("valkyries", "Barnyard"), ("jingle", "The Polar Express")],
         ["ps2"] = [("danube", "Crash Twinsanity"), ("bumblebee", "Crash Twinsanity"), ("elise", "Dance Dance Revolution Extreme"), ("spring", "Dance Dance Revolution Extreme"), ("valkyries", "Barnyard"), ("jingle", "The Polar Express")],
         ["xbox"] = [("danube", "Crash Twinsanity"), ("bumblebee", "Crash Twinsanity"), ("moonlight", "Return to Castle Wolfenstein"), ("elise", "Return to Castle Wolfenstein")],
+        ["x360"] = [("jupiter", "Catherine"), ("fugue", "Catherine"), ("tell", "Catherine"), ("nocturne", "Eternal Sonata"), ("newworld", "Catherine"), ("funeral", "Catherine"), ("joy", "Peggle")],
         ["ps3"] = [("jupiter", "Catherine"), ("fugue", "Catherine"), ("tell", "Catherine"), ("nocturne", "Eternal Sonata"), ("newworld", "Catherine"), ("funeral", "Catherine"), ("joy", "Peggle")],
         ["arcade"] = [("toccata", "Gyruss"), ("nachtmusik", "Mario Bros."), ("yankee", "Frogger"), ("susanna", "Kangaroo"), ("kalinka", "Tetris")],
         // No list says which games had any of them here. These are only well known.

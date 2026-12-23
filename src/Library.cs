@@ -255,9 +255,11 @@ internal sealed class Library(string data, Action<string> log)
         /// <summary>For DOS, see <see cref="Dos.Found"/>.</summary>
         public List<string>? Programs { get; init; }
         public List<string>? Cards { get; init; }
-        /// <summary>For DOS, by which rules the programs were put in order. Under older ones the game is looked at again.</summary>
+        /// <summary>For DOS, by which rules the programs were put in order. Under older ones the game is looked at again. For a file that is no game, see <see cref="DiscFile.Rules"/>.</summary>
         public int Rules { get; init; }
-        public bool Old => System == Dos.Id && Rules != Dos.Rules;
+        public bool Old => System == Dos.Id ? Rules != Dos.Rules : Length == 0 && Packs is null && Rules != DiscFile.Rules;
+        /// <summary>What was found in a file as it was at this time.</summary>
+        internal Known Dated(long size, long time) => this with { Size = size, Time = time, Rules = Length == 0 && Packs is null ? DiscFile.Rules : Rules };
     }
 
     public List<Game> Games { get; private set; } = [];
@@ -315,8 +317,10 @@ internal sealed class Library(string data, Action<string> log)
             var listed = files.Where(f => f.Extension.Equals(".m3u", StringComparison.OrdinalIgnoreCase) && f.Length < 1 << 16).SelectMany(f => { try { return DiscFile.Listed(f.FullName).ToList(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; } })
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
             // So do all the files of a game that is a folder.
-            var whole = files.Where(f => f.Name.Equals("PS3_DISC.SFB", StringComparison.OrdinalIgnoreCase) || f.Name.Equals("PARAM.SFO", StringComparison.OrdinalIgnoreCase)).Select(f => f.DirectoryName!).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            bool Inside(FileInfo file) => whole.Count > 0 && DiscFile.Within(whole.Contains(file.DirectoryName!) && file.Extension.ToLowerInvariant() is ".sfb" or ".sfo" ? Path.GetDirectoryName(file.DirectoryName!)! : file.DirectoryName!, whole);
+            var whole = files.Where(f => f.Name.Equals("PS3_DISC.SFB", StringComparison.OrdinalIgnoreCase) || f.Name.Equals("PARAM.SFO", StringComparison.OrdinalIgnoreCase)
+                // One that lies in the outermost folder belongs to no folder, or everything else would be a part of it.
+                || f.Name.Equals("default.xex", StringComparison.OrdinalIgnoreCase) && !(folder is not null && Path.TrimEndingDirectorySeparator(f.DirectoryName!).Equals(Path.TrimEndingDirectorySeparator(folder), StringComparison.OrdinalIgnoreCase))).Select(f => f.DirectoryName!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            bool Inside(FileInfo file) => whole.Count > 0 && DiscFile.Within(whole.Contains(file.DirectoryName!) && DiscFile.Stands(file.Name) ? Path.GetDirectoryName(file.DirectoryName!)! : file.DirectoryName!, whole);
             files = [.. files.Where(f => !Inside(f) && !listed.Contains(f.FullName))];
             if (Only is null)
             {
@@ -343,7 +347,7 @@ internal sealed class Library(string data, Action<string> log)
                 try
                 {
                     var time = file.LastWriteTimeUtc.Ticks;
-                    if (Remembered(file) is not { } k) k = (Arcade.IsDisk(file.FullName) ? new Known(0, 0, 0, null, 0) : GameSystem.OfFile(file.Name)?.Discs == true ? Disc(file.FullName, file.Length) : Examine(file, zip)) with { Size = file.Length, Time = time };
+                    if (Remembered(file) is not { } k) k = (Arcade.IsDisk(file.FullName) ? new Known(0, 0, 0, null, 0) : GameSystem.OfFile(file.Name)?.Discs == true ? Disc(file.FullName, file.Length) : Examine(file, zip)).Dated(file.Length, time);
                     now[file.FullName] = k;
                     if (k.Length == 0) continue; // A .zip with something else.
                     if (GameSystem.OfFile(file.Name)?.Discs == true || k.Packs is { Count: > 0 }) { discs.AddRange(Found(file.FullName, k)); continue; }
@@ -432,7 +436,7 @@ internal sealed class Library(string data, Action<string> log)
         Parallel.ForEach(fresh, new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 2, 8) }, f =>
         {
             // What can't be read is tried again below, where it is also said.
-            try { known[f.FullName] = Examine(f, Packed.Is(f.Name)) with { Size = f.Length, Time = f.LastWriteTimeUtc.Ticks }; }
+            try { known[f.FullName] = Examine(f, Packed.Is(f.Name)).Dated(f.Length, f.LastWriteTimeUtc.Ticks); }
             catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException) { }
             Progress = (Interlocked.Increment(ref done), fresh.Count);
         });
@@ -550,6 +554,7 @@ internal static class Fit
         "pcsx2" => Math.Clamp(s.Sharper ?? 4, 1, 8) switch { 1 => 1, < 4 => 2, < 8 => 4, _ => 8 },
         "xemu" => Math.Clamp(s.Sharper ?? 3, 1, 10),
         "rpcs3" => Math.Clamp(s.Sharper ?? 2, 1, 4),
+        "xenia_edge" => Math.Clamp(s.Sharper ?? 2, 1, 3),
         "dolphin" => Math.Clamp(s.Sharper ?? 3, 1, 8),
         "flycast" => Math.Clamp(s.Sharper ?? 3, 1, 6),
         _ => 0,
@@ -607,6 +612,11 @@ internal static class Fit
         {
             ["rpcs3_renderer"] = "vulkan", ["rpcs3_resolution_scale"] = Math.Clamp(s.Sharper ?? 2, 1, 4) * 100 + "", ["rpcs3_shader_mode"] = "async_interpreter", ["rpcs3_anisotropic_filter"] = "16", ["rpcs3_perf_overlay"] = "disabled", ["rpcs3_show_trophy_popups"] = "enabled",
             ["rpcs3_network_enabled"] = "disabled", ["rpcs3_show_rpcn_popups"] = "disabled",
+        },
+        "xenia_edge" => new()
+        {
+            // What games ask people is answered by the emulator itself, without a word over the picture.
+            ["xenia_graphics_api"] = "d3d12", ["xenia_draw_resolution_scale"] = Math.Clamp(s.Sharper ?? 2, 1, 3).ToString(), ["xenia_anisotropic_filtering"] = "4", ["xenia_dialog_notifications"] = "disabled",
         },
         "dolphin" => new()
         {

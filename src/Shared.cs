@@ -164,7 +164,7 @@ internal sealed partial class Shared : IDisposable
             }
             else if (GameSystem.OfFile(path)?.Discs == true)
             {
-                if (known.TryGetValue(path, out var was) && was.Size == f.Size && was.Time == f.Time) k = was;
+                if (known.TryGetValue(path, out var was) && was.Size == f.Size && was.Time == f.Time && !was.Old) k = was;
                 else if (f.Size <= GameSystem.Room(path))
                     try { k = Library.Disc(path, f.Size); }
                     catch (Exception e) when (IsTrouble(e) || e is InvalidDataException or NotSupportedException) { _log($"{f.Path} on the server can't be looked at: {e.Message}"); }
@@ -182,12 +182,12 @@ internal sealed partial class Shared : IDisposable
                     try { k = Library.Archive(path); }
                     catch (Exception e) when (IsTrouble(e) || e is InvalidDataException or NotSupportedException) { _log($"{f.Path} on the server can't be looked at: {e.Message}"); }
             }
-            if (k is not null) yield return (path, k with { Size = f.Size, Time = f.Time });
+            if (k is not null) yield return (path, k.Dated(f.Size, f.Time));
         }
     }
 
-    /// <summary>A game of the PlayStation 3 that is a folder of many files. Those stay where they are, only its .iso files are shared.</summary>
-    internal static bool IsFolder(string path) => Path.GetExtension(path).ToLowerInvariant() is ".sfb" or ".sfo";
+    /// <summary>A game of the PlayStation 3 or Xbox 360 that is a folder of many files, or a download that has a folder beside it. Those stay where they are, only .iso and .zar files are shared.</summary>
+    internal static bool IsFolder(string path) => DiscFile.Stands(path) || DiscFile.Ending(path) == DiscFile.Download;
 
     private static bool IsList(string path) => path.EndsWith(".m3u", StringComparison.OrdinalIgnoreCase);
 

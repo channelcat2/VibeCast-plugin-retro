@@ -13,11 +13,13 @@
 #include <windows.h>
 #include <avrt.h>
 #include <immintrin.h>
-#include <d3d11.h>
+#include <d3d11_1.h>
+#include <d3d12.h>
 #include <d3dcompiler.h>
 #include <GL/gl.h>
 #include <wrl/client.h>
 #include <algorithm>
+#include <array>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
@@ -82,6 +84,9 @@ static ComPtr<IDXGIKeyedMutex> turn;
 static ComPtr<ID3D11Query> drawn;
 static D3D11_TEXTURE2D_DESC givenIs;
 static uint64_t place;
+static ComPtr<ID3D11Texture2D> lent; // The picture of an emulator that draws with Direct3D 12, opened here.
+static ID3D12Resource* lentIs;
+static D3D12_RESOURCE_DESC lentHow;
 
 static void Tell(const std::string& what)
 {
@@ -120,6 +125,33 @@ static bool Card()
     ComPtr<IDXGIDevice> card;
     if (SUCCEEDED(device.As(&card))) card->SetGPUThreadPriority(7);
     return true;
+}
+
+// Emulators that draw with Direct3D 12 have a card and a queue of their own, and lend us each finished picture. Without a queue in here they know that.
+// This is retro_hw_render_interface_d3d12 of RetroArch.
+struct Twelve
+{
+    retro_hw_render_interface_type type;
+    unsigned version;
+    void* handle;
+    ID3D12Device* device;
+    ID3D12CommandQueue* queue;
+    pD3DCompile compile;
+    D3D12_RESOURCE_STATES state;
+    void (*setTexture)(void*, ID3D12Resource*, DXGI_FORMAT);
+};
+static void Lend(void*, ID3D12Resource* texture, DXGI_FORMAT)
+{
+    auto how = texture->GetDesc();
+    if (lent && texture == lentIs && how.Width == lentHow.Width && how.Height == lentHow.Height && how.Format == lentHow.Format) return;
+    lent.Reset();
+    lentIs = texture; lentHow = how;
+    ComPtr<ID3D12Device> theirs;
+    ComPtr<ID3D11Device1> ours;
+    HANDLE handle = nullptr;
+    if (FAILED(texture->GetDevice(IID_PPV_ARGS(&theirs))) || FAILED(device.As(&ours)) || FAILED(theirs->CreateSharedHandle(texture, nullptr, GENERIC_ALL, nullptr, &handle))) return;
+    ours->OpenSharedResource1(handle, IID_PPV_ARGS(&lent));
+    CloseHandle(handle);
 }
 
 // OpenGL, for those that draw with nothing else we have. It wants a window, which nobody ever sees.
@@ -243,13 +275,19 @@ static bool Environment(unsigned what, void* data)
         case RETRO_ENVIRONMENT_SET_HW_RENDER:
         {
             auto d = (retro_hw_render_callback*)data;
-            if (d->context_type == RETRO_HW_CONTEXT_OPENGL_CORE ? !OpenGl(d) : d->context_type != RETRO_HW_CONTEXT_D3D11 || !Card()) return false;
+            if (d->context_type == RETRO_HW_CONTEXT_OPENGL_CORE ? !OpenGl(d) : (d->context_type != RETRO_HW_CONTEXT_D3D11 && d->context_type != RETRO_HW_CONTEXT_D3D12) || !Card()) return false;
             drawing = *d;
             return draws = true;
         }
         case RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT: return true; // Ours is only used while the emulator has its turn.
         case RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE:
             if (!device) return false;
+            if (drawing.context_type == RETRO_HW_CONTEXT_D3D12)
+            {
+                static Twelve twelve = { RETRO_HW_RENDER_INTERFACE_D3D12, 1, &twelve, nullptr, nullptr, D3DCompile, D3D12_RESOURCE_STATE_COPY_SOURCE, Lend };
+                *(void**)data = &twelve;
+                return true;
+            }
             shown = {};
             shown.interface_type = RETRO_HW_RENDER_INTERFACE_D3D11;
             shown.interface_version = RETRO_HW_RENDER_INTERFACE_D3D11_VERSION;
@@ -283,6 +321,18 @@ static bool Environment(unsigned what, void* data)
     }
 }
 
+/// The same for points with 10 bits for each colour, which become the nearest with 8.
+static void Tens(const uint8_t* from, size_t pitch, unsigned w, unsigned h)
+{
+    static const auto nearest = [] { std::array<uint8_t, 1024> all; for (int i = 0; i < 1024; i++) all[i] = (uint8_t)((i * 255 + 511) / 1023); return all; }();
+    for (unsigned y = 0; y < h; y++, from += pitch)
+    {
+        auto p = (const uint32_t*)from;
+        auto to = (uint32_t*)data_ + (size_t)y * w;
+        for (unsigned x = 0; x < w; x++) to[x] = 0xFF000000 | nearest[p[x] & 1023] << 16 | nearest[p[x] >> 10 & 1023] << 8 | nearest[p[x] >> 20 & 1023];
+    }
+}
+
 /// Copies lines of points with red first, or with blue first, to where the plugin looks.
 static void Lines(const uint8_t* from, size_t pitch, unsigned w, unsigned h, bool red)
 {
@@ -303,7 +353,7 @@ static bool Red(DXGI_FORMAT f) { return f == DXGI_FORMAT_R8G8B8A8_UNORM || f == 
 /// Leaves the picture on the graphics card, in a texture that the plugin can open. A fine picture has 18 MB, and in memory it would be copied three times.
 static bool Hand(ID3D11Texture2D* texture, const D3D11_TEXTURE2D_DESC& is, unsigned w, unsigned h)
 {
-    auto format = Red(is.Format) ? DXGI_FORMAT_R8G8B8A8_UNORM : DXGI_FORMAT_B8G8R8A8_UNORM;
+    auto format = is.Format == DXGI_FORMAT_R10G10B10A2_UNORM ? is.Format : Red(is.Format) ? DXGI_FORMAT_R8G8B8A8_UNORM : DXGI_FORMAT_B8G8R8A8_UNORM;
     if (is.SampleDesc.Count > 1 || is.Format == DXGI_FORMAT_B8G8R8X8_UNORM) return false; // Those can't be copied as they are.
     if (!given || givenIs.Width != w || givenIs.Height != h || givenIs.Format != format)
     {
@@ -347,6 +397,7 @@ static bool Bring()
 
 static bool FromCard(unsigned& w, unsigned& h)
 {
+    if (drawing.context_type == RETRO_HW_CONTEXT_D3D12) return lent && Read(lent.Get(), w, h);
     // The emulator leaves the picture as what a shader would read first.
     ComPtr<ID3D11ShaderResourceView> view;
     context->PSGetShaderResources(0, 1, &view);
@@ -362,8 +413,8 @@ static bool Read(ID3D11Texture2D* texture, unsigned& w, unsigned& h)
 {
     D3D11_TEXTURE2D_DESC is;
     texture->GetDesc(&is);
-    bool red = Red(is.Format);
-    if (!red && is.Format != DXGI_FORMAT_B8G8R8A8_UNORM && is.Format != DXGI_FORMAT_B8G8R8X8_UNORM) { Tell("A picture of the unknown kind " + std::to_string(is.Format)); return false; }
+    bool red = Red(is.Format), tens = is.Format == DXGI_FORMAT_R10G10B10A2_UNORM;
+    if (!red && !tens && is.Format != DXGI_FORMAT_B8G8R8A8_UNORM && is.Format != DXGI_FORMAT_B8G8R8X8_UNORM) { Tell("A picture of the unknown kind " + std::to_string(is.Format)); return false; }
     if (!reading || readingIs.Width != is.Width || readingIs.Height != is.Height || readingIs.Format != is.Format)
     {
         readingIs = is;
@@ -380,7 +431,7 @@ static bool Read(ID3D11Texture2D* texture, unsigned& w, unsigned& h)
     auto since = Now();
     if (FAILED(context->Map(reading.Get(), 0, D3D11_MAP_READ, 0, &m))) return false;
     head->card += Now() - since;
-    Lines((const uint8_t*)m.pData, m.RowPitch, w, h, red);
+    if (tens) Tens((const uint8_t*)m.pData, m.RowPitch, w, h); else Lines((const uint8_t*)m.pData, m.RowPitch, w, h, red);
     context->Unmap(reading.Get(), 0);
     return true;
 }

@@ -133,6 +133,12 @@ internal sealed record GameSystem(string Id, string Name, string Emulator, strin
             Players = 5, Sticks = true, Discs = true, Solid = true, Hands = false, Apart = true, Moments = false, Flat = true, Patience = 3600, Largest = 60L << 30, Colour = Look.Rgb(0x3A3F4B),
             Buttons = Cross((Button.B, "✕"), (Button.A, "○"), (Button.Y, "□"), (Button.X, "△"), (Button.L, "L1"), (Button.R, "R1"), (Button.L2, "L2"), (Button.R2, "R2"), (Button.L3, "L3"), (Button.R3, "R3"), (Button.Start, "Start"), (Button.Select, "Select")),
         },
+        // The emulator needs nothing of the console. A download from its shop is a file without an ending, see DiscFile.Ending.
+        new("x360", "Xbox 360", "xenia_edge", "Microsoft - Xbox 360", ".iso", ".xex", ".zar", DiscFile.Download, ".m3u")
+        {
+            Players = 4, Sticks = true, Discs = true, Solid = true, Hands = false, Apart = true, Moments = false, Flat = true, Patience = 300, Largest = 10L << 30, Colour = Look.Rgb(0x8DB83A),
+            Buttons = Cross((Button.B, "A"), (Button.A, "B"), (Button.Y, "X"), (Button.X, "Y"), (Button.L, "LB"), (Button.R, "RB"), (Button.L2, "LT"), (Button.R2, "RT"), (Button.L3, "L3"), (Button.R3, "R3"), (Button.Start, "Start"), (Button.Select, "Back")),
+        },
         new("gc", "GameCube", "dolphin", "Nintendo - GameCube", ".rvz", ".iso", ".gcm", ".ciso", ".gcz", ".dol", ".m3u")
         {
             Players = 4, Sticks = true, Discs = true, Solid = true, Hands = false, Apart = true, Largest = 2L << 30, Colour = Look.Rgb(0x6A5ACD),
@@ -144,9 +150,9 @@ internal sealed record GameSystem(string Id, string Name, string Emulator, strin
 
     public static GameSystem? Of(string id) => All.FirstOrDefault(s => s.Id == id);
     /// <summary>By the ending of a file, or null when it is no game. Several consoles have discs with the same ending, and only what is in them tells which one it is.</summary>
-    public static GameSystem? OfFile(string file) { var e = System.IO.Path.GetExtension(file).ToLowerInvariant(); return All.FirstOrDefault(s => s.Endings.Contains(e)); }
+    public static GameSystem? OfFile(string file) { var e = DiscFile.Ending(file); return All.FirstOrDefault(s => s.Endings.Contains(e)); }
     /// <summary>How large a file with this ending can be, or -1 when it is no game.</summary>
-    public static long Room(string file) { var e = System.IO.Path.GetExtension(file).ToLowerInvariant(); return All.Where(s => s.Endings.Contains(e)).Select(s => s.Largest).DefaultIfEmpty(-1).Max(); }
+    public static long Room(string file) { var e = DiscFile.Ending(file); return All.Where(s => s.Endings.Contains(e)).Select(s => s.Largest).DefaultIfEmpty(-1).Max(); }
     /// <summary>For sentences about the files that are found.</summary>
     public static string Files => string.Join(", ", All.Select(s => $"{s.Name} ({(s.Id == Dos.Id ? "a folder or .zip" : s.Id == Arcade.Id ? ".zip" : s.Endings[0])})"));
 }

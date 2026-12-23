@@ -212,6 +212,7 @@ public class DiscTests : IDisposable
         Number(0x10018, 2048);
         Entry(33 * 2048, 0, 8, 35, "data.bin");
         Entry(33 * 2048 + 32, 0, 0, 34, program);
+        if (program.EndsWith(".xex")) { Xex((uint)title[0] << 24 | (uint)title[1] << 16 | number).CopyTo(all, from + 34 * 2048); return all; }
         "XBEH"u8.CopyTo(all.AsSpan(from + 34 * 2048));
         Number(34 * 2048 + 0x104, 0x10000);
         Number(34 * 2048 + 0x118, 0x10180);
@@ -224,11 +225,81 @@ public class DiscTests : IDisposable
     {
         File.WriteAllBytes(At("halo.iso"), Box(0, "default.xbe"));
         File.WriteAllBytes(At("whole.xiso"), Box(0x2080000, "Default.xbe", "EA", 13));
-        File.WriteAllBytes(At("later.iso"), Box(0, "default.xex"));
         Assert.Equal(("xbox", "MS-004"), DiscFile.Look(At("halo.iso")));
         Assert.Equal(("xbox", "EA-013"), DiscFile.Look(At("whole.xiso")));
-        Assert.Null(DiscFile.Look(At("later.iso")));
         Assert.Contains("Halo", Facts.Of(GameSystem.Of("xbox")!).Games["MS-004"].Name);
+    }
+
+    /// <summary>The start of a program for the Xbox 360, where the second thing that is said about it is its number.</summary>
+    private static byte[] Xex(uint title)
+    {
+        var all = new byte[2048];
+        "XEX2"u8.CopyTo(all);
+        void Number(int at, uint n) => System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(all.AsSpan(at), n);
+        Number(0x14, 2);
+        Number(0x18, 0x00010100);
+        Number(0x20, 0x00040006);
+        Number(0x24, 0x400);
+        Number(0x40C, title);
+        return all;
+    }
+
+    /// <summary>A file as the shop of the Xbox 360 sent it.</summary>
+    private static byte[] Sent(string magic, uint kind, uint title, string name)
+    {
+        var all = new byte[0x8000];
+        Encoding.ASCII.GetBytes(magic).CopyTo(all, 0);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(all.AsSpan(0x344), kind);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(all.AsSpan(0x360), title);
+        Encoding.BigEndianUnicode.GetBytes(name).CopyTo(all, 0x411);
+        return all;
+    }
+
+    [Fact]
+    public async Task Games_of_the_Xbox_360_are_discs_folders_or_downloads()
+    {
+        const string arcade = "E42409217241BEFFDAE1EFBA10F7DA460283CFB3", update = "A42409217241BEFFDAE1EFBA10F7DA460283CFB358", own = "B42409217241BEFFDAE1EFBA10F7DA460283CFB3";
+        Directory.CreateDirectory(At("My game/media"));
+        File.WriteAllBytes(At("disc.iso"), Box(0, "default.xex", "MS", 2022));
+        File.WriteAllBytes(At("whole.iso"), Box(0xFD90000, "Default.xex", "MS", 2085));
+        File.WriteAllBytes(At("My game/default.xex"), Xex(0));
+        File.WriteAllBytes(At("My game/other.xex"), Xex(0));
+        File.WriteAllBytes(At("My game/media/film.iso"), new byte[0x9000]);
+        File.WriteAllBytes(At(arcade), Sent("LIVE", 0xD0000, 0x584107D1, "Something"));
+        File.WriteAllBytes(At(update), Sent("LIVE", 0xB0000, 0x584107D1, "Something"));
+        File.WriteAllBytes(At(own), Sent("CON ", 0x7000, 0, "Made at home"));
+        File.WriteAllBytes(At("packed.zar"), [.. new byte[5000], 0x16, 0x9F, 0x52, 0xD6]);
+        File.WriteAllBytes(At("other.zar"), new byte[5000]);
+        Assert.Equal(("x360", "MS-2022"), DiscFile.Look(At("disc.iso")));
+        Assert.Equal(("x360", "MS-2085"), DiscFile.Look(At("whole.iso")));
+        Assert.Equal(("x360", (string?)null), DiscFile.Look(At("My game/default.xex")));
+        Assert.Equal(("x360", "XA-2001"), DiscFile.Look(At(arcade)));
+        Assert.Null(DiscFile.Look(At(update)));
+        Assert.Equal(("x360", (string?)null), DiscFile.Look(At(own)));
+        Assert.Equal(("x360", (string?)null), DiscFile.Look(At("packed.zar")));
+        Assert.Null(DiscFile.Look(At("other.zar")));
+        Assert.Contains("Halo 3", Facts.Of(GameSystem.Of("x360")!).Games["MS-2022"].Name);
+
+        var library = new Library(At("."), _ => { });
+        await library.Look(_folder);
+        Assert.All(library.Games, g => Assert.Equal("x360", g.Console.Id));
+        var names = library.Games.Select(g => g.Title).Order().ToArray();
+        // A folder with a game in it is one game, whatever else lies in there.
+        Assert.Equal(6, names.Length);
+        Assert.Contains("Halo 3", names);
+        Assert.Contains("My game", names);
+        Assert.Contains("Made at home", names);
+        Assert.Contains("packed", names);
+    }
+
+    /// <summary>What nobody knew under older rules is looked at again, and what is no game now isn't, until there are new ones.</summary>
+    [Fact]
+    public void Files_that_were_no_game_are_looked_at_again_once_there_is_another_console()
+    {
+        var none = new Library.Known(5, 6, 0, null, 0);
+        Assert.True(none.Old);
+        Assert.False(none.Dated(5, 6).Old);
+        Assert.False(new Library.Known(5, 6, 1, null, 5, "xbox").Old);
     }
 
     [Fact]
