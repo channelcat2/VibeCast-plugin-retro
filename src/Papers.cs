@@ -123,7 +123,7 @@ internal sealed class Papers(string data, RetroSettings settings, ArtShelf shelf
     public async Task<string> Manual(Game g, Action<double>? part, CancellationToken stop)
     {
         if (!g.Theirs && await Task.Run(() => Own(g), stop).ConfigureAwait(false) is { } own) return own;
-        if (!settings.Covers || Scanned(g) is not { } at) throw new IOException($"There is no scan of the manual of {g.Title}.");
+        if (!settings.Covers || Scanned(g) is not { } at) throw new IOException($"No manual is available for {g.Title}.");
         var (file, address) = (FileOf(at), Address(g)!);
         if (Used(file)) { shelf.Have(address, file); return file; }
         try { Volatile.Read(ref _aside)?.Cancel(); } catch (ObjectDisposedException) { }
@@ -139,7 +139,7 @@ internal sealed class Papers(string data, RetroSettings settings, ArtShelf shelf
                 return file;
             }
             Keep(file, await Download(g, at, part, stop).ConfigureAwait(false), MostManuals);
-            if (!File.Exists(file)) throw new IOException("The manual can't be kept on this computer. Is its drive full?");
+            if (!File.Exists(file)) throw new IOException("Couldn't save the manual. Check that the drive isn't full.");
             shelf.Have(address, file);
             return file;
         }
@@ -167,7 +167,7 @@ internal sealed class Papers(string data, RetroSettings settings, ArtShelf shelf
             return (await Download(g, at, null, aside.Token).ConfigureAwait(false), true);
         }
         catch (IOException) when (Environment.TickCount64 >= _rest) { return null; } // It is not there any more, or too large.
-        catch (OperationCanceledException) when (!stop.IsCancellationRequested) { throw new IOException("Somebody wants to read."); }
+        catch (OperationCanceledException) when (!stop.IsCancellationRequested) { throw new IOException("Someone wants to read."); }
         finally { Volatile.Write(ref _aside, null); _one.Release(); }
     }
 
@@ -175,15 +175,15 @@ internal sealed class Papers(string data, RetroSettings settings, ArtShelf shelf
     {
         try
         {
-            if (Environment.TickCount64 < _rest) throw new IOException("The Internet Archive, which has this manual, does not answer right now. Try it again in a few minutes.");
-            var inside = at.File ?? await Which(at.Item, stop).ConfigureAwait(false) ?? throw new IOException($"The scan of the manual of {g.Title} is not there any more.");
+            if (Environment.TickCount64 < _rest) throw new IOException("The Internet Archive isn't responding. Try again in a few minutes.");
+            var inside = at.File ?? await Which(at.Item, stop).ConfigureAwait(false) ?? throw new IOException($"The manual of {g.Title} is no longer available.");
             var url = $"https://archive.org/download/{at.Item}/{string.Join('/', inside.Split('/').Select(Uri.EscapeDataString))}";
             log($"fetching the manual of {g.Title}: {url}");
             var clock = System.Diagnostics.Stopwatch.StartNew();
             using var answer = await Ask(url, stop).ConfigureAwait(false);
             answer.EnsureSuccessStatusCode();
             var size = answer.Content.Headers.ContentLength;
-            if (size > MostOne) throw new IOException($"The scan of the manual of {g.Title} is too large.");
+            if (size > MostOne) throw new IOException($"The manual of {g.Title} is too large.");
             using var from = await answer.Content.ReadAsStreamAsync(stop).ConfigureAwait(false);
             using var all = new MemoryStream();
             var some = new byte[1 << 16];
@@ -195,12 +195,12 @@ internal sealed class Papers(string data, RetroSettings settings, ArtShelf shelf
                 var n = await from.ReadAsync(some, patience.Token).ConfigureAwait(false);
                 if (n == 0) break;
                 all.Write(some, 0, n);
-                if (all.Length > MostOne) throw new IOException($"The scan of the manual of {g.Title} is too large.");
+                if (all.Length > MostOne) throw new IOException($"The manual of {g.Title} is too large.");
                 if (size > 0) part?.Invoke(Math.Min(1, all.Length / (double)size));
             }
             if (size is { } whole && all.Length != whole) throw new HttpRequestException("it ended too soon");
             var bytes = all.ToArray();
-            if (!IsManual(bytes)) throw new IOException($"The scan of the manual of {g.Title} can't be read.");
+            if (!IsManual(bytes)) throw new IOException($"Couldn't open the manual of {g.Title}.");
             _refused = 0;
             log($"the manual of {g.Title} is here: {bytes.Length >> 10} KB in {clock.Elapsed.TotalSeconds:0.0} s");
             return bytes;
@@ -208,7 +208,7 @@ internal sealed class Papers(string data, RetroSettings settings, ArtShelf shelf
         catch (HttpRequestException e) when (e.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone or HttpStatusCode.Forbidden)
         {
             log($"the manual of {g.Title} is not there: {e.Message}");
-            throw new IOException($"The scan of the manual of {g.Title} is not there any more.", e);
+            throw new IOException($"The manual of {g.Title} is no longer available.", e);
         }
         catch (Exception e) when (e is HttpRequestException or JsonException || e is OperationCanceledException && !stop.IsCancellationRequested)
         {
@@ -216,7 +216,7 @@ internal sealed class Papers(string data, RetroSettings settings, ArtShelf shelf
             var pause = 15 << Math.Min(_refused++, 5);
             _rest = Environment.TickCount64 + pause * 1000L;
             log($"the manual of {g.Title} did not come: {e.Message}. Asking again in {pause} s at the earliest");
-            throw new IOException("The Internet Archive, which has this manual, does not answer right now. Try it again in a few minutes.", e);
+            throw new IOException("The Internet Archive isn't responding. Try again in a few minutes.", e);
         }
     }
 

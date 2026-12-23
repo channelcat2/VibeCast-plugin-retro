@@ -121,15 +121,15 @@ internal static class ConsoleFiles
         if (of.Id == "xbox")
         {
             var (chip, large) = (!HasPart(r, Chip, "mcpx_1.0.bin"), !HasPart(r, "xbox", "Complex_4627v1.03.bin"));
-            return (chip && large ? "Two files are missing: " : "One file is missing: ") + (chip ? "the starting program inside the Xbox's chip, 512 bytes large, mostly called mcpx_1.0.bin" : "") + (chip && large ? ", and " : "") +
-                (large ? "the Xbox's BIOS, 256 KB or 1 MB large, in the changed version that emulators need, mostly called Complex_4627.bin" : "") + ". " +
-                (chip && large ? "They belong to Microsoft, so they can't come with VibeCast. Copy them" : "It belongs to Microsoft, so it can't come with VibeCast. Copy it") + " into the folder with your games and start this game again." +
-                (large ? " The BIOS is found by its name, which has to have Complex, 4627 or Xbox in it and end with .bin." : "");
+            return (chip && large ? "Two files are required: " : "One file is required: ") + (chip ? "the Xbox boot ROM (512 bytes, usually named mcpx_1.0.bin)" : "") + (chip && large ? ", and " : "") +
+                (large ? "the Xbox BIOS for emulators (256 KB or 1 MB, usually named Complex_4627.bin)" : "") + ". " +
+                (chip && large ? "They belong to Microsoft, so they aren't included with VibeCast. Copy them" : "It belongs to Microsoft, so it isn't included with VibeCast. Copy it") + " to your games folder, then start the game again." +
+                (large ? " The BIOS file name must contain Complex, 4627 or Xbox and end with .bin." : "");
         }
-        if (of.Id == "ps3") return "One file is missing: the PlayStation 3's system software, called PS3UPDAT.PUP. Sony gives it away on its website: search there for “PlayStation 3 system software” and choose the download for a computer. " +
-            "Copy it into the folder with your games and start this game again.";
-        return "One file is missing: the PlayStation 2's own starting program, often called its BIOS. It is 4 MB large and belongs to Sony, so it can't come with VibeCast. " +
-            "Copy the one from your console into the folder with your games, under any name, and start this game again.";
+        if (of.Id == "ps3") return "The PlayStation 3 system software (PS3UPDAT.PUP) is required. Download it for free from Sony's website: search for “PlayStation 3 system software” and choose the computer download. " +
+            "Copy it to your games folder, then start the game again.";
+        return "A PlayStation 2 BIOS file (4 MB) is required. It belongs to Sony, so it isn't included with VibeCast. " +
+            "Copy the BIOS from your console to your games folder under any name, then start the game again.";
     }
 
     private static bool HasPart(Retro r, string what, string name) => r.Library.Programs.ContainsKey(what) || File.Exists(Path.Combine(r.Host.Data, "console", "xemu", name));

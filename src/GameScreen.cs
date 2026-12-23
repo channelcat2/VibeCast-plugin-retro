@@ -110,32 +110,32 @@ internal sealed class GameScreen : Screen
         }
         if (_game.Theirs)
         {
-            Chip("play", $"Suggest it to {_retro.Theirs.Host}", () => _retro.Theirs.Suggest(_game));
+            Chip("play", $"Suggest to {_retro.Theirs.Host}", () => _retro.Theirs.Suggest(_game));
             Papers();
             _chips.Focus(0);
-            _note.Text = $"{_retro.Theirs.Host} hosts the party and opens the games.\nThen everybody sees and plays them.";
+            _note.Text = $"{_retro.Theirs.Host} hosts the party and starts games for everyone.";
             _note.LineHeight = 31;
             _pads.Child = Pieces.PadsLine(_retro.Pads, 34);
             return;
         }
         var left = _saves.When("auto");
         if (left is not null) Chip("play", "Continue", () => Play("auto"));
-        Chip(left is null ? "play" : "again", left is null ? "Play" : "From the beginning", () => Play(null));
-        if (GameMenu.Slots(_saves).Any()) Chip("load", "Load a save", () => _retro.Host.Open(new SavesScreen(_retro, _game, _saves, Play)));
+        Chip(left is null ? "play" : "again", left is null ? "Play" : "Start over", () => Play(null));
+        if (GameMenu.Slots(_saves).Any()) Chip("load", "Load save", () => _retro.Host.Open(new SavesScreen(_retro, _game, _saves, Play)));
         Papers();
         if (GameMenu.Whose(_retro, _game, Paint) is { Value: { } whose, Sub: { } choose }) Chip("saves", $"Saves: {whose().ToLowerInvariant()}", () => _retro.Host.ShowMenu(choose, "Saves", LibraryScreen.CardOf(_retro, _game)));
         Chip("filters", "Filters", () => _retro.Host.ShowMenu(() => [GameMenu.Filter(_retro, _game, Paint), GameMenu.Sound(_retro, _game, null, card: _game.Console.Id == Dos.Id ? GameMenu.Card(_retro, _game) : null)], "Filters", LibraryScreen.CardOf(_retro, _game)));
-        Chip("settings", "Settings", () => _retro.Host.ShowMenu(() => GameMenu.Settings(_retro, _game, null), "Settings of this game", LibraryScreen.CardOf(_retro, _game)));
+        Chip("settings", "Settings", () => _retro.Host.ShowMenu(() => GameMenu.Settings(_retro, _game, null), "Game settings", LibraryScreen.CardOf(_retro, _game)));
         Chip("star", record?.Favourite == true ? "★" : "☆", () => { var r = _retro.Settings.Of(_game); r.Favourite = !r.Favourite; _retro.Settings.Save(); Paint(); });
         if (GameMenu.FromServer(_retro, _game, Paint) is { Icon: MenuIcons.Update } fetch) Chip("fetch", fetch.Label, fetch.Do);
         _chips.Focus(Math.Max(0, was is null ? 0 : _names.IndexOf(was)));
         var said = new List<string>();
         if (_retro.Saves.News(_game) is { } news) said.Add(news);
-        if (left is { } then && _retro.Saves.Together(_game) && _saves.By("auto") is { } by) said.Add($"{(by == _retro.Host.Server.Me?.Name ? "You" : by)} left it here {Pieces.Ago(then)}.");
-        if (record?.Played is { } played) said.Add($"Last played {Pieces.Ago(played.ToLocalTime())}" + (Pieces.Played(record.Seconds) is { Length: > 0 } t ? $", {t} in all" : ""));
-        said.Add($"Filter: {GameMenu.FilterName(_retro.Filters, GameMenu.FilterOf(_retro, _game), "plain")}" + (GameMenu.SoundNow(_retro, _game) is { } sound ? $"  ·  Sound: {sound.Name}" : ""));
+        if (left is { } then && _retro.Saves.Together(_game) && _saves.By("auto") is { } by) said.Add($"{(by == _retro.Host.Server.Me?.Name ? "You" : by)} last played {Pieces.Ago(then)}.");
+        if (record?.Played is { } played) said.Add($"Last played {Pieces.Ago(played.ToLocalTime())}" + (Pieces.Played(record.Seconds) is { Length: > 0 } t ? $", {t} total" : ""));
+        said.Add($"Filter: {GameMenu.FilterName(_retro.Filters, GameMenu.FilterOf(_retro, _game), "off")}" + (GameMenu.SoundNow(_retro, _game) is { } sound ? $"  ·  Sound: {sound.Name}" : ""));
         said.Add($"{MenuButton.Say(_retro.Settings.MenuWith, _game.Console, _retro.Pads.Used)} while you play.");
-        if (_retro.Shared.Owns(_game)) said.Add(_retro.Shared.Working is { } now ? now + "…" : $"From {_retro.Shared.Title}, " + (_retro.Shared.Here(_game) ? "and on this PC." : $"{SharedScreen.Bytes(_retro.Shared.Size(_game))}. It is fetched when you play."));
+        if (_retro.Shared.Owns(_game)) said.Add(_retro.Shared.Working is { } now ? now + "…" : $"From {_retro.Shared.Title}, " + (_retro.Shared.Here(_game) ? "and on this PC." : $"{SharedScreen.Bytes(_retro.Shared.Size(_game))}. Downloads when you play."));
         _note.Text = string.Join("\n", said);
         _note.LineHeight = 31;
         _pads.Child = Pieces.PadsLine(_retro.Pads, 34);

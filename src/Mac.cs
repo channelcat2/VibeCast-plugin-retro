@@ -97,10 +97,10 @@ internal static partial class Mac
     }
     public static bool Has(Retro r, bool second) => r.Library.Programs.ContainsKey(second ? Second : Plus) || File.Exists(RomFile(r.Host.Data, second));
 
-    public const string NoRom = "One file is missing: the ROM of an old Macintosh, the program inside the computer itself. It can be the one of a Macintosh Plus, 128 KB large, for games in black and white, or the one of a Macintosh II, 256 KB large, for games in colour, or both. "
-        + "It belongs to Apple, so it can't come with VibeCast. Copy the one from your Mac into the folder with your games, under any name, and start this game again.";
-    public const string NoSystem = "This game needs a Macintosh system to start with, and there is none on its disk. Copy an image of a startup disk, such as System 6 or System 7 from your Mac, into the folder with your games. "
-        + "It is found by itself, and goes into the Mac before every game that has no system of its own.";
+    public const string NoRom = "A Macintosh ROM file is required. Use the ROM of a Macintosh Plus (128 KB) for black-and-white games, of a Macintosh II (256 KB) for colour games, or both. "
+        + "It belongs to Apple, so it isn't included with VibeCast. Copy the ROM from your Mac to your games folder under any name, then start the game again.";
+    public const string NoSystem = "This game needs a Macintosh startup disk. Copy a disk image of System 6 or System 7 from your Mac to your games folder. "
+        + "It is used automatically for every game without its own system.";
 
     // ---- Which Mac, and which disks ----
 

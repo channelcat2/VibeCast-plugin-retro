@@ -144,7 +144,7 @@ public sealed class ArchiveTests : IDisposable
     {
         Zip("bad.zip", ("a.cue", Cue("a.bin")), ("a.bin", Disc("SLUS_000.01")), (name, [1, 2, 3]));
         var game = Assert.Single((await Look()).Games);
-        Assert.Contains("somewhere else", (await Assert.ThrowsAsync<CantUnpack>(() => Cache().Open(game, null, default))).Message);
+        Assert.Contains("unsafe file paths", (await Assert.ThrowsAsync<CantUnpack>(() => Cache().Open(game, null, default))).Message);
         Assert.Empty(Kept);
         Assert.Empty(Directory.EnumerateFiles(_folder, "*out.bin*", SearchOption.AllDirectories));
     }
@@ -179,7 +179,7 @@ public sealed class ArchiveTests : IDisposable
         Assert.Equal(0, parts); // The one in the middle went, since it was not played for the longest time.
         // The drive is full: what is there goes first, and then it says how much it needs.
         cache.Free = _ => 1L << 30;
-        Assert.Contains("should stay free", (await Assert.ThrowsAsync<CantUnpack>(() => cache.Open(games[1], null, default))).Message);
+        Assert.Contains("Not enough free space", (await Assert.ThrowsAsync<CantUnpack>(() => cache.Open(games[1], null, default))).Message);
         Assert.Empty(Kept);
         // The archive goes, and so does what was unpacked from it.
         cache.Free = _ => 1L << 40;
@@ -198,6 +198,6 @@ public sealed class ArchiveTests : IDisposable
         var locked = Game.Of(Take("locked.7z", "locked.7z"), "Ball/Ball.cue", 1, 1, null, null, GameSystem.Of("psx"));
         Assert.Contains("password", (await Assert.ThrowsAsync<CantUnpack>(() => Cache().Open(locked, null, default))).Message);
         File.Delete(game.Path);
-        Assert.Contains("not there", (await Assert.ThrowsAsync<CantUnpack>(() => Cache().Open(game, null, default))).Message);
+        Assert.Contains("wasn't found", (await Assert.ThrowsAsync<CantUnpack>(() => Cache().Open(game, null, default))).Message);
     }
 }

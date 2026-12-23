@@ -51,8 +51,8 @@ internal sealed class HostGames : IDisposable
 
     /// <summary>From one to the other, for a menu. Null when there is only one.</summary>
     public MenuItem? Turn => Games.Count == 0 ? null : Shown
-        ? new("Show your own games", () => Show(false)) { Icon = MenuIcons.People, Help = $"These are the games of {Host}, who hosts the party." }
-        : new($"Show {Host}'s games", () => Show(true)) { Icon = MenuIcons.People, Help = $"What {Host} can open for everybody in the party." };
+        ? new("Show my games", () => Show(false)) { Icon = MenuIcons.People, Help = $"You're viewing the games of {Host}, the party host." }
+        : new($"Show {Host}'s games", () => Show(true)) { Icon = MenuIcons.People, Help = $"Games that {Host} can start for the party." };
 
     /// <summary>Asks the host for a game: it waits in the queue of the party until they open it.</summary>
     public async void Suggest(Game g)
@@ -61,9 +61,9 @@ internal sealed class HostGames : IDisposable
         try
         {
             await _host.Server.Ask<ServerState>(System.Net.Http.HttpMethod.Post, "v1/party", new PartyAsk(PartyDo.Add, Item: new("", PartyItem.Game, g.Id, g.Title, null, "")));
-            _host.Tell($"Suggested to {name}", $"{g.Title}. It starts for everybody when {name} opens it.", MenuIcons.Check);
+            _host.Tell($"Suggested to {name}", $"{g.Title}. It starts for everyone when {name} opens it.", MenuIcons.Check);
         }
-        catch (Exception e) when (Shared.IsTrouble(e)) { _host.Tell($"Can't suggest {g.Title}", e is ServerRefused ? e.Message : "The VibeCast server does not answer.", MenuIcons.About); }
+        catch (Exception e) when (Shared.IsTrouble(e)) { _host.Tell($"Couldn't suggest {g.Title}", e is ServerRefused ? e.Message : "The VibeCast server isn't responding.", MenuIcons.About); }
     }
 
     /// <summary>The game of the host that a party's item is. Null when it is not known here.</summary>

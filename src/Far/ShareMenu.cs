@@ -12,39 +12,39 @@ internal static class ShareMenu
     {
         if (r.Host.Server is not { Online: true, Me: { } me } server) return null;
         if (now() is null && server.Party is { } p && p.Host != me.Id)
-            return new("Play together", () => { }, Then.Stay) { Icon = MenuIcons.People, Value = () => $"{Name(server, p.Host)} is the host", Help = "Only the host of the party puts something on for everybody. They can make you the host in the menu Party." };
+            return new("Play together", () => { }, Then.Stay) { Icon = MenuIcons.People, Value = () => $"{Name(server, p.Host)} is the host", Help = "Only the host can start games for the party. The host can make you host in Party." };
         if (now() is null) return new("Play together", share)
         {
             Icon = MenuIcons.People, Value = () => server.Party is { Members.Count: > 1 } party ? $"{party.Members.Count} people" : "",
-            Help = "The others in your party see and hear this game and can play along, each at home. They need the app Retro games, but not the game.",
+            Help = "Others in your party can watch and play this game from home. They need the Retro games plugin, but not the game.",
         };
-        return new("Play together", () => { }) { Icon = MenuIcons.People, Value = () => now() is { } s ? s.People.Count switch { 0 => "Nobody yet", 1 => "1 person", var n => $"{n} people" } : "Off", Sub = () => Lines(r, console, now, stop) };
+        return new("Play together", () => { }) { Icon = MenuIcons.People, Value = () => now() is { } s ? s.People.Count switch { 0 => "No one yet", 1 => "1 person", var n => $"{n} people" } : "Off", Sub = () => Lines(r, console, now, stop) };
     }
 
     /// <summary>Whether the people are beside the picture. Each decides that for the own screen.</summary>
-    public static MenuItem Beside(Retro r, Action changed) => new("People beside the game", () => { r.Settings.Beside = !r.Settings.Beside; r.Settings.Save(); changed(); }, Then.Stay)
-        { Icon = MenuIcons.Person, On = () => r.Settings.Beside, Help = "Everybody's icon at the sides of the picture, with a controller that lights up as they press its buttons." };
+    public static MenuItem Beside(Retro r, Action changed) => new("Show players", () => { r.Settings.Beside = !r.Settings.Beside; r.Settings.Save(); changed(); }, Then.Stay)
+        { Icon = MenuIcons.Person, On = () => r.Settings.Beside, Help = "Shows each player beside the picture, with a controller that lights up when they press buttons." };
 
     /// <summary>How a game gets to the others: for whoever hosts a party, wherever that is chosen.</summary>
     public static MenuItem Way(Retro r, GameSystem? console = null) => new("Retro games", () => { })
     {
-        Icon = MenuIcons.Pad, Value = () => Ways[r.Settings.Netplay ? 1 : 0].Name, Help = "How a game you open gets to the others." + (console is null || Netplay.Knows(console) ? "" : $" The {console.Name} is always streamed."),
+        Icon = MenuIcons.Pad, Value = () => Ways[r.Settings.Netplay ? 1 : 0].Name, Help = "How games are shared with the party." + (console is null || Netplay.Knows(console) ? "" : $" The {console.Name} is always streamed."),
         Sub = () => Ways.Select(w => new MenuItem(w.Name, () => r.Netplay(w.Net)) { Radio = true, On = () => r.Settings.Netplay == w.Net, Help = w.Help }),
     };
     public static readonly (string Name, bool Net, string Help)[] Ways =
     [
-        ("Streamed", false, "Your PC runs the game and sends picture and sound. Works for every game, and the others don't need it."),
-        ("Netplay", true, "Everybody's PC runs the game and only the buttons are sent: a sharp picture, and one's own buttons work at once. Whoever doesn't have the game gets a copy from you while they watch, which is removed when the party is over. Consoles from the PlayStation 2 and GameCube on are always streamed."),
+        ("Streamed", false, "Your PC runs the game and streams video and sound. Works with all games."),
+        ("Netplay", true, "Each PC runs the game, for a sharp picture and less input lag. Players without the game get a temporary copy, which is deleted when the party ends. PlayStation 2, GameCube and newer consoles are always streamed."),
     ];
 
-    private static string Name(IServer s, string id) => s.People.FirstOrDefault(p => p.Id == id)?.Name ?? "Somebody";
+    private static string Name(IServer s, string id) => s.People.FirstOrDefault(p => p.Id == id)?.Name ?? "Someone";
 
     private static IEnumerable<MenuItem> Lines(Retro r, GameSystem console, Func<Sharing?> now, Action stop)
     {
         if (now() is not { } sharing) yield break;
         var server = r.Host.Server;
         var pads = sharing.Pads;
-        if (pads.Count > 0) yield return MenuItem.Heading("Who plays with which controller");
+        if (pads.Count > 0) yield return MenuItem.Heading("Players and controllers");
         foreach (var p in pads) yield return Of(p, server, sharing, console);
         var here = sharing.People;
         var others = server.People.Where(p => p.Id != server.Me?.Id && !here.Contains(p.Id)).OrderByDescending(p => p.Online).ThenBy(p => p.Name).ToList();
@@ -54,29 +54,29 @@ internal static class ShareMenu
             var inside = server.Party?.Members.Contains(p.Id) == true;
             yield return new(p.Name, () => { if (!inside) Ask(r, new(PartyDo.Invite, p.Id)); }, Then.Stay)
             {
-                Icon = MenuIcons.Person, Help = inside ? "They are in the party, but not in this game yet." : $"{p.Name} is asked whether to join.",
-                Value = () => inside ? "In the party" : server.Party?.Invited.Contains(p.Id) == true ? "Invited" : p.Online ? "Here now" : "Away",
+                Icon = MenuIcons.Person, Help = inside ? "In the party, but not in this game yet." : $"Sends {p.Name} an invitation.",
+                Value = () => inside ? "In the party" : server.Party?.Invited.Contains(p.Id) == true ? "Invited" : p.Online ? "Online" : "Offline",
             };
         }
-        if (others.Count == 0 && pads.Count == 0) yield return new("Nobody else yet", () => { }, Then.Stay) { Icon = MenuIcons.Person, Help = "Let others in to your server first: Settings, VibeCast, Server, Invite somebody." };
+        if (others.Count == 0 && pads.Count == 0) yield return new("No one else yet", () => { }, Then.Stay) { Icon = MenuIcons.Person, Help = "First invite people to your server in Settings > VibeCast > Server > Invite people." };
         yield return MenuItem.Heading("This game");
         yield return Way(r, console);
         yield return Beside(r, () => { });
-        yield return new("Stop playing together", stop) { Icon = MenuIcons.Stop, Help = "The game goes on here, for you alone. The party stays." };
+        yield return new("Stop playing together", stop) { Icon = MenuIcons.Stop, Help = "You keep playing alone. The party stays open." };
         if (server.Party is { Members.Count: > 1 } party && party.Host == server.Me?.Id)
-            yield return new("End the party for everybody", () => { stop(); Ask(r, new(PartyDo.End)); }) { Icon = MenuIcons.Leave, Help = "Nobody is in it any more. The game goes on here, for you alone." };
-        else if (server.Party is not null) yield return new("Leave the party", () => { stop(); Ask(r, new(PartyDo.Leave)); }) { Icon = MenuIcons.Leave, Help = "The game goes on here, for you alone." };
+            yield return new("End party for everyone", () => { stop(); Ask(r, new(PartyDo.End)); }) { Icon = MenuIcons.Leave, Help = "Ends the party. You keep playing alone." };
+        else if (server.Party is not null) yield return new("Leave party", () => { stop(); Ask(r, new(PartyDo.Leave)); }) { Icon = MenuIcons.Leave, Help = "You keep playing alone." };
     }
 
     /// <summary>A controller of somebody who joined.</summary>
     public static MenuItem Of(FarPad p, IServer server, Sharing sharing, GameSystem console)
     {
         var most = Math.Min(5, console.Players);
-        string Value() => (p.Player < 0 ? "Looks on" : $"Player {p.Player + 1}") + (sharing.HowOf(p.Who) is { Net: true } ? "  ·  netplay" : sharing.DelayOf(p.Who) is > 0 and var ms ? $"  ·  {ms} ms" : "");
-        var why = sharing.HowOf(p.Who) is { Net: false, Why: { } reason } ? $" It is streamed to them. Their VibeCast says: {reason}." : "";
+        string Value() => (p.Player < 0 ? "Watching" : $"Player {p.Player + 1}") + (sharing.HowOf(p.Who) is { Net: true } ? "  ·  netplay" : sharing.DelayOf(p.Who) is > 0 and var ms ? $"  ·  {ms} ms" : "");
+        var why = sharing.HowOf(p.Who) is { Net: false, Why: { } reason } ? $" The game is streamed to them: {reason}." : "";
         // From looking on through every player, and around.
         void Move(int way) => sharing.Seat(p, (p.Player + 1 + way + most + 1) % (most + 1) - 1);
-        return new(Name(server, p.Person), () => Move(1), Then.Stay) { Icon = MenuIcons.Pad, Value = Value, Adjust = Move, Help = why.Length > 0 ? $"Left and Right choose which player they are.{why}" : $"{p.Title}. Left and Right choose which player they are.{(sharing.DelayOf(p.Who) > 0 && sharing.HowOf(p.Who) is not { Net: true } ? " The time is how long their buttons take to be seen." : "")}" };
+        return new(Name(server, p.Person), () => Move(1), Then.Stay) { Icon = MenuIcons.Pad, Value = Value, Adjust = Move, Help = why.Length > 0 ? $"Left and Right change the player.{why}" : $"{p.Title}. Left and Right change the player.{(sharing.DelayOf(p.Who) > 0 && sharing.HowOf(p.Who) is not { Net: true } ? " The time shown is their input lag." : "")}" };
     }
 
     public static async void Ask(Retro r, PartyAsk ask)

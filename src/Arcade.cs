@@ -82,13 +82,13 @@ internal static class Arcade
         if (g.Console.Id != Id) return null;
         var there = Beside(g);
         if (g.Fact?.Parent is { } board && IsPart(board) && !there.Any(f => Same(Set(f), board)))
-            return $"The board of this game has a file of its own, {board}.zip. Put it into the folder where {Path.GetFileName(g.Path)} is.";
+            return $"This game also needs {board}.zip. Copy it to the same folder as {Path.GetFileName(g.Path)}.";
         if (g.Fact?.Disk is not null && !there.Any(f => f.EndsWith(".chd", StringComparison.OrdinalIgnoreCase)))
-            return $"This game also had a disk, which is a .chd file. Put it into a folder with the name {Set(g.Path)}, beside {Path.GetFileName(g.Path)}.";
+            return $"This game also needs a .chd file. Put it in a folder named {Set(g.Path)}, next to {Path.GetFileName(g.Path)}.";
         return null;
     }
 
     /// <summary>Why a game that has all it needs did not start.</summary>
-    public static string Refused(Game g) => g.Fact?.Unfinished is not null ? "The emulator can't play this game yet."
-        : "This copy of the game does not fit the emulator. Arcade games change with new versions of MAME, and a newer copy may work.";
+    public static string Refused(Game g) => g.Fact?.Unfinished is not null ? "This game isn't supported yet."
+        : "This version of the game isn't compatible with the emulator. Try a version for a newer release of MAME.";
 }

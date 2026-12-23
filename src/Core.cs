@@ -168,7 +168,7 @@ internal unsafe class Core
         Info info;
         ((delegate* unmanaged[Cdecl]<Info*, void>)Export("retro_get_system_av_info"))(&info);
         (Fps, SampleRate, Aspect) = (info.Fps, (int)Math.Round(info.Rate), info.Aspect);
-        if (_gl is not null && !_gl.Prepare((int)info.MaxWidth, (int)info.MaxHeight)) throw new InvalidOperationException("The graphics card has no room for the picture.");
+        if (_gl is not null && !_gl.Prepare((int)info.MaxWidth, (int)info.MaxHeight)) throw new InvalidOperationException("Not enough graphics memory.");
     }
 
     public virtual void Plug(int port, Device device) { Touched++; ((delegate* unmanaged[Cdecl]<uint, uint, void>)Export("retro_set_controller_port_device"))((uint)port, (uint)device); }

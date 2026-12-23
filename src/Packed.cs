@@ -50,7 +50,7 @@ internal static class Packed
         var how = new SharpCompress.Readers.ReaderOptions { LeaveStreamOpen = true };
         if (head.AsSpan().SequenceEqual(Seven)) return SevenZipArchive.OpenArchive(file, how);
         if (head.AsSpan().StartsWith("PK\x3\x4"u8) || head.AsSpan().StartsWith("PK\x5\x6"u8)) return ZipArchive.OpenArchive(file, how);
-        throw new InvalidDataException("It is neither a .zip nor a .7z file.");
+        throw new InvalidDataException("It isn't a .zip or .7z file.");
     }
 
     /// <summary>The files in there, in their order.</summary>

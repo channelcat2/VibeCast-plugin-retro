@@ -68,7 +68,7 @@ internal sealed class PlayScreen : Room.Running
 
     private Loader? _loader;
     /// <summary>What is being done until the first picture is there, and how much of it is done when that is known. It can be said from any thread.</summary>
-    private (string What, double? Share) _doing = ("Getting the game ready", null);
+    private (string What, double? Share) _doing = ("Preparing game", null);
     /// <summary>The same, for the room. Null when the game runs, or can't.</summary>
     public override (string, double?)? Doing => _began || _over ? null : (_brief ?? Telling().Item1, _doing.Share);
     /// <summary>The same in fewer words, for a picture that has the name of the game and how much of it is there.</summary>
@@ -77,7 +77,7 @@ internal sealed class PlayScreen : Room.Running
     {
         if (_runner is null || _game.Console.Patience <= 60) return _doing;
         var minutes = (int)(DateTime.UtcNow - _since).TotalMinutes;
-        return ($"{_doing.What}{(minutes > 0 ? $", for {minutes} {(minutes == 1 ? "minute" : "minutes")} now" : "")}\nThe first time, the whole game is made ready for this computer. That can take many minutes. {InHand.Say("Press Back to leave.")}", _doing.Share);
+        return ($"{_doing.What}{(minutes > 0 ? $", for {minutes} {(minutes == 1 ? "minute" : "minutes")} now" : "")}\nPreparing the game for the first time can take several minutes. {InHand.Say("Press Back to leave.")}", _doing.Share);
     }
     public override bool Began => _began;
     private volatile bool _began;
@@ -133,9 +133,9 @@ internal sealed class PlayScreen : Room.Running
             if (!await Fetched() || !await Unpacking()) return;
             var newest = _retro.Saves.Begin(_game);
             // Mostly it is over before anybody could read about it.
-            if (await Task.WhenAny(newest, Task.Delay(700)) != newest) { _doing = ($"Getting the newest saves from {_retro.Saves.Title}", null); Waiting?.Invoke(); }
+            if (await Task.WhenAny(newest, Task.Delay(700)) != newest) { _doing = ($"Syncing saves from {_retro.Saves.Title}", null); Waiting?.Invoke(); }
             await newest;
-            _doing = ("Getting the game ready", null);
+            _doing = ("Preparing game", null);
             _begun = true;
             if (_closed) { Finish(); return; }
             _saves = _retro.Saves.Of(_game);
@@ -151,7 +151,7 @@ internal sealed class PlayScreen : Room.Running
             if (await Task.Run(() => ConsoleFiles.Missing(_retro, _game.Console) ?? Arcade.Missing(_game)) is { } missing) { Fail(missing); return; }
             // The others see at the same time how it is put into its console. Only what takes minutes to start is first waited for.
             if (_game.Console.Patience <= 60) Offer();
-            if (_game.Inside is not null) _doing = ("Unpacking the game", null);
+            if (_game.Inside is not null) _doing = ("Unpacking game", null);
             var (rom, saves) = await Task.Run(() => _saves.Prepare(_game, _retro.Host.Data, _discs, settings));
             var mac = IsMac ? await Task.Run(() => Mac.Plan(_retro, _game, settings, _discs)) : null;
             if (IsMac && mac is null) { Fail(Mac.NoSystem); return; }
@@ -170,7 +170,7 @@ internal sealed class PlayScreen : Room.Running
                 UpdateLayout();
                 Settle();
             }
-            _doing = (state is null ? $"Starting the {_game.Console.Name}" : "Going back to where you were", null);
+            _doing = (state is null ? $"Starting the {_game.Console.Name}" : "Resuming game", null);
             var library = Path.Combine(_retro.Host.Folder, mac?.Library ?? _game.Console.Library);
             var system = ConsoleFiles.Folder(_retro, _game.Console); // First, since the intro is in what this brings there.
             var intro = state is null && Intro;
@@ -182,7 +182,7 @@ internal sealed class PlayScreen : Room.Running
             runner.Failed += why => _retro.Host.Later(() => Fail(_game.Console.Id == Arcade.Id && why == Runner.Refused ? Arcade.Refused(_game) : why));
             runner.Over += () => _retro.Host.Later(() => { if (_runner == runner) Quit(); });
             runner.MenuAsked += () => _retro.Host.Later(OpenMenu);
-            runner.TooFast += () => _retro.Host.Later(() => { if (!_closed && _runner == runner) Say("No fast forward while everybody runs the game"); });
+            runner.TooFast += () => _retro.Host.Later(() => { if (!_closed && _runner == runner) Say("Fast forward isn't available during netplay"); });
             runner.Minute += (s, picture) => Task.Run(() => Keep("auto", s, picture));
             runner.Sticks = Fit.Sticks(_game, settings);
             runner.MenuWith = _retro.Settings.MenuWith;
@@ -199,7 +199,7 @@ internal sealed class PlayScreen : Room.Running
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
         {
             _retro.Host.Log($"{_game.File} did not start: {e.Message}");
-            Fail("The file of this game can't be read. Check that its drive is connected.");
+            Fail("Couldn't read the game file. Check that its drive is connected.");
         }
     }
 
@@ -213,13 +213,13 @@ internal sealed class PlayScreen : Room.Running
         for (var wait = 500; await Task.WhenAny(task, Task.Delay(wait)) != task; wait = 250)
         {
             if (_closed) break;
-            (_doing, _brief) = (($"Getting {_game.Title} from {_retro.Shared.Title}\n{part:P0}", part), $"Coming from {_retro.Shared.Title}");
+            (_doing, _brief) = (($"Downloading {_game.Title} from {_retro.Shared.Title}\n{part:P0}", part), $"Downloading from {_retro.Shared.Title}");
             Waiting?.Invoke();
         }
         try { await task; }
         catch (OperationCanceledException) when (_gone.IsCancellationRequested) { }
         catch (Exception e) when (Shared.IsTrouble(e)) { _retro.Host.Log($"{_game.Title} can't be fetched: {e.Message}"); Fail(Shared.Why(e)); return false; }
-        (_doing, _brief) = (("Getting the game ready", null), null);
+        (_doing, _brief) = (("Preparing game", null), null);
         return !_closed && !_leaving;
     }
 
@@ -232,7 +232,7 @@ internal sealed class PlayScreen : Room.Running
         for (var wait = 300; await Task.WhenAny(task, Task.Delay(wait)) != task; wait = 250)
         {
             if (_closed) break;
-            (_doing, _brief) = (($"Unpacking {_game.Title}, only this first time\n{part:P0}", part), "Unpacking, only this first time");
+            (_doing, _brief) = (($"Unpacking {_game.Title} (first time only)\n{part:P0}", part), "Unpacking (first time only)");
             Waiting?.Invoke();
         }
         try { _discs = await task; }
@@ -240,10 +240,10 @@ internal sealed class PlayScreen : Room.Running
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             _retro.Host.Log($"{_game.Title} can't be unpacked: {e.Message}{(e.InnerException is { } from ? $" ({from.GetType().Name}: {from.Message})" : "")}");
-            Fail(e is CantUnpack ? e.Message : "This game can't be unpacked: " + e.Message);
+            Fail(e is CantUnpack ? e.Message : "Couldn't unpack this game: " + e.Message);
             return false;
         }
-        (_doing, _brief) = (("Getting the game ready", null), null);
+        (_doing, _brief) = (("Preparing game", null), null);
         return !_closed && !_leaving;
     }
     /// <summary>Where they are then.</summary>
@@ -366,7 +366,7 @@ internal sealed class PlayScreen : Room.Running
         var folder = ConsoleFiles.Folder(_retro, _game.Console);
         if (card is not null && !await Task.Run(() => { SoundCard.Prepare(card, folder, _retro.Host.Log); return SoundCard.Ready(card, folder) || GameMenu.FindCard(_retro); }))
         {
-            Say($"{SoundCard.Of(card)?.Name} is not complete. The game has the usual sound card now");
+            Say($"{SoundCard.Of(card)?.Name} isn't available. Using the default sound card");
             card = null;
         }
         _card = card;
@@ -483,35 +483,35 @@ internal sealed class PlayScreen : Room.Running
 
     private IEnumerable<MenuItem> Items()
     {
-        yield return new("Go on", () => { }) { Icon = MenuIcons.Play };
-        yield return new("Leave the game", () => { if (_leave is null) _retro.Host.CloseScreen(); else _leave(); }, _leave is null ? Then.Leave : Then.Close) { Icon = MenuIcons.Leave, Help = _game.Console.Moments ? "You can continue from here next time." : "Save in the game itself first. Moments can't be kept on this console." };
-        if (_game.Console.Moments) yield return new("Save", () => _retro.Host.Open(new SavesScreen(_retro, _game, _saves, SaveTo, Resume)), Then.Leave) { Icon = MenuIcons.Save, Help = $"Keeps this exact moment, in one of {Saves.Slots} slots." };
-        if (_game.Console.Moments) yield return new("Load", () => _retro.Host.Open(new SavesScreen(_retro, _game, _saves, GoTo, running: true)), Then.Leave) { Icon = MenuIcons.Update, Help = "Goes back to a moment you saved." };
-        if (_retro.Papers.HasManual(_game)) yield return new("Read the manual", () =>
+        yield return new("Resume", () => { }) { Icon = MenuIcons.Play };
+        yield return new("Exit game", () => { if (_leave is null) _retro.Host.CloseScreen(); else _leave(); }, _leave is null ? Then.Leave : Then.Close) { Icon = MenuIcons.Leave, Help = _game.Console.Moments ? "You can continue from here next time." : "Save in the game first. Save states aren't available for this console." };
+        if (_game.Console.Moments) yield return new("Save", () => _retro.Host.Open(new SavesScreen(_retro, _game, _saves, SaveTo, Resume)), Then.Leave) { Icon = MenuIcons.Save, Help = $"Saves your exact position in one of {Saves.Slots} slots." };
+        if (_game.Console.Moments) yield return new("Load", () => _retro.Host.Open(new SavesScreen(_retro, _game, _saves, GoTo, running: true)), Then.Leave) { Icon = MenuIcons.Update, Help = "Loads a saved position." };
+        if (_retro.Papers.HasManual(_game)) yield return new("View manual", () =>
         {
             if (_read is null) _retro.Host.Open(new BoxScreen(_retro, _game, true));
             else { _away = true; _read(); }
-        }, Then.Leave) { Icon = GameMenu.Book, Help = "The game waits until you close it." };
+        }, Then.Leave) { Icon = GameMenu.Book, Help = "The game is paused while the manual is open." };
         if (IsDos)
         {
-            yield return new("On-screen keyboard", () => Pulse(Button.L3), Then.Close) { Icon = MenuIcons.Rows, Help = "For typing without a keyboard, and for changing disks. On a controller, press the left stick in." };
-            yield return new("Start another program", () => _runner?.Choose(), Then.Close) { Icon = MenuIcons.Update, Help = "Starts the PC again with a list of its programs, such as the one that sets up the sound." };
+            yield return new("On-screen keyboard", () => Pulse(Button.L3), Then.Close) { Icon = MenuIcons.Rows, Help = "Type without a keyboard and change disks. On a controller, press the left stick." };
+            yield return new("Start other program", () => _runner?.Choose(), Then.Close) { Icon = MenuIcons.Update, Help = "Restarts the PC and lists its programs, such as the sound setup." };
         }
         if (IsMac)
         {
-            yield return new("Type something", Write, Then.Leave) { Icon = MenuIcons.Rows, Help = "With the keyboard on the screen. The Mac gets it key by key." };
+            yield return new("Type text", Write, Then.Leave) { Icon = MenuIcons.Rows, Help = "Opens the on-screen keyboard." };
             foreach (var (name, key, help) in MacKeys) yield return new(name, () => Chord(key), Then.Close) { Icon = MenuIcons.Rows, Help = help };
         }
         yield return GameMenu.Filter(_retro, _game, Refresh, TryFilters);
         yield return GameMenu.Sound(_retro, _game, Refresh, _runner?.Speakers ?? 0, IsDos ? GameMenu.Card(_retro, _game, () => _card, () => _ = Rebuild(_retro.Settings.Of(_game).Settings.Card)) : null);
-        yield return new("Settings of this game", () => { }) { Icon = MenuIcons.Settings, Sub = () => GameMenu.Settings(_retro, _game, Apply) };
-        if (_runner?.Discs > 1) yield return new("Change the disc", () => { }) { Icon = MenuIcons.Update, Value = () => $"{_runner?.Disc + 1} of {_runner?.Discs}", Help = "When the game asks for another one.",
+        yield return new("Game settings", () => { }) { Icon = MenuIcons.Settings, Sub = () => GameMenu.Settings(_retro, _game, Apply) };
+        if (_runner?.Discs > 1) yield return new("Change disc", () => { }) { Icon = MenuIcons.Update, Value = () => $"{_runner?.Disc + 1} of {_runner?.Discs}", Help = "Use this when the game asks for another disc.",
             Sub = () => Enumerable.Range(0, _runner?.Discs ?? 0).Select(i => new MenuItem($"Disc {i + 1}", () => { _ = _runner?.Insert(i); }, Then.Close, _runner?.Disc == i) { Radio = true }) };
         yield return new("Controllers", () => { }) { Icon = MenuIcons.Pad, Value = () => _retro.Pads.All.Count.ToString(), Sub = () => GameMenu.Controllers(_retro, _game.Console) };
-        if (Far.ShareMenu.For(_retro, _game.Console, () => _sharing, () => { _alone = null; Share("You play together now. Invite others from the menu"); }, () => Unshare(true)) is { } together) yield return together;
-        const string kept = "What the game itself has saved stays. The rest is lost.";
-        if (_reach is not null) yield return new("Reset", Reach, Then.Leave) { Icon = MenuIcons.Restart, Help = "Takes you to the console, where you press the button or leave it. " + kept };
-        else yield return new("Reset", () => { }) { Icon = MenuIcons.Restart, Sub = () => [new("Yes, reset", Reset) { Icon = MenuIcons.Restart, Help = "Like the button of the console. " + kept }] };
+        if (Far.ShareMenu.For(_retro, _game.Console, () => _sharing, () => { _alone = null; Share("You're now playing together. Invite others from the menu"); }, () => Unshare(true)) is { } together) yield return together;
+        const string kept = "Unsaved progress will be lost.";
+        if (_reach is not null) yield return new("Reset", Reach, Then.Leave) { Icon = MenuIcons.Restart, Help = "Opens the console view, where you can press Reset or cancel. " + kept };
+        else yield return new("Reset", () => { }) { Icon = MenuIcons.Restart, Sub = () => [new("Reset", Reset) { Icon = MenuIcons.Restart, Help = "Restarts the game, like the console's Reset button. " + kept }] };
     }
 
     // ---- For others ----
@@ -544,7 +544,7 @@ internal sealed class PlayScreen : Room.Running
     private void ForAll()
     {
         if (_closed || _over || _leaving || _asking || _sharing is not null || _retro.Host.Server is not { Online: true, Me: { } me, Party: { Members.Count: > 1 } party } || party.Host != me.Id || party.Id == _alone) return;
-        Share($"On for everybody in the party: {_game.Title}");
+        Share($"Now playing for everyone: {_game.Title}");
     }
     /// <summary>The party for which this game was taken off again, or that went on to something else.</summary>
     private string? _alone;
@@ -564,9 +564,9 @@ internal sealed class PlayScreen : Room.Running
         var server = _retro.Host.Server;
         var key = Far.HostGames.KeyOf(_game);
         try { await server.Ask<ServerState>(System.Net.Http.HttpMethod.Post, "v1/party", new PartyAsk(PartyDo.Play, Item: new("", PartyItem.Game, key, _game.Title, null, ""))); }
-        catch (Exception e) when (Shared.IsTrouble(e)) { _alone = server.Party?.Id; Say(e is ServerRefused ? e.Message : "The VibeCast server does not answer"); return; }
+        catch (Exception e) when (Shared.IsTrouble(e)) { _alone = server.Party?.Id; Say(e is ServerRefused ? e.Message : "The VibeCast server isn't responding"); return; }
         if (_closed || _over || _leaving || _sharing is not null) { Far.ShareMenu.Ask(_retro, new(PartyDo.Stop)); return; }
-        var sharing = _sharing = new(server, _game, key, _runner?.Sticks ?? Fit.Sticks(_game, _retro.Settings.Of(_game).Settings), id => server.People.FirstOrDefault(p => p.Id == id)?.Name ?? "Somebody", () => _retro.Pads.All.Select(p => p.Player), _retro.Host.Log) { Paused = _began && _runner is { Paused: true } };
+        var sharing = _sharing = new(server, _game, key, _runner?.Sticks ?? Fit.Sticks(_game, _retro.Settings.Of(_game).Settings), id => server.People.FirstOrDefault(p => p.Id == id)?.Name ?? "Someone", () => _retro.Pads.All.Select(p => p.Player), _retro.Host.Log) { Paused = _began && _runner is { Paused: true } };
         sharing.Changed += () => _retro.Host.Later(() => { if (!_closed && _sharing == sharing) OnShared(); });
         _known = false;
         server.Changed += OnParty;
@@ -844,7 +844,7 @@ internal sealed class PlayScreen : Room.Running
     private uint? _pushed;
     private int _pushes;
 
-    private static readonly (string Name, uint Key, string Help)[] MacKeys = [("Quit the program on the Mac", 'q', "Presses ⌘ and Q. Most games ask there whether to save.")];
+    private static readonly (string Name, uint Key, string Help)[] MacKeys = [("Quit Mac program", 'q', "Presses ⌘Q. Most games ask if you want to save.")];
     /// <summary>A key together with the one that has the clover leaf on it.</summary>
     private async void Chord(uint key)
     {
@@ -859,7 +859,7 @@ internal sealed class PlayScreen : Room.Running
         r.Type(DosKeys.LeftCtrl, false);
     }
 
-    private void Write() => _retro.Host.Write("Type something", "Goes to the Mac as soon as the game goes on.", "", 200, text => { Typed(text); return Task.FromResult<string?>(null); });
+    private void Write() => _retro.Host.Write("Type text", "Goes to the Mac as soon as the game goes on.", "", 200, text => { Typed(text); return Task.FromResult<string?>(null); });
     private async void Typed(string text)
     {
         for (var i = 0; i < 50 && _runner is { Paused: true }; i++) await Task.Delay(100);

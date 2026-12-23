@@ -87,7 +87,7 @@ internal sealed class Copying : IDisposable
     /// <summary>Copies these as well, after those that wait already. What was there stays as it is. Ends when all is done or it stops.</summary>
     public Task Add(IEnumerable<Parcel> parcels)
     {
-        if (!_server.Online && !Running) { Problem = "Copying can't start, since the VibeCast server does not answer. Check that it is on."; Changed?.Invoke(); return Task.CompletedTask; }
+        if (!_server.Online && !Running) { Problem = "Couldn't start copying. The VibeCast server isn't responding. Check that it's on."; Changed?.Invoke(); return Task.CompletedTask; }
         if (Over || _all.Count == 0) Clear();
         var waiting = _all.Where(c => c.Waits).Select(c => c.What.Id).ToHashSet();
         foreach (var p in parcels.Where(p => waiting.Add(p.Id)))
@@ -169,12 +169,12 @@ internal sealed class Copying : IDisposable
                 Brought?.Invoke(now.What);
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { break; }
-            catch (Skipped e) { now.Why = e.Message; _log($"{now.What.Title} was not copied: {e.Message}"); }
+            catch (Skipped e) { now.Why = e.Message; _log($"Couldn't copy {now.What.Title}: {e.Message}"); }
             catch (Exception e)
             {
                 _log($"Copying stopped at {now.What.Title}: {e}");
                 var away = Shared.IsTrouble(e) && e is not ServerRefused;
-                Problem = away ? "The VibeCast server does not answer. Copying goes on when it does." : e is ServerRefused ? e.Message : "Something went wrong while copying: " + e.Message;
+                Problem = away ? "The VibeCast server isn't responding. Copying resumes when it's back online." : e is ServerRefused ? e.Message : "Something went wrong while copying: " + e.Message;
                 Paused = !away;
                 break;
             }
@@ -237,7 +237,7 @@ internal sealed class Copying : IDisposable
     {
         FileInfo file;
         try { file = new FileInfo(from); using var _ = file.OpenRead(); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new Skipped(File.Exists(from) ? $"{Path.GetFileName(from)} can't be read. It may be open in another program." : $"{Path.GetFileName(from)} is not there any more."); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new Skipped(File.Exists(from) ? $"Couldn't read {Path.GetFileName(from)}. It may be open in another program." : $"{Path.GetFileName(from)} no longer exists."); }
         var (time, size) = (file.LastWriteTimeUtc.Ticks, file.Length);
         if (size == 0) return 0;
         var about = $"path={Uri.EscapeDataString(to)}&time={time}&size={size}";
@@ -249,7 +249,7 @@ internal sealed class Copying : IDisposable
             {
                 var part = await _server.Ask<SharedPart>(HttpMethod.Get, "v1/games/part?" + about, null, ct);
                 Away = false;
-                if (!replace && part.There is { } there) { if (there == size) return size; throw new Skipped($"The server has another file called {Path.GetFileName(to)} already."); }
+                if (!replace && part.There is { } there) { if (there == size) return size; throw new Skipped($"The server already has a different file named {Path.GetFileName(to)}."); }
                 var had = part.Have;
                 await using (open = new Told(from, async (n, stop) => { Interlocked.Add(ref _sent, n - had); had = n; tell(n); since = Environment.TickCount64; await Breathe(stop); }) { Position = part.Have })
                     await _server.Write($"v1/games/file?{about}&at={part.Have}{(replace ? "&replace=true" : "")}", open, ct);
@@ -259,7 +259,7 @@ internal sealed class Copying : IDisposable
             // The server may still be at the piece from before the connection broke.
             catch (Exception e) when (!ct.IsCancellationRequested && (e is ServerRefused { Status: HttpStatusCode.Locked or HttpStatusCode.RequestedRangeNotSatisfiable } || e is not ServerRefused && Shared.IsTrouble(e)))
             {
-                if (open?.Broken == true) throw new Skipped($"{Path.GetFileName(from)} can't be read to its end.");
+                if (open?.Broken == true) throw new Skipped($"Couldn't read all of {Path.GetFileName(from)}.");
                 if (Environment.TickCount64 - since > Patience.TotalMilliseconds) throw e is HttpRequestException or ServerRefused ? e : new HttpRequestException(e.Message, e);
                 Away = true;
                 await Task.Delay(Math.Min(15_000, 500 << Math.Min(tries, 5)), ct);

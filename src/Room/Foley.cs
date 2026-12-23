@@ -12,7 +12,7 @@ internal sealed unsafe class Foley : IDisposable
 {
     /// <summary>What may be heard: everything, only what things do, or nothing.</summary>
     public const string All = "all", Things = "things", None = "off";
-    public static readonly (string Id, string Name)[] Ways = [(All, "On"), (Things, "Without the background"), (None, "Off")];
+    public static readonly (string Id, string Name)[] Ways = [(All, "On"), (Things, "Sound effects only"), (None, "Off")];
 
     /// <summary>Nothing reaches the loudspeakers, and the log says what was played.</summary>
     public static readonly bool Check = Environment.GetEnvironmentVariable("VIBECAST_RETRO_QUIET") == "1";

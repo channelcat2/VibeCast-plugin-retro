@@ -7,7 +7,7 @@ namespace VibeCast.Retro;
 internal sealed class MenuButton
 {
     public const string Back = "back", Trigger = "trigger", Stick = "stick", None = "none";
-    public static (string Id, string Name)[] Ways { get; } = [(Back, "Hold Back"), (Trigger, "Left trigger"), (Stick, "Press the right stick"), (None, "Only Start and Select")];
+    public static (string Id, string Name)[] Ways { get; } = [(Back, "Hold Back"), (Trigger, "Left trigger"), (Stick, "Press the right stick"), (None, "Start and Select only")];
     private const int Select = 1 << (int)Button.Select, Both = Select | 1 << (int)Button.Start;
 
     /// <summary>A button that this game needs can't open the menu, so holding Back does it there.</summary>
@@ -24,7 +24,7 @@ internal sealed class MenuButton
     {
         Back => $"Hold {(pad.Known ? pad.BackName : "Select")} for the menu",
         Trigger => "Press the left trigger for the menu",
-        Stick => "Press the right stick in for the menu",
+        Stick => "Press the right stick for the menu",
         _ => $"Hold {(pad.Known ? $"{pad.BackName} and {pad.StartName}" : "Select and Start")} for the menu",
     };
 

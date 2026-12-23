@@ -152,7 +152,7 @@ public sealed class SharedTests : IDisposable
 
         server.Online = false;
         await shared.Send([.. shared.Mine().Select(Shared.Pack)]);
-        Assert.Contains("does not answer", shared.Copy.Problem);
+        Assert.Contains("isn't responding", shared.Copy.Problem);
         Assert.False(shared.Copy.Running);
 
         // One of them got there the last time.
@@ -201,7 +201,7 @@ public sealed class SharedTests : IDisposable
             File.Delete(Path.Combine(own, "Game 3.sfc"));
             await shared.Send([.. shared.Copy.All.Select(c => c.What)]).WaitAsync(TimeSpan.FromSeconds(20));
             Assert.Equal((3, 2), (shared.Copy.All.Count, shared.Copy.All.Count(c => c.Done)));
-            Assert.Contains("not there any more", shared.Copy.All.Single(c => c.Why is not null).Why);
+            Assert.Contains("no longer exists", shared.Copy.All.Single(c => c.Why is not null).Why);
             Assert.Equal(Rom(1), server.Files["Super Nintendo/Game 1.sfc"].Bytes);
         }
         Assert.False(File.Exists(kept));

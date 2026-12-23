@@ -287,7 +287,7 @@ internal static class Pieces
         return line;
     }
 
-    public static string Count(Pads pads) => Math.Max(pads.All.Count, pads.Count) switch { 0 => "No controller. A keyboard works too.", 1 => "1 controller", var n => $"{n} controllers" };
+    public static string Count(Pads pads) => Math.Max(pads.All.Count, pads.Count) switch { 0 => "No controller connected. You can also use a keyboard.", 1 => "1 controller", var n => $"{n} controllers" };
 
     /// <summary>What stands in for the box of a game that has no picture.</summary>
     public static Grid PlainBox(Game g, double width, double height)

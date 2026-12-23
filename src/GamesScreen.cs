@@ -11,8 +11,8 @@ internal sealed class GamesScreen : Screen
     public const string List = "list", Room = "room";
     public static readonly (string Id, string Name, string Icon, string Help)[] Views =
     [
-        (List, "List", MenuIcons.Rows, "All boxes at a glance, with what is known about each game."),
-        (Room, "Game room", MenuIcons.Screen, "A shelf with all your games, a television and the consoles. A game is taken out of its box and put into its console, and then you play on the television."),
+        (List, "List", MenuIcons.Rows, "Shows all games as boxes, with details about each game."),
+        (Room, "Game room", MenuIcons.Screen, "A 3D room with your games on a shelf, the original consoles and a TV."),
     ];
 
     private readonly Retro _retro;
@@ -91,7 +91,7 @@ internal sealed class GamesScreen : Screen
     {
         if (_inner is Room.RoomScreen room) return room.Doing;
         var (done, all) = _retro.Library.Progress;
-        return all == 0 ? ("Looking for your games", null) : ($"Looking through your games: {done:N0} of {all:N0} files", (double)done / all);
+        return all == 0 ? ("Searching for games", null) : ($"Scanning games: {done:N0} of {all:N0} files", (double)done / all);
     }
 
     private void Ready()
@@ -145,7 +145,7 @@ internal sealed class GamesScreen : Screen
     /// <summary>What the button does: in the room it goes through its looks and then to the list, and from the list to the room.</summary>
     private void Turn() { if (_inner is not Room.RoomScreen room) Swap(); else room.Restyle(); }
     /// <summary>The way from the list to the room as a line of a menu.</summary>
-    public MenuItem SwapItem => new("Go to the game room", Swap) { Icon = Other.Icon, Value = () => SwapKey ?? "", Help = Other.Help };
+    public MenuItem SwapItem => new("Switch to game room", Swap) { Icon = Other.Icon, Value = () => SwapKey ?? "", Help = Other.Help };
 
     // ---- Everything goes on to the one that is there ----
 

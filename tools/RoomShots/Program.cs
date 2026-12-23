@@ -4,7 +4,7 @@
 // "stickers <folder>" shows what is cut out of the scans in it.
 // "instead" shows what stands in for the labels of games without a scan, for each console.
 // "missing <games.json of a server> <a list of the pictures it has>" says which of its games have no box, label or print.
-// "pages <folder>" shows how the manuals in it are cut into pages.
+// "pages <folder>" shows how the manuals in it are cut into pages, and "pages <folder> all" every page of them.
 // "tape=share,seconds,on,fold,swap" as one more part shows what the television shows while a game is on its way, with a share of -1 when nobody knows it.
 // "next=dos,0.5" as one more part goes on to a game of that console and waits so long.
 // A shot is console:time[:zoom[:wide]], such as snes:3.2, gb:6.35:1 or nes:0. With "look=x,y,z,x,y,z" instead of the time, the camera is there.
@@ -134,6 +134,30 @@ internal static class Shots
                     var book = Booklet.Open(f).Result;
                     var opened = time.ElapsedMilliseconds;
                     var (high, wide) = (300, (int)(300 * book.Shape));
+                    if (args.Length > 4 && args[4] == "all")
+                    {
+                        // Every leaf as it lies open: the front by itself on the right, then two and two.
+                        const int row = 5;
+                        var (leaves, tall) = (book.Count / 2 + 1, 330);
+                        var page = (int)(tall * book.Shape);
+                        var (cx, cy) = (page * 2 + 14, tall + 24);
+                        var sheet = new DrawingVisual();
+                        using (var d = sheet.RenderOpen())
+                            for (var n = 0; n < book.Count; n++)
+                            {
+                                var (leaf, right) = ((n + 1) / 2, n % 2 == 0);
+                                var (x, y) = (leaf % row * cx + (right ? page : 0), leaf / row * cy);
+                                d.DrawImage(book.Page(n, page, tall).Result, new(x, y, page, tall));
+                                d.DrawText(Ink.Text($"{n + 1}  {book.Where(n)}", 15, Brushes.White), new(x + 6, y + tall + 2));
+                            }
+                        var (sw, sh) = (row * cx, ((leaves + row - 1) / row) * cy);
+                        using var to = File.Create(Path.Combine(folder, $"all_{Path.GetFileNameWithoutExtension(f)}.png"));
+                        var all = new PngBitmapEncoder();
+                        all.Frames.Add(BitmapFrame.Create(BitmapSource.Create(sw, sh, 96, 96, PixelFormats.Bgr32, null, Ink.Pixels(sheet, sw, sh), sw * 4)));
+                        all.Save(to);
+                        Console.WriteLine($"{Path.GetFileName(f)}: {book.Count} pages, shape {book.Shape:0.00} {book.Said}");
+                        continue;
+                    }
                     var numbers = Enumerable.Range(0, Math.Min(6, book.Count)).Append(book.Count - 1).Distinct().ToList();
                     var v = new DrawingVisual();
                     using (var d = v.RenderOpen()) for (var i = 0; i < numbers.Count; i++) d.DrawImage(book.Page(numbers[i], wide, high).Result, new(i * (wide + 6), 0, wide, high));

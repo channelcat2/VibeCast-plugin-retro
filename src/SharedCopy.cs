@@ -24,10 +24,10 @@ internal sealed partial class Shared
     /// <summary>The room there and what may be done. Null when the server does not answer, or is too old for it.</summary>
     public async Task<(SharedRoom? Room, string? Why)> Room()
     {
-        if (!_server.Online) return (null, "The VibeCast server does not answer. Check that it is on.");
+        if (!_server.Online) return (null, "The VibeCast server isn't responding. Check that it's on.");
         try { return (await _server.Ask<SharedRoom>(HttpMethod.Get, "v1/games/room", null, _end.Token), null); }
-        catch (ServerRefused e) when (e.Status == HttpStatusCode.NotFound) { return (null, "The server is an older version. It gets the new one by itself within a few hours, and then you can do this."); }
-        catch (Exception e) when (IsTrouble(e)) { return (null, e is ServerRefused ? e.Message : "The VibeCast server does not answer. Check that it is on."); }
+        catch (ServerRefused e) when (e.Status == HttpStatusCode.NotFound) { return (null, "The server needs an update. It updates automatically within a few hours. Try again later."); }
+        catch (Exception e) when (IsTrouble(e)) { return (null, e is ServerRefused ? e.Message : "The VibeCast server isn't responding. Check that it's on."); }
     }
 
     /// <summary>What went wrong the last time was read, and is over.</summary>
@@ -123,7 +123,7 @@ internal sealed partial class Shared
             await Sync();
             return null;
         }
-        catch (Exception e) when (IsTrouble(e)) { return e is ServerRefused ? e.Message : "The VibeCast server does not answer. Check that it is on."; }
+        catch (Exception e) when (IsTrouble(e)) { return e is ServerRefused ? e.Message : "The VibeCast server isn't responding. Check that it's on."; }
     }
 
     private async Task Look() { await Change(HttpMethod.Post, "v1/games/look", null); Changed?.Invoke(); }

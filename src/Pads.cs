@@ -126,15 +126,15 @@ internal abstract class Pad
         }
     }
 
-    public string Say(Button b) => InputsOf(b) is { Length: > 0 } f ? string.Join(" or ", f.Select(Say)) : "not bound";
+    public string Say(Button b) => InputsOf(b) is { Length: > 0 } f ? string.Join(" or ", f.Select(Say)) : "not assigned";
     public virtual string Say(int input) => Style != PadStyle.Other && Known && input is (>= South and <= North) or Back or Start or LeftShoulder or RightShoulder or LeftTrigger or RightTrigger
         ? PadNames.Of(Style, input switch { LeftTrigger => PadButton.LeftTrigger, RightTrigger => PadButton.RightTrigger, _ => (PadButton)input }) : input switch
     {
-        South => "Lower button", East => "Right button", West => "Left button", North => "Upper button", Back => "Back", Guide => "Home", Start => "Start", StickIn => "Left stick in", OtherIn => "Right stick in",
-        LeftShoulder => "Left shoulder", RightShoulder => "Right shoulder", Up => "Cross up", Down => "Cross down", Left => "Cross left", Right => "Cross right",
+        South => "Bottom button", East => "Right button", West => "Left button", North => "Top button", Back => "Back", Guide => "Home", Start => "Start", StickIn => "Left stick press", OtherIn => "Right stick press",
+        LeftShoulder => "Left shoulder", RightShoulder => "Right shoulder", Up => "D-pad up", Down => "D-pad down", Left => "D-pad left", Right => "D-pad right",
         StickLeft => "Stick left", StickRight => "Stick right", StickUp => "Stick up", StickDown => "Stick down", OtherLeft => "Right stick left", OtherRight => "Right stick right", OtherUp => "Right stick up", OtherDown => "Right stick down",
         LeftTrigger => "Left trigger", RightTrigger => "Right trigger", < 100 => $"Button {input + 1}", < 1000 => $"Axis {(input - 100) / 2 + 1}",
-        < 2000 => $"Button {input - 999}", < 3000 => ((input - 2000) % 4) switch { 0 => "Cross up", 1 => "Cross right", 2 => "Cross down", _ => "Cross left" }, _ => $"Axis {(input - 3000) / 2 + 1}{(input % 2 == 0 ? " −" : " +")}",
+        < 2000 => $"Button {input - 999}", < 3000 => ((input - 2000) % 4) switch { 0 => "D-pad up", 1 => "D-pad right", 2 => "D-pad down", _ => "D-pad left" }, _ => $"Axis {(input - 3000) / 2 + 1}{(input % 2 == 0 ? " −" : " +")}",
     };
 }
 

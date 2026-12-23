@@ -65,7 +65,7 @@ internal sealed class Unpacked(string data, Func<long?> room, Action<string> log
     private string Place(string archive)
     {
         var f = new FileInfo(archive);
-        if (!f.Exists) throw new CantUnpack($"{f.Name} is not there. If it is on another drive or computer, check that it is connected.");
+        if (!f.Exists) throw new CantUnpack($"{f.Name} wasn't found. If it's on another drive or computer, check that it's connected.");
         return Path.GetFullPath(Path.Combine(_folder, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{f.Name.ToLowerInvariant()}|{f.Length}|{f.LastWriteTimeUtc.Ticks}")), 0, 8)));
     }
 
@@ -75,8 +75,8 @@ internal sealed class Unpacked(string data, Func<long?> room, Action<string> log
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return false; }
     }
 
-    private static CantUnpack Outside(string archive) => new($"{Path.GetFileName(archive)} has files in it that want to be put somewhere else on this PC. Nothing was unpacked.");
-    private static CantUnpack Damaged(string archive, Exception? e = null) => new($"{Path.GetFileName(archive)} can't be unpacked, it seems to be damaged. Copy it here once more, or check that its drive is connected.", e);
+    private static CantUnpack Outside(string archive) => new($"{Path.GetFileName(archive)} contains unsafe file paths and wasn't unpacked.");
+    private static CantUnpack Damaged(string archive, Exception? e = null) => new($"Couldn't unpack {Path.GetFileName(archive)}. It may be damaged. Copy it again, or check that its drive is connected.", e);
 
     private static T Reading<T>(string archive, Func<IArchive, T> what)
     {
@@ -88,7 +88,7 @@ internal sealed class Unpacked(string data, Func<long?> room, Action<string> log
     private List<IArchiveEntry> Wanted(IArchive all, string archive)
     {
         var files = Packed.Files(all).Where(Packed.IsPiece).ToList();
-        if (files.Any(f => f.IsEncrypted)) throw new CantUnpack($"{Path.GetFileName(archive)} is locked with a password. Unpack it yourself, and put what is in it into the folder with your games.");
+        if (files.Any(f => f.IsEncrypted)) throw new CantUnpack($"{Path.GetFileName(archive)} is password-protected. Unpack it yourself and copy the files to your games folder.");
         if (files.Any(f => Shared.Place(_folder, f.Key!) is null)) throw Outside(archive);
         if (files.Count == 0 || files.Any(f => f.Size < 0) || files.DistinctBy(f => Shared.Place(_folder, f.Key!), StringComparer.OrdinalIgnoreCase).Count() < files.Count) throw Damaged(archive);
         return files;
@@ -146,7 +146,7 @@ internal sealed class Unpacked(string data, Func<long?> room, Action<string> log
             }
             foreach (var cue in discs.Where(d => d.EndsWith(".cue", StringComparison.OrdinalIgnoreCase)))
                 foreach (var track in DiscFile.Tracks(Shared.Place(part, cue) ?? throw Outside(archive)))
-                    if (!track.StartsWith(part + "\\", StringComparison.OrdinalIgnoreCase) || !File.Exists(track)) throw new CantUnpack($"{Path.GetFileName(cue)} in {Path.GetFileName(archive)} names a file that is not in there: {Path.GetFileName(track)}.");
+                    if (!track.StartsWith(part + "\\", StringComparison.OrdinalIgnoreCase) || !File.Exists(track)) throw new CantUnpack($"{Path.GetFileName(cue)} in {Path.GetFileName(archive)} refers to a missing file: {Path.GetFileName(track)}.");
             using (var list = new FileStream(Path.Combine(part, Whole), FileMode.CreateNew)) { JsonSerializer.Serialize(list, pieces); list.Flush(true); }
             if (Directory.Exists(to)) Remove(to);
             Directory.Move(part, to);
@@ -185,7 +185,7 @@ internal sealed class Unpacked(string data, Func<long?> room, Action<string> log
             var size = Size(d);
             if (Remove(d)) used -= size;
         }
-        if (Free(_folder) < need + Spare) throw new CantUnpack($"This game needs {SharedScreen.Bytes(need)} to be unpacked, and 1 GB should stay free, but only {SharedScreen.Bytes(Free(_folder))} are free on the drive with VibeCast's data.");
+        if (Free(_folder) < need + Spare) throw new CantUnpack($"Not enough free space. Unpacking this game needs {SharedScreen.Bytes(need)} plus 1 GB of free space, but only {SharedScreen.Bytes(Free(_folder))} is available on the drive with VibeCast's data.");
     }
 
     /// <summary>What was left when VibeCast or the PC stopped in the middle.</summary>

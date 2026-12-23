@@ -53,7 +53,7 @@ internal sealed class Holding(bool reading)
     public string Said => Seen switch
     {
         _ when Pages == 0 => "",
-        (null, _) => "The front", (_, null) => "The back",
+        (null, _) => "Front", (_, null) => "Back",
         (var l, var r) => $"Page {l + 1} and {r + 1} of {Pages}",
     };
 
