@@ -30,7 +30,7 @@ internal static partial class Skins
         },
         Finishes = new()
         {
-            [Matter.Wood] = Shiny(0x17231F, 0.26f, 0.5f), [Matter.DarkWood] = Shiny(0x0F1715, 0.32f, 0.4f), [Matter.LampFoot] = new(0xE8C06A, 0.22f, 1, 0), [Matter.Sign] = new(0xE8C06A, 0.22f, 1), [Matter.Strip] = new(0x8CFFB8, 0.9f, Kind: 8),
+            [Matter.Wood] = Shiny(0x2C463D, 0.26f, 0.5f), [Matter.DarkWood] = Shiny(0x1E312B, 0.32f, 0.4f), [Matter.LampFoot] = new(0xE8C06A, 0.22f, 1, 0), [Matter.Sign] = new(0xE8C06A, 0.22f, 1), [Matter.Strip] = new(0x8CFFB8, 0.9f, Kind: 8),
             [Matter.TvShell] = Shiny(0x2C3A36, 0.34f, 0.3f), [Matter.TvFront] = Shiny(0x374843, 0.28f, 0.4f),
         },
         Build = _ =>

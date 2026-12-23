@@ -8,7 +8,7 @@ internal static partial class Skins
     private static Skin City() => One("Neon rain", "A flat high over a city at night. Rain runs down the window, cars fly past, and the signs never sleep.", new()
     {
         Id = "city", Systems = [], Wall = None, Floor = new(0, 0x1C1A24, 0x1C1A24), Rug = None, Own = "City",
-        Sun = Vector3.Normalize(new(-0.46f, 0.70f, 0.52f)), SunColour = V(1.05f, 0.62f, 1.25f), Lamp = V(0.62f, 0.13f, 0.34f), Ceiling = default, Track = V(1.55f, 1.25f, 1.70f), Strip = V(1.05f, 0.34f, 0.85f), Exposure = 1.10f,
+        Sun = Vector3.Normalize(new(-0.46f, 0.70f, 0.52f)), SunColour = V(1.05f, 0.62f, 1.25f), Lamp = V(0.62f, 0.13f, 0.34f), Ceiling = default, Track = V(1.85f, 1.50f, 2.00f), Strip = V(1.05f, 0.34f, 0.85f), Exposure = 1.10f,
         Comes = V(1.5f, 0.20f, 1.1f), Back = 0.24f, Whole = (V(0.50f, 1.12f, 3.00f), V(0.42f, 1.04f, -0.4f)),
         Small = [(V(0.3f, 0.10f, -1.1f), V(0.05f, 0.45f, 0.60f))],
         Far = d => d.Z < -0.2f ? V(0.34f, 0.12f, 0.36f) + V(0.10f, 0.20f, 0.26f) * Ease.Clamp(-d.Y + 0.4f) : V(0.05f, 0.03f, 0.07f),
@@ -31,7 +31,7 @@ internal static partial class Skins
         },
         Finishes = new()
         {
-            [Matter.Wood] = Shiny(0x2B2734, 0.24f, 0.5f), [Matter.DarkWood] = Shiny(0x1B1823, 0.30f, 0.4f), [Matter.LampFoot] = new(0x37333F, 0.4f, 0.3f, 0), [Matter.Sign] = Lit(0xFF4FA8, 1.4f), [Matter.Strip] = new(0xFF8AD6, 0.9f, Kind: 8),
+            [Matter.Wood] = Shiny(0x4A4260, 0.24f, 0.5f), [Matter.DarkWood] = Shiny(0x332D44, 0.30f, 0.4f), [Matter.LampFoot] = new(0x37333F, 0.4f, 0.3f, 0), [Matter.Sign] = Lit(0xFF4FA8, 1.4f), [Matter.Strip] = new(0xFF8AD6, 0.9f, Kind: 8),
             [Matter.TvShell] = Shiny(0x3A3546, 0.34f, 0.3f), [Matter.TvFront] = Shiny(0x4A4458, 0.28f, 0.4f), [Matter.Pot] = Shiny(0x2C5A66, 0.22f, 0.6f),
         },
         Build = _ =>

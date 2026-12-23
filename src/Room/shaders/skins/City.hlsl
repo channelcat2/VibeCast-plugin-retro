@@ -1,7 +1,7 @@
 // High over a city at night, in the rain. The window is a real one: what is behind it is worked out along each ray, bent by the drops on the glass.
 #include "skin.hlsli"
 
-static const float3 Haze = float3(0.16, 0.035, 0.20);
+static const float3 Haze = float3(0.085, 0.022, 0.125);
 
 float3 Shown(float2 q, float k, float t)
 {
@@ -46,7 +46,7 @@ float3 Town(float3 at, float3 d, float t, float fine)
         float z = k == 0 ? -10 : k == 1 ? -17 : k == 2 ? -28 : k == 3 ? -46 : -75;
         float s = (z - at.z) / min(d.z, -1e-3);
         float2 p = at.xy + d.xy * s;
-        float fog = 1 - exp(z * (0.022 - 0.0016 * k) );
+        float fog = 1 - exp(z * (0.0125 - 0.0008 * k));
         // Cars that fly, in rows before the houses.
         [branch] if (k < 4)
         {
@@ -59,7 +59,7 @@ float3 Town(float3 at, float3 d, float t, float fine)
                 float2 e = float2(u * (3.2 + 2 * k), y * (1.1 + k * 0.6)) / (0.55 + 0.35 * k);
                 float body = max(abs(e.x) - 0.40, abs(e.y + 0.03 * e.x) - 0.075);
                 float3 lamp = float3(2.4, 2.2, 1.9) * exp(-length((e - float2(0.44, -0.01)) * float2(1, 1.6)) * 16) * 1.9 + float3(2.8, 0.16, 0.12) * exp(-length((e + float2(0.44, 0)) * float2(1, 1.6)) * 16) * 1.7;
-                lamp += float3(1.0, 0.9, 0.7) * 0.35 * saturate(1 - (e.x - 0.42) * 0.9) * step(0.42, e.x) * exp(-abs(e.y) * 18 / (0.3 + e.x));
+                lamp += float3(1.0, 0.9, 0.7) * 0.35 * saturate(1 - (e.x - 0.42) * 0.9) * step(0.42, e.x) * exp(-abs(e.y) * 18 / max(0.3 + e.x, 0.05));
                 lamp += float3(0.1, 0.9, 1.3) * exp(-abs(e.y + 0.10) * 40) * step(abs(e.x), 0.33) * 0.7;
                 c = lerp(c, float3(0.03, 0.03, 0.05), step(body, 0) * (1 - fog)) + lamp * (1 - fog * 0.7);
             }
@@ -73,7 +73,7 @@ float3 Town(float3 at, float3 d, float t, float fine)
         if (in_ > 0 && p.y < top)
         {
             float3 b = float3(0.010, 0.010, 0.022) * (1 + r);
-            float2 cell = float2(k < 2 ? 0.26 : 0.34 + 0.10 * k, k < 2 ? 0.34 : 0.42 + 0.14 * k), g = floor(p / cell), f = frac(p / cell);
+            float2 cell = float2(0.15 + 0.07 * k, 0.21 + 0.09 * k), g = floor(p / cell), f = frac(p / cell);
             float seen = saturate(1.7 - 2.2 * fine * s / min(cell.x, cell.y));
             float lit = step(0.63, Any(g.x + col * 13, g.y + k * 5)); lit *= step(0.04, abs(frac(t * 0.013 + Any(g.y, g.x)) - 0.5));
             float pane = step(0.18, f.x) * step(f.x, 0.84) * step(0.24, f.y) * step(f.y, 0.80);
@@ -90,7 +90,7 @@ float3 Town(float3 at, float3 d, float t, float fine)
                 float2 l = float2((u - 0.62) * wide / 0.42, (top - 0.35 - p.y) / 0.62); float n = floor(l.y);
                 if (l.x > -0.15 && l.x < 1.15 && l.y > -0.15 && l.y < 5.1) { float a = n >= 0 && n < 5 ? Letter((uint)(Any(n, col) * 25.99), float2(l.x, frac(l.y) * 1.28)) : 0; float on = step(0.06, Hash(float3(n, floor(t * 8), col))); b = b * 0.3 + Hue(r * 3.7 + 0.2) * (a * 1.9 * on + 0.10); }
             }
-            c = lerp(b, Haze * (0.55 + 0.45 * exp(p.y * 0.10)) + flash * 0.12, fog);
+            c = lerp(b, Haze * (0.75 + 0.25 * k) + flash * 0.12, fog) + float3(0.55, 0.12, 0.22) * exp(min(-p.y - 6, 0) * (0.42 - 0.07 * k)) * 0.35; // The streets shine up from below.
             break;
         }
         // A red light on the highest ones.
@@ -105,8 +105,8 @@ float3 Drops(float2 p, float t)
 {
     float3 r = 0;
     // Small ones that stay a while.
-    float2 q = p * 26, g = floor(q); float2 m = float2(Any(g.x, g.y), Any(g.y, g.x + 11)); float2 e = frac(q) - 0.25 - 0.5 * m;
-    float life = frac(t * 0.05 + Any(g.x + 5, g.y)), size = 0.17 * Any(g.x, g.y + 31) * smoothstep(0, 0.06, life) * smoothstep(1, 0.7, life);
+    float2 q = p * 15, g = floor(q); float2 m = float2(Any(g.x, g.y), Any(g.y, g.x + 11)); float2 e = frac(q) - 0.25 - 0.5 * m;
+    float life = frac(t * 0.05 + Any(g.x + 5, g.y)), size = 0.15 * Any(g.x, g.y + 31) * smoothstep(0, 0.06, life) * smoothstep(1, 0.7, life);
     float in_ = smoothstep(size, size * 0.55, length(e)); r += float3(e / max(size, 0.01) * in_, in_ * step(0.01, size));
     // Large ones that run down, and wipe a track behind them.
     [unroll] for (int k = 0; k < 2; k++)
@@ -137,7 +137,7 @@ float4 City(V v) : SV_Target
         float3 at = float3(x, v.At.yz);
         float px = fwidth(x);
         float3 w = Drops(at.xy, t) * saturate(1.6 - px * 90);
-        float3 e = normalize(d + float3(w.xy * float2(-0.42, -0.42), 0) * w.z);
+        float3 e = normalize(d + float3(w.xy * float2(-0.30, -0.30), 0) * w.z);
         // The glass is a little fogged where no drop went: there, light spreads.
         c = Town(at, e, t, fine);
         // Rain outside, in three curtains.

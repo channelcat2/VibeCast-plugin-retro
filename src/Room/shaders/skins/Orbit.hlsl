@@ -1,10 +1,10 @@
 // The deck of a station that goes around a planet with rings.
 #include "skin.hlsli"
 
-static const float3 Sol = normalize(float3(0.52, 0.42, -0.60));
-static const float3 World = float3(-11, 1.5, -46);
-static const float Large = 15;
-static const float3 Axis = normalize(float3(0.36, 1, 0.24));
+static const float3 Sol = normalize(float3(0.86, 0.42, 0.20));
+static const float3 World = float3(-6.5, 11.0, -46);
+static const float Large = 9.6;
+static const float3 Axis = normalize(float3(-0.34, 1, 0.42));
 
 float Rings(float r) { float a = 0.55 + 0.45 * Noise(float3(r * 5.3, 1, 1)); a *= 0.5 + 0.7 * Noise(float3(r * 17, 5, 1)); return a * smoothstep(1.28, 1.34, r) * smoothstep(2.25, 2.12, r) * (1 - 0.9 * smoothstep(0.035, 0.015, abs(r - 1.80))); }
 
@@ -16,7 +16,7 @@ float3 Space(float3 d, float t)
     float a = Clouds(q + 0.8 * Clouds(q * 1.7)), b = Clouds(q * 1.9 + 5);
     c += float3(0.42, 0.06, 0.34) * Pow(saturate(a * 1.75 - 0.62), 2) * 1.5 + float3(0.03, 0.20, 0.42) * Pow(saturate(b * 1.8 - 0.62), 2) * 1.4;
     c *= 0.45 + 0.9 * saturate(1 - 1.5 * saturate(Noise(d * 7 + 3) - 0.35));
-    c += Stars(d, 0.30, t) * 1.2;
+    c += Stars(d, 0.15, t) * 1.1;
     // The sun, with its rays.
     float s = saturate(dot(d, Sol));
     c += float3(1.0, 0.82, 0.62) * (Pow(s, 3000) * 60 + Pow(s, 220) * 1.6 + Pow(s, 14) * 0.13);
@@ -65,7 +65,7 @@ float3 Space(float3 d, float t)
     if (down > 0 && down < hit && disc > 0) c = lerp(c, dust * (0.6 + 0.5 * ring), saturate(ring) * 0.92 * disc);
     // A small grey moon goes around it.
     float w = t * 0.021 + 0.5;
-    float3 m = normalize(World + (x * cos(w) + z * sin(w) + y * 0.16 * sin(w)) * 43); float l = dot(d, m);
+    float3 m = normalize(World + (x * cos(w) + z * sin(w) + y * 0.16 * sin(w)) * 27); float l = dot(d, m);
     float2 f = float2(dot(d, normalize(cross(m, y))), dot(d, normalize(cross(cross(m, y), m)))) / 0.028;
     float rr = dot(f, f);
     if (l > 0 && rr < 1) { float3 k = normalize(cross(m, y)) * f.x + normalize(cross(cross(m, y), m)) * f.y - m * sqrt(1 - rr); c = float3(0.60, 0.58, 0.60) * (0.45 + 0.8 * Clouds(k * 3.5 + 5)) * smoothstep(-0.05, 0.4, dot(k, Sol)) + 0.004; }
@@ -150,7 +150,7 @@ float4 Orbit(V v) : SV_Target
             float2 q = float2(x, v.At.y) * 5.2; q.x += 0.5 * (floor(q.y / 0.866) % 2); float2 f = float2(frac(q.x) - 0.5, frac(q.y / 0.866) - 0.5);
             float hex = smoothstep(0.40, 0.48, max(abs(f.x), abs(f.x) * 0.5 + abs(f.y) * 0.866));
             float w = Pow(saturate(1 - abs(frac(t * 0.11) * 16 - 4 - x - v.At.y * 0.5)), 2);
-            c = float3(0.12, 0.65, 1.2) * (hex * (0.020 + 0.30 * w) + 0.05 * w + 0.10 * exp(-v.At.y * 9));
+            c = float3(0.12, 0.65, 1.2) * (hex * (0.004 + 0.26 * w) + 0.05 * w + 0.10 * exp(-v.At.y * 9));
         }
         return float4(c + edge * 0.3, 0);
     }

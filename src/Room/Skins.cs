@@ -5,7 +5,7 @@ namespace VibeCast.Retro.Room;
 /// <summary>The other looks of the game room. Each is one place for all consoles, with a file of its own here and one beside room.hlsl, which draws what only it has.</summary>
 internal static partial class Skins
 {
-    public static readonly Skin[] All = [Drive(), Arcade(), Orbit(), Sea(), City(), Machine()];
+    public static readonly Skin[] All = [Drive(), Arcade(), Orbit(), Sea(), City(), Machine(), Keep(), Pixels(), Haunted()];
 
     private static Vector3 X => Vector3.UnitX;
     private static Vector3 Y => Vector3.UnitY;
