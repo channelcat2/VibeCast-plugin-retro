@@ -164,7 +164,7 @@ internal sealed class RetroSettings
     /// <summary>The console whose games are shown, or null for all.</summary>
     public string? Shown { get; set; }
     /// <summary>How the games are shown: <see cref="GamesScreen.List"/> or <see cref="GamesScreen.Room"/>.</summary>
-    public string View { get; set; } = GamesScreen.List;
+    public string View { get; set; } = GamesScreen.Room;
     /// <summary>What is heard in the game room: one of <see cref="Room.Foley.Ways"/>.</summary>
     public string RoomSound { get; set; } = Room.Foley.All;
     /// <summary>The look of the game room: one of <see cref="Room.Skin.All"/>.</summary>

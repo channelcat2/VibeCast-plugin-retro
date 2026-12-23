@@ -7,7 +7,7 @@ internal sealed partial class World
 {
     /// <summary>The time since it began to come out of its box.</summary>
     public float C;
-    private const float Freed = 1.35f;
+    private const float Freed = 1.35f, Begins = 0.30f;
     private Spring _spin, _lean;
     private bool Frees => Hands is { Loose: true };
     /// <summary>It has some more air around it than a box, which is larger.</summary>
@@ -21,9 +21,9 @@ internal sealed partial class World
     {
         if (C <= 0) { _spin.Jump(0); _lean.Jump(0); }
         else { _spin.Step(Bent.Spin, 0.095f, seconds); _lean.Step(Bent.Lean, 0.10f, seconds); }
-        if (Frees && !Over) { if (ready && M <= 0) C = Math.Min(Freed, C + seconds); }
+        if (Frees && !Over) { if (ready && M <= 0) C = Math.Min(Freed, Math.Max(C, Standing ? Begins : 0) + seconds); }
         // It shows its front again before it is back in there.
-        else if (C > 0 && (C > 0.80f || Math.Abs(_spin.Now - Bent.Spin) < 12)) C = Math.Max(0, C - seconds * (Hands is null ? 1.7f : 1.25f));
+        else if (C > 0 && (C > 0.80f || Math.Abs(_spin.Now - Bent.Spin) < 12)) C = C - seconds * (Hands is null ? 1.7f : 1.25f) is var c && c > (Standing ? Begins : 0) ? c : 0;
     }
 
     /// <summary>In the hand, turned as somebody wants to see it.</summary>
@@ -46,16 +46,26 @@ internal sealed partial class World
         var (k, hand) = (p.Kit, Pinched(p.Kit, eye));
         if (C >= Freed) return hand;
         var box = Grip(p, eye);
-        if (C <= 0.30f) return k.Kept.In(box);
+        if (C <= Begins) return InBox(k).In(box);
         // The way begins in the box as it is held, not in one that has sunk already.
-        var held = Parted(k, eye, LooseLid(C), 0);
-        return new Way().Key(0.30f, k.Kept.In(held), true).Key(0.74f, Pose.Between(k.Taken.In(held), hand, 0.16f)).Key(Freed, hand)[C];
+        var held = Parted(k, eye, Apart, 0);
+        return new Way().Key(Begins, InBox(k).In(held), true).Key(0.74f, Pose.Between(k.Taken.In(held), hand, 0.16f)).Key(Freed, hand)[C];
     }
 
-    /// <summary>In an open box the disc is seen, also when only the manual is wanted.</summary>
+    /// <summary>Where it is in its box. In an open one of cardboard it looks out a little.</summary>
+    private Pose InBox(Kit k)
+    {
+        if (k.Kind == BoxKind.Case || Peeping <= 0) return k.Kept;
+        var way = k.Style == BoxStyle.Top ? Vector3.UnitY : Vector3.UnitX;
+        // However deep it lies in there, as much of it is seen.
+        var deep = Vector3.Dot(k.Box / 2 - k.Kept.At - k.MediaSize / 2, way);
+        return k.Kept with { At = k.Kept.At + way * Math.Max(0, deep + 0.020f) * Ease.Soft(Peeping, 0.35f, 1) };
+    }
+
+    /// <summary>In an open box it is seen, also when only the manual is wanted.</summary>
     private void ShowLoose(List<Thing> things, Place p, Thing like, in Eye eye)
     {
         if (C > 0) things.Add(like with { At = LooseAt(p, eye).Matrix, Held = new(Sheets?.Side(VibeCast.Retro.Room.Sheets.Label) ?? 0, p.Kit.Medium == "disc" ? 1 : 0, 0, 4) });
-        else if (M > 0 && !Over && p.Kit.Kind == BoxKind.Case) things.Add(like with { At = p.Kit.Kept.In(Grip(p, eye)).Matrix, Held = new(Sheets?.Side(VibeCast.Retro.Room.Sheets.Label) ?? 0, p.Kit.Medium == "disc" ? 1 : 0, 0, 4) });
+        else if ((M > 0 || Peeping > 0) && !Over) things.Add(like with { At = InBox(p.Kit).In(Grip(p, eye)).Matrix, Held = new(Sheets?.Side(VibeCast.Retro.Room.Sheets.Label) ?? 0, p.Kit.Medium == "disc" ? 1 : 0, 0, 4) });
     }
 }
