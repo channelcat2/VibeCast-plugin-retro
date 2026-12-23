@@ -497,6 +497,54 @@ public sealed class RoomTests
     [Fact]
     public void EveryConsoleHasSoundsOfItsOwn() => Assert.All(Kit.All.Keys, id => Assert.Contains(id, Voice.All.Keys));
 
+    /// <summary>Every console has a few tunes of its own, and every note of them is among those that are made.</summary>
+    [Fact]
+    public void EveryConsoleHasTunes() => Assert.All(Kit.All.Keys, id =>
+    {
+        Assert.Contains(id, Tunes.Games.Keys);
+        Assert.InRange(Tunes.For(id).Distinct().Count(), 4, 99);
+        Assert.Equal(Tunes.For(id).Count, Tunes.For(id).Distinct().Count());
+        Assert.All(Tunes.For(id), t => { Assert.InRange(t.Notes.Length, 10, 99); Assert.All(t.Notes, n => Assert.InRange(n, Tunes.Low, Tunes.High)); });
+    });
+
+    /// <summary>Tetris, as anybody knows it: E B C D C B A.</summary>
+    [Fact]
+    public void ATuneIsReadAsItIsWritten()
+    {
+        var tetris = Tunes.For("gb")[0].Notes;
+        Assert.Equal([7, 2, 3, 5, 3, 2, 0], tetris.Take(7).Select(n => n - tetris[6]));
+    }
+
+    /// <summary>Along the shelf each step is the next note of one tune, and whoever comes back to a console hears another one until all were heard.</summary>
+    [Fact]
+    public void StepsAreATune()
+    {
+        var shelf = new Shelf(Games(40));
+        var parts = shelf.Places.GroupBy(p => p.Kit.Id).Take(2).Select(g => g.ToList()).ToList();
+        var world = new World(null!, shelf, null!);
+        var heard = new List<Heard>();
+        var ears = new Ears(world, heard.Add, new Random(4));
+        var (here, there) = (parts[0], parts[1]);
+        var all = Tunes.For(there[0].Kit.Id);
+        var tunes = new List<Tune>();
+        for (var visit = 0; visit < all.Count; visit++)
+        {
+            ears.Along(there[0], here[0]);
+            ears.Step(1);
+            heard.Clear();
+            ears.Along(here[0], there[0]);
+            for (var i = 1; i < 12; i++) { ears.Step(0.3f); ears.Along(there[i - 1], there[i]); }
+            var notes = heard.Select(h => int.Parse(h.Name[5..])).ToList();
+            tunes.Add(Assert.Single(all, t => Enumerable.Range(0, notes.Count).All(i => t.Notes[i % t.Notes.Length] == notes[i])));
+        }
+        Assert.Equal(all.Count, tunes.Distinct().Count());
+        // Faster than anybody can hear.
+        heard.Clear();
+        ears.Step(0.02f);
+        ears.Along(there[11], there[12]);
+        Assert.Empty(heard);
+    }
+
     /// <summary>A visit with every console, and with all of its ways: whatever is heard was made before, each thing is heard once on the way there, and all of it comes from somewhere.</summary>
     [Fact]
     public void WhatIsHeardIsReadyAndInItsPlace()

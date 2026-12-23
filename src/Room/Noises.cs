@@ -64,32 +64,33 @@ internal static class Noises
         {
             // ---- At the shelf ----
 
-            // A box comes out between the others and stands free.
-            case "out": return New(0.22f).Of(Box(kind), t => t.Rub(0, 0.13f, 900, 0.35f, 0.5f, 0.35f).Hit(0.004f, 0.9f, 0.55f)).Of(Board, t => t.Rub(0, 0.10f, 420, 0.9f, 0.5f)).Air(900, 1.1f, t => 0.05f * Swell(t, 0.01f, 0.2f)).Dull(8000).At(-33);
             // Another one is back in its row.
             case "home": return New(0.24f).Of(Box(kind), t => t.Rub(0, 0.06f, 700, 0.4f, 0.3f).Bounce(0.055f, 0.8f, 0.7f, 3, 0.022f)).Of(Board, t => t.Bounce(0.055f, 1.6f, 1.6f, 3, 0.022f)).Dull(7000).At(-34);
-            // Somebody runs along: a finger over the edges of many boxes.
-            case "brush": return New(0.10f).Of(Box(kind), t => t.Hit(0.003f, 0.55f, 1).Rub(0, 0.035f, 1100, 0.3f, 0.3f)).Of(Board, t => t.Hit(0.003f, 1.4f, 0.6f)).Dull(8000).At(-36);
-            // Far along the wall, to another letter or console.
             // Turned round between two hands: air, and a soft touch at its end. No rubbing, which sounds creaky when it comes often.
             case "turn": return New(0.30f).Of(Box(kind), t => t.Hit(0.170f, 1.6f, 0.7f)).Air(t => 480 + 420 * Swell(t, 0, 0.24f), 1.2f, t => 0.6f * Swell(t, 0, 0.24f, 0.45f)).Dull(5200).At(-33, 0.2f);
             // A booklet slides out of its box, or into it.
             case "slide": return New(0.42f).Air(t => 1500 + 1100 * Swell(t, 0, 0.36f), 1.2f, t => 0.7f * Swell(t, 0, 0.36f, 0.45f)).Of(Card, t => t.Hit(0.300f, 1.3f, 0.25f)).Dull(6500).At(-31, 0.15f);
             // A leaf is lifted, goes through the air and lies down.
             case "leaf": return New(0.40f).Air(t => 2700 - 1600 * Swell(t, 0.02f, 0.34f), 1.2f, t => 0.55f * Swell(t, 0, 0.13f, 0.3f) + 0.75f * Swell(t, 0.07f, 0.34f, 0.72f)).Of(Card, t => t.Hit(0.250f, 1.5f, 0.2f)).Dull(7500).At(-31, 0.1f);
-            case "glide": return New(0.75f).Air(t => 260 + 620 * Swell(t, 0, 0.7f, 0.4f), 1.4f, t => 0.7f * Swell(t, 0, 0.72f, 0.36f)).Of(Board, t => t.Rub(0.03f, 0.6f, 260, 1.6f, 0.8f, 0.4f)).Dull(2600).At(-35, 0.4f);
+            // A step along the shelf is a small soft note. Here the number is not a size but the note, and all takes are alike.
+            case "note":
+            {
+                var pitch = 440 * MathF.Pow(2, (MathF.Round(size * 100) - 69) / 12);
+                float Ring(float t, float seconds) => MathF.Exp(-t / seconds) * (0.5f - 0.5f * MathF.Cos(MathF.PI * Math.Min(1, t / 0.003f)));
+                return New(0.30f).Hum(_ => pitch, t => Ring(t, 0.034f), 1).Hum(_ => pitch * 2, t => 0.16f * Ring(t, 0.017f), 1).Hum(_ => pitch / 2, t => 0.5f * Ring(t, 0.027f), 1).At(-34, 0);
+            }
 
             // ---- The box ----
 
             case "grab": return New(0.30f).Of(Box(kind), t => t.Hit(0.004f, 1.6f, 1).Hit(0.031f, 1.2f, 0.6f).Rub(0.01f, 0.24f, 420, 0.5f, 0.45f, 0.3f)).Air(700, 0.9f, t => 0.10f * Swell(t, 0.02f, 0.29f)).Dull(8000).At(-28);
             case "open":
                 if (kind == "carton") // The tongue rubs its way out, and the flap bends back.
-                    return New(0.42f).Of(Card, t => t.Rub(0, 0.15f, 1900, 0.30f, 0.9f, 0.6f).Hit(0.145f, 0.7f, 1.5f).Rub(0.15f, 0.36f, 700, 0.45f, 0.5f, 0.3f).Creak(0.17f, 0.33f, 60, 150, 0.6f, 0.22f)).Air(1500, 0.8f, t => 0.10f * Swell(t, 0.12f, 0.36f, 0.3f)).Dull(9500).At(-24);
+                    return New(0.42f).Of(Card, t => t.Rub(0, 0.15f, 1900, 0.30f, 0.9f, 0.6f).Hit(0.145f, 0.7f, 1.5f).Rub(0.15f, 0.36f, 700, 0.45f, 0.5f, 0.3f)).Air(1500, 0.8f, t => 0.10f * Swell(t, 0.12f, 0.36f, 0.3f)).Dull(9500).At(-24);
                 // Its edge springs open, first at one end.
-                return New(0.42f).Of(Box(kind), t => t.Hit(0.010f, 0.22f, 1.3f).Hit(0.036f, 0.18f, 1.7f).Bounce(0.042f, 0.4f, 0.5f, 3, 0.016f).Creak(0.08f, 0.30f, 50, 170, 0.35f, 0.13f).Hit(0.335f, 0.8f, 0.5f)).Air(1100, 0.8f, t => 0.05f * Swell(t, 0.03f, 0.3f, 0.3f)).At(-23.5f);
+                return New(0.42f).Of(Box(kind), t => t.Hit(0.010f, 0.22f, 1.3f).Hit(0.036f, 0.18f, 1.7f).Bounce(0.042f, 0.4f, 0.5f, 3, 0.016f).Hit(0.335f, 0.8f, 0.5f)).Air(1100, 0.8f, t => 0.05f * Swell(t, 0.03f, 0.3f, 0.3f)).At(-23.5f);
             case "shut":
                 if (kind == "carton") return New(0.26f).Of(Card, t => t.Rub(0, 0.10f, 1500, 0.35f, 0.7f, 0.6f).Hit(0.085f, 1.2f, 1.8f).Rub(0.09f, 0.18f, 500, 0.5f, 0.3f)).Dull(8500).At(-26);
-                return New(0.28f).Of(Box(kind), t => t.Creak(0, 0.055f, 70, 180, 0.4f, 0.1f).Hit(0.060f, 0.30f, 1.6f).Hit(0.078f, 0.22f, 1.9f).Bounce(0.085f, 0.4f, 0.4f, 2, 0.02f)).At(-24);
+                return New(0.28f).Of(Box(kind), t => t.Hit(0.060f, 0.30f, 1.6f).Hit(0.078f, 0.22f, 1.9f).Bounce(0.085f, 0.4f, 0.4f, 2, 0.02f)).At(-24);
             // It lies down on the table: one edge first.
             case "down": return New(0.34f).Of(Wood, t => t.Hit(0.012f, 2.2f, 2.2f).Hit(0.040f, 3.0f, 3.2f)).Of(Box(kind), t => t.Hit(0.012f, 0.9f, 0.8f).Hit(0.040f, 1.1f, 0.9f).Rub(0.04f, 0.12f, 400, 0.6f, 0.3f)).Dull(5000).At(-25, 1.2f);
             case "up": return New(0.24f).Of(Box(kind), t => t.Rub(0, 0.12f, 600, 0.6f, 0.5f).Hit(0.01f, 1.4f, 0.5f)).Of(Wood, t => t.Rub(0, 0.08f, 300, 1.4f, 0.9f).Hit(0.075f, 2.5f, 0.6f)).Dull(4600).At(-29);
@@ -122,13 +123,13 @@ internal static class Noises
                 return New(0.32f).Of(Pins, t => t.Rub(0, 0.022f, 2600, 0.09f, 0.5f)).Of(Console(size), t => t.Hit(0.020f, 0.75f, 2.4f).Hit(0.034f, 1.3f, 1.5f)).Of(Media(kind), t => t.Hit(0.020f, 0.35f, 1.2f).Hit(0.033f, 0.5f, 0.5f)).Of(Spring, t => t.Hit(0.021f, 0.25f, 0.035f)).At(-20.5f + small);
             case "pull": return New(0.34f).Of(Pins, t => t.Rub(0, 0.05f, 2200, 0.09f, 0.5f, 0.7f)).Of(Console(size), t => t.Hit(0.040f, 0.8f, 1.8f).Rub(0.04f, 0.2f, 500, 0.5f, 0.5f, 0.3f)).Of(Media(kind), t => t.Hit(0.041f, 0.3f, 1).Rub(0.04f, 0.20f, 1100, 0.25f, 0.4f, 0.3f)).Of(Spring, t => t.Hit(0.040f, 0.25f, 0.04f)).At(-23.5f + small);
             // An NES holds the cartridge down with a frame on springs, until it catches.
-            case "press": return New(0.42f).Of(Spring, t => t.Creak(0, 0.055f, 160, 420, 0.25f, 0.035f).Bounce(0.066f, 0.2f, 0.13f, 4, 0.024f)).Of(Console(size), t => t.Rub(0, 0.05f, 500, 0.7f, 0.5f).Hit(0.062f, 0.6f, 3).Hit(0.079f, 1.1f, 1.6f)).Of(Cart(1), t => t.Hit(0.063f, 0.4f, 0.9f)).At(-20);
+            case "press": return New(0.42f).Of(Spring, t => t.Bounce(0.066f, 0.2f, 0.13f, 4, 0.024f)).Of(Console(size), t => t.Rub(0, 0.05f, 500, 0.7f, 0.5f).Hit(0.062f, 0.6f, 3).Hit(0.079f, 1.1f, 1.6f)).Of(Cart(1), t => t.Hit(0.063f, 0.4f, 0.9f)).At(-20);
             case "loose": return New(0.42f).Of(Console(size), t => t.Hit(0.010f, 0.5f, 1.6f).Hit(0.058f, 0.8f, 2.4f)).Of(Spring, t => t.Hit(0.011f, 0.2f, 0.10f).Bounce(0.058f, 0.2f, 0.14f, 5, 0.030f)).Of(Cart(1), t => t.Bounce(0.059f, 0.4f, 0.8f, 3, 0.03f)).At(-21.5f);
             case "touch": return New(0.24f).Of(Console(size), t => t.Hit(0.010f, 0.9f, 1.6f)).Of(Media(kind), t => t.Hit(0.010f, 0.5f, 0.9f).Bounce(0.024f, 0.5f, 0.3f, 2, 0.02f)).At(-25);
 
             // ---- Flaps and lids ----
 
-            case "flap": return New(0.30f).Of(Shell(1.2f), t => t.Hit(0.006f, 0.6f, 0.7f).Creak(0.02f, 0.24f, 45, 120, 0.4f, 0.12f).Rub(0.01f, 0.24f, 500, 0.4f, 0.35f)).Dull(6500).At(-29);
+            case "flap": return New(0.30f).Of(Shell(1.2f), t => t.Hit(0.006f, 0.6f, 0.7f).Rub(0.01f, 0.24f, 500, 0.4f, 0.35f)).Dull(6500).At(-29);
             // The catch lets go, and a spring lifts the lid.
             case "lid": return New(0.46f).Of(Shell(size), t => t.Hit(0.005f, 0.35f, 1.2f).Hit(0.034f, 0.3f, 1.9f).Rub(0.05f, 0.40f, 300, 0.5f, 0.3f, 0.35f)).Of(Spring, t => t.Hit(0.035f, 0.2f, 0.09f)).Air(t => 500 + 500 * Swell(t, 0.03f, 0.4f, 0.3f), 1, t => 0.09f * Swell(t, 0.03f, 0.42f, 0.3f)).At(-23);
             // It is all the way up, and swings a little.
@@ -175,7 +176,7 @@ internal static class Noises
                 float On(float t) => Ease.Soft(t, 0, 0.5f) * (1 - Ease.Soft(t, 1.7f, 3.0f));
                 return New(3.05f).Air(t => 180 + 330 * Fast(t), 0.9f, t => 0.26f * On(t)).Hum(t => 20 + 100 * Fast(t), t => 0.030f * On(t), 1, 0.4f, 0.25f).Hum(t => 60 + 420 * Fast(t), t => 0.006f * On(t), 1, 0.5f, 0.3f)
                     .Hum(_ => 896, t => 0.060f * Ease.Soft(t, 0.72f, 0.723f) * (1 - Ease.Soft(t, 0.90f, 0.905f)), 1, 0, 0.33f, 0, 0.2f, 0, 0.14f)
-                    .Of(Console(size), t => t.Teeth(1.10f, 1.34f, _ => 165, 0.5f, _ => 0.26f).Hit(1.35f, 0.8f, 1.2f).Teeth(1.48f, 1.60f, _ => 165, 0.5f, _ => 0.22f).Rub(0.5f, 1.7f, 26, 0.3f, 0.7f)).Dull(5600).At(-29, 0.4f);
+                    .Of(Console(size), t => t.Teeth(1.10f, 1.34f, _ => 165, 0.5f, _ => 0.26f).Hit(1.35f, 0.8f, 1.2f).Teeth(1.48f, 1.60f, _ => 165, 0.5f, _ => 0.22f).Crackle(0.5f, 1.7f, 26, 0.3f, 0.7f)).Dull(5600).At(-29, 0.4f);
             }
             case "pcoff": return New(1.3f).Air(t => 150 + 360 * MathF.Exp(-t * 2.4f), 0.9f, t => 0.26f * MathF.Exp(-t * 2.6f)).Hum(t => 20 + 100 * MathF.Exp(-t * 2), t => 0.03f * MathF.Exp(-t * 2.6f), 1, 0.4f, 0.25f).Dull(4200).At(-32, 0);
 
@@ -199,9 +200,9 @@ internal static class Noises
 
             // A deep knock from the coil, the glass crackles as it charges, and a very high whistle that dies away.
             case "tube": return New(1.5f).Of(Console(2.2f), t => t.Hit(0.004f, 0.5f, 1.6f).Hit(0.030f, 1.8f, 3)).Hum(t => 60 - 6 * t, t => 0.06f * MathF.Exp(-t * 8) * Ease.Soft(t, 0.02f, 0.04f), 1, 0.55f, 0.3f, 0.12f).Of(Glass, t => t.Hit(0.030f, 1.5f, 0.6f))
-                .Of(Static, t => t.Rub(0.035f, 0.95f, 900, 0.07f, 3.2f, 0.16f)).Air(6200, 0.7f, t => 0.11f * MathF.Exp(-t * 5.5f) * Ease.Soft(t, 0.02f, 0.09f)).Hum(_ => 11800, t => 0.0045f * Ease.Soft(t, 0.05f, 0.3f) * (1 - Ease.Soft(t, 0.5f, 1.45f)), 1).At(-22.5f);
+                .Of(Static, t => t.Crackle(0.035f, 0.95f, 900, 0.07f, 3.2f, 0.16f)).Air(6200, 0.7f, t => 0.11f * MathF.Exp(-t * 5.5f) * Ease.Soft(t, 0.02f, 0.09f)).Hum(_ => 11800, t => 0.0045f * Ease.Soft(t, 0.05f, 0.3f) * (1 - Ease.Soft(t, 0.5f, 1.45f)), 1).At(-22.5f);
             // It goes dark: a knock, and the glass gives its charge away.
-            case "dark": return New(1.0f).Of(Console(2.2f), t => t.Hit(0.003f, 0.6f, 2.2f).Hit(0.019f, 1.6f, 2.4f)).Hum(t => 150 * MathF.Exp(-t * 7) + 38, t => 0.06f * MathF.Exp(-t * 13), 1, 0.5f, 0.2f).Of(Static, t => t.Rub(0.02f, 0.75f, 750, 0.07f, 3.0f, 0.14f)).Air(5600, 0.7f, t => 0.10f * MathF.Exp(-t * 8) * Ease.Soft(t, 0, 0.02f)).At(-24);
+            case "dark": return New(1.0f).Of(Console(2.2f), t => t.Hit(0.003f, 0.6f, 2.2f).Hit(0.019f, 1.6f, 2.4f)).Hum(t => 150 * MathF.Exp(-t * 7) + 38, t => 0.06f * MathF.Exp(-t * 13), 1, 0.5f, 0.2f).Of(Static, t => t.Crackle(0.02f, 0.75f, 750, 0.07f, 3.0f, 0.14f)).Air(5600, 0.7f, t => 0.10f * MathF.Exp(-t * 8) * Ease.Soft(t, 0, 0.02f)).At(-24);
 
             // Another console is put on the table.
             case "stand": return New(0.45f).Of(Wood, t => t.Hit(0.010f, 2.0f, 4).Hit(0.044f, 2.4f, 5).Hit(0.071f, 2.2f, 2)).Of(Console(size), t => t.Hit(0.010f, 1.2f, 1.5f).Hit(0.044f, 1.4f, 2).Rub(0.04f, 0.2f, 120, 0.5f, 0.5f, 0.2f)).Dull(4200).At(-26 + small / 2, 0.8f);

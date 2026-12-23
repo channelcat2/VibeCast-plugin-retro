@@ -1,7 +1,8 @@
 // Writes the sounds of the game room into files, without a window and without playing them: for listening to them one by one, and for measuring.
-//   dotnet run --project tools/RoomSounds -- <a folder> [all] [visit] [rooms] [a console such as snes, for only that one]
+//   dotnet run --project tools/RoomSounds -- <a folder> [all] [visit] [tunes] [rooms] [a console such as snes, for only that one]
 // "all" writes each sound with all its takes, and a table with how loud, how long and how bright each one is.
 // "visit" writes a whole visit: along the shelf, a game into its console and back, as it is heard in the room.
+// "tunes" writes all tunes of a console, as they are heard by somebody who walks along its shelf.
 // "rooms" writes the background of each room.
 // "device" plays some of them on the real sound output, so quietly that nobody hears it, to see that this works.
 using System.IO;
@@ -16,8 +17,26 @@ internal static class Program
         var kits = Kit.All.Values.Where(k => !args.Skip(1).Any(Kit.All.ContainsKey) || args.Contains(k.Id)).ToList();
         if (args.Contains("all")) All(folder, kits);
         if (args.Contains("visit")) Parallel.ForEach(kits, new() { MaxDegreeOfParallelism = 6 }, k => Visit(folder, k));
+        if (args.Contains("tunes")) foreach (var k in kits) Sung(folder, k);
         if (args.Contains("device")) Device(kits[0]);
         if (args.Contains("rooms")) foreach (var e in Era.All) { var s = Quiet.Of(e.Id); Write(Path.Combine(folder, $"room_{e.Id}.wav"), [.. s.Select(v => v / 32768f)], 2, Quiet.Rate); }
+    }
+
+    private static void Sung(string folder, Kit k)
+    {
+        foreach (var (tune, i) in Tunes.For(k.Id).Select((t, i) => (t, i)))
+        {
+            const double pace = 0.24;
+            var mix = new float[(int)((tune.Notes.Length * pace + 1) * Making.Rate) * 2];
+            for (var n = 0; n < tune.Notes.Length; n++)
+            {
+                var one = Foley.Mix(Foley.Finished("note:" + tune.Notes[n], 0), new("", 1, 0.12f, 1, 0));
+                var from = (int)((0.1 + n * pace) * Making.Rate) * 2;
+                for (var at = 0; at < one.Length && from + at < mix.Length; at++) mix[from + at] += one[at];
+            }
+            Write(Path.Combine(folder, $"tune_{k.Id}_{Tunes.Games[k.Id][i].Tune}.wav"), mix, 2, Making.Rate);
+            Console.WriteLine($"{k.Id}: {tune.Name}, from {Tunes.Games[k.Id][i].Game}, {tune.Notes.Length} notes, peak {mix.Max(Math.Abs):0.000}");
+        }
     }
 
     private static void Device(Kit k)

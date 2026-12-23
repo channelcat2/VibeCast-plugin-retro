@@ -73,6 +73,9 @@ internal sealed unsafe class Foley : IDisposable
         lock (_work) { (_wanted, _room) = (all, room); Monitor.PulseAll(_work); }
     }
 
+    /// <summary>All takes of a note are alike, and it is always in tune.</summary>
+    private static bool Note(string name) => name.StartsWith("note:");
+
     private void Work()
     {
         try
@@ -87,7 +90,7 @@ internal sealed unsafe class Foley : IDisposable
                     if (_how() != None)
                     {
                         // One of each, and then the others.
-                        for (var k = 0; k < Noises.Takes && job is null; k++) foreach (var n in _wanted) if (!_made.ContainsKey((n, k))) { job = (n, k); break; }
+                        for (var k = 0; k < Noises.Takes && job is null; k++) foreach (var n in _wanted) if ((k == 0 || !Note(n)) && !_made.ContainsKey((n, k))) { job = (n, k); break; }
                         if (job is null && _room is { } r && _how() == All && !_rooms.ContainsKey(r)) room = r;
                     }
                     if (job is null && room is null) { Monitor.Wait(_work, 2000); continue; }
@@ -132,7 +135,7 @@ internal sealed unsafe class Foley : IDisposable
         SDL_AudioStream* s = null;
         for (var i = 0; i < _streams.Length && s is null; i++) if (_streams[(_next + i) % _streams.Length] is var free && free is not null && SDL_GetAudioStreamQueued(free) == 0) { s = free; _next += i + 1; }
         if (s is null) { s = _streams[_next++ % _streams.Length]; if (s is null) return; SDL_ClearAudioStream(s); }
-        SDL_SetAudioStreamFrequencyRatio(s, h.Name is "blow" or "tube" || h.Name.StartsWith("pc") ? 1 : 0.975f + 0.05f * (float)_chance.NextDouble());
+        SDL_SetAudioStreamFrequencyRatio(s, h.Name is "blow" or "tube" || Note(h.Name) || h.Name.StartsWith("pc") ? 1 : 0.975f + 0.05f * (float)_chance.NextDouble());
         if (Check) _log($"heard {h.Name}, loud {h.Loud:0.0}, side {h.Side:0.00}, near {h.Near:0.00}");
         var a = Mix(take, h);
         fixed (float* p = a) SDL_PutAudioStreamData(s, (nint)p, a.Length * 4);
