@@ -509,7 +509,7 @@ internal sealed class PlayScreen : Room.Running
         yield return new("Game settings", () => { }) { Icon = MenuIcons.Settings, Sub = () => GameMenu.Settings(_retro, _game, Apply) };
         if (_runner?.Discs > 1) yield return new("Change disc", () => { }) { Icon = MenuIcons.Update, Value = () => $"{_runner?.Disc + 1} of {_runner?.Discs}", Help = "Use this when the game asks for another disc.",
             Sub = () => Enumerable.Range(0, _runner?.Discs ?? 0).Select(i => new MenuItem($"Disc {i + 1}", () => { _ = _runner?.Insert(i); }, Then.Close, _runner?.Disc == i) { Radio = true }) };
-        yield return new("Controllers", () => { }) { Icon = MenuIcons.Pad, Value = () => _retro.Pads.All.Count.ToString(), Sub = () => GameMenu.Controllers(_retro, _game.Console) };
+        yield return new("Controllers", () => { }) { Icon = MenuIcons.Pad, Value = () => _retro.Pads.All.Count.ToString(), Sub = () => GameMenu.Controllers(_retro, _game.Console, _sharing) };
         const string kept = "Unsaved progress will be lost.";
         if (_reach is not null) yield return new("Reset", Reach, Then.Leave) { Icon = MenuIcons.Restart, Help = "Opens the console view, where you can press Reset or cancel. " + kept };
         else yield return new("Reset", () => { }) { Icon = MenuIcons.Restart, Sub = () => [new("Reset", Reset) { Icon = MenuIcons.Restart, Help = "Restarts the game, like the console's Reset button. " + kept }] };
@@ -519,7 +519,7 @@ internal sealed class PlayScreen : Room.Running
 
     private Far.Sharing? _sharing;
     /// <summary>How many play, with those who joined from elsewhere.</summary>
-    private int Playing => Math.Max(_retro.Pads.All.Count, _sharing?.Pads.Select(p => p.Player + 1).DefaultIfEmpty(0).Max() ?? 0);
+    private int Playing => _sharing is { } s ? Math.Max(s.Ordered ? 1 : _retro.Pads.All.Count, s.Sides.Select(p => p.Player + 1).DefaultIfEmpty(0).Max()) : _retro.Pads.All.Count;
 
     /// <summary>From now on it can be shared.</summary>
     private void Offer()
@@ -566,7 +566,8 @@ internal sealed class PlayScreen : Room.Running
     {
         var server = _retro.Host.Server;
         var key = Far.HostGames.KeyOf(_game);
-        try { await server.Ask<ServerState>(System.Net.Http.HttpMethod.Post, "v1/party", new PartyAsk(PartyDo.Play, Item: new("", PartyItem.Game, key, _game.Title, null, ""))); }
+        Party? party;
+        try { party = (await server.Ask<ServerState>(System.Net.Http.HttpMethod.Post, "v1/party", new PartyAsk(PartyDo.Play, Item: new("", PartyItem.Game, key, _game.Title, null, "")))).Party; }
         catch (Exception e) when (Shared.IsTrouble(e)) { _alone = server.Party?.Id; Say(e is ServerRefused ? e.Message : "The VibeCast server isn't responding"); return; }
         if (_closed || _over || _leaving || _sharing is not null) { Far.ShareMenu.Ask(_retro, new(PartyDo.Stop)); return; }
         var sharing = _sharing = new(server, _game, key, _runner?.Sticks ?? Fit.Sticks(_game, _retro.Settings.Of(_game).Settings), id => server.People.FirstOrDefault(p => p.Id == id)?.Name ?? "Someone", () => _retro.Pads.All.Select(p => p.Player), _retro.Host.Log) { Paused = _began && _runner is { Paused: true } };
@@ -576,7 +577,7 @@ internal sealed class PlayScreen : Room.Running
         OnParty();
         if (_runner is { } r) r.Shares = sharing;
         OnNetplay();
-        Say(say);
+        Say(_game.Console.Players > 1 && server.Me is { } me && party?.PlayerOf(me.Id) is { } at && Far.Places.Player(at, Math.Min(5, _game.Console.Players)) < 0 ? $"{say}. You're watching, because others come first in the party's player order." : say);
         // Somebody may have asked for it.
         foreach (var wish in server.Party?.Queue.Where(i => i.App == PartyItem.Game && i.Key == _game.Id) ?? []) Far.ShareMenu.Ask(_retro, new(PartyDo.Drop, wish.Id));
     }
@@ -652,7 +653,7 @@ internal sealed class PlayScreen : Room.Running
         var (before, now) = (_count, _retro.Pads.All.Count);
         if (!_retro.Host.InFront) return;
         _count = now;
-        if (now != before) { Apply(); _sharing?.Tell(); }
+        if (now != before) { _sharing?.Settle(); Apply(); _sharing?.Tell(); }
         if (now < before) OpenMenu();
     }
     private int _count;

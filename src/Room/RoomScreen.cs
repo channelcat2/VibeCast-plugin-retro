@@ -131,7 +131,7 @@ internal sealed class RoomScreen : Screen
             var at = p.Id != me.Id && looks(p.Id) is { App: PartyItem.Game } b ? b : null;
             return new(p.Id, Avatar.IdOf(p.Avatar, p.Face), p.Colour, p.Id == me.Id, at?.Item, at?.Place);
         }
-        var others = people.Where(p => p.Online && p.Id != me.Id && party.Members.Contains(p.Id)).Take(7).ToList();
+        var others = people.Where(p => p.Online && p.Id != me.Id && party.Members.Contains(p.Id)).OrderBy(p => party.PlayerOf(p.Id) is >= 0 and var n ? n : 99).Take(7).ToList();
         return others.Count == 0 ? [] : [Of(me), .. others.Select(Of)];
     }
 

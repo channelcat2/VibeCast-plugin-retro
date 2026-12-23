@@ -178,13 +178,15 @@ public sealed class FarTests(ITestOutputHelper output)
         public bool Online => true;
         public string? Id => "near";
         public string Title => "Near";
-        public Person? Me => null;
+        public Person? Me { get; init; }
+        /// <summary>What the party was asked for.</summary>
+        public System.Collections.Concurrent.ConcurrentQueue<PartyAsk> Asked { get; } = [];
         public IReadOnlyList<Person> People => [];
         public Party? Party { get; set { field = value; Changed?.Invoke(); } }
         public event Action? Changed;
         public event Action<Live>? Heard { add { } remove { } }
         public void Say(Live message) { }
-        public Task<T> Ask<T>(HttpMethod how, string path, object? body = null, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<T> Ask<T>(HttpMethod how, string path, object? body = null, CancellationToken ct = default) { if (body is not PartyAsk ask) throw new NotSupportedException(); Asked.Enqueue(ask); return Task.FromResult<T>(default!); }
         public Task<Stream> Read(string path, long from = 0, long? count = null, CancellationToken ct = default) => throw new NotSupportedException();
         public Task Write(string path, Stream from, CancellationToken ct = default) => throw new NotSupportedException();
     }

@@ -1035,7 +1035,7 @@
             <summary>Whoever uses this VibeCast.</summary>
         </member>
         <member name="P:VibeCast.IServer.Party">
-            <summary>The people they watch and play together with. Null without a party, and while the server is away. Since version 8.</summary>
+            <summary>The people they watch and play together with. Null without a party, and while the server is away. Since version 8. Who is which player is in it since version 20.</summary>
         </member>
         <member name="E:VibeCast.IServer.Changed">
             <summary>Anything of the above is another one now.</summary>

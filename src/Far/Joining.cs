@@ -268,8 +268,9 @@ internal sealed class Joining : IDisposable
 
     private List<string>? _titles;
     private Pad[] _order = [];
+    private readonly Slots _slots = new();
     /// <summary>The place of a controller here, by which the pads shake.</summary>
-    private int Order(int index) => _order is var o && index < o.Length ? o[index].Player : -1;
+    private int Order(int index) => _slots.At(index);
 
     private void Press()
     {
@@ -292,7 +293,9 @@ internal sealed class Joining : IDisposable
                     if (titles is null || !pads.SequenceEqual(_order))
                     {
                         _order = pads;
-                        titles = pads.Length == 0 ? ["Keyboard or remote"] : [.. pads.Select(p => p.Title)];
+                        _slots.See(pads.Select(p => p.Player));
+                        // One that is asleep leaves its place empty, so that the others are who they were.
+                        titles = pads.Length == 0 && _slots.Count < 2 ? ["Keyboard or remote"] : [.. Enumerable.Range(0, _slots.Count).Select(n => pads.FirstOrDefault(p => _slots.Of(p.Player) == n)?.Title ?? (n == 0 ? "Keyboard or remote" : ""))];
                     }
                     var console = GameSystem.Of(_info?.Console ?? "") ?? GameSystem.Snes;
                     for (var i = 0; i < pads.Length; i++)
@@ -300,7 +303,7 @@ internal sealed class Joining : IDisposable
                         var (p, b) = (pads[i], pads[i].Buttons);
                         if (!_menus.TryGetValue(p, out var asks)) _menus[p] = asks = new();
                         menu |= !deaf && asks.Look(p, ref b, MenuWith, console, tick);
-                        if (!deaf) held[i] = new(b, Runner.Dead(p.Axis(0)), Runner.Dead(p.Axis(1)), Runner.Dead(p.Axis(2)), Runner.Dead(p.Axis(3)));
+                        if (!deaf && _slots.Of(p.Player) is >= 0 and var n) held[n] = new(b, Runner.Dead(p.Axis(0)), Runner.Dead(p.Axis(1)), Runner.Dead(p.Axis(2)), Runner.Dead(p.Axis(3)));
                     }
                 });
                 if (menu) MenuAsked?.Invoke();

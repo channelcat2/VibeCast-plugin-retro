@@ -253,7 +253,7 @@ internal sealed unsafe class Runner : IDisposable
             _audio.Filter(_sound = _session.Sound);
             core.OnSound = Hear;
             // How others shake comes from where the game is run.
-            if (_follow is null) core.OnShake = (player, strong, weak) => { _pads.Shake(player, strong, weak); _shares?.Shake(player, strong, weak); };
+            if (_follow is null) core.OnShake = (player, strong, weak) => { var s = _shares; for (var i = 0; i < 5; i++) if ((s?.Mine(i) ?? i) == player) _pads.Shake(i, strong, weak); _shares?.Shake(player, strong, weak); };
             var rim = _session.Console.Id == "n64" && _session.Unswept is null ? new Rim() : null;
             core.OnPicture = (data, w, h, pitch) =>
             {
@@ -527,7 +527,9 @@ internal sealed unsafe class Runner : IDisposable
     private void Listen(Core core, Far.Leading? lead)
     {
         Span<int> now = stackalloc int[5];
-        now[0] = Keys;
+        var shares = _shares;
+        var keys = shares?.Keys ?? 0; // Below 0 while somebody here only watches.
+        if (keys >= 0) now[keys] = Keys;
         core.Sticks.AsSpan().Clear();
         var tick = Environment.TickCount64;
         var (menu, fast, stick, firing) = (false, false, (X: 0f, Y: 0f), (Fire: false, Cursor: false, Turbo: false, Pause: false));
@@ -545,15 +547,17 @@ internal sealed unsafe class Runner : IDisposable
                     var b = p.Buttons;
                     if (!_menus.TryGetValue(p, out var asks)) _menus[p] = asks = new();
                     menu |= asks.Look(p, ref b, MenuWith, _session.Console, tick);
-                    to[p.Player] |= b;
-                    if (Sticks) core.Sticks[p.Player] = (Dead(p.Axis(0)), Dead(p.Axis(1)), Dead(p.Axis(2)), Dead(p.Axis(3)));
+                    var player = shares?.Mine(p.Player) ?? p.Player;
+                    if (player < 0) continue;
+                    to[player] |= b;
+                    if (Sticks) core.Sticks[player] = (Dead(p.Axis(0)), Dead(p.Axis(1)), Dead(p.Axis(2)), Dead(p.Axis(3)));
                     fast |= p.Holds(Button.Fast);
-                    if (p.Player != 0) continue;
+                    if (player != 0) continue;
                     stick = (Dead(p.Axis(0)) + Way(b, Button.Right) - Way(b, Button.Left), Dead(p.Axis(1)) + Way(b, Button.Down) - Way(b, Button.Up));
                 }
             });
         }
-        if (_shares is { } shares)
+        if (shares is not null)
         {
             shares.Read(now, core.Sticks, lead?.Frame);
             for (var i = 0; i < 5; i++) _holds[i] = new(now[i], core.Sticks[i].X, core.Sticks[i].Y, core.Sticks[i].OtherX, core.Sticks[i].OtherY);
@@ -567,11 +571,11 @@ internal sealed unsafe class Runner : IDisposable
             core.Held[i] = _session.Console.Wire(now[i] & ~_held[i]);
         }
         // Arrow keys and a remote stand for what nearly every game is played with, which on this one is the stick.
-        if (_session.Console.Id == "n64" && (Keys & Cross) != 0)
+        if (_session.Console.Id == "n64" && (Keys & Cross) != 0 && keys >= 0)
         {
-            var k = Keys & ~_held[0];
-            core.Held[0] &= ~Cross;
-            core.Sticks[0] = (Full(k, Button.Right) - Full(k, Button.Left), Full(k, Button.Down) - Full(k, Button.Up), core.Sticks[0].OtherX, core.Sticks[0].OtherY);
+            var k = Keys & ~_held[keys];
+            core.Held[keys] &= ~Cross;
+            core.Sticks[keys] = (Full(k, Button.Right) - Full(k, Button.Left), Full(k, Button.Down) - Full(k, Button.Up), core.Sticks[keys].OtherX, core.Sticks[keys].OtherY);
         }
         // Where everybody runs the game, all of them go through it at one pace.
         core.FastForward = fast && lead is null;
@@ -580,7 +584,7 @@ internal sealed unsafe class Runner : IDisposable
         {
             var all = new Far.Held[5];
             for (var i = 0; i < 5; i++) all[i] = Far.Msg.Round(new(now[i] & ~_held[i], core.Sticks[i].X, core.Sticks[i].Y, core.Sticks[i].OtherX, core.Sticks[i].OtherY));
-            if (_session.Console.Id == "n64" && (Keys & Cross) != 0) all[0] = all[0] with { Buttons = all[0].Buttons & ~Cross };
+            if (_session.Console.Id == "n64" && (Keys & Cross) != 0 && keys >= 0) all[keys] = all[keys] with { Buttons = all[keys].Buttons & ~Cross };
             lead.Step(core, all, _shares?.Leads ?? [], (new(_options), _port1, _port2));
             Far.Netplay.Put(core, _session.Console, all);
         }

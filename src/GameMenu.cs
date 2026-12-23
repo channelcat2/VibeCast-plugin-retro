@@ -351,10 +351,13 @@ internal static class GameMenu
     }
 
     /// <summary>Who plays with which controller.</summary>
-    public static IEnumerable<MenuItem> Controllers(Retro r, GameSystem of)
+    public static IEnumerable<MenuItem> Controllers(Retro r, GameSystem of, Far.Sharing? shared = null)
     {
         yield return MenuItem.Heading(Pieces.Count(r.Pads));
-        foreach (var p in r.Pads.All)
+        if (shared is { Ordered: true } && r.Host.Server.Me is { } me)
+            foreach (var p in r.Pads.All)
+                yield return new(p.Title, () => { }, Then.Stay) { Icon = MenuIcons.Pad, Value = () => Far.ShareMenu.PlaceSaid(shared.PlaceOf(me.Id, shared.SlotOf(p.Player)), Math.Min(5, of.Players)), Adjust = way => shared.Move(me.Id, shared.SlotOf(p.Player), way), Help = "Left and Right change the player, for all games of this party." };
+        else foreach (var p in r.Pads.All)
             yield return new(p.Title, () => { }, Then.Stay) { Icon = MenuIcons.Pad, Value = () => $"Player {p.Player + 1}", Adjust = way => r.Pads.Seat(p, (p.Player + way + 5) % 5), Help = "Left and Right change the player." };
         yield return new("Assign buttons", () => r.Host.Open(new PadsScreen(r, of)), Then.Leave) { Icon = MenuIcons.Settings };
     }

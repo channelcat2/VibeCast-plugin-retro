@@ -1,3 +1,4 @@
+using System.Net.Http;
 using System.Text;
 using VibeCast.Core;
 
@@ -15,11 +16,13 @@ internal sealed class FarPad(string who, int index)
     public Held Held { get; set; }
     /// <summary>It is connected now.</summary>
     public bool Here { get; set; }
+    /// <summary>Its number among all controllers of this person, by which the party's order knows it. -1 without a place.</summary>
+    public int Place { get; set; } = -1;
 }
 
 /// <summary>
-/// The game that runs here, for the others of the party: its picture and sound go out, and their buttons come in. Whoever runs it decides
-/// who is which player. The game's own thread only copies; the work is done on another.
+/// The game that runs here, for the others of the party: its picture and sound go out, and their buttons come in. Who is which player comes
+/// from the party's order, which stays the same from game to game. With an older server, whoever runs it decides for this game only. The game's own thread only copies; the work is done on another.
 /// </summary>
 internal sealed class Sharing : IDisposable
 {
@@ -83,6 +86,8 @@ internal sealed class Sharing : IDisposable
         _wire = new(server, $"v1/game?show={key}", Take, on => { if (!on) Alone(); }, () => { _whole = true; _wake.Set(); }, log);
         _thread = new(Run) { IsBackground = true, Name = "Shared game" };
         _thread.Start();
+        _server.Changed += Settle;
+        Settle();
     }
 
     /// <summary>Those who are connected now.</summary>
@@ -137,6 +142,127 @@ internal sealed class Sharing : IDisposable
         lock (_gate) { pad.Player = player; pad.Held = default; }
         Tell();
         Changed?.Invoke();
+    }
+
+    // ---- Who is which player ----
+
+    private readonly Slots _slots = new();
+    /// <summary>The party's order as it was told last. Null when the server knows none.</summary>
+    private List<PartySeat>? _order;
+    private volatile int[] _mine = [0, 1, 2, 3, 4];
+    private int Most => Math.Min(5, _game.Console.Players);
+
+    /// <summary>The party's order decides. On a console for one, whoever runs the game plays, and may let others play with them.</summary>
+    public bool Ordered { get { lock (_gate) return _order is not null && Most > 1; } }
+    /// <summary>Which player of the game a controller here is, by its own number, or -1 while it only watches.</summary>
+    public int Mine(int player) => _mine is var m && player >= 0 && player < m.Length ? m[player] : -1;
+    /// <summary>The number of a controller here among those of this PC, or -1.</summary>
+    public int SlotOf(int player) { lock (_gate) return _slots.Of(player); }
+    /// <summary>Which player the keyboard and the remote here are.</summary>
+    public int Keys { get; private set; }
+
+    /// <summary>The place in the party's order, from 0, or -1.</summary>
+    public int PlaceOf(string person, int index) { lock (_gate) return At(person, index) ?? -1; }
+    private int? At(string person, int index) => index < 0 ? null : _order?.Find(s => s.Person == person && s.Index == index)?.Player;
+
+    /// <summary>Everybody who is in the game with a controller, in the party's order.</summary>
+    public List<(string Person, int Index, FarPad? Pad)> Row
+    {
+        get
+        {
+            var here = _taken().ToList();
+            lock (_gate)
+            {
+                var me = _server.Me?.Id ?? "";
+                return [.. Enumerable.Range(0, Math.Max(1, _slots.Count)).Where(i => i == 0 || here.Contains(_slots.At(i))).Select(i => (me, i, (FarPad?)null))
+                    .Concat(_pads.Where(p => p.Here).Select(p => (p.Person, p.Place, (FarPad?)p))).OrderBy(r => At(r.Item1, r.Item2) is >= 0 and var n ? n : 99)];
+            }
+        }
+    }
+
+    /// <summary>Gives somebody the next place or the one before, for this game and all others of the party.</summary>
+    public void Move(string person, int index, int way)
+    {
+        PartyAsk ask;
+        lock (_gate)
+        {
+            if (_order is null || index < 0) return;
+            ask = new(PartyDo.Seat, PartySeat.Id(person, index), At: Places.Next(_order, At(person, index) ?? -1, way));
+        }
+        Ask(ask);
+    }
+
+    /// <summary>Works out who is which player, when the party's order or the controllers changed.</summary>
+    public void Settle()
+    {
+        if (_end) return;
+        var here = _taken().Where(p => p is >= 0 and < 5).ToHashSet();
+        var (party, me, changed) = (_server.Party, _server.Me?.Id ?? "", false);
+        List<PartyAsk> asks = [];
+        lock (_gate)
+        {
+            _slots.See(here);
+            if (party is not null) _order = party.Players; // While the server is away, all stay who they were.
+            if (_order is not null)
+            {
+                // Somebody may play from two PCs, or from a second one beside this.
+                var used = Enumerable.Range(0, Math.Max(1, _slots.Count)).Select(i => (me, i)).ToHashSet();
+                foreach (var p in _pads)
+                {
+                    p.Place = _guests.Values.Any(g => g.Who == p.Who) ? Enumerable.Range(p.Index, Places.MostAtOne).FirstOrDefault(i => i < Places.MostAtOne && !used.Contains((p.Person, i)), -1) : -1;
+                    if (p.Place >= 0) used.Add((p.Person, p.Place));
+                }
+            }
+            var mine = new int[5];
+            for (var i = 0; i < 5; i++) mine[i] = _order is null ? i : Most <= 1 ? (_slots.Of(i) == 0 ? 0 : -1) : Places.Player(At(me, _slots.Of(i)), Most);
+            var keys = _order is null || Most <= 1 ? 0 : Places.Player(At(me, 0), Most);
+            changed |= !mine.AsSpan().SequenceEqual(_mine) || keys != Keys;
+            (_mine, Keys) = (mine, keys);
+            if (_order is not null && Most > 1)
+                foreach (var p in _pads)
+                {
+                    var player = Places.Player(At(p.Person, p.Place), Most);
+                    if (player == p.Player) continue;
+                    (p.Player, p.Held, changed) = (player, default, true);
+                }
+            if (_order is not null && party?.Host == me) asks = Report(me, here);
+        }
+        foreach (var a in asks) Ask(a);
+        if (!changed) return;
+        Tell();
+        Changed?.Invoke();
+    }
+
+    private readonly Dictionary<(string, int), bool> _told = [];
+    /// <summary>What the server has to know of the controllers other than everybody's first one.</summary>
+    private List<PartyAsk> Report(string me, HashSet<int> here)
+    {
+        var now = Enumerable.Range(1, Math.Max(0, _slots.Count - 1)).ToDictionary(i => (me, i), i => here.Contains(_slots.At(i)));
+        foreach (var p in _pads) if (p.Place > 0) now[(p.Person, p.Place)] = p.Here;
+        // Those it knows from an earlier game that are not here now.
+        var people = _guests.Values.Where(g => g.Who is not null).Select(g => g.Person).Append(me).ToHashSet();
+        foreach (var s in _order!) if (s.Index > 0 && people.Contains(s.Person)) now.TryAdd((s.Person, s.Index), false);
+        var all = new List<PartyAsk>();
+        foreach (var (key, on) in now.OrderBy(n => n.Key.Item2))
+        {
+            if (_told.TryGetValue(key, out var was) && was == on) continue;
+            _told[key] = on;
+            all.Add(new(PartyDo.Pad, PartySeat.Id(key.Item1, key.Item2), On: on));
+        }
+        return all;
+    }
+
+    private Task _asks = Task.CompletedTask;
+    /// <summary>One after the other, for the order counts.</summary>
+    private void Ask(PartyAsk ask)
+    {
+        lock (_gate) _asks = Next(_asks);
+        async Task Next(Task before)
+        {
+            await before.ConfigureAwait(false);
+            try { await _server.Ask<ServerState>(HttpMethod.Post, "v1/party", ask).ConfigureAwait(false); }
+            catch (Exception e) when (Shared.IsTrouble(e)) { _log($"the order of the players: {e.Message}"); }
+        }
     }
 
     // ---- On the game's thread ----
@@ -266,20 +392,23 @@ internal sealed class Sharing : IDisposable
                 {
                     var pad = _pads.Find(p => p.Who == hello.Who && p.Index == i);
                     if (i >= titles.Count) { if (pad is not null) (pad.Here, pad.Held) = (false, default); continue; }
+                    // A controller that is asleep is only named, so that the others keep their numbers.
+                    if (titles[i].Length == 0) { if (pad is not null) (pad.Here, pad.Held) = (false, default); continue; }
                     var first = pad is null;
                     if (pad is null) _pads.Add(pad = new(hello.Who, i) { Person = guest.Person });
                     (pad.Title, pad.Here) = (ServerText.Clean(titles[i], 60) ?? "Controller", true);
-                    if (first) pad.Player = Free();
+                    if (first && _order is null) pad.Player = Free();
                 }
                 changed = true;
             }
         }
         if (!changed) return;
+        Settle();
         Tell();
         Changed?.Invoke();
     }
 
-    /// <summary>The next player nobody is, or -1. The first is whoever runs the game.</summary>
+    /// <summary>With an older server: the next player nobody is, or -1. The first is whoever runs the game.</summary>
     private int Free()
     {
         var taken = _taken().Concat(_pads.Where(p => p.Here).Select(p => p.Player)).ToHashSet();
@@ -300,6 +429,7 @@ internal sealed class Sharing : IDisposable
                 _pace?.Gone(gone.Number);
             }
         }
+        Settle();
         Tell();
         Changed?.Invoke();
     }
@@ -315,7 +445,7 @@ internal sealed class Sharing : IDisposable
     public List<Side> Sides { get { lock (_gate) return All(); } }
     private List<Side> All()
     {
-        var here = _taken().Where(p => p >= 0).DefaultIfEmpty(0).Distinct();
+        var here = _taken().Where(p => p >= 0).Select(Mine).DefaultIfEmpty(Keys).Distinct();
         var me = _server.Me;
         var all = (me is null ? [] : here.Select(p => new Side(me.Id, me.Name, p))).Concat(_pads.Where(p => p.Here).Select(p => new Side(p.Person, _name(p.Person), p.Player))).Distinct().ToList();
         return [.. all.Where(s => s.Player >= 0 || !all.Exists(o => o.Person == s.Person && o.Player >= 0)).OrderBy(s => s.Player < 0 ? 99 : s.Player)];
@@ -387,6 +517,7 @@ internal sealed class Sharing : IDisposable
     public void Dispose()
     {
         _end = true;
+        _server.Changed -= Settle;
         _wake.Set();
         _lends?.Dispose();
         _wire.Dispose();

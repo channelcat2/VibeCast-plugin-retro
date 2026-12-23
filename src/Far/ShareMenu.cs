@@ -19,7 +19,8 @@ internal static class ShareMenu
         }
         var pads = sharing.Pads;
         yield return MenuItem.Heading("Players and controllers");
-        foreach (var p in pads) yield return Of(p, server, sharing, console);
+        if (sharing.Ordered) foreach (var (person, index, pad) in sharing.Row) yield return InOrder(person, index, pad, r, sharing, console);
+        else foreach (var p in pads) yield return Of(p, server, sharing, console);
         if (pads.Count == 0) yield return new("No one has joined yet", () => { }, Then.Stay) { Icon = MenuIcons.Person, Help = "Players show here once they have the game on screen." };
         yield return MenuItem.Heading("This game");
         yield return Way(r, console);
@@ -44,15 +45,34 @@ internal static class ShareMenu
 
     private static string Name(IServer s, string id) => s.People.FirstOrDefault(p => p.Id == id)?.Name ?? "Someone";
 
-    /// <summary>A controller of somebody who joined.</summary>
+    /// <summary>Somebody's place in the party's order, whoever runs the game included.</summary>
+    private static MenuItem InOrder(string person, int index, FarPad? pad, Retro r, Sharing sharing, GameSystem console)
+    {
+        var (server, most) = (r.Host.Server, Math.Min(5, console.Players));
+        var name = pad is null ? "You" : Name(server, person);
+        string Value() => PlaceSaid(sharing.PlaceOf(person, index), most) + (pad is null ? "" : How(pad, sharing));
+        var help = pad is null ? r.Pads.All.FirstOrDefault(p => sharing.SlotOf(p.Player) == index)?.Title ?? "Keyboard or remote" : pad.Title;
+        return new(index > 0 ? $"{name} ({index + 1})" : name, () => sharing.Move(person, index, 1), Then.Stay)
+        {
+            Icon = MenuIcons.Pad, Value = Value, Adjust = way => sharing.Move(person, index, way),
+            Help = $"{help}. Left and Right change the player, for all games of this party.{(pad is null ? "" : About(pad, sharing))}",
+        };
+    }
+    /// <summary>What a place in the order is on a console for so many.</summary>
+    internal static string PlaceSaid(int at, int most) => at < 0 ? "Watching" : at < most ? $"Player {at + 1}" : $"P{at + 1}  ·  watching";
+    private static string How(FarPad p, Sharing sharing) =>
+        (sharing.HowOf(p.Who) is { Net: true } ? "  ·  netplay" : sharing.DelayOf(p.Who) is > 0 and var ms ? $"  ·  {ms} ms" : "") + (sharing.Directly(p.Who) ? "  ·  direct" : "");
+    private static string About(FarPad p, Sharing sharing) => sharing.HowOf(p.Who) is { Net: false, Why: { } reason } ? $" The game is streamed to them: {reason}."
+        : (sharing.DelayOf(p.Who) > 0 && sharing.HowOf(p.Who) is not { Net: true } ? " The time shown is their input lag." : "") + (sharing.Directly(p.Who) ? " They are on your network, so the game goes to them directly." : "");
+
+    /// <summary>A controller of somebody who joined, with an older server or on a console for one.</summary>
     public static MenuItem Of(FarPad p, IServer server, Sharing sharing, GameSystem console)
     {
         var most = Math.Min(5, console.Players);
-        string Value() => (p.Player < 0 ? "Watching" : $"Player {p.Player + 1}") + (sharing.HowOf(p.Who) is { Net: true } ? "  ·  netplay" : sharing.DelayOf(p.Who) is > 0 and var ms ? $"  ·  {ms} ms" : "") + (sharing.Directly(p.Who) ? "  ·  direct" : "");
-        var why = sharing.HowOf(p.Who) is { Net: false, Why: { } reason } ? $" The game is streamed to them: {reason}." : "";
+        string Value() => PlaceSaid(p.Player, most) + How(p, sharing);
         // From looking on through every player, and around.
         void Move(int way) => sharing.Seat(p, (p.Player + 1 + way + most + 1) % (most + 1) - 1);
-        return new(Name(server, p.Person), () => Move(1), Then.Stay) { Icon = MenuIcons.Pad, Value = Value, Adjust = Move, Help = why.Length > 0 ? $"Left and Right change the player.{why}" : $"{p.Title}. Left and Right change the player.{(sharing.DelayOf(p.Who) > 0 && sharing.HowOf(p.Who) is not { Net: true } ? " The time shown is their input lag." : "")}{(sharing.Directly(p.Who) ? " They are on your network, so the game goes to them directly." : "")}" };
+        return new(Name(server, p.Person), () => Move(1), Then.Stay) { Icon = MenuIcons.Pad, Value = Value, Adjust = Move, Help = $"{p.Title}. Left and Right change the player.{About(p, sharing)}" };
     }
 
     public static async void Ask(Retro r, PartyAsk ask)
