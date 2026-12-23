@@ -396,6 +396,8 @@ internal sealed class Pictures : ICovers, IDisposable
     private int _at;
     /// <summary>Between two scans that nobody waits for, in milliseconds. Below 0 none are fetched ahead. The site belongs to others.</summary>
     public int Gap = 1500;
+    /// <summary>After this time those that could not be had are asked for once more.</summary>
+    public int Again = 1_800_000;
     /// <summary>Gets the box of a game before anybody comes by. False when it was there already, or there is none.</summary>
     public Func<Game, Task<bool>>? Box;
     /// <summary>The label of a game need not come over the internet, so there is no pause after it.</summary>
@@ -407,7 +409,9 @@ internal sealed class Pictures : ICovers, IDisposable
     private void Ahead()
     {
         var (seen, boxed) = (new HashSet<string>(), new HashSet<string>());
-        var (fetched, told, boxes) = (0, false, 0);
+        var (fetched, told, boxes, away, back) = (0, false, 0, 0, Environment.TickCount64 + Again);
+        // One that can't be had now does not hold up the others. When several in a row can't, the site is left alone for a while.
+        void Trouble() => Rest(++away < 3 ? Gap : Math.Max(Gap, Pause));
         while (!_end)
         {
             Place? next = null;
@@ -416,7 +420,8 @@ internal sealed class Pictures : ICovers, IDisposable
             int at;
             bool busy;
             // Those that are wanted now come first.
-            lock (_lock) (all, at, busy) = (_all, _at, _plain.Count > 0 || _wanted.Any(w => !_done.Contains((w.Key, w.What))));
+            lock (_lock) (all, at, busy) = (_all, _at, _plain.Any(p => !_failed.TryGetValue(p, out var f) || f.Next <= Environment.TickCount64) || _wanted.Any(w => !_done.Contains((w.Key, w.What))));
+            if (Environment.TickCount64 > back) { boxed.Clear(); seen.Clear(); back = Environment.TickCount64 + Again; }
             if (all is null || busy || Gap < 0 || _wait()) { Rest(500); continue; }
             // All boxes first, which fill the walls and are small.
             if (Box is not null && Enumerable.Range(0, all.Count * 2).Select(n => at + (n % 2 == 0 ? n / 2 : -n / 2 - 1)).Where(i => i >= 0 && i < all.Count).Select(i => all[i].Game).FirstOrDefault(g => !boxed.Contains(g.Id)) is { } bare)
@@ -427,15 +432,15 @@ internal sealed class Pictures : ICovers, IDisposable
                     var box = Box(bare);
                     if (!box.Wait(60000)) throw new IOException("it takes too long");
                     boxed.Add(bare.Id);
-                    if (box.Result) { boxes++; Rest(Gap / 5); }
+                    if (box.Result) { boxes++; away = 0; Rest(Gap / 5); }
                 }
-                catch (Exception e) when ((e as AggregateException)?.InnerException is IOException || e is IOException) { Rest(Math.Max(Gap, Pause)); }
+                catch (Exception e) when ((e as AggregateException)?.InnerException is IOException || e is IOException) { if (away < 2) boxed.Add(bare.Id); Trouble(); }
                 catch (Exception e) when (e is AggregateException or UnauthorizedAccessException) { boxed.Add(bare.Id); }
                 continue;
             }
             if (boxes > 0) { _log($"{boxes} boxes were fetched ahead"); boxes = 0; }
-            for (var away = 0; away < all.Count && next is null && !_end; away++)
-                foreach (var i in away == 0 ? [at] : new[] { at + away, at - away })
+            for (var far = 0; far < all.Count && next is null && !_end; far++)
+                foreach (var i in far == 0 ? [at] : new[] { at + far, at - far })
                 {
                     if (i < 0 || i >= all.Count || !seen.Add(all[i].Game.Id)) continue;
                     if (Stickers.Address(all[i].Game) is not { } address || File.Exists(file = LabelFile(address, all[i].Kit))) continue;
@@ -456,12 +461,13 @@ internal sealed class Pictures : ICovers, IDisposable
                 var scan = _scan(next.Game);
                 if (!scan.Wait(60000)) throw new IOException("it takes too long");
                 if (scan.Result is { } s && Made(s, next.Game, next.Kit, file!) is not null) fetched++;
+                away = 0;
                 Rest(close ? Math.Min(Gap, 100) : Gap);
             }
             catch (Exception e) when ((e as AggregateException)?.InnerException is IOException || e is IOException)
             {
-                seen.Remove(next.Game.Id);
-                Rest(Math.Max(Gap, Pause));
+                if (away >= 2) seen.Remove(next.Game.Id);
+                Trouble();
             }
             catch (Exception e) when (e is AggregateException or UnauthorizedAccessException or NotSupportedException or FileFormatException or ArgumentException or InvalidOperationException or System.Runtime.InteropServices.COMException or OverflowException)
             {

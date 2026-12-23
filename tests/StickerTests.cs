@@ -137,13 +137,13 @@ public class StickerTests
     public void TheBoxesOfAllAreFetchedAhead()
     {
         var shelf = new Shelf([.. Facts.Of(GameSystem.Of("n64")!).Games.Keys.Select(k => Game.Example(GameSystem.Of("n64")!, k)).Take(300)], [], []);
-        var (got, away) = (new System.Collections.Concurrent.ConcurrentBag<string>(), 3);
+        var (got, away, never) = (new System.Collections.Concurrent.ConcurrentBag<string>(), 5, shelf.Places[4].Game.Id);
         using var p = new Pictures(Directory.CreateTempSubdirectory("stickers").FullName, _ => Task.FromResult<BitmapSource?>(null), () => false, _ => { })
-            { Gap = 1, Pause = 50, Box = g => { if (Interlocked.Decrement(ref away) >= 0) throw new IOException("away"); got.Add(g.Id); return Task.FromResult(true); } };
+            { Gap = 1, Pause = 50, Again = 1000, Box = g => { if (g.Id == never || Interlocked.Decrement(ref away) >= 0) throw new IOException("away"); got.Add(g.Id); return Task.FromResult(true); } };
         p.Around(shelf, shelf.Places[0]);
         var to = new Places();
-        for (var i = 0; i < 6000 && got.Count < 300; i++) { p.Take(to, 1, 40); Thread.Sleep(5); }
-        Assert.Equal(shelf.Places.Select(q => q.Game.Id).Distinct().Order(), got.Order());
+        for (var i = 0; i < 6000 && got.Distinct().Count() < 299; i++) { p.Take(to, 1, 40); Thread.Sleep(5); }
+        Assert.Equal(shelf.Places.Select(q => q.Game.Id).Distinct().Where(id => id != never).Order(), got.Distinct().Order());
     }
 
     [Fact]
