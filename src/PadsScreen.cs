@@ -10,6 +10,7 @@ namespace VibeCast.Retro;
 internal sealed class PadDrawing : FrameworkElement
 {
     private readonly PadPlan _plan;
+    private DrawingGroup? _body;
     private int _held;
     private Button? _asked;
     private (float X, float Y, float OtherX, float OtherY) _sticks;
@@ -29,120 +30,143 @@ internal sealed class PadDrawing : FrameworkElement
         InvalidateVisual();
     }
 
-    private static readonly Pen Ring = new(Brushes.White, 5), Edge = new(Pieces.Solid(Color.FromArgb(0x70, 0, 0, 0)), 2);
-
-    private void Draw(DrawingContext dc, PadPart p)
-    {
-        var on = (_held & (1 << (int)p.Button)) != 0;
-        dc.DrawGeometry(on ? Ui.Accent : Pieces.Solid(p.Colour), on || p.Button == _asked ? Ring : Edge, p.Shape);
-        PadPlan.Write(dc, p.Label, p.At, p.Size, on && p.Shape.Bounds.Contains(p.At) ? Look.Rgb(0x1B1C21) : p.Ink);
-    }
-
     protected override void OnRender(DrawingContext dc)
     {
-        dc.PushTransform(new TranslateTransform(-_plan.Frame.X, -_plan.Frame.Y));
-        foreach (var p in _plan.Parts.Where(p => p.Behind)) Draw(dc, p);
-        foreach (var body in _plan.Body) body(dc);
-        foreach (var p in _plan.Parts.Where(p => !p.Behind)) Draw(dc, p);
-        foreach (var s in _plan.Sticks)
+        if (_body is null)
         {
-            var on = s.Button is { } b && (_held & (1 << (int)b)) != 0;
-            var (x, y) = s.Other ? (_sticks.OtherX, _sticks.OtherY) : (_sticks.X, _sticks.Y);
-            var at = new Point(s.Middle.X + x * s.Size * 0.4, s.Middle.Y + y * s.Size * 0.4);
-            dc.DrawEllipse(on ? Ui.Accent : Pieces.Solid(s.Colour), on || s.Button is { } own && own == _asked ? Ring : Edge, at, s.Size, s.Size);
-            dc.DrawEllipse(null, Edge, at, s.Size * 0.66, s.Size * 0.66);
-            PadPlan.Write(dc, s.Label, at, s.Size * 0.5, s.Colour.R + s.Colour.G + s.Colour.B > 380 ? Look.Rgb(0x1B1C21) : Colors.White);
+            _body = new DrawingGroup();
+            using (var body = _body.Open()) foreach (var draw in _plan.Body) draw(body); // Painted once, for the sticks move all the time.
+            _body.Freeze();
         }
+        // So that the pointer finds it everywhere.
+        dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, Width, Height));
+        dc.PushTransform(new TranslateTransform(-_plan.Frame.X, -_plan.Frame.Y));
+        foreach (var p in _plan.Parts) if (p.Behind) PadPlan.Paint(dc, p, _held, _asked);
+        dc.DrawDrawing(_body);
+        foreach (var p in _plan.Parts) if (!p.Behind) PadPlan.Paint(dc, p, _held, _asked);
+        foreach (var s in _plan.Sticks) PadPlan.Paint(dc, s, s.Other ? _sticks.OtherX : _sticks.X, s.Other ? _sticks.OtherY : _sticks.Y, _held, _asked);
         dc.Pop();
     }
+
+    /// <summary>The button at this point of the drawing.</summary>
+    public Button? At(Point at) => _plan.At(new(at.X + _plan.Frame.X, at.Y + _plan.Frame.Y));
 }
 
-/// <summary>The controllers: how many there are, whose each one is, and what its buttons do.</summary>
+/// <summary>
+/// The controllers, on one page: what each button does, and to assign it right there. The buttons are a list, and the one that is highlighted is
+/// marked on the drawing. OK on it, or a click on the drawing, and the next button pressed on the controller is it.
+/// </summary>
 internal sealed class PadsScreen : Screen
 {
     private static readonly (Button Button, string Place)[] Places =
-        [(Button.B, ", the lowest"), (Button.A, ", at the right"), (Button.Y, ", at the left"), (Button.X, ", at the top"), (Button.L, ", left shoulder"), (Button.R, ", right shoulder"), (Button.L2, ", left trigger"), (Button.R2, ", right trigger"), (Button.L3, ", left stick pressed in"), (Button.R3, ", right stick pressed in"), (Button.Start, ""), (Button.Select, ""), (Button.Up, ""), (Button.Down, ""), (Button.Left, ""), (Button.Right, "")];
+        [(Button.B, "The lowest of the four"), (Button.A, "The one at the right"), (Button.Y, "The one at the left"), (Button.X, "The one at the top"), (Button.L, "Left shoulder"), (Button.R, "Right shoulder"), (Button.L2, "Left trigger"), (Button.R2, "Right trigger"), (Button.L3, "The left stick, pressed in"), (Button.R3, "The right stick, pressed in"), (Button.Start, ""), (Button.Select, ""), (Button.Up, ""), (Button.Down, ""), (Button.Left, ""), (Button.Right, "")];
     private const string Fast = "Fast forward";
-    /// <summary>The console whose buttons are shown and bound, or null for what goes for all of them.</summary>
+    private const int Patience = 8;
+    private enum Row { Console, Pad, All, Button, Usual, Player, Menu, Kind, Heading }
+
+    /// <summary>The console whose buttons are shown and assigned, or null for what goes for all of them.</summary>
     private GameSystem? _console;
     private readonly string? _before;
-    private (Button Button, string Letter, string Name)[] _order = [];
+    private Button[] _order = [];
 
     private readonly Retro _retro;
-    private readonly MenuList _list = new(92, 25) { Width = 700 };
+    private readonly MenuList _list = new(62, 23) { Width = 700, Height = 800 };
+    private List<(Row Row, Button Button)> _rows = [];
     private PadDrawing _drawing = new(null);
-    private readonly Viewbox _picture = new() { Height = 380, HorizontalAlignment = HorizontalAlignment.Left };
-    private readonly TextBlock _title = Ui.Label("", 36, bold: true), _hint = Ui.Label("", 23, Ui.Dim, maxWidth: 760), _count = Ui.Label("", 27, Ui.Dim);
-    private readonly TextBlock _keys = Ui.Label("", 20, Ui.Dim, maxWidth: 760);
-    private readonly WrapPanel _legend = new() { Width = 760, Margin = new Thickness(0, 20, 0, 0) };
+    private readonly Viewbox _picture = new() { Width = 880, Height = 500 };
+    private readonly TextBlock _title = Ui.Label("", 36, bold: true), _hint = Ui.Label("", 23, Ui.Dim, maxWidth: 700), _count = Ui.Label("", 25, Ui.Dim);
     private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromMilliseconds(25) };
-    private readonly Border _own = new() { Width = 210, Margin = new Thickness(0, 0, 30, 0), VerticalAlignment = VerticalAlignment.Top };
+    private readonly Border _own = new() { Width = 200, Margin = new Thickness(0, 0, 30, 0), VerticalAlignment = VerticalAlignment.Top };
     private PadPicture? _ownPicture;
     private PadStyle _ownStyle;
+    private Pad? _pad;
     private Binding? _binding;
-    private long _since;
+    private bool _all, _filling;
+    private Pad? _letGo;
+    private long _since, _ended;
+    private int _seconds;
+    private string? _said;
 
+    /// <param name="console">The one whose game is played. Without it, for all of them.</param>
     public PadsScreen(Retro retro, GameSystem? console = null)
     {
         _retro = retro;
         _before = retro.Pads.For;
         Background = Ui.Background;
-        var left = Ui.Stack(Ui.Label("Controllers", 50, bold: true), _count.Margin(0, 6, 0, 26));
-        left.Children.Add(_list);
-        left.Margin = new Thickness(90, 80, 0, 0);
-        left.HorizontalAlignment = HorizontalAlignment.Left;
+        var left = Ui.Stack(Ui.Label(console is null ? "Controllers" : "Assign buttons", 50, bold: true), _count.Margin(0, 6, 0, 24), _list);
+        (left.Margin, left.HorizontalAlignment) = (new Thickness(90, 70, 0, 0), HorizontalAlignment.Left);
         Children.Add(left);
         DockPanel.SetDock(_own, Dock.Left);
-        var about = new DockPanel { Margin = new Thickness(0, 34, 0, 0), Children = { _own, Ui.Stack(_title, _hint.Margin(0, 10, 0, 0)) } };
-        var right = Ui.Stack(_picture, about, _keys.Margin(0, 20, 0, 0), _legend);
-        (right.VerticalAlignment, right.HorizontalAlignment, right.Margin) = (VerticalAlignment.Center, HorizontalAlignment.Right, new Thickness(0, 0, 100, 0));
-        right.Width = 760;
+        // A little lighter than the page, or the black ones would be lost on it.
+        var stage = new Border { CornerRadius = new CornerRadius(28), Background = Pieces.Slope(Color.FromArgb(0x24, 255, 255, 255), Color.FromArgb(0x0C, 255, 255, 255), 90), Padding = new Thickness(30, 28, 30, 28), Child = _picture };
+        var about = new DockPanel { Margin = new Thickness(6, 30, 0, 0), Height = 210, Children = { _own, Ui.Stack(_title, _hint.Margin(0, 10, 0, 0)) } };
+        var right = Ui.Stack(stage, about);
+        (right.VerticalAlignment, right.HorizontalAlignment, right.Margin, right.Width) = (VerticalAlignment.Top, HorizontalAlignment.Right, new Thickness(0, 176, 90, 0), 940);
         Children.Add(right);
-        _list.Highlighted += _ => About();
-        InHand.While(this, () => { if (_binding is null) About(); });
+        _list.Highlighted += _ => { if (_filling) return; _said = null; About(); };
+        InHand.While(this, () => { if (_said is null) About(); }); // What came of the last press stays to be read.
         _list.Chosen += i => { if (i.Then != Then.Stay) i.Do(); };
         _tick.Tick += (_, _) => Tick();
         _retro.Pads.Changed += Fill;
         Loaded += (_, _) => _tick.Start();
         Unloaded += (_, _) => _tick.Stop();
         Turn(console);
+        _list.Focus(Math.Max(0, _rows.FindIndex(r => r.Row == (Chosen is null ? Row.Pad : Row.All))), moving: false);
     }
 
     private void Turn(GameSystem? console)
     {
         _console = console;
         _retro.Pads.For = console?.Id;
-        _order = [.. Places.Where(p => (console ?? GameSystem.Snes).Has(p.Button)).Select(p => (console ?? GameSystem.Snes).Buttons[p.Button] is var l ? (p.Button, l, l + p.Place) : default)];
-        _picture.Child = _drawing = new PadDrawing(console);
-        // One that is held upright gets more room, or its buttons would be tiny.
-        _picture.Height = _drawing.Height > _drawing.Width ? 470 : Math.Min(400, 760 * _drawing.Height / _drawing.Width);
+        _order = [.. Places.Where(p => Shown.Has(p.Button)).Select(p => p.Button)];
+        _picture.Child = _drawing = new PadDrawing(console) { Cursor = System.Windows.Input.Cursors.Hand };
+        _drawing.MouseMove += (_, e) => { if (_binding is null && Of(_drawing.At(e.GetPosition(_drawing))) is >= 0 and var i && i != _list.Index) _list.Focus(i); };
+        _drawing.MouseLeftButtonUp += (_, e) => { if (_drawing.At(e.GetPosition(_drawing)) is { } b) { e.Handled = true; _list.Focus(Of(b)); Begin([b]); } };
         Fill();
     }
+
+    /// <summary>For all of them, the SNES stands in.</summary>
+    private GameSystem Shown => _console ?? GameSystem.Snes;
+    private int Of(Button? b) => _rows.FindIndex(r => r.Row == Row.Button && r.Button == b);
+    private string Called(Button b) => b == Button.Fast ? Fast : Shown.Buttons[b];
+    private (Row Row, Button Button) At => _list.Index < _rows.Count ? _rows[_list.Index] : default;
+    private Pad? Chosen => _pad;
 
     public override void Close()
     {
         _tick.Stop();
         _retro.Pads.Changed -= Fill;
         _retro.Pads.For = _before;
-        if (_binding is not null) _retro.Pads.Taken = false;
+        if (_binding is not null || _letGo is not null) _retro.Pads.Taken = false;
     }
-
-    private Pad? Chosen => _list.Index < _retro.Pads.All.Count ? _retro.Pads.All[_list.Index] : null;
 
     private void Fill()
     {
         var all = _retro.Pads.All;
-        if (_binding is { } b && !all.Contains(b.Pad)) End("The controller was disconnected.");
-        _count.Text = all.Count switch { 0 => "None is connected", 1 => "1 is connected", var n => $"{n} are connected" } + (_console is { } c ? c.Players == 1 ? $". The {c.Name} is for one." : $". {c.Name} games take up to {c.Players}." : ".");
-        var at = _list.Index;
-        _list.Fill(all.Select(p => new MenuItem(p.Title, () => Menu(p))
-        {
-            Icon = MenuIcons.Pad, Value = () => $"Player {p.Player + 1}" + (p.Battery is { } c ? $" · {c} %" : ""),
-        }).DefaultIfEmpty(new MenuItem("Connect a controller", () => { }, Then.Stay) { Icon = MenuIcons.Plus, Value = () => "" })
-            .Append(new("Buttons for", () => { }, Then.Stay) { Icon = MenuIcons.Settings, Value = () => _console?.Name ?? "Every console", Adjust = Other })
-            .Append(new("Menu in a game", () => { }, Then.Stay) { Icon = MenuIcons.Play, Value = () => MenuButton.Ways.FirstOrDefault(w => w.Id == _retro.Settings.MenuWith).Name ?? "", Adjust = Way }), Math.Min(at, Math.Max(1, all.Count) + 1));
-        _list.Height = Math.Min(660, (Math.Max(1, all.Count) + 2) * 94);
-        About();
+        if (_pad is null || !all.Contains(_pad)) _pad = all.FirstOrDefault();
+        var gone = _binding is { } b && !all.Contains(b.Pad);
+        _count.Text = all.Count switch { 0 => "No controller is connected", 1 => "1 controller is connected", var n => $"{n} controllers are connected" } + (_console is { } c ? c.Players == 1 ? $". The {c.Name} is for one." : $". {c.Name} games take up to {c.Players}." : ".");
+        var (was, first) = (At, _rows.Count == 0);
+        List<(Row, Button)> rows = [];
+        List<MenuItem> items = [];
+        void Add(MenuItem item, Row row, Button button = default) { items.Add(item); rows.Add((row, button)); }
+        Add(new("Buttons for", () => { }, Then.Stay) { Icon = MenuIcons.Settings, Value = () => _console?.Name ?? "Every console", Adjust = Other }, Row.Console);
+        Add(_pad is null ? new("Connect a controller", () => { }, Then.Stay) { Icon = MenuIcons.Plus }
+            : new("Controller", () => { }, Then.Stay) { Icon = MenuIcons.Pad, Value = () => (_pad.Title is { Length: > 26 } name ? name[..25] + "…" : _pad.Title) + (_pad.Battery is { } full ? $" · {full} %" : ""), Adjust = all.Count > 1 ? Next : null }, Row.Pad);
+        Add(new("Assign all buttons", () => Begin(_order, true)) { Icon = MenuIcons.Restart }, Row.All);
+        Add(MenuItem.Heading("Buttons"), Row.Heading);
+        foreach (var o in _order.Append(Button.Fast))
+            Add(new(Called(o), () => Begin([o])) { Value = () => _binding?.Asked == o ? "Press it now …" : _pad?.Say(o) ?? "" }, Row.Button, o);
+        Add(new("Back to the usual", Usual) { Icon = MenuIcons.Check }, Row.Usual);
+        Add(MenuItem.Heading("Controller"), Row.Heading);
+        if (_pad is not null) Add(new("Player", () => { }, Then.Stay) { Icon = MenuIcons.Person, Value = () => (_pad.Player + 1).ToString(), Adjust = way => _retro.Pads.Seat(_pad, (_pad.Player + way + 5) % 5) }, Row.Player);
+        Add(new("Menu in a game", () => { }, Then.Stay) { Icon = MenuIcons.Play, Value = () => MenuButton.Ways.FirstOrDefault(w => w.Id == _retro.Settings.MenuWith).Name ?? "", Adjust = Way }, Row.Menu);
+        if (_pad is not null) Add(new("Another controller?", () => _retro.Host.ShowSettings("Controllers")) { Icon = MenuIcons.Pad, Value = () => PadPicture.NameOf(_pad.Style) }, Row.Kind);
+        _filling = true;
+        _rows = rows;
+        _list.Fill(items, first ? 0 : Math.Max(0, rows.IndexOf(was) is >= 0 and var same ? same : rows.FindIndex(r => r.Item1 == Row.Console)));
+        _filling = false;
+        if (gone) End("The controller was disconnected."); else About();
     }
 
     /// <summary>Goes on to the next console, and past the last one back to all of them.</summary>
@@ -153,6 +177,14 @@ internal sealed class PadsScreen : Screen
         Turn(all[(all.IndexOf(_console) + way + all.Count) % all.Count]);
     }
 
+    private void Next(int way)
+    {
+        var all = _retro.Pads.All;
+        if (_binding is not null || all.Count == 0) return;
+        _pad = all[(all.IndexOf(_pad!) + way + all.Count) % all.Count];
+        Fill();
+    }
+
     private void Way(int way)
     {
         var at = Array.FindIndex(MenuButton.Ways, w => w.Id == _retro.Settings.MenuWith);
@@ -161,46 +193,43 @@ internal sealed class PadsScreen : Screen
         About();
     }
 
+    private void Usual()
+    {
+        if (_pad is null) { About(); return; }
+        _retro.Pads.Bind(_pad, null);
+        _hint.Text = _said = "Every button is where it usually is again.";
+    }
+
+    private string Everywhere => _console is null ? "It goes for every console, except where one has buttons of its own." : $"It is only for the {_console.Name}.";
+
+    /// <summary>What is said about the highlighted line.</summary>
     private void About()
     {
-        if (_binding is not null) return;
-        ShowOwn(null);
-        _legend.Children.Clear();
-        if (_list.Index == Math.Max(1, _retro.Pads.All.Count) + 1)
+        if (_binding is not null) { Ask(); return; }
+        ShowOwn(_pad);
+        var (row, button) = At;
+        (_title.Text, _hint.Text) = row switch
         {
-            _title.Text = "Menu in a game";
-            _hint.Text = _retro.Settings.MenuWith switch
+            Row.Menu => ("Menu in a game", _retro.Settings.MenuWith switch
             {
                 MenuButton.Back => "Hold the small button left of the middle for a moment: View, Create, Share or −. A short press is Select, as always.",
                 MenuButton.Trigger => "Press the left trigger. For consoles that have one themselves, hold Back.",
                 MenuButton.Stick => "Press the right stick in. For consoles that have one themselves, hold Back.",
                 _ => "Hold Start and Select together.",
-            };
-            _keys.Text = "Start and Select together and the Home button always work too, unless Windows opens something of its own with Home. On a keyboard it is Esc.";
-            return;
-        }
-        if (_list.Index >= Math.Max(1, _retro.Pads.All.Count))
-        {
-            _title.Text = _console?.Name ?? "Every console";
-            _hint.Text = _console is null
-                ? "Left and Right show another console. What you bind here goes for all of them, except where a console has buttons of its own."
-                : "Left and Right show another console. What you bind now is only for this one: go up to a controller and " + InHand.Say("press OK.")
-                + (_console.Computer ? " These are the keys most games start with. For many known games the emulator chooses fitting ones itself, and its own page for the controller, behind On-screen keyboard in the menu of a game, changes them for one game." : _console.Id == "n64" ? " The left stick is its stick, and the right one all four yellow C buttons." : _console.Sticks ? " Both sticks are its sticks, in games that know them. In the others the left one is the cross." : "");
-            _keys.Text = "";
-            Legend(_retro.Pads.All.FirstOrDefault());
-            return;
-        }
-        if (Chosen is not { } p)
-        {
-            (_title.Text, _hint.Text, _keys.Text) = ("Any controller will do", "Plug it in with a cable, or pair it in the Bluetooth settings of Windows. Those of Xbox, PlayStation, Switch and most others are known.",
-                "On a keyboard: arrows, Z is B, X is A, A is Y, S is X, Q and W are L and R, Enter is Start and Space is Select.");
-            return;
-        }
-        ShowOwn(p);
-        _title.Text = p.Title;
-        _hint.Text = !p.Known && p.Bound.Count == 0 ? InHand.Say("This one is not known yet. Press OK and bind its buttons.") : InHand.Say("Press its buttons to try them. OK opens what can be changed.") + $"{(p.Battery is < 20 and var c ? $" Its battery is at {c} %." : "")}";
-        _keys.Text = "";
-        Legend(p);
+            } + " Start and Select together always work too, and Esc on a keyboard."),
+            Row.Console => (_console?.Name ?? "Every console", "Left and Right show another console. " + (_console is null ? "What you assign here goes for all of them, except where a console has buttons of its own." : "What you assign now is only for this one.")
+                + (_console is not { } c ? "" : c.Computer ? " These are the keys most games start with. For many known games the emulator chooses fitting ones itself, and its own page for the controller, behind On-screen keyboard in the menu of a game, changes them for one game."
+                    : c.Id == "n64" ? " The left stick is its stick, and the right one all four yellow C buttons." : c.Sticks ? " Both sticks are its sticks, in games that know them. In the others the left one is the cross." : "")),
+            _ when _pad is null => ("Any controller will do", "Plug it in with a cable, or pair it in the Bluetooth settings of Windows. On a keyboard: arrows, Z is B, X is A, A is Y, S is X, Q and W are L and R, Enter is Start and Space is Select."),
+            Row.Pad => (_pad.Title, "Press its buttons to try them. They light up on the drawing." + (_retro.Pads.Count > 1 ? " Left and Right choose another controller." : "") + (_pad.Battery is < 20 and var low ? $" Its battery is at {low} %." : "")),
+            Row.All => ("Assign all buttons", (!_pad.Known && _pad.Bound.Count == 0 ? "This controller is not known yet, so its buttons have to be assigned once. " : "") + InHand.Say("Press OK, and then each button once, as the drawing asks for it. ") + Everywhere),
+            Row.Button when button == Button.Fast => (Fast, "Hold it, and the game goes faster. A button that a console needs itself stays with that console. " + InHand.Say("Press OK, and then the button you want.")),
+            Row.Button => (Called(button), $"{(Places.First(p => p.Button == button).Place is { Length: > 0 } place ? place + ". " : "")}Now: {_pad.Say(button)}. " + InHand.Say("Press OK, and then the button you want. ") + Everywhere),
+            Row.Usual => ("Back to the usual", _console is null ? "Every button where it lies on the controller. For all controllers of this kind." : $"The {_console.Name} then has the same buttons as every console."),
+            Row.Player => ($"Player {_pad.Player + 1}", "Left and Right. Whoever has that place now changes with this one."),
+            Row.Kind => (_pad.Title, "An 8BitDo adapter doesn't say what is paired with it. Say which one it is, and its picture and button names are shown."),
+            _ => ("", ""),
+        };
     }
 
     /// <summary>The controller itself, beside what is said about it.</summary>
@@ -211,84 +240,102 @@ internal sealed class PadsScreen : Screen
         _own.Child = _ownPicture = new PadPicture(_ownStyle = p!.Style);
     }
 
-    /// <summary>What each button is on this controller.</summary>
-    private void Legend(Pad? p)
+    // ---- Assigning ----
+
+    /// <summary>
+    /// The controller is listened to here. VibeCast reads it as well, and until a plugin has sent it the first press it takes each one for a move
+    /// through its pages, unless the page is busy.
+    /// </summary>
+    public override bool Busy => _binding is not null || _letGo is not null;
+
+    private void Begin(IEnumerable<Button> buttons, bool all = false)
     {
-        if (p is null) return;
-        foreach (var o in _order.Where(o => o.Button is not (Button.Up or Button.Down or Button.Left or Button.Right)).Append((Button: Button.Fast, Letter: Fast, Name: Fast)))
-        {
-            var what = Pieces.OneLine(p.Say(o.Button), 20, Ui.Dim);
-            what.Margin = new Thickness(14, 0, 0, 0);
-            var name = Pieces.OneLine(o.Letter, 20, bold: true);
-            name.Width = o.Button == Button.Fast ? 130 : 64;
-            _legend.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Width = o.Button == Button.Fast ? 760 : 380, Margin = new Thickness(0, 0, 0, 8), Children = { name, what } });
-        }
-    }
-
-    private void Menu(Pad p) => _retro.Host.ShowMenu(() =>
-    [
-        new("Player", () => { }, Then.Stay) { Icon = MenuIcons.Person, Value = () => (p.Player + 1).ToString(), Adjust = way => _retro.Pads.Seat(p, (p.Player + way + 5) % 5), Help = "Left and Right. Whoever has that place now changes with this one." },
-        new("Bind all buttons", () => Begin(p, _order.Select(o => o.Button))) { Icon = MenuIcons.Restart, Help = "Press each button once, as the drawing asks for it. " + (_console is null ? "For every console." : $"Only for the {_console.Name}.") },
-        new("Bind one button", () => { }) { Icon = MenuIcons.Settings, Sub = () => _order.Select(o => new MenuItem(o.Name, () => Begin(p, [o.Button])) { Value = () => p.Say(o.Button) })
-            .Append(new(Fast, () => Begin(p, [Button.Fast])) { Value = () => p.Say(Button.Fast), Help = "Hold it, and the game goes faster. A button that a console needs itself stays with that console." }) },
-        new("Back to the usual", () => { _retro.Pads.Bind(p, null); About(); }) { Icon = MenuIcons.Check, Help = _console is null ? "Every button where it lies on the controller. For all controllers of this kind." : $"The {_console.Name} then has the same buttons as every console." },
-        new("Another controller?", () => _retro.Host.ShowSettings("Controllers"), Then.Leave) { Icon = MenuIcons.Pad, Value = () => PadPicture.NameOf(p.Style), Help = "An 8BitDo adapter doesn't say what is paired with it. Say which one it is, and its picture and button names are shown." },
-    ], p.Title, new MenuCard(p.Title, $"Player {p.Player + 1}", Mark: s => MenuIcons.Draw(MenuIcons.Pad, s, Brushes.White), Fill: Pieces.Solid(Pieces.PlayerColour(p.Player))));
-
-    // ---- Binding ----
-
-    private void Begin(Pad pad, IEnumerable<Button> buttons)
-    {
-        _binding = new Binding(pad, buttons);
+        // Without a controller nothing is waited for: the page goes on saying how to connect one.
+        if (_pad is null) { About(); return; }
+        (_binding, _all, _letGo, _said) = (new Binding(_pad, buttons), all, null, null);
         _retro.Pads.Taken = true;
         _since = Environment.TickCount64;
+        Follow();
+    }
+
+    /// <summary>The highlight goes along with what is asked for.</summary>
+    private void Follow()
+    {
+        if (_binding?.Asked is { } b && Of(b) is >= 0 and var i && i != _list.Index) _list.Focus(i);
+        _list.Paint();
         Ask();
     }
 
+    private int Remaining => Math.Max(1, Patience - (int)((Environment.TickCount64 - _since) / 1000));
+
     private void Ask()
     {
-        _legend.Children.Clear();
         if (_binding is not { Asked: { } b } now) return;
-        _title.Text = $"Press the button for {(b == Button.Fast ? "fast forward" : _order.First(o => o.Button == b).Name)}";
-        _hint.Text = now.Left > 1 ? $"{now.Left} to go. Without a press for 8 seconds, it stays as it is." : "Without a press for 8 seconds, it stays as it is.";
-        _keys.Text = "Back or Esc on a remote or keyboard ends it, and changes nothing.";
+        _seconds = Remaining;
+        _title.Text = $"Press the button for {(b == Button.Fast ? "fast forward" : Called(b))}";
+        _hint.Text = $"On {now.Pad.Title}. Without a press it stays as it is, in {_seconds} s." + (_all ? $" {now.Left} to go." : "") + "\nBack on a remote or Esc on a keyboard stops, and nothing changes." + (_all ? " Down skips this one." : "");
     }
 
     private void End(string? why)
     {
-        _binding = null;
-        _retro.Pads.Taken = false;
+        // What was pressed last is still held. If the menus heard of it now, it would be an OK or a Back.
+        (_letGo, _ended, _binding) = (_binding?.Pad, Environment.TickCount64, null);
+        if (_letGo is null) _retro.Pads.Taken = false;
+        _list.Paint();
         About();
-        if (why is not null) _hint.Text = why;
+        if ((_said = why) is not null) _hint.Text = why;
     }
 
     private void Tick()
     {
+        if (_letGo is { } last)
+        {
+            var held = false;
+            _retro.Pads.Read(_ => held = last.Inputs.Any(last.Holds));
+            var over = Environment.TickCount64 - _ended;
+            if (over > 60 && !held || over > 1500) { _letGo = null; _retro.Pads.Taken = false; }
+        }
         if (_binding is not { } b)
         {
             var held = 0;
             var lit = 0u;
             (float, float, float, float) sticks = default;
             if (Chosen is { } p) _retro.Pads.Read(_ => (held, lit, sticks) = (p.Buttons, p.Lit, (Runner.Dead(p.Axis(0)), Runner.Dead(p.Axis(1)), Runner.Dead(p.Axis(2)), Runner.Dead(p.Axis(3)))));
-            _drawing.Light(held, sticks: sticks);
+            _drawing.Light(held, At.Row == Row.Button ? At.Button : null, false, sticks);
             _ownPicture?.Light(lit);
             return;
         }
-        var went = false;
+        var (went, asked) = (false, b.Asked);
         _retro.Pads.Read(_ => went = b.Look(b.Pad.Inputs.Where(b.Pad.Holds).ToHashSet()));
-        if (!went && Environment.TickCount64 - _since > 8000) { b.Skip(); went = true; }
-        if (went) { Sounds.Play(Cue.Select); _since = Environment.TickCount64; Ask(); }
-        _drawing.Light(0, b.Asked, (Environment.TickCount64 - _since) / 400 % 2 == 0);
-        if (b.Asked is not null) return;
+        var pressed = went;
+        if (!went && Environment.TickCount64 - _since > Patience * 1000) { b.Skip(); went = true; }
+        if (went) Went(b, asked, pressed);
+        else if (_seconds != Remaining) Ask();
+        if (_binding is not null) _drawing.Light(0, b.Asked, (Environment.TickCount64 - _since) / 400 % 2 == 0);
+    }
+
+    /// <summary>One was answered or skipped.</summary>
+    private void Went(Binding b, Button? asked, bool pressed)
+    {
+        Sounds.Play(Cue.Select);
+        _since = Environment.TickCount64;
+        if (b.Asked is not null) { Follow(); return; }
+        if (!_all && !pressed) { End("Nothing was pressed, so it stays as it is."); return; }
+        var before = _order.ToDictionary(o => o, b.Pad.Say);
         _retro.Pads.Bind(b.Pad, b.Bound);
-        End("Bound. Press its buttons to try them.");
+        var others = _order.Where(o => o != asked && b.Pad.Say(o) != before[o]).Select(Called).ToList();
+        End(_all ? "All done. Press its buttons to try them."
+            : $"It is {b.Pad.Say(asked!.Value)} now." + (others.Count > 0 ? $" {string.Join(" and ", others)} changed places with it." : "") + " Press it to try.");
     }
 
     public override bool OnNav(Nav key)
     {
-        if (_binding is not null)
+        if (_binding is { } b)
         {
+            // These come from a remote or a keyboard, for the controller is listened to.
             if (key is Nav.Back) End("Nothing was changed.");
+            else if (key is Nav.Down && _all) { var asked = b.Asked; b.Skip(); Went(b, asked, false); }
+            else if (key is Nav.Up or Nav.Down && !_all) { End(null); _list.OnNav(key); }
             return true;
         }
         return _list.OnNav(key) || key is Nav.Up or Nav.Down or Nav.Left or Nav.Right;
