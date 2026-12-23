@@ -56,7 +56,10 @@ def packs(system, cache):
                 # Written together, with the region at its end: CruisnUsau, NflFever2002usa, ThingTheusa.
                 short = re.sub(r'(_-_\d{4}_-_.*|usa(en|es|fr)*|[uea])$', '', called)
                 keys |= {plain(short), plain(re.sub(r'(The|A)$', '', short)), plain(re.sub(r'^\w+?-', '', short))}
-            yield n, keys, region(name), (item, f['name'])
+            # Those written together only have a letter for their region, and it decides: an American manual comes before a page of its own from elsewhere.
+            where = region(name)
+            if item == 'N64-manuals' and '(' not in name and where == '' and (end := re.search(r'(?:(usa)(?:en|es|fr)*|([ue]))$', called)): where = 'Europe' if end[2] == 'e' else 'North America'
+            yield n, keys, where, (item, f['name'])
 
 
 def singles(system, cache):
@@ -66,7 +69,7 @@ def singles(system, cache):
     found = ask('https://archive.org/advancedsearch.php?' + ask_for, f'{cache}/singles_{system}.json')['response']['docs']
     for d in sorted(found, key=lambda d: -d.get('downloads', 0)):
         called = d['title'] if isinstance(d.get('title'), str) else ''
-        if not called or d.get('item_size', 0) > MOST or FOREIGN.search(called) or re.search(r'-(jpn?|noe|eur?-(ger|fr|slo)\w*)\b', d['identifier']): continue
+        if not called or d.get('item_size', 0) > MOST or FOREIGN.search(called) or re.search(r'[-_](jpn?|noe|cn|eur?-(ger|fr|slo)\w*)(?=[-_]|$)', d['identifier'], re.I): continue
         europe = re.search(r'\b(eur?|europe|pal|uk|bles|bces|eng?-eu)\b', called + ' ' + d['identifier'].replace('_', ' '), re.I)
         name = NOISE.sub(' ', re.sub(r'\s*[\(\[][^)\]]*[\)\]]', ' ', called))
         name = re.sub(r'\s+', ' ', name).strip(' -–:|')
