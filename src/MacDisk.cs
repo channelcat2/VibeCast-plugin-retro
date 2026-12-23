@@ -23,8 +23,14 @@ internal sealed class MacDisk
     /// <summary>Of the whole disk.</summary>
     public long Size => (_begin + (long)_units * _unit / 512 + 2) * 512;
 
-    public MacDisk(byte[] name, IReadOnlyList<Folder> folders, IReadOnlyList<File> files)
+    private readonly byte[]? _boot;
+    private readonly int _system;
+
+    /// <param name="boot">For a disk that a Mac can start from: its first 1024 bytes, and in which folder the system is.</param>
+    /// <param name="room">How much is free on it at least.</param>
+    public MacDisk(byte[] name, IReadOnlyList<Folder> folders, IReadOnlyList<File> files, byte[]? boot = null, int system = -1, long room = 0)
     {
+        (_boot, _system) = (boot, system);
         _name = Plain(name, 27);
         (_folders, _files) = ([.. folders], [.. files]);
         // Two of the same name can't be in one place.
@@ -49,7 +55,7 @@ internal sealed class MacDisk
         for (_unit = 512; ; _unit += 512)
         {
             all = Units(16 * Node) + Units(nodes * Node) + _files.Sum(f => Units(f.Data.Length) + Units(f.Resources.Length));
-            all += Units(Math.Max(1 << 20, bytes / 10));
+            all += Units(Math.Max(Math.Max(1 << 20, room), bytes / 10));
             if (all <= 60_000) break;
         }
         // Never smaller than a floppy disk.
@@ -192,11 +198,12 @@ internal sealed class MacDisk
         _name.CopyTo(about, 37);
         Long(about, 74, _unit * 4); Long(about, 78, _unit * 4); Short(about, 82, _folders.Count(f => f.In < 0)); Long(about, 84, _files.Count); Long(about, 88, _folders.Count);
         // Its window opens by itself when the desktop is there.
-        Long(about, 92 + 8, 2);
+        if (_boot is null) Long(about, 92 + 8, 2); else Long(about, 92, Number(_system));
         var (extents, list) = ((16 * Node + _unit - 1) / _unit, (_tree.Length + _unit - 1) / _unit);
         Long(about, 130, extents * _unit); Short(about, 134, 0); Short(about, 136, extents);
         Long(about, 146, list * _unit); Short(about, 150, extents); Short(about, 152, list);
-        to.Position = 1024;
+        to.Position = 0;
+        to.Write(_boot ?? new byte[1024]);
         to.Write(about);
         var map = new byte[(_begin - List) * 512];
         for (var i = 0; i < _used; i++) map[i / 8] |= (byte)(0x80 >> i % 8);
