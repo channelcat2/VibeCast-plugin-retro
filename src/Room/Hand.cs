@@ -107,8 +107,10 @@ internal sealed partial class World
         var hand = Gripped(p.Kit, eye);
         var r = Sight.Of(p.Kit.Box.X, p.Kit.Box.Y, p.Kit.Box.X, Aspect, Sight.Air);
         // It slides down off the manual.
-        var sunk = Ease.Soft(M, 0.38f, 1.08f) * (Lens * r.Far + p.Kit.Box.Y) * 1.25f;
-        hand = hand with { At = hand.At - Vector3.Transform(Vector3.UnitY, Before(eye, 1, 0, 0).Turn) * sunk };
+        // One that opens at its end goes to the other side instead.
+        var (away, far) = p.Kit.Style == BoxStyle.End ? (Vector3.UnitX, Lens * r.Far * Aspect + p.Kit.Box.X) : (Vector3.UnitY, Lens * r.Far + p.Kit.Box.Y);
+        var sunk = Ease.Soft(M, 0.38f, 1.08f) * far * 1.25f;
+        hand = hand with { At = hand.At - Vector3.Transform(away, Before(eye, 1, 0, 0).Turn) * sunk };
         return H >= 1 ? hand : Pose.Between(Leaned(p, 1), hand, Ease.Soft(H));
     }
 

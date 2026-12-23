@@ -59,7 +59,7 @@ Texture2DArray<float4> Covers : register(t4);
 Texture2DArray<float4> Spines : register(t5);
 Texture2D<float4> Writing : register(t6);
 Texture2DArray<float4> Fronts : register(t10);
-Texture2DArray<float4> Sides : register(t17); // of the box in the hand: front, back, spine
+Texture2DArray<float4> Sides : register(t17); // of the box in the hand: front, back, spine, and its top above its bottom
 Texture2DArray<float4> Pages : register(t18); // of its manual
 Texture2D<float4> A : register(t7);
 Texture2D<float4> B : register(t8);
@@ -243,10 +243,15 @@ float Seen(float3 at, float size) { float px = length(fwidth(at)); return satura
 
 #define LED 20 // Matter.Led
 #define BACK 9 // Matter.BoxBack
+#define SIDE 8 // Matter.BoxSide
 #define EDGE 103 // Matter.BoxEdge
 #define FRONTPAGE 104 // Matter.PageFront
 #define LED2 102 // Matter.LedGreen
 struct Surface { float3 Colour, Normal; float Rough, Metal, Coat; };
+// The clear layer on top of a thing: how rough it is, how it is bent, and how near to the eyes it is held. What it mirrors is kept apart, for
+// that is as bright as it is, however bright the print below is allowed to be.
+static float CoatRough = 0.12, CoatHeld = 0;
+static float3 CoatWay = 0, Gloss = 0;
 
 void Bumps(inout Surface s, float3 p, float size, float amount)
 {
@@ -477,6 +482,32 @@ void Strips(float3 at, float3 n, float3 v, float3 albedo, float3 f0, float rough
     sum += light * Shine(n, v, l, f0, max(rough, 0.42)) * 0.25 * ao;
 }
 
+/// The light on a clear layer, which goes to Gloss. The answer is how much of the light does not get through it.
+float Coated(float3 at, float coat, float3 geo, float3 v, float ao, float lit, float seen, float3 l, float fall)
+{
+    float3 dx = ddx(geo), dy = ddy(geo);
+    float3 cn = normalize(geo + CoatWay), cr = reflect(-v, cn);
+    float cv = saturate(dot(cn, v)), much = coat * (0.04 + 0.96 * pow(1 - cv, 5)), wide = sqrt(saturate(CoatRough * CoatRough + min(0.35, 0.6 * (dot(dx, dx) + dot(dy, dy)))));
+    Gloss = Around(at, cr, wide) * seen * much;
+    Gloss += coat * (SunColour.rgb * lit * Shine(cn, v, Sun.xyz, 0.04, max(wide, 0.10)) * 0.55);
+    [branch] if (CoatHeld > 0)
+    {
+        Gloss += coat * LampColour.rgb * fall * ao * Shine(cn, v, l, 0.04, max(wide, 0.16)) * 0.8;
+        // Two soft windows behind whoever holds it: they run over the box while it is turned.
+        float3 q = at - Eye.xyz, back = -normalize(RayZ.xyz), x = normalize(RayX.xyz), y = normalize(RayY.xyz);
+        float3 d = float3(dot(cr, x), dot(cr, y), dot(cr, back)), p = float3(dot(q, x), dot(q, y), dot(q, back));
+        if (d.z > 0.02)
+        {
+            float2 hit = p.xy + d.xy * (0.25 - p.z) / d.z;
+            float soft = 0.05 + wide * 0.9;
+            float2 a = smoothstep(soft, -soft, abs(hit - float2(-0.44, 0.50)) - float2(0.34, 0.22)), b = smoothstep(soft, -soft, abs(hit - float2(0.85, 0.05)) - float2(0.09, 0.60)), c = smoothstep(soft * 2, -soft * 2, abs(hit - float2(0.25, -0.75)) - float2(0.60, 0.22));
+            Gloss += CoatHeld * much / Output.z * (float3(9.0, 8.7, 8.2) * a.x * a.y + float3(3.4, 3.8, 4.4) * b.x * b.y + float3(3.6, 3.3, 3.0) * c.x * c.y);
+        }
+    }
+    Gloss = min(Gloss, 24);
+    return much;
+}
+
 float3 Shade(float3 at, Surface s, float3 geo, float ao, float4 shelf, float picked)
 {
     float3 v = normalize(Eye.xyz - at), n = s.Normal;
@@ -497,9 +528,10 @@ float3 Shade(float3 at, Surface s, float3 geo, float ao, float4 shelf, float pic
     float3 lum = float3(0.3, 0.6, 0.1);
     float dim = BoxAt.w > 0.5 ? lerp(1, saturate(0.15 + dot(bounced, lum) * 7), saturate(rough * 1.6)) : 1;
     sum += Around(at, r, rough) * dim * (f0 * b.x + b.y) * so;
-    if (s.Coat > 0) sum += Around(at, r, 0.12) * dim * s.Coat * (0.04 + 0.96 * pow(1 - nv, 5)) * so;
     float3 l = Lamp.xyz - at; float dd = dot(l, l); l /= sqrt(dd);
     float fall = Shaded(l * sqrt(dd)) / (dd + 0.02);
+    Gloss = 0;
+    if (s.Coat > 0) sum *= 1 - Coated(at, s.Coat, geo, v, ao, lit, dim * so, l, fall);
     sum += LampColour.rgb * fall * ao * (albedo * saturate(dot(n, l) * 0.8 + 0.2) + Shine(n, v, l, f0, max(rough, 0.35)));
     // The lamps along the ceiling, and what the boards and the table keep of their light.
     float3 t = float3(0, 2.36 - at.y, 0.95 - at.z); float td = length(t); t /= td;
@@ -525,6 +557,7 @@ float3 Shade(float3 at, Surface s, float3 geo, float ao, float4 shelf, float pic
     sum += picked * albedo * max(0, 1.18 / Output.z - has) * (0.55 + 0.45 * nv) * lerp(ao, 1, 0.5) * float3(1.03, 1.0, 0.95);
     // More than 1 is a button that is about to be pressed. A black one has to be seen as well.
     sum += saturate(picked - 1) * (albedo * 0.9 + 0.07) / Output.z * (0.6 + 0.4 * nv) * float3(1.0, 0.86, 0.60);
+    if (CoatHeld <= 0) sum += Gloss;
     return min(sum, 24);
 }
 
@@ -682,8 +715,50 @@ float3 LabelOf(Object o, float2 uv, float3 plain)
     return lerp(was, now, smoothstep(-0.10, 0.10, past)) + 0.45 * exp(-past * past * 160);
 }
 
+/// What lies over the print of a box: film, laminated card or hard plastic. None of them is quite flat.
+void Film(Object o, float3 own, bool card, inout Surface s)
+{
+    float far = length(fwidth(own));
+    [branch] if (o.Held.w <= 0) { s.Coat = card ? 0.75 : s.Coat; CoatRough = card ? 0.17 : o.Leaf.x > 2.5 ? 0.045 : 0.08; return; } // On the shelf nobody sees more of it.
+    float3 g = float3(Noise(own * 55 + 3), Noise(own * 48 + 17), Noise(own * 60 + 31)) - 0.5;
+    if (card)
+    {
+        // Boards bow a little, and the lacquer on them has the skin of an orange.
+        s.Coat = 0.75; CoatRough = 0.17;
+        float seen = saturate(1.5 - far / 0.0011 * 1.5);
+        CoatWay = g * 0.030 + (float3(Noise(own * 900), Noise(own * 900 + 40), Noise(own * 900 + 80)) - 0.5) * 0.030 * seen;
+    }
+    else if (o.Leaf.x > 2.5) { CoatRough = 0.045; CoatWay = g * 0.006; }
+    else
+    {
+        // Thin film, welded at its edges: it hangs in long shallow waves, and hands have left fine marks on it.
+        float3 w = float3(Noise(own * float3(150, 38, 90) + 5), Noise(own * float3(60, 130, 90) + 25), 0.5) - 0.5;
+        CoatRough = 0.06 + 0.07 * saturate(Noise(own * 70 + 9) * 1.6 - 0.7);
+        CoatWay = g * 0.060 + w * 0.060;
+    }
+    CoatHeld = o.Held.w > 0 && o.Held.w < 2.5 ? 1 - o.Front.w : 0;
+}
+
+/// Where cardboard is folded, its print is rubbed off first, and most at the corners.
+void Worn(Object o, float3 own, float3 geo, inout Surface s)
+{
+    float3 d = o.Leaf.yzw * 0.5 - abs(own);
+    // The two nearest edges of this side: the third is the side itself.
+    float a = min(max(d.x, d.y), min(max(d.y, d.z), max(d.x, d.z))), b = max(d.x, max(d.y, d.z));
+    float corner = exp(-(b - a) * 140) ;
+    float n = Noise(own * 260 + o.Tint.xyz * 90) * 0.6 + Noise(own * 1100 + o.Tint.yzx * 50) * 0.4;
+    [branch] if (a > 0.0014) return;
+    float px = length(fwidth(own));
+    float worn = smoothstep(0.0006 + 0.0007 * corner, 0.0001, a) * smoothstep(0.70 - 0.34 * corner, 0.92 - 0.34 * corner, n) * saturate(1.6 - px / 0.0011);
+    s.Colour = lerp(s.Colour, float3(0.70, 0.68, 0.63), worn * 0.6);
+    s.Coat *= 1 - worn; s.Rough = lerp(s.Rough, 0.8, worn);
+}
+
 /// The room steps back behind what is held in front of the eyes. That has -1 where the glass has 1, so that no game is seen on it.
 float4 Behind(Object o, float4 c) { return o.Held.w > 0 ? float4(c.rgb, -1) : float4(c.rgb * (1 - Glass.x), c.a); }
+
+/// The same for what is laid over something: there alpha says how much of it is seen.
+float4 Over(Object o, float4 c) { return o.Held.w > 0 ? c : float4(c.rgb * (1 - Glass.x), c.a); }
 
 /// What the air does to what is farther away.
 float3 Aired(float3 at, float3 c) { return Air.z > 0 ? lerp(Fog.rgb, c, exp(-length(at - Eye.xyz) * Air.z)) : c; }
@@ -697,6 +772,7 @@ float4 Solid(V v) : SV_Target
     s.Colour = f0.rgb; s.Rough = f0.w; s.Metal = f1.x; s.Coat = f1.w;
     s.Normal = normalize(v.Normal);
     float3 geo = s.Normal;
+    CoatRough = 0.12; CoatHeld = 0; CoatWay = 0; Gloss = 0;
     float ao = Corners.SampleLevel(Smooth, v.Pos.xy * Size.zw, 0).x;
 
     float3 glow = 0;
@@ -705,7 +781,12 @@ float4 Solid(V v) : SV_Target
     glow = Come(o, v.At, v.Pos.xy);
     o.Extra.y = there;
 
-    if (kind == 1) Bumps(s, v.Own, 0.00045, f1.z * 0.8);
+    if (kind == 1)
+    {
+        Bumps(s, v.Own, 0.00045, f1.z * 0.8);
+        // The bare plastic of a case in the hand has a dull shine, broken by its grain.
+        if (o.Held.w > 0 && o.Held.w < 2.5) { s.Coat = max(s.Coat, 0.8); CoatRough = 0.32; CoatHeld = 1 - o.Front.w; CoatWay = (s.Normal - geo) * 0.7; }
+    }
     else if (kind == 2)
     {
         s.Colour = Timber(v.At + float3(o.Extra.x, 0, v.At.y * 0.3), s.Colour * 0.50, s.Colour * 1.30, abs(geo.x) > 0.7 ? 0 : 1 - o.More.w); // More.w: its grain runs upwards.
@@ -759,22 +840,57 @@ float4 Solid(V v) : SV_Target
         float3 plain = o.Tint.rgb * (0.75 + 0.35 * v.Uv.y);
         s.Colour = CoverOf(o, v.Uv, plain);
         if (o.Held.x > 0) s.Colour = lerp(s.Colour, Sides.Sample(Fine, float3(v.Uv, 0)).rgb, o.Held.x);
-        s.Coat = 0.35;
+        s.Coat = 1;
+        [branch] if (o.Leaf.x > 3.5) s.Coat = 0; // A booklet of its own behind the lid.
+        else Film(o, v.Own, o.Leaf.x < 1.5, s);
+        if (o.Leaf.x < 1.5) Worn(o, v.Own, geo, s);
     }
     else if (kind == 6)
     {
         float3 plain = o.Tint.rgb;
         s.Colour = o.Slots.y >= 0 ? lerp(plain, Spines.Sample(Fine, float3(v.Uv, o.Slots.y)).rgb, o.Slots.w) : plain;
         if (o.Held.z > 0) s.Colour = lerp(s.Colour, Sides.Sample(Fine, float3(v.Uv, 2)).rgb, o.Held.z);
-        s.Coat = 0.35;
+        s.Coat = 1;
+        Film(o, v.Own, o.Leaf.x < 1.5, s);
+        if (o.Leaf.x < 1.5) Worn(o, v.Own, geo, s);
     }
     else if (kind == 11)
     {
-        s.Colour = o.Tint.rgb * (0.8 + 0.1 * Noise(v.Own * 300)); s.Coat = 0.25;
-        if (v.Matter == EDGE && o.Leaf.x > 0.5 && o.Slots.y >= 0) { s.Colour = lerp(s.Colour, Spines.Sample(Fine, float3(v.Uv, o.Slots.y)).rgb, o.Slots.w); s.Coat = lerp(0.25, 0.35, o.Slots.w); }
-        // A box of cardboard has the same on both of its narrow sides.
-        float2 in_ = v.Matter == BACK ? float2(1, o.Held.y) : v.Matter == EDGE && o.Held.w < 1.5 ? float2(2, o.Held.z) : 0;
-        if (in_.y > 0) s.Colour = lerp(s.Colour, Sides.Sample(Fine, float3(v.Uv, in_.x)).rgb, in_.y);
+        s.Colour = o.Tint.rgb * (0.8 + 0.1 * Noise(v.Own * 300)); s.Coat = 1;
+        bool two = o.Leaf.x < 1.5 || o.Leaf.x > 2.5;
+        if (v.Matter == EDGE && two && o.Slots.y >= 0) s.Colour = lerp(s.Colour, Spines.Sample(Fine, float3(v.Uv, o.Slots.y)).rgb, o.Slots.w);
+        // Its top and its bottom go on with the colours that the cover has at that edge, until they are painted.
+        float low = v.Own.y > 0 ? 0 : 1;
+        if (v.Matter == SIDE && o.Front.x >= 0) s.Colour = lerp(s.Colour, Fronts.SampleLevel(Smooth, float3(v.Uv.x, lerp(0.03, 0.97, low), o.Front.x), 4.5).rgb * 0.9, o.Front.y);
+        // A box of cardboard has the same on both of its narrow sides, and a jewel case as well.
+        float2 in_ = v.Matter == BACK ? float2(1, o.Held.y) : v.Matter == EDGE && two ? float2(2, o.Held.z) : v.Matter == SIDE && o.Held.w > 0 && o.Held.w < 1.5 ? float2(3, saturate(frac(o.Held.w) * 2.05)) : 0;
+        if (in_.y > 0) s.Colour = lerp(s.Colour, Sides.Sample(Fine, float3(v.Matter == SIDE ? float2(v.Uv.x, lerp(0.002, 0.498, v.Uv.y) + low * 0.5) : v.Uv, in_.x)).rgb, in_.y);
+        Film(o, v.Own, o.Leaf.x < 1.5, s);
+        if (o.Leaf.x < 1.5) Worn(o, v.Own, geo, s);
+    }
+    else if (kind == 19 || kind == 21)
+    {
+        // The bar beside the hinge of a jewel case has fine ribs across it.
+        if (kind == 19) { float w = v.Own.y / 0.0016, seen = Seen(float3(v.Own.y, 0, 0), 0.0016); s.Normal = normalize(s.Normal + float3(0, sin(w * 6.2832) * 0.55 * seen, 0)); s.Colour *= 1 + 0.5 * seen * cos(w * 6.2832); }
+        Film(o, v.Own, false, s);
+        s.Coat = f1.w;
+        if (kind == 19 && o.Leaf.x > 3.5) s.Coat = 0.1;
+    }
+    else if (kind == 20)
+    {
+        // Clear plastic: what it mirrors, a breath of its own colour, and edges in which light is caught.
+        Film(o, v.Own, false, s);
+        s.Coat = 0.7; CoatRough = 0.045;
+        float3 look = normalize(Eye.xyz - v.At);
+        float nv = saturate(dot(geo, look));
+        // Only that, for there is the whole print below it to be lit as well.
+        ao = lerp(1, ao, 0.4);
+        float3 l = Lamp.xyz - v.At; float dd = dot(l, l); l /= sqrt(dd);
+        float3 bounced = Bounced(v.At, geo), body = s.Colour * bounced * ao;
+        Coated(v.At, s.Coat, geo, look, ao, Lit(v.At, geo) * saturate(dot(geo, Sun.xyz) * 6 + 0.1) * Window(v.At), ao * (BoxAt.w > 0.5 ? saturate(0.9 + dot(bounced, 1)) : 1), l, Shaded(l * sqrt(dd)) / (dd + 0.02));
+        float a = lerp(0.42, 0.035, smoothstep(0.55, 0.98, abs(o.Leaf.x > 3.5 ? dot(geo, normalize(float3(o.X.z, o.Y.z, o.Z.z))) : 1)));
+        a = saturate(a + 0.5 * pow(1 - nv, 5));
+        return Over(o, float4((min(body, 1.1 / Output.z) * a + Gloss) / a, a));
     }
     else if (kind == 16)
     {
@@ -792,7 +908,7 @@ float4 Solid(V v) : SV_Target
         s.Colour = LabelOf(o, v.Uv, o.Tint.rgb);
         s.Coat = 0.3;
     }
-    else if (kind == 9) { float4 w = Writing.Sample(Fine, v.Uv); if (w.a < 0.004) discard; s.Colour = w.rgb / max(w.a, 0.01); return Behind(o, float4(Shade(v.At, s, geo, ao, o.Front, o.Extra.z), w.a * min(o.Extra.y, 1))); }
+    else if (kind == 9) { float4 w = Writing.Sample(Fine, v.Uv); if (w.a < 0.004) discard; s.Colour = w.rgb / max(w.a, 0.01); return Over(o, float4(Shade(v.At, s, geo, ao, o.Front, o.Extra.z), w.a * min(o.Extra.y, 1))); }
     else if (kind == 8)
     {
         float light = (v.Matter == LED || v.Matter == LED2) ? o.More.x : o.More.z;
@@ -818,6 +934,7 @@ float4 Solid(V v) : SV_Target
         float3 lum = float3(0.3, 0.6, 0.1);
         float has = dot(seen, lum) / max(dot(s.Colour, lum), 0.02);
         seen *= min(1, 1.25 / Output.z / max(has, 0.001));
+        if (CoatHeld > 0) seen += Gloss;
         if (kind == 16) seen = lerp(seen, s.Colour * (0.94 / Output.z) * (0.45 + 0.55 * abs(dot(s.Normal, normalize(Eye.xyz - v.At)))) * float3(1.02, 1.0, 0.96), 0.80);
     }
     return Behind(o, float4((o.Held.w > 0 ? seen : Aired(v.At, seen)) + glow, 0));

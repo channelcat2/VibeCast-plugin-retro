@@ -7,7 +7,7 @@ internal sealed class Models
 {
     private readonly List<Mesh> _all = [];
     private byte[] _writing;
-    internal sealed record Set(Kit Kit, int Closed, int Body, int Door, int Media, (Part Part, int Shape)[] Console);
+    internal sealed record Set(Kit Kit, int Closed, int Body, (int Shape, Func<float, Matrix4x4> Moves)[] Doors, int Media, (Part Part, int Shape)[] Console);
     public readonly Dictionary<string, Set> Kits = [];
     public readonly int Shell, Table, Tv, TvGlass, TvLed, Lamp, Side, Sign, Star, Leaf;
     public readonly int[] Fillers;
@@ -58,8 +58,8 @@ internal sealed class Models
         foreach (var e in first?.Rooms ?? Era.All) Rooms[e] = Build(e, _all, 0, _own);
         foreach (var k in Kit.All.Values)
         {
-            var (body, door) = k.Open();
-            Kits[k.Id] = new(k, Take(k.Closed()), Take(body), Take(door), Take(k.Media(_ink)), [.. k.Console(_ink).Select(p => (p, Take(p.Shape)))]);
+            var (body, doors) = Boxmaker.Open(k, _ink);
+            Kits[k.Id] = new(k, Take(Boxmaker.Closed(k)), Take(body), [.. doors.Select(d => (Take(d.Shape), d.Moves))], Take(k.Media(_ink)), [.. k.Console(_ink).Select(p => (p, Take(p.Shape)))]);
         }
         _writing = _ink.Finish();
     }
@@ -812,7 +812,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
                     if (bends && (pose.At.X < left || pose.At.X > right)) continue;
                     if (p.Starred) things.Add(new(models.Star, Stand(new(new(Here(p.At.X), bay.Floor(p.Row) - Plan.Board / 2, Plan.ShelfFront + 0.0135f), Quaternion.Identity), i, p.At.Y, p.Kit.MediaSize.X * 0.38f).Matrix) { NoShadow = true });
                     if (_out.ContainsKey(p)) continue;
-                    var box = new Thing(models.Kits[p.Kit.Id].Closed, pose.Matrix) { Pitch = pitch(bay), Lit = 1, Leaf = Edges(p.Kit) };
+                    var box = new Thing(models.Kits[p.Kit.Id].Closed, pose.Matrix) { Pitch = pitch(bay), Lit = 1, Leaf = Made(p.Kit, false) };
                     covers.Dress(ref box, p, false);
                     things.Add(box);
                     if (p.Beside > 0)
@@ -830,11 +830,11 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
             var pose = active ? BoxWay(p)[T] : held ? Grip(p, eye) : Leaned(p, Math.Min(1, s.Now));
             var open = active ? Lid(T) : held ? LidOf(M) : 0;
             if (!active && !held) pose = pose with { At = pose.At + new Vector3(Aside(p, Math.Min(1, s.Now)) * (1 - Flows), 0, 0) };
-            var body = new Thing(open > 0 ? set.Body : set.Closed, pose.Matrix) { Pitch = pitch(Shelf.Bays[p.Bay]), Lit = active ? 1 - Ease.Soft(T, 0, 0.35f) : 1, Picked = active ? 1 - Ease.Soft(T, Out, OverSlot) : Math.Clamp(s.Now, 0, 1), Leaf = Edges(p.Kit) };
-            if (held) (body.Lit, body.Held) = (1 - Ease.Soft(H), new(Sheets?.Side(0) ?? 0, Sheets?.Side(1) ?? 0, Sheets?.Side(2) ?? 0, p.Kit.Kind == BoxKind.Case ? 2 : 1));
+            var body = new Thing(set.Body, pose.Matrix) { Pitch = pitch(Shelf.Bays[p.Bay]), Lit = active ? 1 - Ease.Soft(T, 0, 0.35f) : 1, Picked = active ? 1 - Ease.Soft(T, Out, OverSlot) : Math.Clamp(s.Now, 0, 1), Leaf = Made(p.Kit, true) };
+            if (held) (body.Lit, body.Held) = (1 - Ease.Soft(H), new(Sheets?.Side(0) ?? 0, Sheets?.Side(1) ?? 0, Sheets?.Side(2) ?? 0, p.Kit.Kind == BoxKind.Case ? 2 : 1 + 0.49f * (Sheets?.Side(3) ?? 0)));
             covers.Dress(ref body, p, true);
             things.Add(body);
-            if (open > 0) things.Add(body with { Shape = set.Door, At = p.Kit.Door(open) * pose.Matrix });
+            foreach (var (shape, moves) in set.Doors) things.Add(body with { Shape = shape, At = moves(open) * pose.Matrix });
             covers.Label(ref body, p);
             // Behind the box it would be seen from the other side.
             if (held ? H < 0.4f : !active || T <= OpenBox) things.Add(body with { Shape = set.Media, At = Beside(p, Math.Min(1, s.Now)).In(pose).Matrix });
@@ -851,8 +851,8 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
         }
     }
 
-    /// <summary>A box of cardboard has its spine on both sides.</summary>
-    private static Vector4 Edges(Kit kit) => new(kit.Kind == BoxKind.Carton ? 1 : 0, 0, 0, 0);
+    /// <summary>What a box is made of, for its shine and its worn edges: 1 cardboard, 2 paper under film, 3 a jewel case, 4 one whose lid is really there. And its size.</summary>
+    private static Vector4 Made(Kit kit, bool near) => new(kit.Kind == BoxKind.Carton ? 1 : kit.Style != BoxStyle.Jewel ? 2 : near ? 4 : 3, kit.Box.X, kit.Box.Y, kit.Box.Z);
 
     /// <summary>It is what goes down when a game is started again.</summary>
     internal static bool IsButton(Part part, Func<float, Act> pressed) => part is { Led: false, Moves: { } moves } && moves(pressed(0)) != moves(pressed(1));

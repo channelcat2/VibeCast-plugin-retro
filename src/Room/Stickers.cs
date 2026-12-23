@@ -289,7 +289,7 @@ internal static class Stickers
         {
             var all = new Rect(0, 0, N, N);
             // The front of the box is squeezed into a square, so a part of it with the right shape is another one there.
-            var box = (double)kit.Box.X / kit.Box.Y;
+            var box = (double)kit.Printed.X / kit.Printed.Y;
             if (g.Console.Discs)
             {
                 // It fills the disc, as real prints do.

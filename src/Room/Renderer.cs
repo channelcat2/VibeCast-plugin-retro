@@ -453,7 +453,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
     {
         var points = _allPoints.Count;
         _allPoints.AddRange(m.Vertices);
-        Part Of(int i) => Matters.All[(int)m.Vertices[i].Matter].Kind switch { 9 => Part.Seen, 17 => Part.Own, 18 => Part.OwnSeen, _ => Part.Solid };
+        Part Of(int i) => Matters.All[(int)m.Vertices[i].Matter].Kind switch { 9 or 20 => Part.Seen, 17 => Part.Own, 18 => Part.OwnSeen, _ => Part.Solid };
         var parts = new (int, int)[4];
         for (var part = Part.Solid; part <= Part.OwnSeen; part++)
         {

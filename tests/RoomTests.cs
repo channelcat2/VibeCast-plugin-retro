@@ -526,6 +526,39 @@ public sealed class RoomTests
             }
     }
 
+    /// <summary>The one on the shelf, and the one that opens, are the same box from outside. The game fits into it.</summary>
+    [Fact]
+    public void EveryBoxIsWholeAndOpens() => Assert.All(Kit.All.Values, k =>
+    {
+        (Vector3 Low, Vector3 High) Around(IEnumerable<Vector3> all) => all.Aggregate((new Vector3(9), new Vector3(-9)), (a, v) => (Vector3.Min(a.Item1, v), Vector3.Max(a.Item2, v)));
+        IEnumerable<Vector3> Of(Mesh m, Matrix4x4 at) => m.Vertices.Select(v => Vector3.Transform(v.At, at));
+        var (body, doors) = Boxmaker.Open(k, new Ink());
+        var closed = Boxmaker.Closed(k);
+        var (shelf, hand) = (Around(Of(closed, Matrix4x4.Identity)), Around(Of(body, Matrix4x4.Identity).Concat(doors.SelectMany(d => Of(d.Shape, d.Moves(0))))));
+        var half = k.Box / 2;
+        foreach (var (low, high) in new[] { shelf, hand })
+        {
+            Assert.True(Vector3.Distance(low, -half) < 0.0012f, $"{k.Id}: {low} is not {-half}");
+            Assert.True(Vector3.Distance(high, half + new Vector3(0, k.Tab ? 0.013f : 0, 0)) < 0.0012f, $"{k.Id}: {high} is not {half}");
+        }
+        // All that is printed is there, on both.
+        foreach (var m in new[] { Matter.Cover, Matter.Spine, Matter.BoxBack })
+        {
+            Assert.Contains(closed.Vertices, v => (int)v.Matter == (int)m);
+            Assert.Contains(body.Vertices.Concat(doors.SelectMany(d => d.Shape.Vertices)), v => (int)v.Matter == (int)m);
+        }
+        Assert.All(closed.Vertices.Concat(body.Vertices).Concat(doors.SelectMany(d => d.Shape.Vertices)), v => Assert.True(float.IsFinite(v.Normal.X + v.At.X) && v.Normal.Length() is > 0.98f and < 1.02f));
+        // The game lies inside.
+        var size = k.MediaSize / 2;
+        foreach (var x in new[] { -1, 1 }) foreach (var y in new[] { -1, 1 }) foreach (var z in new[] { -1, 1 })
+        {
+            var p = Vector3.Abs(Vector3.Transform(size * new Vector3(x, y, z), k.Kept.Matrix));
+            Assert.True(p.X < half.X && p.Y < half.Y && p.Z < half.Z, $"{k.Id}: the game sticks out of its box, {p} of {half}");
+        }
+        Assert.All(doors, d => Assert.NotEqual(d.Moves(0), d.Moves(1)));
+        Assert.True(closed.Indices.Count / 3 < 900, $"{k.Id}: {closed.Indices.Count / 3} triangles are too many for hundreds of them");
+    });
+
     [Fact]
     public void AGameIsFoundAgainWhereItWas()
     {

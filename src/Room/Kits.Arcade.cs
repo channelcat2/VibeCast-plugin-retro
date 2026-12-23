@@ -11,7 +11,7 @@ internal sealed class ArcadeBoard : Kit
     public override string Id => Arcade.Id;
     // As large as the leaflets that machines were sold with.
     public override Vector3 Box => new(0.146f, 0.190f, 0.028f);
-    public override BoxKind Kind => BoxKind.Case;
+    public override BoxStyle Style => BoxStyle.Clam;
     public override Matter Shell => Matter.CaseBlack;
     public override uint Band => 0xE0457B;
     private const float MW = 0.132f, MH = 0.096f, MT = 0.0190f;
