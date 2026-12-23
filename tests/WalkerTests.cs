@@ -1,5 +1,6 @@
 using System.IO;
 using System.Numerics;
+using VibeCast.Core;
 using VibeCast.Retro.Room;
 using Xunit;
 
@@ -168,6 +169,23 @@ public class WalkerTests
             world.T = 0.5f;
             Assert.Null(world.Who(0.72f, -0.3f));
         }
+    }
+
+    [Fact]
+    public void OnlyAPartyIsThere()
+    {
+        Person me = new("a", "Ann", "fox", 1) { Online = true }, bo = new("b", "Bo", "cat", 2) { Online = true }, cy = new("c", "Cy", "frog", 3) { Online = true };
+        static Party Of(params string[] members) => new("p", "a", [.. members], [], [], null, false);
+        List<Guest> There(Person? who, Party? party, params Person[] all) => RoomScreen.Together(who, all, party, id => id == "b" ? new Browsing("retro") { Item = "game", Place = "snes" } : null);
+
+        Assert.Empty(There(null, null));
+        Assert.Empty(There(me, null, me, bo));
+        Assert.Empty(There(me, Of("a"), me, bo));
+        Assert.Empty(There(me, Of("a", "b"), me, bo with { Online = false }));
+        var all = There(me, Of("b", "a"), cy, bo, me);
+        Assert.Equal(["a", "b"], all.Select(g => g.Key));
+        Assert.True(all[0].Me && !all[1].Me);
+        Assert.Equal((null, "game", "snes"), (all[0].Game, all[1].Game, all[1].Console));
     }
 
     [Fact]

@@ -55,11 +55,11 @@ internal sealed partial class World
 
     /// <summary>How far it looks out of the box while it is being loaded: farther the more of it is there.</summary>
     private float Peeks => (0.36f * _rise.Now + 0.008f * MathF.Sin(Clock * 2.1f)) * Ease.Soft(M, 0.30f, Opened + 0.05f);
-    /// <summary>In a box of cardboard not much is seen of what is in there, so in an open one it looks out a little.</summary>
-    private float Offered(Kit k) => k.Kind == BoxKind.Carton ? 0.20f * Ease.Soft(Peeping, 0.35f, 1) : 0;
+    /// <summary>In a box of cardboard not much is seen of what is in there, so in an open one it looks out a little, but not into the way of the game.</summary>
+    private float Offered(Kit k) => k.Kind == BoxKind.Carton ? 0.20f * Ease.Soft(Peeping, 0.35f, 1) * (1 - Ease.Soft(C, Begins, 0.66f)) : 0;
 
     /// <summary>The back of the open manual, where its leaves meet, and the size of its pages there.</summary>
-    private (Pose At, float W, float H) Book(Place p, in Eye eye)
+    internal (Pose At, float W, float H) Book(Place p, in Eye eye)
     {
         var (w, h, side) = PageOf(p.Kit, _form.Now);
         var (t, last) = (_leaf.Now, _held.Pages / 2f);
@@ -80,8 +80,9 @@ internal sealed partial class World
         }
         // First it slides out as the box lets it, and before that ends it is on its way to the eyes: around in a bow, a little turned, as a hand would bring it.
         var out_ = Ease.Mix(Math.Max(Peeks, Offered(p.Kit)), 1, Ease.Soft(M, Opened, Opened + 0.66f));
-        var box = H >= 1 ? Parted(p.Kit, eye, Apart, 0) : Grip(p, eye);
-        var way = Ease.Soft(M, Opened + 0.24f, Taken);
+        // The box goes away under it on its own way out, but takes it along when it goes for the game.
+        var box = H >= 1 ? Parted(p.Kit, eye, Apart, Sunk(p.Kit, C)) : Grip(p, eye);
+        var way = Ease.Soft(M, Opened + 0.24f + 0.30f * _swap.Now, Taken);
         var at = Pose.Between(Pulled(p.Kit, w, h, side, out_).In(box), Before(eye, far * (1 + (side ? 0.62f : 0.42f) * MathF.Sin(MathF.PI * way)), x, y), way);
         var bow = MathF.Sin(MathF.PI * way);
         at = new Pose(new(0, (side ? -0.10f : 0.03f) * h * bow, 0), Pose.Turned(-9 * bow, 13 * bow * (p.Kit.Kind == BoxKind.Case ? -1 : 1), -3 * bow)).In(at);
@@ -93,7 +94,7 @@ internal sealed partial class World
     private void ShowBook(List<Thing> things, List<Mote> motes, Place p, in Eye eye)
     {
         // In an open box it is seen too, when the game has one.
-        if (M <= 0 && !(Peeping > 0 && _held.Manual && !Over)) return;
+        if (M <= 0 && !((Peeping > 0 || C > 0) && _held.Manual && !Over)) return;
         var (at, w, h) = Book(p, eye);
         // Until it is known how many there are, it is as thick as most.
         var pages = _held.Pages == 0 ? 24 : _held.Pages;
@@ -134,7 +135,7 @@ internal sealed partial class World
         // Of a box that stays open, only for a while.
         var much = Math.Max(Ease.Soft(M, 0.16f, 0.52f) * (1 - Ease.Soft(M, Opened + 0.50f, Taken - 0.05f)) * (1 - Peeping), Ease.Soft(Peeping, 0.2f, 1) * (1 - Ease.Soft(_since, 1.2f, Shines)));
         if (much <= 0) return;
-        var (k, box) = (p.Kit, Parted(p.Kit, eye, Apart, 0.35f * GoneOf(M)));
+        var (k, box) = (p.Kit, Parted(p.Kit, eye, Apart, Math.Max(0.35f * GoneOf(M), Sunk(p.Kit, C))));
         var (half, up) = (k.Box / 2, Vector3.Transform(Vector3.UnitY, Before(eye, 1, 0, 0).Turn));
         var chance = new Random(11);
         for (var i = 0; i < 90; i++)

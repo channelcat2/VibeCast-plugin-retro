@@ -249,6 +249,9 @@ internal sealed unsafe class Pads : IDisposable
         }
     }
 
+    /// <summary>The button is held on one of them that does this in the pages.</summary>
+    public bool Holds(Nav nav) { lock (_lock) return PadMenu.Holds(_pads, nav); }
+
     // ---- The thread ----
 
     private void Watch()
@@ -454,6 +457,8 @@ internal sealed class PadMenu
         }
         return [.. all];
     }
+
+    public static bool Holds(IReadOnlyList<Pad> pads, Nav nav) => Moves.Where(m => m.Nav == nav).Any(m => pads.Any(p => p.Known && m.Inputs.Any(p.Holds)));
 
     /// <summary>A controller SDL doesn't know, once its buttons are bound.</summary>
     private static bool Stands(Pad p, Nav nav) => nav switch

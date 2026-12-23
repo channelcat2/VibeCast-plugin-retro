@@ -1,3 +1,4 @@
+using VibeCast.Core;
 using System.IO;
 using System.Windows;
 using System.Windows.Media;
@@ -294,6 +295,28 @@ public class HoldingTests
         Assert.Equal(Holding.Did.Nothing, new Holding(Wish.Box).Press(Nav.Forward));
     }
 
+    /// <summary>From the manual straight to the game and back, also while the manual is still being loaded. Over a running game there is only the manual.</summary>
+    [Fact]
+    public void TheManualAndTheGameChangePlaces()
+    {
+        var h = new Holding(Wish.Box) { Opens = true };
+        h.Press(Nav.Menu);
+        Assert.Equal(Holding.Did.Taken, h.Press(Nav.PlayPause));
+        Assert.True(h.Now is { Reading: false, Loose: true });
+        Assert.Equal(Holding.Did.Manual, h.Press(Nav.Menu));
+        h.Bring(20, 0.7);
+        h.Press(Nav.Right);
+        h.Press(Nav.Select);
+        Assert.Equal(Holding.Did.Taken, h.Press(Nav.PlayPause));
+        Assert.True(h.Now is { Reading: false, Loose: true, Near: false, Spin: 0 });
+        // The page is kept.
+        h.Press(Nav.Menu);
+        Assert.Equal(1, h.Leaf);
+        var alone = Book(20);
+        alone.Press(Nav.PlayPause);
+        Assert.Equal(alone.Alone, alone.Reading);
+    }
+
     private static Holding Book(int pages, double shape = 0.7) { var h = new Holding(Wish.Manual); h.Bring(pages, shape); return h; }
 
     [Fact]
@@ -361,6 +384,40 @@ public class HoldingTests
         disc.Press(Nav.Right);
         Assert.Equal(2, disc.Spin);
         Assert.Equal(Holding.Did.Away, disc.Press(Nav.Back));
+    }
+
+    /// <summary>The shutter of a disk is open for as long as the button is held, and never of anything else.</summary>
+    [Fact]
+    public void TheShutterIsHeldOpen()
+    {
+        var h = new Holding(Wish.Box, new(true, false, true)) { Opens = true };
+        Assert.Equal((Holding.Did.Lid, Holding.Did.Lid), (h.Press(Nav.Forward), h.Press(Nav.Forward)));
+        h.Press(Nav.PlayPause);
+        Assert.Equal(Holding.Did.Slid, h.Press(Nav.Forward));
+        Assert.True(h.Now.Slid);
+        // A remote says it again while it is held. The disk can be turned and looked at from near by meanwhile.
+        Assert.Equal(Holding.Did.Nothing, h.Press(Nav.Forward));
+        h.Press(Nav.Right); h.Press(Nav.Select);
+        Assert.True(h.Slid);
+        Assert.Equal((Holding.Did.Slid, Holding.Did.Nothing), (h.Let(), h.Let()));
+        h.Press(Nav.Back);
+        h.Press(Nav.Forward);
+        h.Press(Nav.Back);
+        Assert.False(h.Slid);
+        var other = new Holding(Wish.Game, new(false, true));
+        Assert.Equal(Holding.Did.Nothing, other.Press(Nav.Forward));
+    }
+
+    /// <summary>A controller is asked, a remote goes quiet, and a key says so itself unless another program is in front.</summary>
+    [Fact]
+    public void AButtonIsHeldUntilItIsLetGo()
+    {
+        Assert.False(Grasp.Over(Hand.Controller, 9000, true, false));
+        Assert.True(Grasp.Over(Hand.Controller, 5, false, false));
+        Assert.False(Grasp.Over(Hand.Remote, 450, false, false));
+        Assert.True(Grasp.Over(Hand.Remote, Grasp.Silence + 1, false, false));
+        Assert.False(Grasp.Over(Hand.Keyboard, 9000, false, false));
+        Assert.True(Grasp.Over(Hand.Keyboard, 9000, false, true));
     }
 
     /// <summary>With only one button every page is read, from the top to the bottom, and back again.</summary>

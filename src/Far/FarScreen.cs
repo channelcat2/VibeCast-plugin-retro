@@ -286,7 +286,9 @@ internal sealed class FarScreen : Room.Running
     /// <summary>Back to where they were, after they could read that it is over.</summary>
     private async void Go()
     {
-        await Task.Delay(5000);
+        // Who follows the host goes on with them.
+        var follows = _retro.Host.Server is { Party: { } p, Me.Id: var me } && (p.Locked || p.Follows?.Contains(me) == true);
+        await Task.Delay(follows ? 1500 : 5000);
         if (OnTop && !_retro.Host.MenuOpen) _retro.Host.CloseScreen();
     }
 

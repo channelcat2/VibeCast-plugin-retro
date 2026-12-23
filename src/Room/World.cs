@@ -7,7 +7,7 @@ internal sealed class Models
 {
     private readonly List<Mesh> _all = [];
     private byte[] _writing;
-    internal sealed record Set(Kit Kit, int Closed, int Body, (int Shape, Func<float, Matrix4x4> Moves)[] Doors, Dictionary<string, (int Near, int Far)> Media, (Part Part, int Shape)[] Console)
+    internal sealed record Set(Kit Kit, int Closed, int Body, (int Shape, Func<float, Matrix4x4> Moves)[] Doors, Dictionary<string, (int Near, int Far)> Media, (Part Part, int Shape)[] Console, (int Bare, int Shutter)? Slides = null)
     {
         /// <summary>The cartridge or the disc of a game, in its shape and its colour. From near by it has all its detail.</summary>
         public Thing Of(Thing like, Game g, bool near)
@@ -74,7 +74,7 @@ internal sealed class Models
         foreach (var k in Kit.All.Values)
         {
             var (body, doors) = Boxmaker.Open(k, _ink);
-            Kits[k.Id] = new(k, Take(Boxmaker.Closed(k)), Take(body), [.. doors.Select(d => (Take(d.Shape), d.Moves))], k.Forms.ToDictionary(f => f, f => (Take(k.Media(_ink, f, true)), Take(k.Media(_ink, f, false)))), [.. k.Console(_ink).Select(p => (p, Take(p.Shape)))]);
+            Kits[k.Id] = new(k, Take(Boxmaker.Closed(k)), Take(body), [.. doors.Select(d => (Take(d.Shape), d.Moves))], k.Forms.ToDictionary(f => f, f => (Take(k.Media(_ink, f, true)), Take(k.Media(_ink, f, false)))), [.. k.Console(_ink).Select(p => (p, Take(p.Shape)))], k.Shutters ? (Take(Carts.Floppy(_ink, true, false)), Take(Carts.Shutter())) : null);
         }
         _writing = _ink.Finish();
     }
@@ -1032,7 +1032,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
             covers.Label(ref body, p);
             // Behind the box it would be seen from the other side.
             if (held ? H < 0.4f : !active || T <= OpenBox) things.Add(set.Of(body, p.Game, true) with { At = Beside(p, Math.Min(1, s.Now)).In(pose).Matrix });
-            if (held) ShowLoose(things, p, set.Of(body, p.Game, true), eye);
+            if (held) ShowLoose(things, p, set.Of(body, p.Game, true), set.Slides, eye);
             if (active && T > OpenBox) things.Add(set.Of(body, p.Game, true) with { At = MediaAt(p, T).Matrix });
             if (active) Dust(motes, MediaAt(p, T), p.Kit);
         }
