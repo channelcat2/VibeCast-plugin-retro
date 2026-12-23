@@ -49,8 +49,8 @@ internal static partial class Skins
             for (var i = 0; i < 16; i++)
             {
                 var (k, side) = (i, i % 2);
-                f.Props.Add(new(palms[i % 3], At(side == 0 ? -3.3f - 1.2f * Floating.Chance(i, 3) : 7.2f + 1.5f * Floating.Chance(i, 3), 0, 0, 360 * Floating.Chance(i, 1), 0.85f + 0.4f * Floating.Chance(i, 2)), NoShadow: true)
-                    { Travel = (t, _) => { var u = Floating.Part(t * 1.3f / 56 + (k / 2 + side * 0.5f) / 8f); return (new(0, 0, -52 + 56 * u), Ease.Soft(u, 0, 0.10f)); } });
+                f.Props.Add(new(palms[i % 3], At(-3.3f - 0.8f * Floating.Chance(i, 3), 0, 0, 360 * Floating.Chance(i, 1), 0.85f + 0.4f * Floating.Chance(i, 2)), NoShadow: true)
+                    { Every = 10.5f, Travel = (t, _) => { var u = Floating.Part(t * 1.3f / 56 + (k / 2 + side * 0.5f) / 8f); return (new(0, 0, -52 + 56 * u), Ease.Soft(u, 0, 0.10f)); } });
             }
             return f;
         },

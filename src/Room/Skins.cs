@@ -5,7 +5,7 @@ namespace VibeCast.Retro.Room;
 /// <summary>The other looks of the game room. Each is one place for all consoles, with a file of its own here and one beside room.hlsl, which draws what only it has.</summary>
 internal static partial class Skins
 {
-    public static readonly Skin[] All = [Drive()];
+    public static readonly Skin[] All = [Drive(), Arcade(), Sea()];
 
     private static Vector3 X => Vector3.UnitX;
     private static Vector3 Y => Vector3.UnitY;
@@ -69,6 +69,56 @@ internal static partial class Skins
         for (var i = 0; i < way.Count - 1; i++) { var a = i * 2; r.Indices.AddRange([a, a + 1, a + 3, a, a + 3, a + 2]); }
         return Both(r);
     }
+
+    // A letter of light tubes: strokes through points on a grid of 2 by 4, from its lower left corner.
+    private static readonly Dictionary<char, string[]> Strokes = new()
+    {
+        ['A'] = ["00031423 20", "0222"], ['C'] = ["2404 0020"], ['D'] = ["00041423211000"], ['E'] = ["24040020", "0212"], ['G'] = ["240400202212"], ['I'] = ["1014"], ['L'] = ["040020"], ['M'] = ["0004122420"], ['N'] = ["00042024"], ['O'] = ["0004242000"],
+        ['P'] = ["0004242202"], ['R'] = ["0004242202", "1220"], ['S'] = ["240402222000"], ['T'] = ["0424", "1410"], ['V'] = ["041024"], ['Y'] = ["041224", "1210"], ['K'] = ["0004", "240220"], ['H'] = ["0004", "2024", "0222"], ['U'] = ["04002024"], ['W'] = ["0400122024"],
+    };
+    /// <summary>A word of light tubes, from its middle.</summary>
+    private static Mesh Glowing(string word, Matter m, float high, float radius)
+    {
+        var r = new Mesh();
+        var (unit, step) = (high / 4, 2.9f);
+        for (var i = 0; i < word.Length; i++)
+            foreach (var line in Strokes.GetValueOrDefault(word[i]) ?? [])
+            {
+                var s = line.Replace(" ", "");
+                r.Put(Straight(m, radius, [.. Enumerable.Range(0, s.Length / 2).Select(k => new Vector3((s[k * 2] - '0' + i * step - (word.Length * step - 0.9f) / 2) * unit, (s[k * 2 + 1] - '2') * unit, 0))]));
+            }
+        return r;
+    }
+
+    /// <summary>A flat piece with a thickness: its outline goes around against the clock, seen from the front.</summary>
+    private static Mesh Slab(Matter m, float thick, params Vector2[] line)
+    {
+        var r = new Mesh();
+        r.Fill(line, thick / 2, true, m);
+        r.Fill(line, -thick / 2, false, m);
+        for (var i = 0; i < line.Length; i++)
+        {
+            var (a, b) = (line[i], line[(i + 1) % line.Length]);
+            r.Quad(new((a.X + b.X) / 2, (a.Y + b.Y) / 2, 0), new(b.X - a.X, b.Y - a.Y, 0), -Z * thick, m);
+        }
+        return r;
+    }
+    private static Mesh Ball(Matter m, float radius, int around = 24, float flat = 1)
+    {
+        var r = new Mesh();
+        var up = around / 2;
+        for (var j = 0; j <= up; j++) for (var i = 0; i <= around; i++)
+        {
+            var (s, c) = MathF.SinCos(MathF.Tau * i / around);
+            var (y, on) = MathF.SinCos(MathF.PI * j / up - MathF.PI / 2);
+            r.Vertices.Add(new(new(c * on * radius, y * radius * flat, s * on * radius), Vector3.Normalize(new(c * on, y / flat, s * on)), new((float)i / around, (float)j / up), (int)m));
+        }
+        for (var j = 0; j < up; j++) for (var i = 0; i < around; i++) { var a = j * (around + 1) + i; r.Indices.AddRange([a, a + around + 2, a + 1, a, a + around + 1, a + around + 2]); }
+        return r;
+    }
+    /// <summary>A block of which every side is straight.</summary>
+    private static Mesh Box(Matter m, float x, float y, float z, float w, float h, float d, float round = 0) => new Mesh().Block(new(x, y, z), new(w, h, d), round, m, round > 0 ? 2 : 1);
+    private static readonly Matrix4x4 Upright = Mesh.Lying;
 
     private static Finish Shiny(uint colour, float rough = 0.2f, float coat = 0.4f, float metal = 0) => new(colour, rough, metal, 0, 0, coat);
     private static Finish Lit(uint colour, float much) => new(colour, 0.3f, 0, 13, much);

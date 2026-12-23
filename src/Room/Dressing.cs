@@ -17,7 +17,7 @@ internal sealed record Prop(Mesh Shape, Matrix4x4 At, bool AtEnd = false, bool N
     /// <summary>There is one of it after each such distance, along the whole bookcase, and it goes along when that slides.</summary>
     public float Every { get; init; }
     public Vector3 Tint { get; init; } = new(0.5f);
-    /// <summary>How it bends by itself: how far, how fast, when, and which way: 1 like grass, from its foot, 2 like a fish, 3 like a bell of a jellyfish, 4 like a flag that hangs. See Place in room.hlsl.</summary>
+    /// <summary>How it bends by itself: how far, how fast, when, and which way: 1 like grass, from its foot, 2 like a fish, 3 like a bell of a jellyfish, 4 like a flag that hangs, 5 like wings. See Place in room.hlsl.</summary>
     public Vector4 Sway { get; init; }
 }
 

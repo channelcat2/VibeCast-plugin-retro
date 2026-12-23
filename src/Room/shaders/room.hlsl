@@ -107,6 +107,7 @@ V Place(In i)
         if (o.Leaf.w < 1.5) { float h = i.At.y; at.x += much * h * h * (sin(t + h * 2.1) + 0.4 * sin(t * 2.3 + h * 5)); at.z += much * h * h * 0.6 * sin(t * 0.8 + h * 1.7 + 1); }
         else if (o.Leaf.w < 2.5) { float x = 0.5 - i.At.x; at.z += much * x * x * sin(t - i.At.x * 5); }
         else if (o.Leaf.w < 3.5) { float beat = sin(t), low = saturate(-i.At.y * 4); at.xz *= 1 + much * beat * (0.4 + low) + 0.10 * much * low * sin(t * 0.7 + i.At.y * 30); at.y += i.At.y * much * 0.4 * -beat; at.x += low * much * 0.10 * sin(t * 0.8 + i.At.y * 14); }
+        else if (o.Leaf.w > 4.5) { float a = abs(i.At.x), beat = sin(t - a * 1.3); at.y += much * pow(a, 1.25) * (beat + 0.25); at.x *= 1 - 0.18 * much * a * abs(beat); }
         else { float h = -i.At.y; at.z += much * h * (sin(t + h * 3 + i.At.x * 2) + 0.35 * sin(t * 1.9 + h * 7)); at.x += much * 0.3 * h * sin(t * 0.7 + 2); }
     }
     float4 p = float4(at, 1);
@@ -364,7 +365,7 @@ float Waves(float2 p, float t)
     return pow(saturate(a), 5) * 1.5 + pow(saturate(b), 5) * 0.7;
 }
 /// The spots of a ball of mirrors that turns under the ceiling.
-static const float3 BallAt = float3(-0.55, 2.05, 0.35);
+static const float3 BallAt = float3(0.62, 2.02, -1.15);
 float Spots(float3 at, float t)
 {
     float3 d = normalize(at - BallAt);

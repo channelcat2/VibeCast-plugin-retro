@@ -34,3 +34,28 @@ float3 Stars(float3 d, float many, float t)
 /// A surface of a plain colour, for Shade.
 Surface Plain(V v, float3 colour, float rough) { Surface s; s.Colour = colour; s.Rough = rough; s.Metal = 0; s.Coat = 0; s.Normal = normalize(v.Normal); return s; }
 float Corner(V v) { return Corners.SampleLevel(Smooth, v.Pos.xy * Size.zw, 0).x; }
+
+/// Letters of 3 by 5 points: A to Z are 0 to 25, then the digits. p goes over the letter from 0 to 1, from its upper left corner.
+static const uint Letters[36] = { 11245, 27566, 14627, 27502, 31143, 31140, 14699, 23533, 29847, 4714, 23469, 18727, 24557, 27501, 11114, 27556, 11097, 27565, 14478, 29842, 23407, 23402, 23549, 23213, 23186, 29351, 31599, 11415, 25255, 25230, 23497, 31118, 14831, 29330, 31727, 31694 };
+float Letter(uint c, float2 p)
+{
+    if (c > 35 || p.x < 0 || p.y < 0 || p.x >= 1 || p.y >= 1) return 0;
+    return (Letters[c] >> (14 - (uint)(p.x * 3) - 3 * (uint)(p.y * 5))) & 1;
+}
+/// A word: up to eight letters, five bits each and 31 for a gap. p.x goes from 0 to the number of letters.
+float Word(uint2 w, float2 p)
+{
+    if (p.x < 0 || p.x >= 8) return 0;
+    uint k = (uint)p.x, c = k < 4 ? (w.x >> (15 - 5 * k)) & 31 : (w.y >> (15 - 5 * (k - 4))) & 31;
+    return Letter(c == 31 ? 99 : c, float2((p.x - k) * 1.32, p.y));
+}
+#define W4(a, b, c, d) ((a) << 15 | (b) << 10 | (c) << 5 | (d))
+
+/// A little creature of 8 by 8 points that nobody drew: every number has its own.
+float Creature(float2 c, float seed)
+{
+    if (c.x < 0 || c.y < 0 || c.x > 7 || c.y > 7) return 0;
+    float x = c.x < 4 ? c.x : 7 - c.x;
+    float eye = c.y == 3 && x == 2 ? 0 : 1;
+    return step(0.42 + 0.12 * abs(c.y - 3.5) / 3.5 - 0.35 * (x > 1.5 && c.y > 0.5 && c.y < 6.5), Hash(float3(x, c.y, seed))) * eye;
+}
