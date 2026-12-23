@@ -1,0 +1,330 @@
+diff --git a/src/ASCEMDEV.c b/src/ASCEMDEV.c
+index 86fe170..658d71c 100644
+--- a/src/ASCEMDEV.c
++++ b/src/ASCEMDEV.c
+@@ -55,6 +55,13 @@ LOCALVAR ui4b ASC_FIFO_Out = 0;
+ LOCALVAR ui4b ASC_FIFO_InA = 0;
+ LOCALVAR ui4b ASC_FIFO_InB = 0;
+ LOCALVAR blnr ASC_Playing = falseblnr;
++/*
++	VibeCast: the FIFOs fill up while the chip is off as well. The
++	Sound Manager of System 7 can still be filling them when it was
++	just turned off, and waits until they are full, for ever.
++*/
++LOCALVAR ui4b ASC_OffA = 0;
++LOCALVAR ui4b ASC_OffB = 0;
+ 
+ #define ASC_dolog (dbglog_HAVE && 0)
+ 
+@@ -191,6 +198,19 @@ GLOBALFUNC ui5b ASC_Access(ui5b Data, blnr WriteMem, CPTR addr)
+ 				dbglog_writeReturn();
+ #endif
+ 			} else {
++				if (0 == SoundReg801) {
++					if (0 == addr) {
++						if (++ASC_OffA >= 0x400) {
++							SoundReg804 |= 0x02;
++							ASC_OffA = 0;
++						}
++					} else if (0x400 == addr) {
++						if (++ASC_OffB >= 0x400) {
++							SoundReg804 |= 0x08;
++							ASC_OffB = 0;
++						}
++					}
++				}
+ 				ASC_SampBuff[addr] = Data;
+ 			}
+ 		} else {
+@@ -235,6 +255,11 @@ GLOBALFUNC ui5b ASC_Access(ui5b Data, blnr WriteMem, CPTR addr)
+ 								"ASC - unexpected ENABLE");
+ 						}
+ 					}
++					if (Data != SoundReg801) {
++						ASC_OffA = 0;
++						ASC_OffB = 0;
++						SoundReg804 &= ~ 0x0A;
++					}
+ 					SoundReg801 = Data;
+ 				} else {
+ 					Data = SoundReg801;
+diff --git a/src/FPCPEMDV.h b/src/FPCPEMDV.h
+index 752776e..b985f94 100644
+--- a/src/FPCPEMDV.h
++++ b/src/FPCPEMDV.h
+@@ -137,6 +137,231 @@ LOCALPROC write_single(ui5r addr, myfpr *ff)
+ #endif
+ 
+ 
++/*
++	VibeCast: numbers written with decimal digits, which this chip can
++	read and write as well: a sign, four digits of the exponent, one
++	digit before the point and 16 after it.
++*/
++
++#define kDecBigMax 1300
++
++LOCALPROC DecBigMul(ui5b *a, int *n, ui5b by, ui5b add)
++{
++	int i;
++	ui6b c = add;
++
++	for (i = 0; i < *n; ++i) {
++		c += (ui6b)a[i] * by;
++		a[i] = (ui5b)c;
++		c >>= 32;
++	}
++	if ((0 != c) && (*n < kDecBigMax)) {
++		a[(*n)++] = (ui5b)c;
++	}
++}
++
++/*
++	All digits of a number as an array, the first one is not 0.
++	Returns how many. *point is the power of ten of the last one.
++*/
++LOCALFUNC int DecDigits(myfpr *v, ui3b *d, int max, int *point)
++{
++	static ui5b a[kDecBigMax];
++	ui6b m = v->low;
++	int e = (int)(v->high & 0x7FFF) - 16383 - 63;
++	int n = 2;
++	int count = 0;
++	int i;
++
++	while (0 == (m & 1)) {
++		m >>= 1;
++		++e;
++	}
++	a[0] = (ui5b)m;
++	a[1] = (ui5b)(m >> 32);
++	*point = (e < 0) ? e : 0;
++	for (; e > 0; e -= i) {
++		i = (e > 31) ? 31 : e;
++		DecBigMul(a, &n, (ui5b)1 << i, 0);
++	}
++	/* m / 2^e is m * 5^e / 10^e */
++	for (; e < 0; ++e) {
++		DecBigMul(a, &n, 5, 0);
++	}
++
++	/* the last nine digits first */
++	while (n > 0) {
++		ui6b r = 0;
++
++		if (0 == a[n - 1]) {
++			--n;
++			continue;
++		}
++		for (i = n; --i >= 0; ) {
++			r = (r << 32) | a[i];
++			a[i] = (ui5b)(r / 1000000000);
++			r %= 1000000000;
++		}
++		for (i = 0; (i < 9) && (count < max); ++i) {
++			d[count++] = (ui3b)(r % 10);
++			r /= 10;
++		}
++	}
++	while ((count > 0) && (0 == d[count - 1])) {
++		--count;
++	}
++	for (i = 0; i < count / 2; ++i) {
++		ui3b t = d[i];
++
++		d[i] = d[count - 1 - i];
++		d[count - 1 - i] = t;
++	}
++	return count;
++}
++
++LOCALPROC write_packed(ui5r addr, myfpr *v, int k)
++{
++	static ui3b d[12600];
++	ui5b w0 = 0;
++	ui5b w1 = 0;
++	ui5b w2 = 0;
++
++	if (myfp_IsNan(v) || myfp_IsInf(v)) {
++		w0 = 0x7FFF0000;
++		if (myfp_IsNan(v)) {
++			w1 = (ui5b)(v->low >> 32);
++			w2 = (ui5b)v->low;
++		}
++	} else if (! myfp_IsZero(v)) {
++		int point;
++		int i;
++		int e;
++		int want;
++		int count = DecDigits(v, d, sizeof(d), &point);
++
++		e = point + count - 1;
++		want = (k > 0) ? k : (e + 1 - k);
++		if (want > 17) {
++			want = 17;
++		} else if (want < 1) {
++			want = 1;
++		}
++		if (count > want) {
++			/* to the nearest, and to the even one from the middle */
++			blnr up = d[want] > 5;
++
++			if (5 == d[want]) {
++				for (i = want + 1; (i < count) && (0 == d[i]); ++i) {
++				}
++				up = (i < count) || (0 != (d[want - 1] & 1));
++			}
++			count = want;
++			if (up) {
++				for (i = count; (--i >= 0) && (9 == d[i]); ) {
++					d[i] = 0;
++				}
++				if (i >= 0) {
++					++d[i];
++				} else {
++					d[0] = 1;
++					++e;
++				}
++			}
++		}
++		for (i = 1; i < 17; ++i) {
++			ui5b x = (i < count) ? d[i] : 0;
++
++			if (i < 9) {
++				w1 = (w1 << 4) | x;
++			} else {
++				w2 = (w2 << 4) | x;
++			}
++		}
++		w0 = d[0];
++		if (e < 0) {
++			w0 |= 0x40000000;
++			e = - e;
++		}
++		w0 |= (ui5b)(e % 10) << 16;
++		w0 |= (ui5b)(e / 10 % 10) << 20;
++		w0 |= (ui5b)(e / 100 % 10) << 24;
++		w0 |= (ui5b)(e / 1000 % 10) << 12;
++	}
++	if (0 != (v->high & 0x8000)) {
++		w0 |= 0x80000000;
++	}
++
++	put_long(addr + 0, w0);
++	put_long(addr + 4, w1);
++	put_long(addr + 8, w2);
++}
++
++LOCALPROC read_packed(ui5r addr, myfpr *r)
++{
++	ui5b w0 = get_long(addr + 0);
++	ui5b w1 = get_long(addr + 4);
++	ui5b w2 = get_long(addr + 8);
++	ui6b m = w0 & 0xF;
++	int i;
++
++	if (0x7FFF0000 == (w0 & 0x7FFF0000)) {
++		myfp_FromExtendedFormat(r, w0 >> 16, w1, w2);
++		return;
++	}
++	for (i = 28; i >= 0; i -= 4) {
++		m = m * 10 + ((w1 >> i) & 0xF);
++	}
++	for (i = 28; i >= 0; i -= 4) {
++		m = m * 10 + ((w2 >> i) & 0xF);
++	}
++	myfp_FromLong(r, 0);
++	if (0 != m) {
++		int e = ((w0 >> 24) & 0xF) * 100 + ((w0 >> 20) & 0xF) * 10
++			+ ((w0 >> 16) & 0xF);
++		int high = 16383 + 63;
++		myfpr by;
++		myfpr ten;
++
++		if (0 != (w0 & 0x40000000)) {
++			e = - e;
++		}
++		e -= 16;
++		while (0 == (m >> 63)) {
++			m <<= 1;
++			--high;
++		}
++		r->low = m;
++		r->high = high;
++		/* powers of ten up to 27 are exact */
++		myfp_FromLong(&ten, 10);
++		while (0 != e) {
++			int n = (e < 0) ? - e : e;
++
++			if (n > 27) {
++				n = 27;
++			}
++			myfp_FromLong(&by, 1);
++			for (i = 0; i < n; ++i) {
++				myfpr t = by;
++				myfp_Mul(&by, &t, &ten);
++			}
++			{
++				myfpr t = *r;
++				if (e < 0) {
++					myfp_Div(r, &t, &by);
++					e += n;
++				} else {
++					myfp_Mul(r, &t, &by);
++					e -= n;
++				}
++			}
++		}
++	}
++	if (0 != (w0 & 0x80000000)) {
++		r->high |= 0x8000;
++	}
++}
++
+ LOCALFUNC int CheckFPCondition(ui4b predicate)
+ {
+ 	int condition_true = 0;
+@@ -1033,17 +1258,14 @@ LOCALPROC DoCodeFPU_GenOpEA(ui4b word2)
+ 			}
+ 			break;
+ 		case 3: /* packed-decimal real */
+-			if (! DecodeAddrModeRegister(16)) {
++			if (! DecodeAddrModeRegister(12)) {
+ 				DoCodeF_InvalidPlusWord();
+ #if dbglog_HAVE
+ 				dbglog_writeln(
+ 					"DecodeAddrModeRegister fails GetFPSource P");
+ #endif
+ 			} else {
+-				ReportAbnormalID(0x0304,
+-					"Packed Decimal in GetFPSource");
+-					/* correct? just set to a constant for now */
+-				/* *r = 9123456789.0; */
++				read_packed(V_regs.ArgAddr.mem, &source);
+ 				DoCodeFPU_GenOp(word2, &source);
+ 			}
+ 			break;
+@@ -1131,14 +1353,20 @@ LOCALPROC DoCodeFPU_Move_FP_EA(ui4b word2)
+ 			}
+ 			break;
+ 		case 3: /* packed-decimal real */
+-			if (! DecodeAddrModeRegister(16)) {
++		case 7: /* the same, how many digits is in a register */
++			if (! DecodeAddrModeRegister(12)) {
+ 				DoCodeF_InvalidPlusWord();
+ #if dbglog_HAVE
+ 				dbglog_writeln("DecodeAddrModeRegister fails FMOVE P");
+ #endif
+ 			} else {
+-				ReportAbnormalID(0x0305, "Packed Decimal in FMOVE");
+-				/* ? */
++				int k = word2 & 0x7F;
++
++				if (7 == ((word2 >> 10) & 0x7)) {
++					k = V_regs.regs[(word2 >> 4) & 0x7] & 0x7F;
++				}
++				write_packed(V_regs.ArgAddr.mem, source,
++					(k > 63) ? k - 128 : k);
+ 			}
+ 			break;
+ 		case 4: /* Word integer */

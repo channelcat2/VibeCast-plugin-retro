@@ -21,6 +21,8 @@ int MacHas(int drive);
 void MacSize(unsigned* width, unsigned* height);
 void MacPicture(uint32_t* to); // Blue first.
 const uint8_t* MacSound(unsigned* count);
+uint8_t* MacMemory(void);
+unsigned MacMemorySize(void);
 
 // What it asks for.
 int DiskMove(int drive, int write, uint8_t* data, uint32_t at, uint32_t count);

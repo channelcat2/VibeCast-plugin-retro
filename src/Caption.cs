@@ -33,7 +33,9 @@ internal sealed record Caption(string Key, Size Size, Func<double, DrawingVisual
             var swap = mouse ? "Wheel \u2193" : InHand.With == Hand.Keyboard ? "F4" : InHand.Name(Nav.PlayPause);
             if (h.Loose) Add(Nav.PlayPause, swap, "Box");
             else if (medium is not null) Add(Nav.PlayPause, swap, char.ToUpperInvariant(medium[0]) + medium[1..]);
-            if (h.Opens && !h.Loose) Add(Nav.Forward, mouse ? "Middle-click" : InHand.With == Hand.Keyboard ? "Tab" : GamesScreen.ThemeKey, h.Open ? "Close" : "Open");
+            var lid = mouse ? "Middle-click" : InHand.With == Hand.Keyboard ? "Tab" : GamesScreen.ThemeKey;
+            if (h.Opens && !h.Loose) Add(Nav.Forward, lid, h.Open ? "Close" : "Open");
+            if (h.Slides) Add(Nav.Forward, lid, "Hold to open");
             if (manual) Add(Nav.Menu, mouse ? "Wheel \u2191" : InHand.Name(Nav.Menu), "Manual");
         }
         Add(Nav.Back, back, h.Near ? "Zoom out" : h.Reading ? h.Alone ? "Close" : "Back to box" : h.Loose && !h.Direct ? "Back to box" : "Put back");

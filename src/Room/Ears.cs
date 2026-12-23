@@ -86,7 +86,7 @@ internal sealed class Ears(World world, Action<Heard> play, Random? chance = nul
         var v = Voice.Of(k);
         // First what comes first.
         return ((string[])[.. Shelves, .. There(k, w).OrderBy(m => m.At).Select(m => m.Name), "tube", "dark", "caught",
-            Off(v), Sized("on." + v.Reset, v), Sized("off." + v.Reset, v), .. v.Runs == "" ? [] : new[] { Stops(v) }, .. Back(k, w).Select(m => m.Name), Sized("stand", v), "blow"]).Distinct().Where(n => n != "blow" || k.Blown);
+            Off(v), Sized("on." + v.Reset, v), Sized("off." + v.Reset, v), .. v.Runs == "" ? [] : new[] { Stops(v) }, .. Back(k, w).Select(m => m.Name), Sized("stand", v), .. k.Shutters ? new[] { "shutter.open", "shutter.shut" } : [], "blow"]).Distinct().Where(n => n != "blow" || k.Blown);
     }
 
     // ---- What happens ----
@@ -143,6 +143,7 @@ internal sealed class Ears(World world, Action<Heard> play, Random? chance = nul
     public void Turned(Hands? from, Hands to)
     {
         if (from is not { } was || world.Focus is not { } p) return;
+        if (was.Slid != to.Slid) play(new(to.Slid ? "shutter.open" : "shutter.shut", 1, 0, 1, 0));
         if (was.Quarter != to.Quarter && !to.Reading && !to.Loose) play(new("turn." + Voice.Of(p.Kit).Box, 1, Math.Sign(to.Quarter - was.Quarter) * 0.25f, 1, 0));
         if (was.Loose && to.Loose && was.Spin != to.Spin) play(new("turn." + Voice.Of(p.Kit).Box, 0.7f, Math.Sign(to.Spin - was.Spin) * 0.25f, 1, 0));
         if (!was.Reading || !to.Reading || was.Leaf == to.Leaf) return;

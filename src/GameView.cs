@@ -19,6 +19,8 @@ internal sealed class GameView : HwndHost
     public event Action<int>? Wheel;
     public event Action? RightClicked;
     public event Action? MiddleClicked;
+    /// <summary>The middle button went up again, also when that was outside of the picture.</summary>
+    public event Action? MiddleReleased;
 
     protected override unsafe HandleRef BuildWindowCore(HandleRef parent)
     {
@@ -86,7 +88,8 @@ internal sealed class GameView : HwndHost
             clicked((short)l * 2f / Math.Max(1, r.R) - 1, 1 - (short)(l >> 16) * 2f / Math.Max(1, r.B));
         }
         else if (msg == 0x204 && RightClicked is { } right) { Pointer.Show(); right(); }
-        else if (msg == 0x207 && MiddleClicked is { } middle) { Pointer.Show(); middle(); }
+        else if (msg == 0x207 && MiddleClicked is { } middle) { Pointer.Show(); if (MiddleReleased is not null) SetCapture(hwnd); middle(); }
+        else if (msg == 0x208 && MiddleReleased is { } released) { ReleaseCapture(); released(); }
         else if (msg == 0x20A && Wheel is { } wheel) { wheel((short)(w >> 16)); handled = true; }
         return 0;
     }
@@ -98,6 +101,8 @@ internal sealed class GameView : HwndHost
     [DllImport("user32")] private static extern unsafe uint GetRawInputData(nint input, uint what, void* data, ref uint size, uint header);
     private struct Box { public int L, T, R, B; }
     [DllImport("user32")] private static extern bool GetClientRect(nint hwnd, out Box r);
+    [DllImport("user32")] private static extern nint SetCapture(nint hwnd);
+    [DllImport("user32")] private static extern bool ReleaseCapture();
     [DllImport("user32")] private static extern nint SetCursor(nint cursor);
     [DllImport("user32")] private static extern nint LoadCursorW(nint instance, nint name);
     [DllImport("user32")] private static extern unsafe ushort RegisterClassW(WndClass* wc);
