@@ -245,7 +245,7 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
 /// <summary>Finds the games in the folder that was chosen, also in folders inside it, in .zip files and, for discs, in .7z files.</summary>
 internal sealed class Library(string data, Action<string> log)
 {
-    private readonly string _known = Path.Combine(data, "library7.json"); // The ones before knew fewer consoles.
+    private readonly string _known = Path.Combine(data, "library8.json"); // The ones before knew fewer consoles.
     private Dictionary<string, Known> _files = [];
 
     internal sealed record Known(long Size, long Time, uint Crc, string? Inside, long Length, string? Serial = null, string? System = null)

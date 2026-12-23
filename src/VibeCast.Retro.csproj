@@ -52,9 +52,14 @@
     <Unzip SourceFiles="..\core\rpcs3_libretro.zip" DestinationFolder="$(BaseIntermediateOutputPath)unpacked" OverwriteReadOnlyFiles="true" />
     <Touch Files="$(BaseIntermediateOutputPath)unpacked\rpcs3_libretro.dll" />
   </Target>
+  <Target Name="UnpackWiiU" BeforeTargets="Unpacked" Inputs="..\core\cemu_libretro.zip" Outputs="$(BaseIntermediateOutputPath)unpacked\cemu_libretro.dll">
+    <Unzip SourceFiles="..\core\cemu_libretro.zip" DestinationFolder="$(BaseIntermediateOutputPath)unpacked" OverwriteReadOnlyFiles="true" />
+    <Touch Files="$(BaseIntermediateOutputPath)unpacked\cemu_libretro.dll" />
+  </Target>
   <Target Name="Unpacked" AfterTargets="Unpack" BeforeTargets="AssignTargetPaths">
     <ItemGroup><Content Include="$(BaseIntermediateOutputPath)unpacked\rpcs3_libretro.dll" Link="rpcs3_libretro.dll" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
     <ItemGroup><Content Include="$(BaseIntermediateOutputPath)unpacked\mame_libretro.dll" Link="mame_libretro.dll" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
+    <ItemGroup><Content Include="$(BaseIntermediateOutputPath)unpacked\cemu_libretro.dll" Link="cemu_libretro.dll" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
   </Target>
   <Target Name="UnpackArcade" BeforeTargets="Unpacked" Inputs="..\core\mame_libretro.zip" Outputs="$(BaseIntermediateOutputPath)unpacked\mame_libretro.dll">
     <Unzip SourceFiles="..\core\mame_libretro.zip" DestinationFolder="$(BaseIntermediateOutputPath)unpacked" OverwriteReadOnlyFiles="true" />
