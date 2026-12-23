@@ -142,6 +142,9 @@ internal static partial class DiscFile
         return head.AsSpan().StartsWith("PlayStation3\0"u8) ? ("ps3", Number(Encoding.ASCII.GetString(head, 0x10, 0x10))) : null;
     }
 
+    /// <summary>The files that may lie beside a locked disc of the PlayStation 3 and open it. Without its key it can't be played, so it goes wherever the disc goes.</summary>
+    public static IEnumerable<string> Keys(Game g, string path) => g.Console.Id == "ps3" && path.EndsWith(".iso", StringComparison.OrdinalIgnoreCase) ? [Path.ChangeExtension(path, ".dkey"), Path.ChangeExtension(path, ".key")] : [];
+
     /// <summary>Whether a file belongs to a game that is a folder, and isn't the one that stands for it.</summary>
     public static bool Within(string folder, IReadOnlySet<string> games)
     {

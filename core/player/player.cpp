@@ -70,6 +70,7 @@ static bool optionsNew;
 static int format; // 0 has 15 bits for a point, 1 has 32 and 2 has 16.
 static retro_hw_render_callback drawing;
 static bool draws, plainCard;
+static bool seats; // It is told who has a controller, also while a game runs. It has seven places.
 static retro_disk_control_callback changer;
 static HMODULE library;
 static ComPtr<ID3D11Device> device;
@@ -452,6 +453,18 @@ static void Choose(const char* t)
     }
 }
 
+static void Seat(bool all)
+{
+    static int before[Players];
+    for (int i = 0; i < 7; i++)
+    {
+        int now = i < Players ? head->devices[i] : 0;
+        if (!all && (i >= Players || now == before[i])) continue;
+        if (i < Players) before[i] = now;
+        FIND(retro_set_controller_port_device)(i, now);
+    }
+}
+
 static bool Start()
 {
     const char* t = head->text;
@@ -460,6 +473,7 @@ static bool Start()
     Choose(t);
     saves = parts[2]; systems = parts[3];
     plainCard = parts[0].find("pcsx2") != std::string::npos; // It has no shaders for 11.1.
+    seats = parts[0].find("rpcs3") != std::string::npos;
     library = LoadLibraryExW(Wide(parts[0]).c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
     if (!library) { Tell("The emulator can't be loaded: " + std::to_string(GetLastError())); return false; }
     run = FIND(retro_run); stateSize = FIND(retro_serialize_size); save = FIND(retro_serialize); restore = FIND(retro_unserialize);
@@ -472,7 +486,8 @@ static bool Start()
     FIND(retro_set_input_state)(Input);
     retro_game_info game = { parts[1].c_str(), nullptr, 0, nullptr }; // All that run here open the file themselves.
     if (!FIND(retro_load_game)(&game)) return false;
-    for (int i = 0; i < Players - 1; i++) FIND(retro_set_controller_port_device)(i, head->devices[i]);
+    if (seats) Seat(true);
+    else for (int i = 0; i < Players - 1; i++) FIND(retro_set_controller_port_device)(i, head->devices[i]);
     retro_system_av_info info = {};
     FIND(retro_get_system_av_info)(&info);
     if (gl) MakeSheet(info.geometry.max_width, info.geometry.max_height);
@@ -486,7 +501,7 @@ static bool Do(int order)
     switch (order)
     {
         case Load: return Start();
-        case Run: run(); return true;
+        case Run: if (seats) Seat(false); run(); return true;
         case Save:
         {
             auto size = stateSize();

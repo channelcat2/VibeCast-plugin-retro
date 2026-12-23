@@ -148,7 +148,11 @@ internal sealed class PlayScreen : Room.Running
             _retro.Pads.Sticks = Fit.Sticks(_game, settings);
             if (_lent is null && _retro.Settings.Hdr && _retro.Host.Hdr is { Supported: true, On: false }) { _hdr = true; await _retro.Host.UseHdr(true); }
             await _retro.Shared.Programs(_game.Console, _gone.Token);
-            if (await Task.Run(() => ConsoleFiles.Missing(_retro, _game.Console) ?? Arcade.Missing(_game)) is { } missing) { Fail(missing); return; }
+            if (await Task.Run(() => ConsoleFiles.Missing(_retro, _game.Console) ?? Arcade.Missing(_game)) is { } missing)
+            {
+                if (_game.Console.Id != "ps3") { Fail(missing); return; }
+                if (!await Software(missing)) return;
+            }
             // The others see at the same time how it is put into its console. Only what takes minutes to start is first waited for.
             if (_game.Console.Patience <= 60) Offer();
             if (_game.Inside is not null) _doing = ("Unpacking game", null);
@@ -223,6 +227,32 @@ internal sealed class PlayScreen : Room.Running
         try { await task; }
         catch (OperationCanceledException) when (_gone.IsCancellationRequested) { }
         catch (Exception e) when (Shared.IsTrouble(e)) { _retro.Host.Log($"{game.Title} can't be fetched: {e.Message}"); Fail(Shared.Why(e)); return false; }
+        (_doing, _brief) = (("Preparing game", null), null);
+        return !_closed && !_leaving;
+    }
+
+    /// <summary>Offers to fetch the system software of the PlayStation 3 from Sony. False when it is still missing, which was said then, or nobody waits any more.</summary>
+    private async Task<bool> Software(string missing)
+    {
+        var wanted = new TaskCompletionSource<bool>();
+        _retro.Host.ShowMenu(() =>
+        [
+            new("Download from Sony", () => wanted.TrySetResult(true)) { Icon = MenuIcons.Chip, Help = "PlayStation 3 games need the console's system software. It's free, about 200 MB, and only has to be downloaded once." },
+            new("Cancel", () => wanted.TrySetResult(false)) { Icon = MenuIcons.Previous },
+        ], "PlayStation 3 system software", null, () => _retro.Host.Later(() => wanted.TrySetResult(false)));
+        using var gone = _gone.Token.Register(() => wanted.TrySetResult(false));
+        if (!await wanted.Task) { if (!_closed && !_leaving) Fail(missing); return false; }
+        var part = 0.0;
+        var task = Task.Run(() => SystemSoftware.Fetch(SystemSoftware.Place(_retro), p => part = p, _gone.Token));
+        do
+        {
+            if (_closed) break;
+            (_doing, _brief) = (($"Downloading the PlayStation 3 system software from Sony\n{part:P0}", part), "Downloading system software");
+            Waiting?.Invoke();
+        } while (await Task.WhenAny(task, Task.Delay(250)) != task);
+        try { await task; }
+        catch (OperationCanceledException) when (_gone.IsCancellationRequested) { return false; }
+        catch (Exception e) when (SystemSoftware.IsTrouble(e)) { _retro.Host.Log($"the system software of the PlayStation 3 can't be fetched: {e.Message}"); Fail(SystemSoftware.Why(e)); return false; }
         (_doing, _brief) = (("Preparing game", null), null);
         return !_closed && !_leaving;
     }

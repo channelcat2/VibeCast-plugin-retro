@@ -77,6 +77,7 @@ internal sealed partial class Shared
         void Add(string path)
         {
             if (!there(path) || !seen.Add(path)) return;
+            foreach (var key in DiscFile.Keys(g, path)) Add(key);
             if (DiscFile.IsSheet(path)) foreach (var t in DiscFile.Tracks(path)) Add(t);
             else if (IsList(path)) foreach (var d in DiscFile.Listed(path)) Add(d);
             all.Add(path);
@@ -148,7 +149,7 @@ internal sealed partial class Shared
         foreach (var top in tops)
         {
             var disc = tops.Count > 1 && DiscFile.Part(Path.GetFileNameWithoutExtension(top)).Number is > 0 and var n ? $" (Disc {n})" : "";
-            foreach (var p in Art.Endings.Select(e => Path.ChangeExtension(top, e)).Prepend(top))
+            foreach (var p in Art.Endings.Select(e => Path.ChangeExtension(top, e)).Concat(DiscFile.Keys(g, top)).Prepend(top))
                 if (_files.TryGetValue(p, out var f) && f.Path[..(f.Path.LastIndexOf('/') + 1)] + name + disc + Path.GetExtension(f.Path) is var to && to != f.Path) moves.Add(new(f.Path, to));
         }
         return moves;

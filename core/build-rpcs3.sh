@@ -9,5 +9,6 @@ cd "$(dirname "$0")"; mkdir -p build/home; cd build
 export HOME=$PWD/home; export USERPROFILE="$(cygpath -w "$HOME")" CCACHE_DIR=$HOME/ccache
 git config --global core.longpaths true; git config --global core.autocrlf false
 [ -d rpcs3 ] || git clone -q --filter=blob:none https://github.com/WizzardSK/rpcs3-libretro.git rpcs3
-cd rpcs3; git checkout -q b21dfcafec286cf0919e2bc59611ac50cf091c1a
+cd rpcs3; git checkout -q -f b21dfcafec286cf0919e2bc59611ac50cf091c1a
+git apply ../../patches/rpcs3.patch
 sh .ci/build-windows-clang-libretro.sh

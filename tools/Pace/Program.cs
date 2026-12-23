@@ -21,6 +21,7 @@ using VibeCast.Retro;
 //   shots=6         pictures of the run
 //   whole=1         those as large as they were drawn, in .png
 //   blind=1         no pictures are fetched: what the emulator alone needs. With 2 they are, but nothing is done with them here
+//   seats=2         so many players have a controller. All of them press the same. Only the PlayStation 3 is told who is there.
 //   card=1          pictures stay on the graphics card, as in VibeCast while nobody else looks at them
 //   system=folder   where the emulator finds the console's own files, such as pcsx2/bios
 //   row=40          at first= seconds, each of the next 40 pictures as it came, in its own size, to look for flicker
@@ -50,7 +51,7 @@ unsafe
     void One(string rom)
     {
         var name = Path.GetFileNameWithoutExtension(rom);
-        var game = Game.Of(rom, null, 0, 0, of: DiscFile.Look(rom) is ({ } c, _) ? GameSystem.Of(c) : null);
+        var game = Game.Of(rom, null, 0, 0, of: rom.EndsWith(".pkg", StringComparison.OrdinalIgnoreCase) ? GameSystem.Of("ps3") : DiscFile.Look(rom) is ({ } c, _) ? GameSystem.Of(c) : null);
         var dos = rom.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ? Dos.Zip(rom) : null;
         if (dos is not null) game = Game.Of(rom, null, dos.Sum, dos.Length, null, null, GameSystem.Of(Dos.Id), Path.GetFileNameWithoutExtension(rom)) with { Programs = dos.Programs, Cards = dos.Cards };
         var saves = given.TryGetValue("saves", out var keep) ? Directory.CreateDirectory(Path.Combine(Path.GetFullPath(keep), name)).FullName : Directory.CreateTempSubdirectory("pace").FullName;
@@ -84,6 +85,7 @@ unsafe
             var sum = System.IO.Hashing.XxHash3.HashToUInt64(picture);
             if (sum != last) { last = sum; seen++; changes.Add(i); }
         };
+        if (given.TryGetValue("seats", out var seats)) core.Plugged = (1 << int.Parse(seats)) - 1;
         if (given.GetValueOrDefault("blind") == "1") core.OnPicture = null; else if (given.GetValueOrDefault("blind") == "2") core.OnPicture = (_, _, _, _) => { };
         if (given.GetValueOrDefault("card") == "1") core.OnCard = (_, wide, high) => { came++; (w, h) = (wide, high); };
         var sound = new List<short>();
@@ -188,7 +190,7 @@ unsafe
                     var v = float.Parse(what[1..]);
                     core.Sticks[0] = what[0] == 'X' ? s with { X = v } : s with { Y = v };
                 }
-        core.Held[0] = core is { } ? core.Held[0] : 0;
+        for (var i = 1; i < 4 && core.Plugged >> i != 0; i++) (core.Held[i], core.Sticks[i]) = (core.Held[0], core.Sticks[0]);
     }
 
     // What Audio.cs does, with a sound card that takes the sound evenly in pieces of 10 ms.

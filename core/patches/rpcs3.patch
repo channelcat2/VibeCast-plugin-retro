@@ -1,0 +1,55 @@
+diff --git a/rpcs3/libretro/libretro_input.cpp b/rpcs3/libretro/libretro_input.cpp
+index ecd21db74..a5cebfbba 100644
+--- a/rpcs3/libretro/libretro_input.cpp
++++ b/rpcs3/libretro/libretro_input.cpp
+@@ -188,6 +188,11 @@ void libretro_input_set_controller(unsigned port, unsigned device)
+     }
+ }
+ 
++bool libretro_input_port_in_use(unsigned port)
++{
++    return port < LIBRETRO_MAX_PADS && s_device_types[port] != RETRO_DEVICE_NONE;
++}
++
+ bool libretro_input_get_button(unsigned port, unsigned button)
+ {
+     if (port >= LIBRETRO_MAX_PADS || button >= 16)
+diff --git a/rpcs3/libretro/libretro_input.h b/rpcs3/libretro/libretro_input.h
+index 9af7ac7a4..700836678 100644
+--- a/rpcs3/libretro/libretro_input.h
++++ b/rpcs3/libretro/libretro_input.h
+@@ -74,6 +74,7 @@ void libretro_input_set_bitmask_supported(bool supported);
+ 
+ // Set controller type for a port
+ void libretro_input_set_controller(unsigned port, unsigned device);
++bool libretro_input_port_in_use(unsigned port);
+ 
+ // Get button state for a specific port and button
+ bool libretro_input_get_button(unsigned port, unsigned button);
+diff --git a/rpcs3/libretro/libretro_pad_handler.cpp b/rpcs3/libretro/libretro_pad_handler.cpp
+index f60720100..8da780407 100644
+--- a/rpcs3/libretro/libretro_pad_handler.cpp
++++ b/rpcs3/libretro/libretro_pad_handler.cpp
+@@ -359,14 +359,21 @@ void LibretroPadHandler::process()
+         binding.device->player_id = static_cast<u8>(i);
+ 
+         // Check connection
+-        const auto status = update_connection(binding.device);
++        // A port that the frontend says is empty (RETRO_DEVICE_NONE) has no
++        // controller for the game either
++        const auto status = libretro_input_port_in_use(libretro_input_port_for_player(static_cast<unsigned>(i))) ? update_connection(binding.device) : connection::disconnected;
++        const bool was_connected = (binding.pad->m_port_status & CELL_PAD_STATUS_CONNECTED) != 0;
+         if (status == connection::connected)
+         {
+             binding.pad->m_port_status |= CELL_PAD_STATUS_CONNECTED;
++            if (!was_connected)
++                binding.pad->m_port_status |= CELL_PAD_STATUS_ASSIGN_CHANGES;
+         }
+         else
+         {
+             binding.pad->m_port_status &= ~CELL_PAD_STATUS_CONNECTED;
++            if (was_connected)
++                binding.pad->m_port_status |= CELL_PAD_STATUS_ASSIGN_CHANGES;
+             continue;
+         }
+ 
