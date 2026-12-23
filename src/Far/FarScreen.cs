@@ -26,8 +26,10 @@ internal sealed class FarScreen : Room.Running
     private string? _why;
     private readonly CancellationTokenSource _end = new();
     private CancellationTokenSource? _trying;
-    /// <summary>How much of the game has come from the host, from 0 to 1. Below 0 when it is not on its way.</summary>
+    /// <summary>How much of the game has come, from 0 to 1. Below 0 when it is not on its way.</summary>
     private double _part = -1;
+    /// <summary>It comes from the VibeCast server, and else from whoever runs it.</summary>
+    private bool _served;
     private Game _game; // Stands for it in the settings, for this PC may not have it. One for each console.
     private bool _closed, _began, _hdr, _gone, _powered, _arrived, _leaving;
     private int _keys, _pulses, _player = -2;
@@ -200,7 +202,7 @@ internal sealed class FarScreen : Room.Running
         Beside();
         Say();
         _over = null;
-        if (lent) _retro.Host.Log($"{_item.Title} came from the host in {(DateTime.UtcNow - began).TotalSeconds:0} s");
+        if (lent) _retro.Host.Log($"{_item.Title} came from the {(_served ? "server" : "host")} in {(DateTime.UtcNow - began).TotalSeconds:0} s");
 
         void Lost(string reason) => _retro.Host.Later(() =>
         {
@@ -215,9 +217,6 @@ internal sealed class FarScreen : Room.Running
     /// <summary>What to say while it is streamed only because the game is not here yet.</summary>
     private string Coming() => _part < 0 ? "the game is still being fetched" : $"the game is on its way to this PC, {Math.Floor(_part * 100):0} % is here";
 
-    /// <summary>More than this is not fetched from the server at full speed while the others play already.</summary>
-    private const long Small = 80 << 20;
-
     /// <summary>The same game with the same emulator, or why it can't be had. The reason stands in the middle of a sentence.</summary>
     private async Task<(Session? Session, string? Why)> Ready(NetGame net, GameSystem console, CancellationToken ct)
     {
@@ -231,15 +230,25 @@ internal sealed class FarScreen : Room.Running
             var file = System.IO.Path.Combine(programs, console.Library);
             if (await Task.Run(() => Netplay.Mark(file, console, system), ct) != net.Mark) return (null, console.Id == "psx" ? "the emulator or the console's starting program is another one here" : "the emulator is another version here");
             var game = library.Games.FirstOrDefault(g => g.Id == net.Id && g.Console == console);
-            var slow = game is not null && _retro.Shared.Owns(game) && !_retro.Shared.Here(game) && _retro.Shared.Size(game) > Small;
-            if (game is null || slow)
+            if (_far is not { } far) return (null, "the game was left");
+            // The server is asked first, so that the host's line has nothing more to carry.
+            if (game is not null && _retro.Shared.Owns(game))
+                try
+                {
+                    _served = true;
+                    await _retro.Shared.Fetch(game, p => _part = p, ct, new(() => far.Delay));
+                }
+                catch (Exception e) when (Shared.IsTrouble(e) && e is not Shared.NoRoom && !ct.IsCancellationRequested && far.Info?.Lends is not null)
+                {
+                    _retro.Host.Log($"{_item.Title} can't be had from the server, so it comes from the host: {e.Message}");
+                    game = null;
+                }
+            if (game is null)
             {
-                // It comes from the host, a little at a time.
-                if (_far is not { Info.Lends: { } lends } far) return (null, slow ? "the game has to be downloaded first" : "this PC does not have the game");
-                _part = 0;
+                if (far.Info?.Lends is not { } lends) return (null, "this PC does not have the game");
+                (_served, _part) = (false, 0);
                 game = await _retro.Borrowed.Get(net, console, lends, far.Send, take => far.Lent = take, p => _part = p, ct);
             }
-            else if (_retro.Shared.Owns(game)) await _retro.Shared.Fetch(game, null, ct);
             var discs = Unpacked.Needs(game) ? await _retro.Unpacked.Open(game, null, ct) : null;
             var s = _retro.Settings.Of(_game).Settings;
             var edges = _retro.Settings.Games.GetValueOrDefault(game.Id)?.Edges;
@@ -252,7 +261,7 @@ internal sealed class FarScreen : Room.Running
                 return (new Session(console, null, 0, file, rom, saves, system, Netplay.Options(console, Fit.Options(game, new() { Sharper = s.Sharper })), Fit.First(game, new()), Device.Controller, hdr, s.Volume ?? 100, sound, Edges: edges, Unswept: Fit.Unswept(game)), null);
             }, ct);
         }
-        catch (Borrowing.Full) { return (null, "this PC has no room left for the game"); }
+        catch (Exception e) when (e is Borrowing.Full or Shared.NoRoom) { return (null, "this PC has no room left for the game"); }
         catch (OperationCanceledException) { return (null, "the game could not be fetched"); }
         catch (Exception e) when (Shared.IsTrouble(e) || e is System.IO.InvalidDataException) { _retro.Host.Log($"no netplay: {e.Message}"); return (null, "the game could not be fetched"); }
         catch (Exception e) { _retro.Host.Log($"no netplay: {e}"); return (null, "something went wrong"); }
@@ -342,10 +351,9 @@ internal sealed class FarScreen : Room.Running
         yield return ShareMenu.Beside(_retro, Beside);
         yield return GameMenu.Filter(_retro, _game, Refresh);
         yield return GameMenu.Sound(_retro, _game, Refresh);
-        yield return GameMenu.Mode(_retro, _game, Refresh);
         yield return new("Assign buttons", () => _retro.Host.Open(new PadsScreen(_retro, _game.Console)), Then.Leave) { Icon = MenuIcons.Settings };
         if (_runner is not null) yield return new("Netplay", () => { }, Then.Stay) { Icon = MenuIcons.About, Value = () => "On", Help = $"The game runs on this PC too, and only the buttons go between you and {Host}." };
-        else if (_net is not null && _why is { } why) yield return new("Netplay", () => { }, Then.Stay) { Icon = MenuIcons.About, Value = () => _part < 0 ? "Streamed" : $"Getting the game, {Math.Floor(_part * 100):0} %", Help = _part < 0 ? $"The picture comes from {Host}, because {why}." : $"{Host}'s game is on its way to this PC. Until it is here you see {Host}'s picture, and then it goes on by itself. It is removed again when the party is over." };
+        else if (_net is not null && _why is { } why) yield return new("Netplay", () => { }, Then.Stay) { Icon = MenuIcons.About, Value = () => _part < 0 ? "Streamed" : $"Getting the game, {Math.Floor(_part * 100):0} %", Help = _part < 0 ? $"The picture comes from {Host}, because {why}." : _served ? $"The game is on its way to this PC from the VibeCast server. Until it is here you see {Host}'s picture, and then it goes on by itself." : $"{Host}'s game is on its way to this PC. Until it is here you see {Host}'s picture, and then it goes on by itself. It is removed again when the party is over." };
         if (_runner is null && _far is { Delay: > 0 } d) yield return new("From button to picture", () => { }, Then.Stay) { Icon = MenuIcons.About, Value = () => $"{d.Delay} ms", Help = "How long it takes until you see what you pressed. Under 80 feels like at home. The way over the internet is most of it, and a cable helps more than Wi-Fi." };
     }
 

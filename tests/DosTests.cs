@@ -323,4 +323,90 @@ public sealed class DosTests(ITestOutputHelper say) : IDisposable
         var found = Dos.Look("Cave", [File_("RUN.BAT", "@echo off\nimgmount d c:\\my\\cave.iso -t iso\ncave"), new("CV.COM", 9, () => new MemoryStream(new byte[9]))])!;
         Assert.Equal(["CV.COM", "RUN.BAT"], found.Programs);
     }
+
+    /// <summary>The text writes down which card was answered.</summary>
+    [Fact]
+    public async Task AnotherSoundCardIsAskedForWhenThePcStartsAgain()
+    {
+        const string run = "@echo off\r\ncls\r\necho Press 1 for Ball w/ Sound Canvas\r\necho Press 2 for Ball w/ SoundBlaster\r\nchoice /C:12 /N Please Choose:\r\nif errorlevel = 2 goto SB\r\n"
+            + "echo x > CANVAS.TXT\r\ngoto go\r\n:SB\r\necho x > BLASTER.TXT\r\n:go\r\nBALL\r\n";
+        Zip("Ball (1993).zip", ("BALL.COM", Program()), ("run.bat", Encoding.ASCII.GetBytes(run)));
+        var g = Assert.Single((await Look()).Games);
+        Assert.Equal(["gm", "sb"], g.Cards);
+        var core = Start(g, out var saves);
+        try
+        {
+            Run(core, 600);
+            Press(core, 'c');
+            Assert.NotEqual(0u, _middle);
+            var s = new GameSettings { Card = "gm" };
+            Dos.Listed(g, Data, s);
+            core.Options(Fit.Options(g, s));
+            core.Reset();
+            Run(core, 600);
+            Press(core, 'c');
+            Assert.NotEqual(0u, _middle);
+            Run(core, 60);
+        }
+        finally { core.Close(); }
+        using var written = ZipFile.OpenRead(Path.Combine(saves, "game.pure.zip"));
+        var names = written.Entries.Select(e => e.FullName.ToUpperInvariant()).ToList();
+        Assert.Contains("BLASTER.TXT", names);
+        Assert.Contains("CANVAS.TXT", names);
+    }
+
+    [Fact]
+    public void ASavedPlaceKnowsItsSoundCard()
+    {
+        byte[] state = [.. Enumerable.Range(0, 500).Select(i => (byte)i)];
+        Assert.Same(state, SoundCard.Mark(state, null));
+        Assert.Equal((null, true), (SoundCard.Unmark(state).Card, SoundCard.Unmark(state).State.SequenceEqual(state)));
+        foreach (var c in SoundCard.All)
+        {
+            var (back, card) = SoundCard.Unmark(SoundCard.Mark(state, c.Id));
+            Assert.Equal(c.Id, card);
+            Assert.Equal(state, back);
+        }
+        Assert.Empty(SoundCard.Mark([], "gm"));
+    }
+
+    [Fact]
+    public void EveryCardTellsTheEmulatorAboutAll()
+    {
+        foreach (var id in SoundCard.All.Select(c => c.Id).Append(null)) Assert.Equal(5, SoundCard.For(id).DistinctBy(o => o.Key).Count());
+        Assert.Contains(("dosbox_pure_tandysound", "on"), SoundCard.For("tandy"));
+        Assert.Contains(("dosbox_pure_sblaster_type", "none"), SoundCard.For("adlib"));
+        Assert.Contains(("dosbox_pure_sblaster_type", "sb16"), SoundCard.For("adlib", true));
+        Assert.Contains(("dosbox_pure_sblaster_type", "sb16"), SoundCard.For(null));
+    }
+
+    [Theory, InlineData(false), InlineData(true)]
+    public void TheFilesOfTheMt32AreFoundAmongTheGames(bool zip)
+    {
+        var (control, sounds) = (new byte[0x10000], new byte[0x80000]);
+        control[5] = 7;
+        (string, byte[])[] files = [("Isle/MT32_CONTROL.ROM", control), ("Isle/MT32_PCM.ROM", sounds), ("Isle/A.COM", Program())];
+        var place = zip ? Zip("Isle.zip", files) : Folder("Roland", files);
+        var to = Directory.CreateDirectory(Path.Combine(Data, "found")).FullName;
+        Assert.False(SoundCard.Find(to, null, [], _log.Add));
+        Assert.True(SoundCard.Find(to, zip ? null : Path.GetDirectoryName(place), zip ? [place] : [], _log.Add));
+        Assert.Equal(control, File.ReadAllBytes(Path.Combine(to, "MT32_CONTROL.ROM")));
+        Assert.True(SoundCard.Ready("mt32", to));
+        Assert.Empty(_log);
+    }
+
+    /// <summary>The instruments of Windows become a sound font that has them all.</summary>
+    [Fact]
+    public void TheInstrumentsOfWindowsAreRead()
+    {
+        if (!File.Exists(Instruments.Windows)) return;
+        var font = Instruments.Make(File.ReadAllBytes(Instruments.Windows));
+        Assert.Equal("RIFF", Encoding.ASCII.GetString(font, 0, 4));
+        Assert.Equal(font.Length - 8, BitConverter.ToInt32(font, 4));
+        var at = font.AsSpan().LastIndexOf("phdr"u8);
+        // Each has 38 bytes, and one ends the list.
+        Assert.True(BitConverter.ToInt32(font, at + 4) / 38 - 1 >= 129);
+        Assert.Contains("Piano", Encoding.ASCII.GetString(font, at + 8, 20));
+        Assert.Throws<InvalidDataException>(() => Instruments.Make(new byte[20]));
+    }
 }

@@ -141,7 +141,10 @@ internal sealed class PlayScreen : Room.Running
             _saves = _retro.Saves.Of(_game);
             _retro.Pads.Taken = _lent is null;
             _retro.Pads.For = _game.Console.Id;
-            var settings = _retro.Settings.Of(_game).Settings;
+            var (state, card) = _slot is null ? (null, _retro.Settings.Of(_game).Settings.Card) : await Task.Run(() => Read(_slot));
+            if (IsDos) await Insert(card);
+            var settings = Settings();
+            if (Program is not null) settings.Program = Program;
             _retro.Pads.Sticks = Fit.Sticks(_game, settings);
             if (_lent is null && _retro.Settings.Hdr && _retro.Host.Hdr is { Supported: true, On: false }) { _hdr = true; await _retro.Host.UseHdr(true); }
             await _retro.Shared.Programs(_game.Console, _gone.Token);
@@ -159,7 +162,6 @@ internal sealed class PlayScreen : Room.Running
                 mac = mac with { Disks = [open[Math.Max(0, at)], .. mac.Disks.Skip(1)] };
             }
             if (mac is not null) rom = Mac.List(saves, mac.Disks);
-            var state = _slot is null ? null : await Task.Run(() => _saves.Read(_slot));
             if (_closed) return;
             if (_lent is null)
             {
@@ -341,6 +343,49 @@ internal sealed class PlayScreen : Room.Running
         _view.Measure();
     }
 
+    // ---- The sound card of a PC ----
+
+    /// <summary>The one in the PC that runs, which is not always the one that was chosen last. Null for the usual one.</summary>
+    private string? _card;
+    /// <summary>For DOS, a program that is started instead of the game, such as the one that sets up its sound. The game itself is then left where it was.</summary>
+    public string? Program { get; init; }
+
+    /// <summary>What was chosen for this game, with what is in its PC now.</summary>
+    private GameSettings Settings()
+    {
+        var s = _retro.Settings.Of(_game).Settings;
+        if (!IsDos) return s;
+        s = s.Copy();
+        s.Card = _card;
+        return s;
+    }
+
+    /// <summary>Puts a card into the PC before it is turned on. When what it needs is not there, it gets the usual one.</summary>
+    private async Task Insert(string? card)
+    {
+        var folder = ConsoleFiles.Folder(_retro, _game.Console);
+        if (card is not null && !await Task.Run(() => { SoundCard.Prepare(card, folder, _retro.Host.Log); return SoundCard.Ready(card, folder) || GameMenu.FindCard(_retro); }))
+        {
+            Say($"{SoundCard.Of(card)?.Name} is not complete. The game has the usual sound card now");
+            card = null;
+        }
+        _card = card;
+    }
+
+    /// <summary>A saved place, and the card in the PC then.</summary>
+    private (byte[]? State, string? Card) Read(string slot) => _saves.Read(slot) is not { } state ? (null, null) : IsDos ? SoundCard.Unmark(state) : (state, null);
+
+    /// <summary>Turns the PC on again with another card. What the game itself has saved is there.</summary>
+    private async Task Rebuild(string? card)
+    {
+        if (_runner is not { } r) return;
+        await Insert(card);
+        var s = Settings();
+        // The game asks anew which card is there.
+        await Task.Run(() => Dos.Listed(_game, _retro.Host.Data, s));
+        await r.Rebuild(Fit.Options(_game, s, Playing, Intro));
+    }
+
     private bool IsDos => _game.Console.Id == Dos.Id;
     private bool IsMac => _game.Console.Id == Mac.Id;
     private bool UsesMouse(Device one, Device two) => _game.Console.Computer || one == Device.Mouse || two is Device.Mouse or Device.SuperScope;
@@ -349,7 +394,7 @@ internal sealed class PlayScreen : Room.Running
     private void Quit()
     {
         if (_closed || _leaving) return;
-        _saves.Delete("auto");
+        if (Program is null) _saves.Delete("auto");
         if (_leave is null) _retro.Host.CloseScreen(); else _leave();
     }
 
@@ -375,8 +420,8 @@ internal sealed class PlayScreen : Room.Running
 
     private bool Keep(string slot, byte[] state, BitmapSource? picture)
     {
-        if (!_game.Console.Moments) return false;
-        try { _saves.Write(slot, state, picture, _runner?.Disc ?? 0); return true; }
+        if (!_game.Console.Moments || Program is not null) return false;
+        try { _saves.Write(slot, IsDos ? SoundCard.Mark(state, _card) : state, picture, _runner?.Disc ?? 0); return true; }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { _retro.Host.Log($"a save could not be written: {e.Message}"); return false; }
     }
 
@@ -458,8 +503,7 @@ internal sealed class PlayScreen : Room.Running
             foreach (var (name, key, help) in MacKeys) yield return new(name, () => Chord(key), Then.Close) { Icon = MenuIcons.Rows, Help = help };
         }
         yield return GameMenu.Filter(_retro, _game, Refresh, TryFilters);
-        yield return GameMenu.Sound(_retro, _game, Refresh);
-        yield return GameMenu.Mode(_retro, _game, Refresh, _runner?.Speakers ?? 0);
+        yield return GameMenu.Sound(_retro, _game, Refresh, _runner?.Speakers ?? 0, IsDos ? GameMenu.Card(_retro, _game, () => _card, () => _ = Rebuild(_retro.Settings.Of(_game).Settings.Card)) : null);
         yield return new("Settings of this game", () => { }) { Icon = MenuIcons.Settings, Sub = () => GameMenu.Settings(_retro, _game, Apply) };
         if (_runner?.Discs > 1) yield return new("Change the disc", () => { }) { Icon = MenuIcons.Update, Value = () => $"{_runner?.Disc + 1} of {_runner?.Discs}", Help = "When the game asks for another one.",
             Sub = () => Enumerable.Range(0, _runner?.Discs ?? 0).Select(i => new MenuItem($"Disc {i + 1}", () => { _ = _runner?.Insert(i); }, Then.Close, _runner?.Disc == i) { Radio = true }) };
@@ -622,7 +666,7 @@ internal sealed class PlayScreen : Room.Running
     private void Apply()
     {
         if (_runner is not { } r) return;
-        var s = _retro.Settings.Of(_game).Settings;
+        var s = Settings();
         var (options, one, two) = (Fit.Options(_game, s, Playing, Intro), Fit.First(_game, s), Fit.Second(_game, s, Playing));
         if (_sharing?.Net is not null)
         {
@@ -648,7 +692,12 @@ internal sealed class PlayScreen : Room.Running
 
     private async void GoTo(string slot)
     {
-        if (_runner is { } r && (await Task.Run(() => _saves.Read(slot)) is not { } state || !await r.Restore(state, _saves.Disc(slot)))) _retro.Host.Log($"save {slot} could not be read");
+        if (_runner is { } r)
+        {
+            var (state, card) = await Task.Run(() => Read(slot));
+            if (state is not null && IsDos && card != _card) await Rebuild(card);
+            if (state is null || !await r.Restore(state, _saves.Disc(slot))) _retro.Host.Log($"save {slot} could not be read");
+        }
         Resume();
     }
 

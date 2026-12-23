@@ -115,6 +115,15 @@ internal sealed unsafe class Runner : IDisposable
         return true;
     });
 
+    /// <summary>Turns the PC off, puts something else into it and turns it on again.</summary>
+    public Task<bool> Rebuild(IReadOnlyDictionary<string, string> options) => Do(c =>
+    {
+        c.Untype();
+        c.Options(_options = options);
+        c.Reset();
+        return true;
+    });
+
     /// <summary>Does something with the emulator between two pictures. The answer comes on the game's thread. Null when the game has ended.</summary>
     public Task<T?> Do<T>(Func<Core, T> order)
     {

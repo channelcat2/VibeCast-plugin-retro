@@ -134,15 +134,10 @@ public sealed class RetroPlugin : IPlugin
             At = () => r.Filters.ToList().FindIndex(f => f.Id == s.Handheld.Filter) + 1,
             Pick = i => { s.Handheld = i == 0 ? new() : new() { Filter = r.Filters[i - 1].Id, Preset = r.Filters[i - 1].Presets.FirstOrDefault()?.Id }; s.Save(); },
         };
-        string[] sounds = [SoundFilter.Off, SoundFilter.Match, .. SoundFilter.All.Select(f => f.Id)];
-        yield return new("Sound", MenuIcons.Sound, "Sound filter for every game", () => "Makes games sound as through an old loudspeaker. “Match the picture” goes with the picture filter: a television sounds like a television. Each game can have another one.")
+        yield return new("Sound", MenuIcons.Sound, "Sound for all games", () => "The sound filter simulates old speakers. The sound mode plays games on your surround speakers, if Windows is set up for 5.1 or 7.1. You can choose a different sound for each game in its menu.")
         {
-            Value = () => GameMenu.SoundName(s.Sound), Choices = () => [.. sounds.Select(GameMenu.SoundName)], At = () => Math.Max(0, Array.IndexOf(sounds, s.Sound)), Pick = i => { s.Sound = sounds[i]; s.Save(); },
-        };
-        string[] modes = [SoundMode.Off, .. SoundMode.All.Select(m => m.Id)];
-        yield return new("Sound", SoundMenu.Icon, "Sound mode for every game", () => "Fills your surround speakers with games in stereo or mono. Each game can have another one, and clearer voices or Night, in its menu. Windows has to be set up for 5.1 or 7.1.")
-        {
-            Value = () => s.Mode.Name, Choices = () => [.. modes.Select(m => SoundMode.Of(m)?.Name ?? "Off")], At = () => Math.Max(0, Array.IndexOf(modes, s.Mode.Mode)), Pick = i => { s.Mode = s.Mode with { Mode = modes[i] }; s.Save(); },
+            Value = () => GameMenu.SoundSaid(s.Sound == SoundFilter.Off ? null : GameMenu.SoundName(s.Sound), s.Mode),
+            Do = () => r.Host.ShowMenu(() => GameMenu.SoundLines(() => s.Sound, id => { s.Sound = id; s.Save(); }, null, () => s.Mode, c => { s.Mode = c; s.Save(); }), "Sound for all games"),
         };
         yield return new("Sound", MenuIcons.Sound, "Sounds of the game room", () => "Boxes, cartridges, discs and consoles sound like what they are made of. In the background there is what one hears through the window of each room, very quietly.")
         {
