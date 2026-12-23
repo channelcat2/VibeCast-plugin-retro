@@ -104,10 +104,9 @@ internal sealed class BoxScreen : Screen
         if (kit.Style == BoxStyle.Jewel) left = -x + f.Edge;
         Face(new(right, top, -z - e), new(left, top, -z - e), new(left, low, -z - e), new(right, low, -z - e), BoxSide.Back);
         Face(new(-x - e, top, -in_), new(-x - e, top, in_), new(-x - e, low, in_), new(-x - e, low, -in_), BoxSide.Spine);
-        // A box of cardboard has the same on both of its narrow sides.
-        Face(new(x, y, z), new(x, y, -z), new(x, -y, -z), new(x, -y, z), kit.Kind == BoxKind.Case ? null : BoxSide.Spine);
-        Face(new(-x, y, -z), new(x, y, -z), new(x, y, z), new(-x, y, z), null);
-        Face(new(-x, -y, z), new(x, -y, z), new(x, -y, -z), new(-x, -y, -z), null);
+        Face(new(x, y, z), new(x, y, -z), new(x, -y, -z), new(x, -y, z), kit.Kind == BoxKind.Case ? null : BoxSide.Other);
+        Face(new(-x, y, -z), new(x, y, -z), new(x, y, z), new(-x, y, z), kit.Kind == BoxKind.Case ? null : BoxSide.Top);
+        Face(new(-x, -y, z), new(x, -y, z), new(x, -y, -z), new(-x, -y, -z), kit.Kind == BoxKind.Case ? null : BoxSide.Bottom);
         all.Transform = new Transform3DGroup { Children = { new RotateTransform3D(_yaw), new RotateTransform3D(_tilt), _place } };
         _box.Children.Add(new ModelVisual3D { Content = new Model3DGroup { Children = { new AmbientLight(Color.FromRgb(0xA0, 0xA0, 0xA0)), new DirectionalLight(Color.FromRgb(0x60, 0x60, 0x60), new(-0.15, -0.25, -1)), all, Medium(kit) } } });
     }
@@ -232,13 +231,16 @@ internal sealed class BoxScreen : Screen
                 if (_held.Direct) Stick();
                 // The cover is there already, and the sharper scan follows.
                 Put(BoxSide.Front, Cover() is { } c ? Sheets.Whole(c, w, h, kit.Printed.X / kit.Printed.Y) : Sheets.PaintBack(_game, kit, w, h, null, Pictures.Plain(_game.Crc), false, ""));
-                foreach (var side in new[] { BoxSide.Front, BoxSide.Spine, BoxSide.Back })
+                foreach (var side in new[] { BoxSide.Front, BoxSide.Spine, BoxSide.Back, BoxSide.Other, BoxSide.Top, BoxSide.Bottom }.Where(_sides.ContainsKey))
                 {
                     if (_closed) return;
                     BitmapSource? scan = null;
                     var away = false;
-                    try { scan = Task.Run(() => _retro.Art.Side(_game, side)).GetAwaiter().GetResult(); } catch (IOException) { away = true; }
-                    if (Sheets.Face(side, scan, away, _game, kit, Cover, () => Try(Task.Run(() => _retro.Art.Scene(_game))), w, h) is { } v) Put(side, v);
+                    try { scan = Task.Run(() => _retro.Art.Held(_game, side)).GetAwaiter().GetResult(); } catch (IOException) { away = true; }
+                    // The other narrow side is the same as the spine until its own is here, and as long as nobody scanned it.
+                    if (side > BoxSide.Spine && scan is null) continue;
+                    if (side is BoxSide.Top or BoxSide.Bottom) { Put(side, Sheets.Whole(scan!, w, h, kit.Box.X / kit.Box.Z)); continue; }
+                    if (Sheets.Face(side == BoxSide.Other ? BoxSide.Spine : side, scan, away, _game, kit, Cover, () => Try(Task.Run(() => _retro.Art.Scene(_game))), w, h) is { } v) { Put(side, v); if (side == BoxSide.Spine && _sides.ContainsKey(BoxSide.Other)) Put(BoxSide.Other, v); }
                     // One of the first things that can be asked for.
                     if (side == BoxSide.Front && !_held.Direct) Stick();
                 }
