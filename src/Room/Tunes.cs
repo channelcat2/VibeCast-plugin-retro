@@ -64,6 +64,7 @@ internal sealed class Tunes(Random chance)
         ["jingle"] = Of("Jingle Bells", "e4 e4 e4 e4 e4 e4 e4 g4 c4 d4 e4 f4 f4 f4 f4 f4 e4 e4 e4 e4 d4 d4 e4 d4 g4"),
         ["fugue"] = Of("Bach, Little Fugue in G minor", "g4 d5 bb4 a4 g4 bb4 a4 g4 f#4 a4 d4 g4 d4 a4 d4 bb4 a4 g4 a4 d4 g4 d4 g4 a4 d4 a4 bb4 a4 g4 a4 d4"),
         ["sailor"] = Of("Drunken Sailor", "a4 a4 a4 a4 a4 a4 a4 d4 f4 a4 g4 g4 g4 g4 g4 g4 g4 c4 e4 g4 a4 a4 a4 a4 a4 a4 a4 b4 c5 d5 c5 a4 g4 e4 d4 d4"),
+        ["funeral"] = Of("Chopin, Funeral March", "a4 a4 a4 a4 c5 b4 b4 a4 a4 g#4 a4"),
         ["kalinka"] = Of("Kalinka", "e5 d5 b4 c5 d5 b4 c5 d5 c5 b4 a4"),
     };
 
@@ -83,7 +84,7 @@ internal sealed class Tunes(Random chance)
         ["gc"] = [("nachtmusik", "Dance Dance Revolution: Mario Mix"), ("turca", "Dance Dance Revolution: Mario Mix"), ("toreador", "Dance Dance Revolution: Mario Mix"), ("swanee", "Dance Dance Revolution: Mario Mix"), ("twinkle", "Dance Dance Revolution: Mario Mix"), ("bingo", "Donkey Konga"), ("spider", "Donkey Konga"), ("moonlight", "Resident Evil"), ("danube", "Barnyard"), ("valkyries", "Barnyard"), ("jingle", "The Polar Express")],
         ["ps2"] = [("danube", "Crash Twinsanity"), ("bumblebee", "Crash Twinsanity"), ("elise", "Dance Dance Revolution Extreme"), ("spring", "Dance Dance Revolution Extreme"), ("valkyries", "Barnyard"), ("jingle", "The Polar Express")],
         ["xbox"] = [("danube", "Crash Twinsanity"), ("bumblebee", "Crash Twinsanity"), ("moonlight", "Return to Castle Wolfenstein"), ("elise", "Return to Castle Wolfenstein")],
-        ["ps3"] = [("jupiter", "Catherine"), ("fugue", "Catherine"), ("tell", "Catherine"), ("nocturne", "Eternal Sonata"), ("pachelbel", "BioShock Infinite"), ("sugarplum", "Grand Theft Auto V"), ("elise", "Wolfenstein: The New Order")],
+        ["ps3"] = [("jupiter", "Catherine"), ("fugue", "Catherine"), ("tell", "Catherine"), ("nocturne", "Eternal Sonata"), ("newworld", "Catherine"), ("funeral", "Catherine"), ("joy", "Peggle")],
         ["dos"] = [("greensleeves", "King's Quest"), ("turkey", "King's Quest"), ("sailor", "King's Quest III"), ("swanlake", "Loom"), ("moonlight", "Thexder"), ("danube", "Elite"), ("valkyries", "Full Throttle"), ("mountainking", "Manic Miner"), ("marseillaise", "Civilization"), ("battlehymn", "Civilization"), ("joy", "Civilization"), ("cancan", "Lemmings"), ("turca", "Lemmings"), ("london", "Lemmings"), ("mountain", "Lemmings")],
         ["mac"] = [("toccata", "Dark Castle"), ("yankee", "The Oregon Trail"), ("swanlake", "Loom"), ("pachelbel", "Anyone for Cards?"), ("marseillaise", "Civilization"), ("battlehymn", "Civilization"), ("joy", "Civilization"), ("cancan", "Lemmings"), ("turca", "Lemmings"), ("london", "Lemmings"), ("mountain", "Lemmings")],
     };
