@@ -12,7 +12,9 @@ internal sealed unsafe class Audio : IDisposable
 {
     private const double Most = 0.004;
     /// <summary>Seconds of sound that should wait.</summary>
-    private readonly double _wanted;
+    private double _wanted;
+    private const double Safe = 0.085;
+    private long _troubled = long.MinValue / 2; // When it last had too little.
     private readonly SDL_AudioStream* _stream;
     private int _second; // Bytes in one, as they go into the stream.
     private double _level, _ratio = 1;
@@ -57,6 +59,9 @@ internal sealed unsafe class Audio : IDisposable
     public (double Waiting, double Ratio) State => (_level, _ratio);
     /// <summary>How often the game had no sound in time, and how often some had to be left out because there was too much.</summary>
     public (int Dry, int Left) Trouble => (_dry, _left);
+
+    /// <summary>Less sound waits than should, so some more is welcome.</summary>
+    public bool Short => _stream is not null && Waiting < _wanted;
 
     private double Waiting => (double)SDL_GetAudioStreamQueued(_stream) / _second;
 
@@ -114,7 +119,14 @@ internal sealed unsafe class Audio : IDisposable
                 if (_over || !_playing || _trying || _heard == 0 || _mend.Made > 0.15) continue;
                 // Between two pictures little may wait. Only when the next is overdue, the sound card must not come too near to the end.
                 if (Waiting >= (Environment.TickCount64 - Volatile.Read(ref _came) > 28 ? _least : 0.004)) continue;
-                if (_mend.Made == 0) _dry++;
+                if (_mend.Made == 0)
+                {
+                    _dry++;
+                    // A game that is late again and again gets more in reserve, so that the next time nobody hears it.
+                    var now = Environment.TickCount64;
+                    if (now - _troubled < 10_000 && _wanted < Safe) _wanted = Math.Min(Safe, _wanted + 0.01);
+                    _troubled = now;
+                }
                 Fill(_rate / 100);
             }
         }

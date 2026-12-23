@@ -45,7 +45,7 @@ struct Head
     char text[TextRoom]; // For Load: library, game, saves, system. Then, as for Options, names and values. A 0 after each, and one more at the end.
     // From here.
     int32_t good, ended, pictures, width, height, discs, disc, rate;
-    double fps;
+    double fps, card; // And how many seconds of this order went by waiting for the graphics card.
     float aspect;
     float shakes[Players][2];
     int32_t sounds; // In pairs.
@@ -108,7 +108,10 @@ static bool Card()
     if (device) return true;
     const D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0 };
     // Another thread may make shaders and textures meanwhile.
-    return SUCCEEDED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels + plainCard, 2 - plainCard, D3D11_SDK_VERSION, &device, nullptr, &context));
+    if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels + plainCard, 2 - plainCard, D3D11_SDK_VERSION, &device, nullptr, &context))) return false;
+    ComPtr<IDXGIDevice> card;
+    if (SUCCEEDED(device.As(&card))) card->SetGPUThreadPriority(7);
+    return true;
 }
 
 // OpenGL, for those that draw with nothing else we have. It wants a window, which nobody ever sees.
@@ -186,6 +189,14 @@ static void MakeSheet(unsigned w, unsigned h)
     bindFrame(FrameBuffer, 0);
 }
 
+static double Now()
+{
+    static const double one = [] { LARGE_INTEGER f; QueryPerformanceFrequency(&f); return 1.0 / f.QuadPart; }();
+    LARGE_INTEGER t;
+    QueryPerformanceCounter(&t);
+    return t.QuadPart * one;
+}
+
 static bool FromGl(unsigned w, unsigned h)
 {
     ptrdiff_t size = (ptrdiff_t)w * h * 4;
@@ -196,7 +207,9 @@ static bool FromGl(unsigned w, unsigned h)
     glPixelStorei(GL_PACK_ALIGNMENT, 4);
     glPixelStorei(GL_PACK_ROW_LENGTH, 0);
     glReadPixels(0, 0, w, h, GL_BGRA_EXT, GL_UNSIGNED_BYTE, nullptr);
+    auto since = Now();
     auto from = (const uint8_t*)mapBuffer(PackBuffer, 0, size, 1);
+    head->card += Now() - since;
     if (from)
     {
         for (unsigned y = 0; y < h; y++) memcpy(data_ + (size_t)(drawing.bottom_left_origin ? h - 1 - y : y) * w * 4, from + (size_t)y * w * 4, (size_t)w * 4);
@@ -303,7 +316,9 @@ static bool FromCard(unsigned& w, unsigned& h)
     h = std::min(h, is.Height);
     context->CopySubresourceRegion(reading.Get(), 0, 0, 0, 0, texture.Get(), 0, nullptr);
     D3D11_MAPPED_SUBRESOURCE m;
+    auto since = Now();
     if (FAILED(context->Map(reading.Get(), 0, D3D11_MAP_READ, 0, &m))) return false;
+    head->card += Now() - since;
     Lines((const uint8_t*)m.pData, m.RowPitch, w, h, red);
     context->Unmap(reading.Get(), 0);
     return true;
@@ -471,6 +486,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR line, int)
     PROCESS_POWER_THROTTLING_STATE power = { PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED | PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION, 0 };
     SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &power, sizeof power);
     SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);
+    // The same for the graphics card. Somebody waits for each picture here, while the filter that comes after it can take the rest of the time.
+    if (auto first = (LONG (WINAPI*)(HANDLE, int))GetProcAddress(GetModuleHandleW(L"gdi32"), "D3DKMTSetProcessSchedulingPriorityClass")) first(GetCurrentProcess(), 4);
     DWORD task = 0;
     AvSetMmThreadCharacteristicsW(L"Games", &task);
 
@@ -478,6 +495,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR line, int)
     while (WaitForMultipleObjects(2, wait, FALSE, INFINITE) == WAIT_OBJECT_0)
     {
         auto order = head->order;
+        head->card = 0;
         head->good = Do(order);
         if (order != Close && order != Load) { head->discs = changer.get_num_images ? changer.get_num_images() : 0; head->disc = changer.get_image_index ? changer.get_image_index() : 0; }
         {
