@@ -158,6 +158,9 @@ public sealed class FarTests(ITestOutputHelper output)
     /// <summary>A server without a network: what is opened ends in this program.</summary>
     internal sealed class Near : IServer
     {
+        public void Browses(Browsing? what) { }
+        public Browsing? BrowsingOf(string who) => null;
+        public event Action<string>? BrowsingChanged { add { } remove { } }
         public WebSocket? Other { get; private set; }
         public Task<WebSocket> Open(string path, CancellationToken ct = default)
         {

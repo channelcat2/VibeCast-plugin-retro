@@ -14,6 +14,9 @@ public sealed class ArtShelfTests : IDisposable
     /// <summary>A server that only keeps pictures.</summary>
     internal sealed class Wall : IServer
     {
+        public void Browses(Browsing? what) { }
+        public Browsing? BrowsingOf(string who) => null;
+        public event Action<string>? BrowsingChanged { add { } remove { } }
         public Dictionary<string, byte[]> Art { get; } = [];
         public bool Old, Full, May = true, Online_ = true, Manuals;
         public int Asked, Read_;
