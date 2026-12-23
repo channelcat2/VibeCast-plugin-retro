@@ -460,7 +460,7 @@ internal sealed class BoxScreen : Screen
         switch (did)
         {
             case Holding.Did.Away: _retro.Host.CloseScreen(); return;
-            case Holding.Did.Taken: To(_spin, AxisAngleRotation3D.AngleProperty, 0, true); break;
+            case Holding.Did.Taken: _fetch?.Cancel(); To(_spin, AxisAngleRotation3D.AngleProperty, 0, true); break;
             case Holding.Did.Shut: _fetch?.Cancel(); break;
             case Holding.Did.Manual when _held.Pages == 0: Fetch(); break;
             case Holding.Did.Leafed: Leaf(); break;

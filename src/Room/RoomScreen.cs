@@ -663,7 +663,7 @@ internal sealed class RoomScreen : Screen
         if (did == Holding.Did.Away) { LetGo(); return; }
         // Whoever goes on has read that there is no manual.
         if (!h.Reading && did != Holding.Did.Nothing) { _notes++; _scene?.Say("note", null); }
-        if (did == Holding.Did.Shut) _fetch?.Cancel();
+        if (did is Holding.Did.Shut or Holding.Did.Taken) _fetch?.Cancel();
         if (did == Holding.Did.Manual && h.Pages == 0) Fetch();
         Show();
     }
