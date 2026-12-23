@@ -48,7 +48,7 @@ internal sealed partial class World
         var box = Grip(p, eye);
         if (C <= 0.30f) return k.Kept.In(box);
         // The way begins in the box as it is held, not in one that has sunk already.
-        var held = Parted(k, eye, LidOf(C), 0);
+        var held = Parted(k, eye, LooseLid(C), 0);
         return new Way().Key(0.30f, k.Kept.In(held), true).Key(0.74f, Pose.Between(k.Taken.In(held), hand, 0.16f)).Key(Freed, hand)[C];
     }
 

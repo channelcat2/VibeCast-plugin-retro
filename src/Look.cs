@@ -114,8 +114,10 @@ internal sealed class Art(IPluginHost host, RetroSettings settings, ArtShelf she
         if (side == BoxSide.Front && await Task.Run(() => Own(g)).ConfigureAwait(false) is not null) return null;
         if (Papers.Part(g, side, held) is not { } part) return null;
         var url = part.Address;
-        shelf.Adopt(url, System.IO.Path.Combine(host.Data, "scans", Uri.UnescapeDataString(url[(url.LastIndexOf('/') + 1)..])));
-        return await Scan(g, url, part.Whole ? width : 0).ConfigureAwait(false) is { } scan ? Taken(scan, part) : null;
+        if (!part.Slow) shelf.Adopt(url, System.IO.Path.Combine(host.Data, "scans", Uri.UnescapeDataString(url[(url.LastIndexOf('/') + 1)..])));
+        // The boxes that lie there by themselves were scanned twice as finely as anybody sees, and would take a lot of memory.
+        var enough = part.Whole ? width : part.Slow && !url.Contains(".zip/") ? g.Console.Id == "n64" ? 3200 : 1700 : 0;
+        return await Scan(g, url, enough).ConfigureAwait(false) is { } scan ? Taken(scan, part) : null;
     }
 
     /// <summary>The same for somebody who holds the box and waits for it. Null as well when it takes too long, and then it is there the next time.</summary>

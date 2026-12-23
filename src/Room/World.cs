@@ -425,7 +425,8 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
     private void Dress(float seconds)
     {
         var want = Skin.For(Focus!.Kit);
-        if (_change < 1) { _change = Math.Min(1, _change + seconds / (Crossing ? 1.9f : 0.7f)); return; }
+        // Whoever is already at the next theme does not wait for this one.
+        if (_change < 1) { _change = Math.Min(1, _change + seconds / (!Crossing ? 0.7f : want != _is ? 0.45f : Showing ? 1.2f : 1.9f)); return; }
         if (want == _is) { _asked = 0; _was = _is; return; }
         _asked += seconds;
         if (T <= 0 && _asked < 0.30f && !Showing || models?.Rooms.ContainsKey(want) == false || !Renderer.Known(new(_is, want, 0, Ends, new()))) return;
@@ -879,7 +880,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
             var active = p == Focus && T > 0;
             var held = p == Focus && !active && H > 0;
             var pose = active ? BoxWay(p)[T] : held ? Grip(p, eye) : Leaned(p, Math.Min(1, s.Now));
-            var open = active ? Lid(T) : held ? LidOf(Math.Max(M, C)) : 0;
+            var open = active ? Lid(T) : held ? Math.Max(LidOf(M), LooseLid(C)) : 0;
             if (!active && !held) pose = pose with { At = pose.At + new Vector3(Aside(p, Math.Min(1, s.Now)) * (1 - Flows), 0, 0) };
             var body = new Thing(set.Body, pose.Matrix) { Pitch = pitch(Shelf.Bays[p.Bay]), Lit = active ? 1 - Ease.Soft(T, 0, 0.35f) : 1, Picked = active ? 1 - Ease.Soft(T, Out, OverSlot) : Math.Clamp(s.Now, 0, 1), Leaf = Made(p.Kit, true) };
             if (held) (body.Lit, body.Held) = (1 - Ease.Soft(H), new(Sheets?.Side(0) ?? 0, Sheets?.Side(1) ?? 0, Sheets?.Side(2) ?? 0, p.Kit.Kind == BoxKind.Case ? 2 : 1 + 0.49f * (Sheets?.Side(3) ?? 0)));
@@ -893,7 +894,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
             if (active && T > OpenBox) things.Add(body with { Shape = set.Media, At = MediaAt(p, T).Matrix });
             if (active) Dust(motes, MediaAt(p, T), p.Kit);
         }
-        if (Focus is { } mine) ShowBook(things, mine, eye);
+        if (Focus is { } mine) ShowBook(things, motes, mine, eye);
         // What brings the games hangs over the one in focus, and goes up when that is taken.
         if (Focus is { } held_ && Math.Max(was.Claw, now.Claw) >= 0)
         {
@@ -927,7 +928,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
             var speed = new Vector3((r1 - 0.5f) * 0.9f + (r2 - 0.5f) * 0.5f, 0.25f + 0.65f * r4, 0.10f - 0.75f * r2);
             var at = from + speed * gone + new Vector3(0.010f * MathF.Sin(age * 5 + r1 * 9), -0.018f * age * age, 0.010f * MathF.Cos(age * 4 + r2 * 9));
             var u = age / life;
-            motes.Add(new() { At = at, Size = 0.0007f + 0.0016f * r4 * r4, Colour = new(1.0f, 0.88f, 0.70f), Strength = 0.75f * (1 - u) * Ease.Clamp(age * 14) });
+            motes.Add(new() { Along = 1, At = at, Size = 0.0007f + 0.0016f * r4 * r4, Colour = new(1.0f, 0.88f, 0.70f), Strength = 0.75f * (1 - u) * Ease.Clamp(age * 14) });
         }
     }
 
@@ -951,6 +952,6 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
         }
         // The one that is out is in front of the others.
         if (Hit(Focus, Leaned(Focus, 1)) is not null) return Focus;
-        return Shelf.Places.Where(p => !Gone(Here(p.At.X)) && Math.Abs(Here(p.At.X) - Hub) < 5).Select(p => (Place: p, Far: Hit(p, Kept(p)))).Where(h => h.Far is not null).MinBy(h => h.Far).Place;
+        return Shelf.Places.Where(p => !Gone(Here(p.At.X)) && Math.Abs(Here(p.At.X) - Hub) < 5).Select(p => (Place: p, Far: Hit(p, Kept(p)))).Where(h => h.Far is not null).OrderBy(h => h.Far).FirstOrDefault().Place; // Null beside all of them.
     }
 }

@@ -96,6 +96,9 @@ public class PapersTests
         at = Booklet.Alone(Scan((x, y) => x is >= 120 and < 360 && y is >= 20 and < 330), 480)!.Value;
         Assert.InRange(at.Top, 0.055, 0.065);
         Assert.InRange(at.Height, 0.87, 0.89);
+        // A dark blue cover on black, as those of Donkey Kong 64 and Mario Tennis.
+        at = Booklet.Alone(Scan((x, _) => x is >= 120 and < 360, 0, 17), 480)!.Value;
+        Assert.InRange(at.Width, 0.49, 0.502);
         // Two pages, one on the left, words in the middle of two empty pages, and nothing at all.
         Assert.Null(Booklet.Alone(Scan((x, _) => x is >= 5 and < 475), 480));
         Assert.Null(Booklet.Alone(Scan((x, _) => x < 240), 480));
