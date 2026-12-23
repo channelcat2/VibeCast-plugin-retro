@@ -1,0 +1,317 @@
+using System.Collections.Concurrent;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
+using System.Windows.Media.Imaging;
+using VibeCast.Core;
+
+namespace VibeCast.Retro;
+
+/// <summary>
+/// The boxes, labels, prints and other pictures of games, as they came. Each is looked for on this PC first, then on the VibeCast server, and only then on
+/// the internet. What came from there is kept here and brought to the server, so that no other PC has to fetch it again. For the games on the server it
+/// also sees to it that their boxes and labels are there. A picture is known by the address it is from, which is the same everywhere.
+/// </summary>
+internal sealed class ArtShelf : IDisposable
+{
+    /// <summary>What the server has. The same as SharedArt of VibeCast, which older ones don't know yet.</summary>
+    internal sealed record Index(string Rev, List<string> Keys, bool Add);
+
+    private const long Most = 2L << 30, Spare = 5L << 30;
+    private const int Largest = 40 << 20, Fresh = 120_000, Old = 600_000, Round = 300_000;
+    private readonly IServer _server;
+    private readonly string _folder;
+    private readonly Func<bool> _on, _busy;
+    private readonly Action<string> _log;
+    private readonly Func<string, Task<byte[]?>> _web;
+    private readonly ConcurrentDictionary<string, Lazy<Task<byte[]?>>> _coming = [];
+    private readonly CancellationTokenSource _end = new();
+    private readonly SemaphoreSlim _asking = new(1), _wake = new(0);
+    private readonly ConcurrentQueue<string> _first = new();
+    private readonly HashSet<string> _skip = [];
+    private readonly object _lock = new();
+    private HashSet<string> _there = [];
+    private string? _of, _rev;
+    private long? _asked;
+    private long _away;
+    private bool _knows, _may, _online;
+
+    /// <summary>The games of the server, whose boxes and labels belong there too.</summary>
+    public Func<IEnumerable<Game>> Games { get; set; } = () => [];
+    /// <summary>Between two that nobody waits for, in milliseconds. The sites belong to others.</summary>
+    internal int Gap { get; set; } = 1500;
+
+    /// <param name="on">Pictures are wanted at all.</param>
+    /// <param name="busy">Something plays that must not be disturbed. Asked on any thread.</param>
+    /// <param name="web">Fetches one from the internet. Null when there is none.</param>
+    public ArtShelf(IServer server, string data, Func<bool> on, Func<bool> busy, Action<string> log, Func<string, Task<byte[]?>> web)
+    {
+        (_server, _folder, _on, _busy, _log, _web, _online) = (server, Path.Combine(data, "art"), on, busy, log, web, server.Online);
+        server.Changed += OnServer;
+    }
+
+    public static string Key(string address) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(address)), 0, 16);
+    private string Place(string key) => Path.Combine(_folder, key);
+
+    /// <summary>The box of a game, and the label of its cartridge or the print of its disc.</summary>
+    public static List<string> Of(Game g) => [.. new[] { Art.Address(g.Console, "Named_Boxarts", g.Fact?.Box), Room.Stickers.Address(g) }.OfType<string>()];
+
+    private void OnServer()
+    {
+        var was = _online;
+        _online = _server.Online;
+        // It may be a newer version now.
+        if (_online && !was) { _asked = null; Volatile.Write(ref _away, 0); Wake(); }
+    }
+
+    /// <summary>There may be something to do.</summary>
+    public void Wake() { if (_wake.CurrentCount == 0) _wake.Release(); }
+
+    // ---- One picture ----
+
+    /// <summary>A picture as it came. Null when there is none. Throws what a connection throws when it can't be had now.</summary>
+    public Task<byte[]?> Get(string address)
+    {
+        // Whoever wants the same one at the same time gets the same one.
+        var mine = new Lazy<Task<byte[]?>>(() => Task.Run(() => Find(address)));
+        var one = _coming.GetOrAdd(address, mine);
+        var task = one.Value;
+        if (one == mine) _ = task.ContinueWith(_ => _coming.TryRemove(new(address, mine)), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        return task;
+    }
+
+    private async Task<byte[]?> Find(string address)
+    {
+        var key = Key(address);
+        if (Papers.Used(Place(key)))
+            try { return await File.ReadAllBytesAsync(Place(key)).ConfigureAwait(false); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        if (await FromServer(key).ConfigureAwait(false) is { } theirs) return theirs;
+        if (await _web(address).ConfigureAwait(false) is not { } bytes) return null;
+        if (IsPicture(bytes)) { Keep(key, bytes); Wake(); }
+        return bytes;
+    }
+
+    private async Task<byte[]?> FromServer(string key)
+    {
+        if (!await Ready(Fresh).ConfigureAwait(false) || !There(key)) return null;
+        try
+        {
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(_end.Token);
+            wait.CancelAfter(TimeSpan.FromSeconds(60));
+            await using var from = await _server.Read("v1/art/" + key, 0, null, wait.Token).ConfigureAwait(false);
+            var all = new MemoryStream();
+            var some = new byte[1 << 16];
+            for (int n; (n = await from.ReadAsync(some, wait.Token).ConfigureAwait(false)) > 0;)
+            {
+                all.Write(some, 0, n);
+                if (all.Length > Largest) return null;
+            }
+            var bytes = all.ToArray();
+            if (IsPicture(bytes)) { Keep(key, bytes); return bytes; }
+            _log($"a picture on the server can't be read, so it comes from the internet: {key}");
+        }
+        catch (ServerRefused e) when (e.Status == HttpStatusCode.NotFound) { lock (_lock) _there.Remove(key); }
+        catch (Exception e) when (Shared.IsTrouble(e)) { if (!_end.IsCancellationRequested) Trouble(e); }
+        return null;
+    }
+
+    /// <summary>A disk that is almost full is left alone.</summary>
+    private void Keep(string key, byte[] bytes)
+    {
+        try { if (new DriveInfo(Path.GetPathRoot(Path.GetFullPath(_folder))!).AvailableFreeSpace > Spare) Papers.Keep(Place(key), bytes, Most); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { }
+    }
+
+    /// <summary>It is one from its first point to its last.</summary>
+    private static bool IsPicture(byte[] bytes)
+    {
+        try { return bytes.Length <= Largest && BitmapFrame.Create(new MemoryStream(bytes, false), BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnLoad).PixelWidth > 0; }
+        catch (Exception e) when (e is NotSupportedException or FileFormatException or ArgumentException or IOException or OverflowException or System.Runtime.InteropServices.COMException) { return false; }
+    }
+
+    /// <summary>One that was kept elsewhere before.</summary>
+    public void Adopt(string address, string file)
+    {
+        try { if (File.Exists(file)) { Directory.CreateDirectory(_folder); File.Move(file, Place(Key(address)), true); } }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    // ---- What the server has ----
+
+    private bool There(string key) { lock (_lock) return _there.Contains(key); }
+
+    private void Trouble(Exception e)
+    {
+        // Every picture would wait for a server that hangs.
+        if (Environment.TickCount64 >= Interlocked.Exchange(ref _away, Environment.TickCount64 + 30_000)) _log($"the server can't be asked for pictures: {e.Message}");
+    }
+
+    /// <summary>Whether the server keeps pictures and answers. What is known about it is not older than this.</summary>
+    private async Task<bool> Ready(int age)
+    {
+        if (!_server.Online || _server.Id is not { } id) return false;
+        await _asking.WaitAsync(_end.Token).ConfigureAwait(false);
+        try
+        {
+            if (id != _of) { lock (_lock) { _there = []; _skip.Clear(); } (_of, _rev, _asked, _knows, _may) = (id, null, null, false, false); }
+            if (Environment.TickCount64 < Volatile.Read(ref _away)) return false;
+            if (_asked is { } at && Environment.TickCount64 - at < (_knows ? age : Old)) return _knows;
+            try
+            {
+                var now = await _server.Ask<Index>(HttpMethod.Get, "v1/art?have=" + _rev, null, _end.Token).ConfigureAwait(false);
+                if (now?.Keys is null) return _knows = false;
+                if (now.Rev != _rev) lock (_lock) _there = [.. now.Keys];
+                (_rev, _may, _knows) = (now.Rev, now.Add, true);
+            }
+            catch (ServerRefused e) when (e.Status == HttpStatusCode.NotFound) { _knows = false; } // It is an older version.
+            catch (Exception e) when (Shared.IsTrouble(e)) { if (!_end.IsCancellationRequested) Trouble(e); return false; }
+            _asked = Environment.TickCount64;
+            return _knows;
+        }
+        finally { _asking.Release(); }
+    }
+
+    /// <summary>How many of the boxes and labels of its games the server has. Null when that is not known.</summary>
+    public (int There, int All)? Count()
+    {
+        if (!_knows || !_server.Online) return null;
+        var all = Games().SelectMany(Of).Select(Key).ToHashSet();
+        lock (_lock) return (all.Count(_there.Contains), all.Count);
+    }
+
+    // ---- To the server ----
+
+    /// <summary>Works from now on, whenever there is something to do.</summary>
+    public void Start() => _ = Task.Run(async () =>
+    {
+        try
+        {
+            await Task.Delay(10_000, _end.Token).ConfigureAwait(false);
+            while (true)
+            {
+                try { await Fill().ConfigureAwait(false); }
+                catch (Exception e) when (e is not OperationCanceledException) { _log($"the pictures for the server had to stop: {e.Message}"); }
+                await _wake.WaitAsync(Round, _end.Token).ConfigureAwait(false);
+                await Task.Delay(2000, _end.Token).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) { }
+    });
+
+    /// <summary>These belong to a game that was just copied there, and go before all others.</summary>
+    public void Bring(IEnumerable<string> addresses)
+    {
+        foreach (var a in addresses) _first.Enqueue(a);
+        Wake();
+    }
+
+    /// <summary>Brings the server what it lacks: what lies here, and the boxes and labels of its games, which may have to be fetched for it.</summary>
+    internal async Task Fill()
+    {
+        if (!_on() || !await Ready(Fresh).ConfigureAwait(false) || !_may) return;
+        var games = Games().SelectMany(Of).Distinct().Where(a => !There(Key(a))).ToArray();
+        // Several PCs may do this at once, so each has an order of its own.
+        Random.Shared.Shuffle(games);
+        var here = Directory.Exists(_folder) ? Directory.EnumerateFiles(_folder).Select(Path.GetFileName).Where(k => k!.Length == 32 && !There(k)).ToList() : [];
+        var rest = new Queue<(string Key, string? Address)>([.. here.Select(k => (k!, (string?)null)), .. games.Select(a => (Key(a), (string?)a))]);
+        var (sent, failed) = (0, 0);
+        while (failed < 5)
+        {
+            var (key, address) = _first.TryDequeue(out var now) ? (Key(now), now) : rest.TryDequeue(out var next) ? next : default;
+            if (key is null) break;
+            lock (_lock) if (_there.Contains(key) || _skip.Contains(key)) continue;
+            while (_busy()) await Task.Delay(1000, _end.Token).ConfigureAwait(false);
+            if (!_on() || !_server.Online) break;
+            byte[]? bytes;
+            var far = !File.Exists(Place(key));
+            try { bytes = !far ? await File.ReadAllBytesAsync(Place(key), _end.Token).ConfigureAwait(false) : address is null ? null : await Get(address).ConfigureAwait(false); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or HttpRequestException or OperationCanceledException && !_end.IsCancellationRequested) { failed++; continue; }
+            // Not to be had, or nothing that can be shown.
+            if (bytes is null || far && !File.Exists(Place(key)) && !IsPicture(bytes)) { lock (_lock) _skip.Add(key); if (far && address is not null) await Task.Delay(Gap, _end.Token).ConfigureAwait(false); continue; }
+            try
+            {
+                using var wait = CancellationTokenSource.CreateLinkedTokenSource(_end.Token);
+                wait.CancelAfter(TimeSpan.FromMinutes(3));
+                await _server.Write("v1/art/" + key, new MemoryStream(bytes, false), wait.Token).ConfigureAwait(false);
+                lock (_lock) _there.Add(key);
+                (sent, failed) = (sent + 1, 0);
+            }
+            catch (ServerRefused e) when (e.Status is HttpStatusCode.InsufficientStorage or HttpStatusCode.Forbidden or HttpStatusCode.NotFound) { _log($"the server takes no more pictures: {e.Message}"); break; }
+            catch (ServerRefused e) { _log($"the server does not take a picture: {e.Message}"); lock (_lock) _skip.Add(key); }
+            catch (Exception e) when (Shared.IsTrouble(e) && !_end.IsCancellationRequested) { Trouble(e); break; }
+            if (far) await Task.Delay(Gap, _end.Token).ConfigureAwait(false);
+        }
+        if (sent > 0) _log($"{sent} pictures of games were brought to the server");
+    }
+
+    public void Dispose()
+    {
+        _server.Changed -= OnServer;
+        _end.Cancel();
+    }
+}
+
+/// <summary>Where pictures come from on the internet: the collection of libretro, and the LaunchBox Games Database with its two addresses.</summary>
+internal sealed class ArtSites(Action<string> log)
+{
+    private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = 40 << 20 };
+    private readonly SemaphoreSlim _three = new(3), _six = new(6);
+    private long _rest;
+    private int _refused, _came;
+    private bool _second;
+
+    public async Task<byte[]?> Fetch(string url)
+    {
+        if (Room.Stickers.Other(url) != url) return await Scan(url).ConfigureAwait(false);
+        await _six.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            using var answer = await Client.GetAsync(url).ConfigureAwait(false);
+            if (answer.StatusCode == HttpStatusCode.NotFound) return null;
+            answer.EnsureSuccessStatusCode();
+            return await answer.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+        }
+        finally { _six.Release(); }
+    }
+
+    private async Task<byte[]?> Scan(string url)
+    {
+        await _three.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            // While the site is away it is left alone, and asked again after longer and longer pauses.
+            if (Environment.TickCount64 < Volatile.Read(ref _rest)) throw new IOException("the site with the scans is left alone for a while");
+            byte[] bytes;
+            try
+            {
+                // The one that answered last comes first.
+                var (first, second) = Volatile.Read(ref _second) ? (Room.Stickers.Other(url), url) : (url, Room.Stickers.Other(url));
+                try { bytes = await Client.GetByteArrayAsync(first).ConfigureAwait(false); }
+                catch (Exception e) when (e is HttpRequestException or OperationCanceledException)
+                {
+                    bytes = await Client.GetByteArrayAsync(second).ConfigureAwait(false);
+                    if (e is not HttpRequestException { StatusCode: HttpStatusCode.NotFound }) { var other = second != url; if (other != _second) log($"scans now come from {new Uri(second).Host}: {e.Message}"); Volatile.Write(ref _second, other); }
+                }
+            }
+            catch (HttpRequestException e) when (e.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
+            {
+                log($"a scan is not there any more: {url}");
+                return null;
+            }
+            catch (Exception e) when (e is HttpRequestException or OperationCanceledException)
+            {
+                var pause = 30 << Math.Min(_refused++, 5);
+                Volatile.Write(ref _rest, Environment.TickCount64 + pause * 1000L);
+                log($"a scan did not come: {((e as HttpRequestException)?.StatusCode is { } s ? $"{(int)s} {s}" : e.Message)}. Asking again in {pause} s");
+                throw new IOException(e.Message, e);
+            }
+            if (_refused > 0 || _came == 0) log("scans of cartridges and discs are coming");
+            (_refused, _came) = (0, _came + 1);
+            return bytes;
+        }
+        finally { _three.Release(); }
+    }
+}

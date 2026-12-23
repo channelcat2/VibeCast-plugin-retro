@@ -23,11 +23,13 @@ internal sealed record Retro(IPluginHost Host, RetroSettings Settings, Library L
     public Unpacked Unpacked { get; } = new(Host.Data, () => Settings.DiscRoom is { } most ? (long)most << 30 : null, Host.Log);
     /// <summary>Games of whoever hosts the party, for as long as it lasts.</summary>
     public Far.Borrowed Borrowed => field ??= new(Host.Server, Host.Data, Unpacked.Forget, Host.Log);
-    public Art Art { get; } = new(Host, Settings);
+    /// <summary>The pictures of games as they came, also those that the server keeps.</summary>
+    public ArtShelf Shelf { get; } = new(Host.Server, Host.Data, () => Settings.Covers, () => Pads.Taken || Host.Playing, Host.Log, new ArtSites(Host.Log).Fetch);
+    public Art Art => field ??= new(Host, Settings, Shelf);
     public Papers Papers { get; } = new(Host.Data, Settings, Host.Log);
     public SaveSync Saves { get; } = new(Host.Server, Settings, Library, Host.Data, Host.Log, Host.Later);
     /// <summary>The boxes of the list. While a game runs, nothing is fetched.</summary>
-    public Boxes Boxes { get; } = new(Host.Data, Settings, () => Pads.Taken, Host.Log);
+    public Boxes Boxes => field ??= new(Host.Data, Settings, Shelf, () => Pads.Taken, Host.Log);
     /// <summary>The width of the page, in units of a screen 1080 high.</summary>
     public double Wide => Math.Max(1000, Host.ViewSize.Width / Math.Max(0.1, Host.UiScale));
     public double High => Math.Max(700, Host.ViewSize.Height / Math.Max(0.1, Host.UiScale));
@@ -52,9 +54,8 @@ internal sealed record Retro(IPluginHost Host, RetroSettings Settings, Library L
 }
 
 /// <summary>The boxes of games and pictures out of them. From a picture that lies beside the game, or from the collection of libretro.</summary>
-internal sealed class Art(IPluginHost host, RetroSettings settings)
+internal sealed class Art(IPluginHost host, RetroSettings settings, ArtShelf shelf)
 {
-
     public static readonly string[] Endings = [".png", ".jpg", ".jpeg"];
     public static string? Address(GameSystem of, string folder, int? number) => number is { } n && Facts.Of(of).Pictures is var all && n < all.Length
         ? $"https://raw.githubusercontent.com/libretro-thumbnails/{of.Collection.Replace(' ', '_')}/master/{folder}/{Uri.EscapeDataString(all[n])}.png" : null;
@@ -64,11 +65,6 @@ internal sealed class Art(IPluginHost host, RetroSettings settings)
         if (await Task.Run(() => Endings.Select(e => System.IO.Path.ChangeExtension(g.Path, e)).FirstOrDefault(File.Exists)) is { } own) return await Task.Run(() => Open(own, width));
         return await Find(g, "Named_Boxarts", g.Fact?.Box, width);
     }
-    private static readonly System.Net.Http.HttpClient Scans = new() { Timeout = TimeSpan.FromSeconds(20), MaxResponseContentBufferSize = 40 << 20 };
-    private readonly SemaphoreSlim _three = new(3);
-    private long _rest;
-    private int _refused, _came;
-    private volatile bool _second;
 
     /// <summary>A scan of its cartridge or its disc, as large as it is. Null when there is none. An <see cref="IOException"/> says that it may be there later.</summary>
     public Task<BitmapSource?> Scan(Game g) => Scan(g, Room.Stickers.Address(g));
@@ -77,56 +73,18 @@ internal sealed class Art(IPluginHost host, RetroSettings settings)
     public async Task<BitmapSource?> Side(Game g, BoxSide side)
     {
         if (Papers.Side(g, side) is not { } url) return null;
-        var file = System.IO.Path.Combine(host.Data, "scans", Uri.UnescapeDataString(url[(url.LastIndexOf('/') + 1)..]));
-        if (await Task.Run(() => Papers.Used(file)).ConfigureAwait(false)) return await Task.Run(() => Open(file, 0)).ConfigureAwait(false);
-        return await Scan(g, url, bytes => Papers.Keep(file, bytes, 300L << 20)).ConfigureAwait(false);
+        shelf.Adopt(url, System.IO.Path.Combine(host.Data, "scans", Uri.UnescapeDataString(url[(url.LastIndexOf('/') + 1)..])));
+        return await Scan(g, url).ConfigureAwait(false);
     }
 
-    private async Task<BitmapSource?> Scan(Game g, string? url, Action<byte[]>? came = null)
+    private async Task<BitmapSource?> Scan(Game g, string? url)
     {
         if (!settings.Covers || url is null) return null;
-        await _three.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            // While the site is away it is left alone, and asked again after longer and longer pauses.
-            if (Environment.TickCount64 < Volatile.Read(ref _rest)) throw new IOException("the site with the scans is left alone for a while");
-            byte[] bytes;
-            try
-            {
-                // The one that answered last comes first.
-                var (first, second) = _second ? (Room.Stickers.Other(url), url) : (url, Room.Stickers.Other(url));
-                try { bytes = await Scans.GetByteArrayAsync(first).ConfigureAwait(false); }
-                catch (Exception e) when (e is System.Net.Http.HttpRequestException or OperationCanceledException)
-                {
-                    bytes = await Scans.GetByteArrayAsync(second).ConfigureAwait(false);
-                    if (e is not System.Net.Http.HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound }) { var other = second != url; if (other != _second) host.Log($"scans now come from {new Uri(second).Host}: {e.Message}"); _second = other; }
-                }
-            }
-            catch (System.Net.Http.HttpRequestException e) when (e.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Gone)
-            {
-                host.Log($"the scan of {g.Title} is not there any more: {url}");
-                return null;
-            }
-            catch (Exception e) when (e is System.Net.Http.HttpRequestException or OperationCanceledException)
-            {
-                var pause = 30 << Math.Min(_refused++, 5);
-                Volatile.Write(ref _rest, Environment.TickCount64 + pause * 1000L);
-                host.Log($"the scan of {g.Title} did not come: {((e as System.Net.Http.HttpRequestException)?.StatusCode is { } s ? $"{(int)s} {s}" : e.Message)}. Asking again in {pause} s");
-                throw new IOException(e.Message, e);
-            }
-            if (_refused > 0 || _came == 0) host.Log($"scans of cartridges and discs are coming, the first one is of {g.Title}");
-            (_refused, _came) = (0, _came + 1);
-            var b = new BitmapImage();
-            b.BeginInit();
-            (b.CacheOption, b.CreateOptions, b.StreamSource) = (BitmapCacheOption.OnLoad, BitmapCreateOptions.IgnoreColorProfile, new MemoryStream(bytes, false));
-            b.EndInit();
-            b.Freeze();
-            came?.Invoke(bytes);
-            return b;
-        }
+        try { return await shelf.Get(url).ConfigureAwait(false) is { } bytes ? Open(bytes, 0) : null; }
+        catch (Exception e) when (e is System.Net.Http.HttpRequestException or OperationCanceledException) { throw new IOException(e.Message, e); }
         catch (Exception e) when (e is NotSupportedException or FileFormatException or ArgumentException or System.Runtime.InteropServices.COMException) { host.Log($"the scan of {g.Title} can't be read: {e.Message}"); return null; }
-        finally { _three.Release(); }
     }
+
     public Task<BitmapSource?> Scene(Game g) => Find(g, "Named_Snaps", g.Fact?.Scene, 512);
     public Task<BitmapSource?> Opening(Game g) => Find(g, "Named_Titles", g.Fact?.Opening, 512);
     public Task<BitmapSource?> Logo(Game g) => Find(g, "Named_Logos", g.Fact?.Logo, 900);
@@ -134,8 +92,31 @@ internal sealed class Art(IPluginHost host, RetroSettings settings)
     private async Task<BitmapSource?> Find(Game g, string folder, int? number, int width)
     {
         if (!settings.Covers || Address(g.Console, folder, number) is not { } url) return null;
-        try { return await host.Picture(url, width); }
-        catch (Exception e) when (e is IOException or System.Net.Http.HttpRequestException or OperationCanceledException) { return null; }
+        if (_shown.TryGetValue((url, width), out var weak) && weak.TryGetTarget(out var shown)) return shown;
+        try
+        {
+            var picture = await Task.Run(async () => await shelf.Get(url).ConfigureAwait(false) is { } bytes ? Open(bytes, width) : null);
+            if (picture is not null) _shown[(url, width)] = new(picture);
+            return picture;
+        }
+        catch (Exception e) when (e is IOException or System.Net.Http.HttpRequestException or OperationCanceledException)
+        {
+            // VibeCast may have it from before the shelf was there.
+            try { return await host.Picture(url, width); }
+            catch (Exception x) when (x is IOException or System.Net.Http.HttpRequestException or OperationCanceledException) { return null; }
+        }
+        catch (Exception e) when (e is NotSupportedException or FileFormatException or ArgumentException or System.Runtime.InteropServices.COMException) { return null; }
+    }
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(string, int), WeakReference<BitmapSource>> _shown = [];
+
+    private static BitmapImage Open(byte[] bytes, int width)
+    {
+        var b = new BitmapImage();
+        b.BeginInit();
+        (b.CacheOption, b.CreateOptions, b.DecodePixelWidth, b.StreamSource) = (BitmapCacheOption.OnLoad, BitmapCreateOptions.IgnoreColorProfile, width, new MemoryStream(bytes, false));
+        b.EndInit();
+        b.Freeze();
+        return b;
     }
 
     private static BitmapSource? Open(string file, int width)

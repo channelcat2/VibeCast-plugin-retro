@@ -27,7 +27,7 @@ internal sealed class Copying : IDisposable
 
     /// <summary>What is kept for the next start.</summary>
     private sealed record Kept(string Server, bool Paused, List<KeptParcel> Parcels);
-    private sealed record KeptParcel(string Id, string Title, string Console, List<string[]> Files, long Size, List<string>? Replaces);
+    private sealed record KeptParcel(string Id, string Title, string Console, List<string[]> Files, long Size, List<string>? Replaces, List<string>? Art = null);
 
     private readonly IServer _server;
     private readonly RetroSettings _settings;
@@ -68,6 +68,8 @@ internal sealed class Copying : IDisposable
     /// <summary>How long it has worked on these, without its pauses.</summary>
     public TimeSpan Took => TimeSpan.FromMilliseconds(_worked + (Running ? Environment.TickCount64 - _began : 0));
 
+    /// <summary>One has arrived.</summary>
+    public event Action<Parcel>? Brought;
     /// <summary>Several times a second while it works.</summary>
     public event Action? Changed;
     /// <summary>All are done, or it can't go on.</summary>
@@ -164,6 +166,7 @@ internal sealed class Copying : IDisposable
                 while (await Task.WhenAny(one, Task.Delay(TickMs)) != one) Tick();
                 await one;
                 now.Done = came = true;
+                Brought?.Invoke(now.What);
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { break; }
             catch (Skipped e) { now.Why = e.Message; _log($"{now.What.Title} was not copied: {e.Message}"); }
@@ -333,7 +336,7 @@ internal sealed class Copying : IDisposable
             if (left.Count == 0 && _foreign) return;
             _foreign = false;
             if (left.Count == 0 || _server.Id is not { } id) { File.Delete(_file); return; }
-            var text = JsonSerializer.Serialize(new Kept(id, Paused, [.. left.Select(p => new KeptParcel(p.Id, p.Title, p.Console.Id, [.. p.Files.Select(f => new[] { f.From, f.To })], p.Size, p.Replaces))]));
+            var text = JsonSerializer.Serialize(new Kept(id, Paused, [.. left.Select(p => new KeptParcel(p.Id, p.Title, p.Console.Id, [.. p.Files.Select(f => new[] { f.From, f.To })], p.Size, p.Replaces, p.Art))]));
             File.WriteAllText(_file + ".new", text);
             File.Move(_file + ".new", _file, true);
         }
@@ -348,7 +351,7 @@ internal sealed class Copying : IDisposable
             // Of another server. It waits until that one is used again, or something else is copied.
             if (kept.Server != _server.Id) { _foreign = true; return; }
             foreach (var p in kept.Parcels)
-                if (GameSystem.Of(p.Console) is { } console) _all.Add(new(new(p.Id, p.Title, console, [.. p.Files.Select(f => (f[0], f[1]))], p.Size, p.Replaces)));
+                if (GameSystem.Of(p.Console) is { } console) _all.Add(new(new(p.Id, p.Title, console, [.. p.Files.Select(f => (f[0], f[1]))], p.Size, p.Replaces, p.Art)));
             Paused = kept.Paused && _all.Count > 0;
             Count();
         }
