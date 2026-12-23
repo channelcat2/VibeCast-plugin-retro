@@ -63,6 +63,19 @@ internal sealed class Papers(string data, RetroSettings settings, ArtShelf shelf
     /// <summary>What is shown as the box of a game. The first collection has few leaflets of arcade games, so another one stands in for it there.</summary>
     public static string? Cover(Game g) => Art.Boxes(g).FirstOrDefault();
 
+    private const string Ours = "vibecast:cover/";
+    /// <summary>The cover that was made for a game that never had a box. It comes with this plugin, so nobody has to be asked for it.</summary>
+    public static string? Made(Game g) => g.Fact?.Made is { } name ? $"{Ours}{g.Console.Id}/{name}" : null;
+    public static bool IsMade(string address) => address.StartsWith(Ours, StringComparison.Ordinal);
+    internal static byte[]? ReadMade(string address)
+    {
+        using var from = Assembly.GetExecutingAssembly().GetManifestResourceStream("covers." + address[Ours.Length..]);
+        if (from is null) return null;
+        var all = new byte[from.Length];
+        from.ReadExactly(all);
+        return all;
+    }
+
     private const string Pictured = "https://images.launchbox-app.com/";
 
     /// <summary>Which scan shows a side of its box, and where. Null when there is none.</summary>
