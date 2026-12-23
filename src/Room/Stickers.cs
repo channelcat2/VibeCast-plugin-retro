@@ -17,7 +17,7 @@ namespace VibeCast.Retro.Room;
 internal static class Stickers
 {
     /// <summary>Goes up when something is cut out differently, so that what was kept is made anew.</summary>
-    public const int Version = 2;
+    public const int Version = 3;
 
     private sealed class Scans
     {
@@ -55,6 +55,8 @@ internal static class Stickers
         ["nes"] = [new(0.86, 0.92, 0.404, 0.004, 0.864, 0.672, true)],
         // The usual one, without what is seen of the title on its upper edge, the tall one of Electronic Arts, and the one another cartridge goes on.
         ["genesis"] = [new(1.47, 1.62, 0.146, 0.038, 0.860, 0.885), new(1.04, 1.12, 0.216, 0.004, 0.920, 0.814), new(1.445, 1.46, 0.015, 0.262, 0.985, 0.447)],
+        ["genesis.accolade"] = [new(1.02, 1.14, 0.130, 0.004, 0.872, 0.782)],
+        ["nes.tengen"] = [new(0.84, 0.96, 0.115, 0.302, 0.885, 0.970)],
         ["n64"] = [new(1.44, 1.56, 0.256, 0.088, 0.744, 0.910)],
         ["gb"] = [new(0.9155, 0.9255, 0.133, 0.307, 0.873, 0.871), .. Photographs(0.297, 0.868)],
         // The last one is long, for the battery of what makes it shake.
@@ -66,13 +68,13 @@ internal static class Stickers
     };
 
     /// <summary>The sticker or the print, as large as a cover is on the graphics card. Null when the scan shows something else than expected.</summary>
-    public static byte[]? Cut(BitmapSource scan, Kit kit, bool disc) => Found(scan, kit, disc) is { } v ? Ink.Pixels(v, N, N) : null;
+    public static byte[]? Cut(BitmapSource scan, Kit kit, bool disc, string form = "") => Found(scan, kit, disc, form) is { } v ? Ink.Pixels(v, N, N) : null;
 
     /// <summary>The same as large as it is wanted, for looking at it from near by: out of the scan, or what stands in for that.</summary>
     /// <param name="cover">The front of its box, for a game without a scan. Null when there is none of that either.</param>
     public static Visual Large(BitmapSource? scan, Func<BitmapSource?> cover, Game g, Kit kit, int w, int h)
     {
-        if ((scan is null ? null : Found(scan, kit, g.Console.Discs)) is not { } v)
+        if ((scan is null ? null : Found(scan, kit, g.Console.Discs, Shells.Of(g).Form)) is not { } v)
         {
             BitmapSource from;
             if (cover() is { } c)
@@ -88,7 +90,7 @@ internal static class Stickers
     }
 
     /// <summary>The same, drawn on a square of <see cref="N"/>.</summary>
-    private static DrawingVisual? Found(BitmapSource scan, Kit kit, bool disc)
+    private static DrawingVisual? Found(BitmapSource scan, Kit kit, bool disc, string form)
     {
         var (w, h) = (scan.PixelWidth, scan.PixelHeight);
         if (w < 100 || h < 60 || (long)w * h > 40_000_000) return null;
@@ -101,7 +103,7 @@ internal static class Stickers
         if (disc) return shape is < 0.94 or > 1.06 ? null : Print(Whole(p, w, h), new(left, top, wide, high));
         // One that was drawn is known for sure. Of several that may fit a photograph, it is the one with the clearest edges all around.
         var (most, part) = (-1.0, default(Rect));
-        foreach (var s in (Shapes.GetValueOrDefault(kit.Id) ?? []).Where(s => shape >= s.From && shape < s.To))
+        foreach (var s in (Shapes.GetValueOrDefault($"{kit.Id}.{form}") ?? Shapes.GetValueOrDefault(kit.Id) ?? []).Where(s => shape >= s.From && shape < s.To))
         {
             double x0 = left + s.Left * wide, x1 = left + s.Right * wide, y0 = top + s.Top * high, y1 = top + s.Bottom * high, a, b, c = 0, d;
             var (px, py) = (wide * 0.022, high * 0.022);
@@ -113,7 +115,7 @@ internal static class Stickers
             if (!s.Loose) clear = 1000;
             if (clear > most) (most, part) = (clear, new(x0, y0, x1 - x0, y1 - y0));
         }
-        return most < 0 ? null : Paste(Whole(p, w, h), part, kit.Sticker);
+        return most < 0 ? null : Paste(Whole(p, w, h), part, kit.StickerOf(form));
     }
 
     private static BitmapSource Whole(byte[] p, int w, int h)
@@ -314,6 +316,7 @@ internal static class Stickers
 
     private static DrawingVisual Instead(BitmapSource from, Game g, Kit kit)
     {
+        var aspect = kit.StickerOf(Shells.Of(g).Form);
         // Parts of the cover are given as if it was as large as the label.
         var fine = (double)from.PixelWidth / N;
         ImageBrush Of(Rect r) => Part(from, new(r.X * fine, r.Y * fine, r.Width * fine, r.Height * fine));
@@ -324,7 +327,7 @@ internal static class Stickers
             var all = new Rect(0, 0, N, N);
             // The front of the box is squeezed into a square, so a part of it with the right shape is another one there.
             var box = (double)kit.Printed.X / kit.Printed.Y;
-            if (g.Console.Discs)
+            if (kit.IsDisc)
             {
                 // It fills the disc, as real prints do.
                 var high = 0.96 * box;
@@ -335,8 +338,8 @@ internal static class Stickers
             else if (kit.Id == "arcade")
             {
                 // The lit sign of a cabinet: the picture on the left runs out into a sunset, and the title is as large as it can be in one or two lines.
-                double wide = N * kit.Sticker, art = N * Math.Min(1.0, box * 1.35);
-                d.PushTransform(new ScaleTransform(1 / kit.Sticker, 1));
+                double wide = N * aspect, art = N * Math.Min(1.0, box * 1.35);
+                d.PushTransform(new ScaleTransform(1 / aspect, 1));
                 d.DrawRectangle(new LinearGradientBrush([new(Color.FromRgb(0x2A, 0x10, 0x5E), 0), new(Color.FromRgb(0xC4, 0x24, 0x86), 0.62), new(Color.FromRgb(0xFF, 0x9A, 0x3C), 1)], 90), null, new(0, 0, wide, N));
                 d.PushOpacityMask(new LinearGradientBrush([new(Colors.Black, 0.72), new(Colors.Transparent, 1)], 0));
                 d.DrawRectangle(Of(new(N * 0.015, N * 0.06, N * 0.97, N * 0.97 * box / (art / N))), null, new(0, 0, art, N));
@@ -357,22 +360,22 @@ internal static class Stickers
                     d.DrawText(t, new(left + by, (N - t.Height) / 2 + by));
                 }
             }
-            else if (kit.Sticker > 3.5)
+            else if (aspect > 3.5)
             {
                 d.DrawRectangle(Ink.Solid(kit.Band), null, all);
                 var (line, thin) = (new Pen(Ink.Solid(0x000000, 0.35), 5), new Pen(Ink.Solid(0x000000, 0.35), 1));
                 for (var x = 0.0; x < N; x += 11) d.DrawLine(thin, new(x, 0), new(x, N));
-                for (var y = 0.0; y < N; y += 11 * kit.Sticker) d.DrawLine(line, new(0, y), new(N, y));
-                d.PushTransform(new ScaleTransform(1 / kit.Sticker, 1));
+                for (var y = 0.0; y < N; y += 11 * aspect) d.DrawLine(line, new(0, y), new(N, y));
+                d.PushTransform(new ScaleTransform(1 / aspect, 1));
                 var t = Ink.Text(g.Title, 190, Brushes.White, true);
-                var room = N * kit.Sticker * 0.90;
+                var room = N * aspect * 0.90;
                 if (t.Width > room) t.SetFontSize(190 * room / t.Width);
-                d.DrawText(t, new(N * kit.Sticker * 0.05, (N - t.Height) / 2));
+                d.DrawText(t, new(N * aspect * 0.05, (N - t.Height) / 2));
             }
             else
             {
                 // Laid out in its true shape, as the real ones were: the picture up to the edges, and the rest is a field in the colour of the console with its name and the title.
-                double wide = N * kit.Sticker, shape = kit.Sticker;
+                double wide = N * aspect, shape = aspect;
                 // Many boxes have the name of the console on a strip at their side. The label has that itself, in the same colour.
                 var (first, last, colour) = Strip(from, kit);
                 box *= last - first;

@@ -108,7 +108,7 @@ internal sealed class BoxScreen : Screen
         Face(new(-x, y, -z), new(x, y, -z), new(x, y, z), new(-x, y, z), kit.Kind == BoxKind.Case ? null : BoxSide.Top);
         Face(new(-x, -y, z), new(x, -y, z), new(x, -y, -z), new(-x, -y, -z), kit.Kind == BoxKind.Case ? null : BoxSide.Bottom);
         all.Transform = new Transform3DGroup { Children = { new RotateTransform3D(_yaw), new RotateTransform3D(_tilt), _place } };
-        _box.Children.Add(new ModelVisual3D { Content = new Model3DGroup { Children = { new AmbientLight(Color.FromRgb(0xA0, 0xA0, 0xA0)), new DirectionalLight(Color.FromRgb(0x60, 0x60, 0x60), new(-0.15, -0.25, -1)), all, Medium(kit) } } });
+        _box.Children.Add(new ModelVisual3D { Content = new Model3DGroup { Children = { new AmbientLight(Color.FromRgb(0xA0, 0xA0, 0xA0)), new DirectionalLight(Color.FromRgb(0x60, 0x60, 0x60), new(-0.15, -0.25, -1)), all, Medium(kit, Shells.Of(_game)) } } });
     }
 
     // ---- What is in it ----
@@ -118,11 +118,11 @@ internal sealed class BoxScreen : Screen
     private readonly DiffuseMaterial _label = new(Ink.Solid(0x8A8A90));
 
     /// <summary>The same cartridge or disc as in the game room. It is in the box, which slides down off it.</summary>
-    private Model3DGroup Medium(Kit kit)
+    private Model3DGroup Medium(Kit kit, Shell shell)
     {
         const int sheet = 2048;
         var ink = new Ink(sheet);
-        var mesh = kit.Media(ink);
+        var mesh = kit.Media(ink, shell.Form, true);
         var all = new Model3DGroup();
         var parts = new Dictionary<Matter, MeshGeometry3D>();
         for (var i = 0; i < mesh.Indices.Count; i += 3)
@@ -139,7 +139,7 @@ internal sealed class BoxScreen : Screen
             }
         }
         // Writing lies on something, and can be seen through, so it comes last.
-        foreach (var (m, part) in parts.OrderBy(p => p.Key == Matter.Decal))
+        foreach (var (m, part) in parts.OrderBy(p => p.Key switch { Matter.CartClear => 1, Matter.Decal => 2, _ => 0 }))
         {
             // What has a picture is given its corners, or the brush would be laid on as much of it as there is.
             Brush Whole(BitmapSource b) => new ImageBrush(b) { ViewportUnits = BrushMappingMode.Absolute };
@@ -149,6 +149,8 @@ internal sealed class BoxScreen : Screen
                 Matter.Label => _label,
                 Matter.Decal => new DiffuseMaterial(Whole(Frozen(ink.Finish(), sheet))),
                 Matter.DiscBack or Matter.DiscSilver => new DiffuseMaterial(Whole(Frozen(Rainbow(f.Colour), 256))),
+                Matter.Cart or Matter.CartGloss => new DiffuseMaterial(Ink.Solid(shell.Colour)),
+                Matter.CartClear => new DiffuseMaterial(Ink.Solid(shell.Colour, 0.55)),
                 _ => new DiffuseMaterial(Ink.Solid(f.Colour)),
             };
             if (m != Matter.Decal && f.Rough < 0.6f)

@@ -66,7 +66,7 @@ internal static class Shots
         // Known games stand in for a collection. Their covers are fetched as the app does it, and kept.
         var kept = Directory.CreateDirectory(Path.Combine(folder, "covers")).FullName;
         var many = int.Parse(Environment.GetEnvironmentVariable("ROOM_GAMES") ?? "230");
-        var games = GameSystem.All.Where(s => Kit.All.ContainsKey(s.Id)).SelectMany(s => Facts.Of(s).Games.Where(f => s.Id == "mac" ? Papers.Cover(Game.Example(s, f.Key)) is not null : f.Value.Box is not null && (s.Id == "dos" || f.Value.Name.Contains("(USA")) && (f.Value.Text is not null || Environment.GetEnvironmentVariable("ROOM_TITLE") is not null)).OrderBy(f => f.Value.Made is null).Take(many)
+        var games = GameSystem.All.Where(s => Kit.All.ContainsKey(s.Id)).SelectMany(s => Facts.Of(s).Games.Where(f => s.Id == "mac" ? Papers.Cover(Game.Example(s, f.Key)) is not null : f.Value.Box is not null && (s.Id == "dos" || f.Value.Name.Contains(Environment.GetEnvironmentVariable("ROOM_REGION") ?? "(USA")) && (f.Value.Text is not null || Environment.GetEnvironmentVariable("ROOM_TITLE") is not null)).OrderBy(f => f.Value.Made is null).Take(many)
             .Select(f => Game.Example(s, f.Key)).DistinctBy(g => g.Title).OrderBy(g => g.Sort)).ToList();
         if (args.Length > 2 && args[2] == "list") { foreach (var g in games) Console.WriteLine($"{g.Console.Id} {g.Crc:X8} {g.Console.Endings[0]}"); return; }
         if (args.Length > 3 && args[2] == "stickers")
@@ -78,7 +78,7 @@ internal static class Shots
                 foreach (var f in kind.Order())
                     try
                     {
-                        if (Fetch("", f, 0).Result is { } scan && Stickers.Cut(scan, Kit.All[kind.Key], GameSystem.Of(kind.Key)!.Discs) is { } found) cut.Add(found);
+                        if (Fetch("", f, 0).Result is { } scan && Stickers.Cut(scan, Kit.All[kind.Key], GameSystem.Of(kind.Key)!.Discs, Shells.Of(kind.Key, Path.GetFileNameWithoutExtension(f)[(kind.Key.Length + 1)..]).Form) is { } found) cut.Add(found);
                         else not.Add(Path.GetFileName(f));
                     }
                     catch (Exception e) when (e.InnerException is NotSupportedException or FileFormatException) { not.Add(Path.GetFileName(f) + " " + e.InnerException.Message); }
@@ -202,11 +202,11 @@ internal static class Shots
             var taped = shot.Split(':').FirstOrDefault(q => q.StartsWith("tape="))?[5..].Split(',').Select(float.Parse).ToArray();
             var bar = shot.Split(':').FirstOrDefault(q => q.StartsWith("bar="))?[4..].Split(',').Select(float.Parse).ToArray();
             var next = shot.Split(':').FirstOrDefault(q => q.StartsWith("next="))?[5..].Split(',');
-            var p = shot.Split(':').Where(q => !q.StartsWith("bar=") && q != hand && q != skin && q != time && !q.StartsWith("tape=") && !q.StartsWith("next=")).ToArray();
+            var p = shot.Split(':').Where(q => !q.StartsWith("bar=") && q != hand && q != skin && q != time && !q.StartsWith("tape=") && !q.StartsWith("next=") && !q.StartsWith("title=")).ToArray();
             var kit = p[0];
             var place = shelf.Places.Where(q => kit is "lately" ? q.Section == Section.Lately : kit is "favourites" ? q.Section == Section.Favourites : !q.Prized && q.Kit.Id == kit).Take(1 + int.Parse(p.ElementAtOrDefault(4) ?? "33")).Last();
-            // ROOM_TITLE names the game.
-            if (Environment.GetEnvironmentVariable("ROOM_TITLE") is { } title) place = shelf.Places.FirstOrDefault(q => q.Kit.Id == kit && q.Game.Title.Contains(title, StringComparison.OrdinalIgnoreCase)) ?? place;
+            // ROOM_TITLE or "title=" names the game, ROOM_REGION is a part of the names of all, "(USA" unless it is given.
+            if ((shot.Split(':').FirstOrDefault(q => q.StartsWith("title="))?[6..] ?? Environment.GetEnvironmentVariable("ROOM_TITLE")) is { } title) place = shelf.Places.FirstOrDefault(q => q.Kit.Id == kit && q.Game.Title.Contains(title, StringComparison.OrdinalIgnoreCase)) ?? place;
             world.Look(place);
             // "skin=drive" is a look of the room, "time=12.5" the moment in it, "from=sea,0.4" how far it has come in the place of another.
             if (Environment.GetEnvironmentVariable("ROOM_SKIN") is { } skinned) world.Skin = Skin.Of(skinned);

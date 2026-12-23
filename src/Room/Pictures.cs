@@ -449,7 +449,7 @@ internal sealed class Pictures : ICovers, IDisposable
     /// <summary>The real label out of its scan, which is kept. An empty file says that nothing can be cut out of it.</summary>
     private byte[][]? Made(BitmapSource scan, Game g, Kit kit, string file)
     {
-        if (Stickers.Cut(scan, kit, g.Console.Discs) is { } cut)
+        if (Stickers.Cut(scan, kit, g.Console.Discs, Shells.Of(g).Form) is { } cut)
         {
             var sizes = Sizes(cut, Renderer.CoverSize, Renderer.CoverSize);
             Keep(file, default, sizes);
