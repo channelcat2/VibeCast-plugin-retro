@@ -62,24 +62,6 @@ internal static partial class Skins
         m.Put(Box(Matter.TvTrim, 0, 0.20f, 0.02f, 1.30f, 0.12f, 0.50f, 0.03f));
         return m.Put(Straight(Matter.OwnE, 0.008f, new(-0.66f, 0.13f, 0.30f), new(0.66f, 0.13f, 0.30f))).Put(Straight(Matter.OwnE, 0.008f, new(-0.66f, 0.13f, -0.26f), new(0.66f, 0.13f, -0.26f)));
     }
-    private static Mesh DriveBay(int rows, float pitch)
-    {
-        const float w = Plan.BayStep, mid = w / 2 + Plan.BayPost / 2, z = (ShelfLip + ShelfBack) / 2, deep = ShelfLip - ShelfBack;
-        var top = TopOf(rows, pitch);
-        // Boards of dark glass between chrome, and light along each edge.
-        var m = DriveEnd(rows, pitch);
-        m.Put(Box(Matter.DarkWood, mid, top / 2 + 0.05f, ShelfBack + 0.004f, Plan.BayWide, top - 0.08f, 0.006f));
-        m.Put(Boards(rows, pitch, (i, y) => Box(Matter.Wood, mid, y - Plan.Board / 2, z, Plan.BayWide, Plan.Board, deep - 0.004f, 0.003f)
-            .Put(Straight(i % 2 == 0 ? Matter.OwnD : Matter.OwnE, 0.0042f, new(Plan.BayPost, y - Plan.Board / 2, ShelfLip + 0.002f), new(w, y - Plan.Board / 2, ShelfLip + 0.002f))))).Put(Lights(rows, pitch));
-        // A great triangle of light rises behind each part.
-        return m.Put(Straight(Matter.OwnE, 0.008f, new(0.10f, top + 0.03f, ShelfBack), new(mid, top + 0.40f, ShelfBack), new(w - 0.08f, top + 0.03f, ShelfBack), new(0.10f, top + 0.03f, ShelfBack)));
-    }
-    private static Mesh DriveEnd(int rows, float pitch)
-    {
-        var (m, top) = (new Mesh(), TopOf(rows, pitch));
-        foreach (var z in new[] { ShelfLip - 0.008f, ShelfBack + 0.012f }) m.Put(Pole(Matter.Chrome, Plan.BayPost / 2, z, 20, (0.018f, 0), (0.018f, 0.012f), (0.0095f, 0.020f), (0.0095f, top + 0.02f), (0.004f, top + 0.030f)));
-        return m;
-    }
 
     // ---- Midnight arcade: a counter that takes coins, stools, and machines with a claw ----
 
@@ -228,25 +210,6 @@ internal static partial class Skins
         foreach (var s in new[] { -1, 1 }) { m.Put(Box(Matter.TvShell, s * 0.40f, 0.535f, -0.06f, 0.10f, 0.05f, 0.34f, 0.020f)); for (var i = 0; i < 4; i++) m.Put(Ball(i % 2 == 0 ? Matter.GlowGold : Matter.GlowBlue, 0.008f, 10), s * 0.40f, 0.562f, -0.18f + i * 0.045f); }
         return m;
     }
-    private static Mesh OrbitBay(int rows, float pitch)
-    {
-        var top = TopOf(rows, pitch);
-        const float w = Plan.BayStep, z = (ShelfLip + ShelfBack) / 2;
-        var m = new Mesh();
-        // A piece of a ring: hull above and below, panels with lamps at the back, and fields that hold the boxes over ledges of light.
-        foreach (var (y, h) in new[] { (0.035f, 0.10f), (top + 0.050f, 0.115f) })
-            m.Put(Long(Matter.Wood, w, 0.001f, new(ShelfBack - 0.03f, y - h / 2), new(ShelfLip + 0.015f, y - h / 2), new(ShelfLip + 0.040f, y - h / 4), new(ShelfLip + 0.040f, y + h / 4), new(ShelfLip + 0.010f, y + h / 2), new(ShelfBack - 0.03f, y + h / 2)), w / 2, 0, 0);
-        m.Put(Box(Matter.OwnD, w / 2, 0.092f, ShelfLip + 0.022f, w, 0.006f, 0.010f)).Put(Box(Matter.OwnD, w / 2, top - 0.012f, ShelfLip + 0.022f, w, 0.006f, 0.010f));
-        for (var i = 0; i < 3; i++)
-        {
-            var x = w * (i + 0.5f) / 3;
-            m.Put(Box(Matter.DarkWood, x, (0.09f + top) / 2, ShelfBack, w / 3 - 0.012f, top - 0.10f, 0.03f, 0.006f));
-            for (var k = 0; k < rows * 2; k++) m.Put(Box(((i + k) * 7 % 5) switch { 0 => Matter.GlowGold, 1 => Matter.OwnD, 2 => Matter.GlowBlue, _ => Matter.TvTrim }, x + ((k * 5 + i) % 3 - 1) * 0.07f, 0.17f + k * pitch / 2, ShelfBack + 0.016f, 0.040f, 0.008f, 0.004f));
-        }
-        m.Put(Box(Matter.Wood, 0, (0.09f + top) / 2, z - 0.03f, 0.020f, top - 0.09f, 0.17f, 0.006f));
-        for (var i = 0; i < rows; i++) m.Put(Box(Matter.DmgGlass, w / 2, Plan.ShelfLow + i * pitch - 0.006f, z + 0.02f, w, 0.006f, 0.19f, 0.002f)).Put(Box(Matter.OwnD, w / 2, Plan.ShelfLow + i * pitch - 0.006f, ShelfLip - 0.004f, w, 0.004f, 0.005f));
-        return m.Put(Lights(rows, pitch, 0));
-    }
     private static Mesh OrbitEnd(int rows, float pitch) => Box(Matter.Wood, 0, (TopOf(rows, pitch) + 0.10f) / 2, (ShelfLip + ShelfBack) / 2, 0.026f, TopOf(rows, pitch) + 0.10f, ShelfLip - ShelfBack + 0.06f, 0.010f);
 
     // ---- Neon rain: racks under glass, a low sofa, and machines that sell games ----
@@ -360,24 +323,4 @@ internal static partial class Skins
         return m.Put(Cushion(Matter.Cloth, 0, 0.395f, -0.02f, 1.10f, 0.13f, 0.62f)).Put(Cushion(Matter.Cloth, 0, 0.585f, 0.30f, 1.08f, 0.34f, 0.12f, 6, 0.10f));
     }
     /// <summary>A rack of boards: each line of games stands in a socket with gold contacts, with a clip at each end and copper behind it.</summary>
-    private static Mesh MachineBay(int rows, float pitch)
-    {
-        const float w = Plan.BayStep, mid = w / 2 + Plan.BayPost / 2, z = (ShelfLip + ShelfBack) / 2, deep = ShelfLip - ShelfBack;
-        var top = TopOf(rows, pitch);
-        var m = MachineEnd(rows, pitch);
-        m.Put(Box(Matter.DarkWood, mid, top / 2 + 0.05f, ShelfBack + 0.006f, Plan.BayWide, top - 0.08f, 0.010f));
-        m.Put(Boards(rows, pitch, (n, y) =>
-        {
-            var b = Box(Matter.Wood, mid, y - Plan.Board / 2, z, Plan.BayWide, Plan.Board, deep - 0.004f, 0.003f);
-            for (var i = 0; i < 44; i++) b.Put(Box(Matter.LampFoot, mid - 0.43f + i * 0.02f, y - Plan.Board / 2, ShelfLip, 0.009f, 0.011f, 0.003f));
-            if (n == rows) return b;
-            foreach (var s in new[] { -1, 1 }) b.Put(Box(Matter.White, mid + s * (Plan.BayWide / 2 - 0.006f), y + 0.030f, ShelfLip - 0.030f, 0.010f, 0.060f, 0.040f, 0.003f));
-            for (var i = 0; i < 9; i++) b.Put(Box(Matter.LampFoot, mid - 0.40f + i * 0.10f, y + pitch * 0.45f, ShelfBack + 0.0125f, 0.004f, pitch * 0.7f, 0.002f));
-            return b.Put(Box(Matter.GlowGreen, mid - 0.437f, y + 0.066f, ShelfLip - 0.012f, 0.008f, 0.006f, 0.006f));
-        })).Put(Lights(rows, pitch));
-        // Fins on top, for the heat.
-        for (var i = 0; i < 30; i++) m.Put(Box(Matter.Silver, mid - 0.435f + i * 0.03f, top + 0.095f, ShelfBack + 0.07f, 0.006f, 0.13f, 0.11f, 0.001f));
-        return m;
-    }
-    private static Mesh MachineEnd(int rows, float pitch) => Box(Matter.LampFoot, Plan.BayPost / 2, (TopOf(rows, pitch) + 0.02f) / 2, (ShelfLip + ShelfBack) / 2, Plan.BayPost, TopOf(rows, pitch) + 0.02f, ShelfLip - ShelfBack + 0.012f, 0.004f);
 }

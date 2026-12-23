@@ -32,9 +32,9 @@ public sealed class RoomTests
     [Fact]
     public void NothingRollsAlong()
     {
-        var shelf = new Shelf(Games(60));
         foreach (var skin in Skin.All)
         {
+            var shelf = new Shelf(Games(60), showcase: skin.Showcase);
             var world = new World(null!, shelf, null!) { Wide = 0, Life = 0, Skin = skin };
             var (at, turns) = (shelf.Places[0], skin.Rooms[0].Rack.Turns);
             world.Look(at);
@@ -561,11 +561,35 @@ public sealed class RoomTests
         }
     }
 
-    [Fact]
-    public void EveryBoxHasRoomOnItsShelf()
+    public static TheoryData<string> Looks => [.. Skin.All.Select(s => s.Id)];
+
+    /// <summary>Where a look has a place for each game, that is there for every console, holds the box and doesn't reach into the next one.</summary>
+    [Theory, MemberData(nameof(Looks))]
+    public void EveryGameHasAPlaceOfItsOwn(string look)
+    {
+        if (Skin.Of(look).Showcase is not { } s) return;
+        foreach (var kit in Kit.All.Values) foreach (var prized in new[] { false, true })
+        {
+            var (columns, rows, beside) = s.For(kit, prized);
+            Assert.True(columns >= 3 && rows >= 3 && beside >= 0, $"{kit.Id}: {columns} x {rows}");
+            var step = new Vector2(Plan.BayStep / columns, (Plan.ShelfHigh - Plan.ShelfLow) / rows);
+            var all = s.Of(kit, prized);
+            Assert.NotEmpty(all);
+            foreach (var h in all) foreach (var v in h.Shape.Vertices)
+            {
+                var at = Vector3.Transform(v.At, h.At);
+                Assert.True(float.IsFinite(at.X + at.Y + at.Z + v.Normal.X), $"{kit.Id}: a corner is nowhere");
+                Assert.True(MathF.Abs(at.X) <= step.X / 2 + 0.012f, $"{kit.Id}: {at} reaches into the next one, {step}");
+            }
+            Assert.True(all.Where(h => h.Only < 1).Sum(h => h.Shape.Indices.Count / 3) < 9000, $"{kit.Id}: {all.Where(h => h.Only < 1).Sum(h => h.Shape.Indices.Count / 3)} triangles are too many for dozens of them");
+        }
+    }
+
+    [Theory, MemberData(nameof(Looks))]
+    public void EveryBoxHasRoomOnItsShelf(string look)
     {
         var games = Games(230).ToList();
-        var shelf = new Shelf(games, games.Where((_, i) => i % 97 == 3), games.Where((_, i) => i % 31 == 5));
+        var shelf = new Shelf(games, games.Where((_, i) => i % 97 == 3), games.Where((_, i) => i % 31 == 5), Skin.Of(look).Showcase);
         Assert.Equal(Shelf.Recent, shelf.Places.Count(p => p.Section == Section.Lately));
         foreach (var bay in shelf.Bays)
             for (var r = 0; r < bay.Rows; r++)

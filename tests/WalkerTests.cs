@@ -38,9 +38,9 @@ public class WalkerTests
     [Fact]
     public void NothingWaitsForThem()
     {
-        var shelf = new Shelf(Games(30));
         foreach (var skin in Skin.All)
         {
+            var shelf = new Shelf(Games(30), showcase: skin.Showcase);
             var (with, without) = (Of(shelf, skin, "snes", Party), Of(shelf, skin, "snes", []));
             for (var i = 0; i < 40; i++)
             {
@@ -58,10 +58,10 @@ public class WalkerTests
     [Fact]
     public void EverybodySitsInTime()
     {
-        var shelf = new Shelf(Games(30));
         foreach (var skin in Skin.All)
             foreach (var kit in Kit.All.Keys)
             {
+                var shelf = new Shelf(Games(30), showcase: skin.Showcase);
                 var world = Of(shelf, skin, kit, Party[..1]);
                 Assert.InRange(world.Seats[0].At.X, world.LooksAt + 0.25f, world.LooksAt + 0.5f);
                 Assert.Equal(0, world.Seats[0].Sits);
@@ -82,10 +82,10 @@ public class WalkerTests
     [Fact]
     public void TheChosenGameIsSeen()
     {
-        var shelf = new Shelf(Games(30));
         foreach (var skin in Skin.All)
             foreach (var (kit, chosen) in new[] { ("snes", 8), ("snes", 0), ("nes", 0), ("gb", 8), ("ps2", 3), ("dos", 8) })
             {
+                var shelf = new Shelf(Games(30), showcase: skin.Showcase);
                 var world = Of(shelf, skin, kit, [Party[0], .. Party[1..].Select((g, i) => g with { Game = shelf.Places.Where(p => !p.Prized && p.Kit.Id == kit).ElementAt(Math.Max(0, chosen - 1 + i)).Game.Id })], chosen);
                 var eye = world.Camera();
                 var box = world.Box(world.Focus!).At;
@@ -106,9 +106,9 @@ public class WalkerTests
     [Fact]
     public void NobodyIsInTheTable()
     {
-        var shelf = new Shelf(Games(30));
-        foreach (var skin in new[] { Skin.All[0], Skin.All[^1] })
+        foreach (var skin in Skin.All)
         {
+            var shelf = new Shelf(Games(30), showcase: skin.Showcase);
             var world = Of(shelf, skin, "snes", Party);
             foreach (var jump in new[] { 0.9f, 0f, 0.5f, 0.02f, 0.3f })
             {
@@ -116,7 +116,7 @@ public class WalkerTests
                 for (var i = 0; i < 300; i++)
                 {
                     world.Step(1 / 60f);
-                    Assert.All(world.Seats, s => Assert.False(s.At.X < 0.93f && s.At.Y < 0.2f, $"{skin.Id} {jump}: {s.At}"));
+                    Assert.All(world.Seats, s => Assert.False(s.At.X < 0.93f && s.At.Y < 0.2f, $"{skin.Id} {jump} {i} who {world.Seats.ToList().IndexOf(s)} stands {world.LooksAt}: {s.At}"));
                 }
             }
         }

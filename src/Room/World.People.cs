@@ -160,6 +160,8 @@ internal sealed partial class World
         {
             // Never where it would be in the way of whoever looks.
             var x = Here(looks.At.X);
+            // Nobody walks around to the back of a tower: it turns, and they wait at its side.
+            if (_is.Rack.Turns) x = Math.Clamp(x, Stands - 0.9f, Stands + 0.9f);
             var from = x - Stands;
             var (near, side) = (MathF.Abs(from) < 0.62f, from < 0.62f ? -1 : 1);
             var beside = near ? -0.50f - from : side * 0.16f;
@@ -168,7 +170,7 @@ internal sealed partial class World
             // Two who look at the same stand side by side.
             while (_taken.Exists(t => MathF.Abs(t - x - beside) < 0.17f)) beside += side * 0.18f;
             _taken.Add(x + beside);
-            to = Ground(Stand(new(new(x + beside, 0, Plan.ShelfFront + Footing.Aisle + 0.02f), Quaternion.Identity), looks.Bay).At);
+            to = Ground(Stand(new(new(x + beside, 0, Plan.ShelfFront + Footing.Aisle + 0.02f), Quaternion.Identity), (int)MathF.Floor((x + beside - Left(0)) / Plan.BayStep)).At);
             high = looks.At.Y - 0.33f;
         }
         high = Math.Max(0, high - GroundAt(to));

@@ -36,6 +36,7 @@ internal static partial class Skins
             [Matter.Wood] = new(0x6D6A50, 0.70f, Kind: 2), [Matter.DarkWood] = new(0x3E4638, 0.75f, Kind: 2), [Matter.LampFoot] = new(0xC79A48, 0.35f, 1, 0), [Matter.Sign] = new(0xC79A48, 0.35f, 1), [Matter.Strip] = new(0x9BFFEA, 0.9f, Kind: 8),
             [Matter.TvShell] = new(0xA06C2C, 0.40f, 0.4f, 0), [Matter.TvFront] = new(0xC8963E, 0.32f, 0.4f, 0), [Matter.TvTrim] = new(0x4A3A22, 0.45f, 0.9f, 0), [Matter.Pink] = Shiny(0xF2B8BE, 0.22f, 0.7f), [Matter.Cream] = Shiny(0xEADBC4, 0.42f, 0.3f), [Matter.Cloth] = new(0x2F8A8C, 0.85f, 0, 0), [Matter.ClothB] = new(0xE58A5C, 0.85f, 0, 0),
         },
+        Showcase = SeaPlaces(),
         Build = ink =>
         {
             var f = new Fittings { Shell = Dome().Put(Ground()), Table = SeaTable(), Tv = SeaTv(ink), Bay = SeaBay, BayEnd = (_, _) => new() };
@@ -149,9 +150,9 @@ internal static partial class Skins
         return m;
     }
 
-    private static Mesh Rock(int seed, Matter of = Matter.OwnD)
+    private static Mesh Rock(int seed, Matter of = Matter.OwnD, int around = 28)
     {
-        var m = Ball(of, 0.5f, 28, 0.62f);
+        var m = Ball(of, 0.5f, around, 0.62f);
         var (a, b) = (seed * 1.7f, seed * 2.9f);
         return m.Bend(p => p * (1 + 0.22f * MathF.Sin(p.X * 7 + a) * MathF.Cos(p.Z * 6 + b) + 0.13f * MathF.Sin(p.Y * 13 + p.X * 9 + b) + 0.06f * MathF.Sin(p.Z * 21 + p.Y * 17 + a)));
     }

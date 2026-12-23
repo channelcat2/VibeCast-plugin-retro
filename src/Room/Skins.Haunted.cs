@@ -38,11 +38,7 @@ internal static partial class Skins
             [Matter.Wood] = new(0x57483C, 0.65f, Kind: 2), [Matter.DarkWood] = new(0x3A2F28, 0.70f, Kind: 2), [Matter.LampFoot] = new(0x57504A, 0.5f, 0.8f, 0), [Matter.Sign] = new(0x9A8458, 0.45f, 1), [Matter.Strip] = new(0xFFA040, 0.9f, Kind: 8),
             [Matter.TvShell] = new(0x4A4C48, 0.85f, 0, 0), [Matter.TvFront] = new(0x6A6D66, 0.80f, 0, 0), [Matter.TvTrim] = new(0x23241F, 0.7f, 0, 0), [Matter.Cloth] = new(0x4A1F3A, 0.85f, 0, 0), [Matter.ClothB] = new(0x6E5A2C, 0.9f, 0, 0),
         },
-        Rack = new()
-        {
-            // None of them stands straight.
-            Leans = i => new(0, 0, 0, 0, 2.4f * MathF.Sin(i * 2.4f + 1), 1.5f * MathF.Sin(i * 1.9f + 0.6f)),
-        },
+        Showcase = HauntedPlaces(),
         Build = ink =>
         {
             const float every = 13f;
@@ -114,9 +110,9 @@ internal static partial class Skins
         return m;
     }
 
-    private static Mesh Pumpkin(Matter of)
+    private static Mesh Pumpkin(Matter of, int around = 66)
     {
-        var m = Ball(of, 0.145f, 66, 0.80f).Bend(p => { var a = MathF.Atan2(p.X, p.Z); var r = 1 - 0.060f * MathF.Pow(MathF.Abs(MathF.Cos(a * 5.5f)), 6); var top = Ease.Clamp((MathF.Abs(p.Y) / 0.116f - 0.75f) * 4); return new(p.X * r, p.Y * (1 - 0.20f * top), p.Z * r); });
+        var m = Ball(of, 0.145f, around, 0.80f).Bend(p => { var a = MathF.Atan2(p.X, p.Z); var r = 1 - 0.060f * MathF.Pow(MathF.Abs(MathF.Cos(a * 5.5f)), 6); var top = Ease.Clamp((MathF.Abs(p.Y) / 0.116f - 0.75f) * 4); return new(p.X * r, p.Y * (1 - 0.20f * top), p.Z * r); });
         return m.Put(new Mesh().Cord([new(0, 0.085f, 0), new(0.006f, 0.125f, 0), new(0.030f, 0.150f, 0.006f)], 0.013f, Matter.OwnD, 8));
     }
 

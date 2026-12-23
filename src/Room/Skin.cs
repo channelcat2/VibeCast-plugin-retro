@@ -48,6 +48,8 @@ internal sealed record Skin(string Id, string Name, string About, Era[] Rooms)
     public static readonly Skin[] All = [new("years", "Through the years", "A room from the time of each console, from a den in the eighties to a flat in the two-thousands.", Era.Years), .. Skins.All];
 
     public static Skin Of(string? id) => All.FirstOrDefault(s => s.Id == id) ?? All[0];
+    /// <summary>What its wall of games is made for, see <see cref="Shelf"/>.</summary>
+    public Showcase? Showcase => Rooms[0].Showcase;
     public Era For(Kit k) => Rooms.Length == 1 ? Rooms[0] : Rooms.FirstOrDefault(e => e.Systems.Contains(k.Id)) ?? Rooms[1];
     /// <summary>The one after it, or before it.</summary>
     public Skin Next(int by) => All[((Array.IndexOf(All, this) + by) % All.Length + All.Length) % All.Length];
