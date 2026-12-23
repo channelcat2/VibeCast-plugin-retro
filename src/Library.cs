@@ -140,6 +140,8 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
     public string File => Console.Id == Dos.Id && !Packed.Is(Path) ? System.IO.Path.GetFileName(Path) : System.IO.Path.GetFileNameWithoutExtension(Inside ?? Path);
     /// <summary>For DOS, what can be started, the likely one first.</summary>
     public IReadOnlyList<string> Programs { get; init; } = [];
+    /// <summary>For DOS, see <see cref="Dos.Found"/>.</summary>
+    public IReadOnlyList<string> Cards { get; init; } = [];
     /// <summary>It is a folder with files of any kind, or a file that the server doesn't take.</summary>
     public bool Stays => Shared.IsFolder(Path) || Console.Id == Dos.Id && !Path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase);
     public Fact? Fact { get; init; }
@@ -250,6 +252,7 @@ internal sealed class Library(string data, Action<string> log)
         public List<Packed.Disc>? Packs { get; init; }
         /// <summary>For DOS, see <see cref="Dos.Found"/>.</summary>
         public List<string>? Programs { get; init; }
+        public List<string>? Cards { get; init; }
         /// <summary>For DOS, by which rules the programs were put in order. Under older ones the game is looked at again.</summary>
         public int Rules { get; init; }
         public bool Old => System == Dos.Id && Rules != Dos.Rules;
@@ -367,9 +370,9 @@ internal sealed class Library(string data, Action<string> log)
     }
 
     private static Game Made(string path, Known k) => k.System != Dos.Id ? Game.Of(path, k.Inside, k.Crc, k.Length, of: k.System == Arcade.Id ? GameSystem.Of(Arcade.Id) : null)
-        : Game.Of(path, null, k.Crc, k.Length, k.Serial, null, GameSystem.Of(Dos.Id), Packed.Is(path) || path.EndsWith(".dosz", StringComparison.OrdinalIgnoreCase) ? Path.GetFileNameWithoutExtension(path) : Path.GetFileName(path)) with { Programs = k.Programs ?? [] };
+        : Game.Of(path, null, k.Crc, k.Length, k.Serial, null, GameSystem.Of(Dos.Id), Packed.Is(path) || path.EndsWith(".dosz", StringComparison.OrdinalIgnoreCase) ? Path.GetFileNameWithoutExtension(path) : Path.GetFileName(path)) with { Programs = k.Programs ?? [], Cards = k.Cards ?? [] };
 
-    private static Known Made(Dos.Found? f) => f is null ? new(0, 0, 0, null, 0) { Packs = [] } : new(0, 0, f.Sum, null, Math.Max(1, f.Length), f.Fact, Dos.Id) { Packs = [], Programs = f.Programs, Rules = Dos.Rules };
+    private static Known Made(Dos.Found? f) => f is null ? new(0, 0, 0, null, 0) { Packs = [] } : new(0, 0, f.Sum, null, Math.Max(1, f.Length), f.Fact, Dos.Id) { Packs = [], Programs = f.Programs, Cards = f.Cards, Rules = Dos.Rules };
 
     /// <summary>A folder with programs, which is looked at again when a file in it is another one.</summary>
     private Known? Folder(string folder, List<FileInfo> files)
@@ -496,6 +499,14 @@ internal static class Fit
         : Is(g, ["Star Fox 64", "Starfox 64", "StarFox64", "Lylat Wars", "Lylatwars"]) ? [8f / 320, 8f / 240, 8f / 320, 8f / 240]
         : Is(g, ["Super Smash Bros", "Smash Remix", "Nintendo All-Star! Dairantou", "Nintendo All Star! Dairantou"]) ? [10f / 320, 10f / 240, 10f / 320, 10f / 240] : null;
 
+    /// <summary>
+    /// For how many pictures of the television each new one of the game stays at least. Drawing takes the emulator no time, so a game that never waited for the
+    /// next picture comes to more than the console ever drew, some of which stay twice as long as others. That looks choppy. 1 for all that run evenly.
+    /// </summary>
+    public static int Even(Game g) => g.Console.Id == "n64" && Is(g, ["Beetle Adventure Racing", "HSV Adventure Racing"]) ? 2 : 1;
+    /// <summary>Whether a game of the Nintendo 64 puts its flat pictures together from narrow strips, between which lines are seen when they are drawn finer.</summary>
+    public static bool Strips(Game g) => Is(g, ["1080", "N64 1080", "Ten Eighty", "TenEighty"]);
+
     /// <summary>Whether it is played with a controller that has sticks. Early games of the PlayStation don't answer to one.</summary>
     public static bool Sticks(Game g, GameSettings s) => g.Console.Sticks && (g.Console.Id != "psx" || s.Port1 switch { "sticks" => true, "pad" => false, _ => g.Fact is not { Sticks: null } });
     public static Device First(Game g, GameSettings s) => g.Console.Id == Dos.Id ? s.Port1 switch { "keys" => Device.DosKeys, "mouse" => Device.DosMouse, "gravis" => Device.DosPad, "joystick" => Device.DosJoystick, _ => Device.Controller } : g.Console.Id == "psx" ? Sticks(g, s) ? Device.DualShock : Device.Controller : (s.Port1 ?? Port1(g)) == "mouse" ? Device.Mouse : Device.Controller;
@@ -531,7 +542,7 @@ internal static class Fit
     /// <param name="intro">The PlayStation shows its own intro when it is turned on or reset.</param>
     public static Dictionary<string, string> Options(Game g, GameSettings s, int players = 1, bool intro = false) => g.Console.Emulator switch
     {
-        "dosbox_pure" => new()
+        "dosbox_pure" => new Dictionary<string, string>(SoundCard.For(s.Card, g.Cards.Contains(s.Card ?? "")).Select(o => KeyValuePair.Create(o.Key, o.Value)))
         {
             ["dosbox_pure_savestate"] = "on", ["dosbox_pure_menu_time"] = "3", ["dosbox_pure_on_screen_keyboard"] = "keyboard", ["dosbox_pure_auto_mapping"] = "true", ["dosbox_pure_mouse_input"] = "true", ["dosbox_pure_cycles"] = s.Speed ?? "auto",
             // In software: the other way draws with the graphics card, which only few games are worth.
@@ -554,6 +565,7 @@ internal static class Fit
             ["mupen64plus-rdp-plugin"] = "gliden64", ["mupen64plus-rsp-plugin"] = "hle", ["mupen64plus-ThreadedRenderer"] = "False", ["mupen64plus-cpucore"] = "dynamic_recompiler", ["mupen64plus-alt-map"] = "True",
             ["mupen64plus-BilinearMode"] = "3point", ["mupen64plus-aspect"] = "4:3", ["mupen64plus-43screensize"] = Math.Clamp(s.Sharper ?? 4, 1, 9) switch { 1 => "320x240", 2 => "640x480", 3 => "960x720", 4 or 5 => "1280x960", 6 or 7 => "1920x1440", _ => "2880x2160" },
             ["mupen64plus-EnableNativeResFactor"] = "0", ["mupen64plus-MultiSampling"] = "0", ["mupen64plus-FrameDuping"] = "False", ["mupen64plus-astick-deadzone"] = "0", ["mupen64plus-pak1"] = s.Pak ?? "memory", ["mupen64plus-pak2"] = s.Pak ?? "memory", ["mupen64plus-pak3"] = s.Pak ?? "memory", ["mupen64plus-pak4"] = s.Pak ?? "memory",
+            ["mupen64plus-EnableTexCoordBounds"] = Strips(g) ? "True" : "False", ["vibecast_even"] = Even(g).ToString(),
         },
         "pcsx_rearmed" => new()
         {

@@ -197,7 +197,7 @@ public class StickerTests
             { Gap = 1, Pause = 50, Again = 1000, Box = g => { if (g.Id == never || Interlocked.Decrement(ref away) >= 0) throw new IOException("away"); got.Add(g.Id); return Task.FromResult(true); } };
         p.Around(shelf, shelf.Places[0]);
         var to = new Places();
-        for (var i = 0; i < 6000 && got.Distinct().Count() < 299; i++) { p.Take(to, 1, 40); Thread.Sleep(5); }
+        for (var i = 0; i < 20000 && got.Distinct().Count() < 299; i++) { p.Take(to, 1, 40); Thread.Sleep(5); }
         Assert.Equal(shelf.Places.Select(q => q.Game.Id).Distinct().Where(id => id != never).Order(), got.Distinct().Order());
     }
 

@@ -12,6 +12,7 @@
 #define HAVE_D3D11
 #include <windows.h>
 #include <avrt.h>
+#include <immintrin.h>
 #include <d3d11.h>
 #include <d3dcompiler.h>
 #include <GL/gl.h>
@@ -269,7 +270,10 @@ static void Lines(const uint8_t* from, size_t pitch, unsigned w, unsigned h, boo
         auto to = (uint32_t*)data_ + (size_t)y * w;
         if (!red) { memcpy(to, from, (size_t)w * 4); continue; }
         auto p = (const uint32_t*)from;
-        for (unsigned x = 0; x < w; x++) to[x] = (p[x] & 0xFF00FF00) | (p[x] & 0xFF) << 16 | (p[x] >> 16 & 0xFF);
+        unsigned x = 0;
+        for (auto swap = _mm_setr_epi8(2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15); x + 4 <= w; x += 4)
+            _mm_storeu_si128((__m128i*)(to + x), _mm_shuffle_epi8(_mm_loadu_si128((const __m128i*)(p + x)), swap));
+        for (; x < w; x++) to[x] = (p[x] & 0xFF00FF00) | (p[x] & 0xFF) << 16 | (p[x] >> 16 & 0xFF);
     }
 }
 

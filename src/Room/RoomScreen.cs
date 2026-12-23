@@ -485,7 +485,7 @@ internal sealed class RoomScreen : Screen
     /// <summary>All places to go to at once.</summary>
     private IEnumerable<MenuItem> Places(Shelf shelf, Place at)
     {
-        foreach (var (section, name, icon) in new[] { (Section.Lately, "Played lately", MenuIcons.Clock), (Section.Favourites, "Favourites", GameMenu.Star) })
+        foreach (var (section, name, icon) in new[] { (Section.Lately, "Recently played", MenuIcons.Clock), (Section.Favourites, "Favourites", GameMenu.Star) })
             if (shelf.Places.FirstOrDefault(p => p.Section == section) is { } first) yield return new(name, () => To(first), Current: at.Section == section) { Icon = icon };
         var kinds = shelf.Places.Where(p => !p.Prized).GroupBy(p => p.Kit).ToList();
         if (shelf.Letters(at) is { Count: > 1 } letters)

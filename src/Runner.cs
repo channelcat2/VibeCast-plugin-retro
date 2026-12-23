@@ -115,6 +115,15 @@ internal sealed unsafe class Runner : IDisposable
         return true;
     });
 
+    /// <summary>Turns the PC off, puts something else into it and turns it on again.</summary>
+    public Task<bool> Rebuild(IReadOnlyDictionary<string, string> options) => Do(c =>
+    {
+        c.Untype();
+        c.Options(_options = options);
+        c.Reset();
+        return true;
+    });
+
     /// <summary>Does something with the emulator between two pictures. The answer comes on the game's thread. Null when the game has ended.</summary>
     public Task<T?> Do<T>(Func<Core, T> order)
     {
@@ -191,7 +200,7 @@ internal sealed unsafe class Runner : IDisposable
     public int Discs => _discs;
 
     /// <summary>For checks and the log.</summary>
-    public string Describe() => $"{_frameSize.W}x{_frameSize.H}, {_pictures} pictures, {_ran} of the console, {_late} late, {_worked / Math.Max(1.0, _pictures) / 1000:0.00} ms each, {_way}, sound {_audio?.State.Waiting * 1000:0} ms waiting at {_audio?.State.Ratio:0.0000}, {_mode.Name} for {Speakers} speakers";
+    public string Describe() => $"{_frameSize.W}x{_frameSize.H}, {_pictures} pictures, {_ran} of the console, {_late} late, {_worked / Math.Max(1.0, _pictures) / 1000:0.00} ms each, {_way}, sound {_audio?.State.Waiting * 1000:0} ms waiting at {_audio?.State.Ratio:0.0000}, {_audio?.Trouble.Dry} times late, {_audio?.Trouble.Left} times too much, {_mode.Name} for {Speakers} speakers";
 
     /// <summary>
     /// Only keeps the sound until the emulator is done with the picture. Some call this from a stack of their own of a few KB (bsnes does),
