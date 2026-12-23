@@ -284,6 +284,8 @@ internal static class GameMenu
         if (of.Handheld) yield return Choice("Scaling", MenuIcons.Screen, "Integer scaling keeps every pixel the same size, for a sharper picture.", [((string?)null, "Fit to screen"), ("whole", "Integer")], () => s.Shape, v => s.Shape = v);
         else if (of.Computer) yield return Choice("Aspect ratio", MenuIcons.Screen, "4:3 is how a monitor showed the game. Integer scaling keeps every line the same height.",
             [((string?)null, "4:3"), ("whole", "4:3, integer scaling"), ("square", "Square pixels")], () => s.Shape, v => s.Shape = v);
+        else if (of.Id == Remote.Id) yield return Choice("Aspect ratio", MenuIcons.Screen, "Automatic is 16:9 for games that support it, and 4:3 for the others.",
+            [((string?)null, "Automatic"), ("whole", "Automatic, integer scaling"), ("square", "Square pixels")], () => s.Shape, v => s.Shape = v);
         else yield return Choice("Aspect ratio", MenuIcons.Screen, "4:3 is how a TV showed the game. Integer scaling keeps every line the same height.",
             [((string?)null, "4:3"), ("whole", "4:3, integer scaling"), ("square", "Square pixels")], () => s.Shape, v => s.Shape = v);
         if (super || of.Id == "nes") yield return Choice("Overscan", MenuIcons.Full, "The top and bottom edges, which TVs didn't show. They are often empty or contain glitches.", [(false, "Hidden"), (true, "Shown")], () => s.AllLines == true, v => s.AllLines = v ? true : null);

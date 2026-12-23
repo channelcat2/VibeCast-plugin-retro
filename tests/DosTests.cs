@@ -318,6 +318,10 @@ public sealed class DosTests(ITestOutputHelper say) : IDisposable
     }
 
     [Fact]
+    public void AGameWithItsLevelsInAWadIsNoneOfTheWii() =>
+        Assert.NotNull(Dos.Look("Doom", [new("DOOM.COM", 9, () => new MemoryStream(new byte[9])), File_("DOOM1.WAD", "IWAD")]));
+
+    [Fact]
     public void ATextForAnotherEmulatorIsNotTheGame()
     {
         var found = Dos.Look("Cave", [File_("RUN.BAT", "@echo off\nimgmount d c:\\my\\cave.iso -t iso\ncave"), new("CV.COM", 9, () => new MemoryStream(new byte[9]))])!;

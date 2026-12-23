@@ -581,7 +581,7 @@ internal sealed class PadPlan
     private void Wii()
     {
         var (shell, part, ink, blue) = (Look.Rgb(0xDFE3E8), Look.Rgb(0xF1F3F6), Look.Rgb(0x4B5058), Look.Rgb(0x38B0DC));
-        Put(Button.L, Bar(136, -22, 88, 46, 16), Look.Rgb(0xB9BEC6), ink, 24, new(180, -3), true);
+        Put(Button.L, Bar(136, -22, 88, 46, 16), Look.Rgb(0xB9BEC6), ink, 24, new(180, -8), true);
         Put(Button.L2, Bar(236, 4, 60, 78, 16), Look.Rgb(0xB9BEC6), ink, 26, new(280, 40), true);
         Shell(Geometry.Parse("M180 10C246 10 280 58 276 122C272 200 248 280 232 340C224 372 204 390 180 390C156 390 136 372 128 340C112 280 88 200 84 122C80 58 114 10 180 10Z"), shell);
         Stick(false, 180, 116, 44, part, Look.Rgb(0xA9AEB6), eight: true, rings: true);

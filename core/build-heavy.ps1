@@ -33,7 +33,7 @@ function Invoke-Compiler($version, [string[]]$lines) {
     if ($LASTEXITCODE) { throw 'It did not build' }
 }
 
-if ($Which -contains 'dolphin') { # GameCube. GPL 2 or later.
+if ($Which -contains 'dolphin') { # GameCube and Wii. GPL 2 or later.
     $from = Get-Source 'dolphin' 'https://github.com/libretro/dolphin.git' 'e322f66d9cca0396cdfa540878f6bac3beb0d1c5'
     Invoke-Compiler '[18.0,19.0)' @(
         "cmake -S `"$from`" -B `"$from\out`" -G Ninja -DCMAKE_BUILD_TYPE=Release -DLIBRETRO=ON -DENABLE_QT=OFF -DENABLE_TESTS=OFF -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded",
