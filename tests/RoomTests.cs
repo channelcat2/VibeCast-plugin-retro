@@ -799,6 +799,14 @@ public sealed class RoomTests
             ears.Turned(box, box with { Quarter = 2 });
             world.Hold(box with { Quarter = 2 });
             Go(0.1f);
+            // The box opens while the manual is being loaded, and stays so.
+            world.Hold(box with { Reading = true });
+            Go(6);
+            Assert.Equal(World.Opened, world.M, 0.001);
+            world.Hold(box with { Quarter = 2 });
+            Go(4);
+            Assert.True(world.M == 0 && world.Still);
+            heard.Clear();
             // The manual only comes out of the front, and goes back closed.
             world.Hold(box with { Reading = true, Pages = 20 });
             Go(0.05f);
@@ -832,9 +840,30 @@ public sealed class RoomTests
             Assert.True(world.Free && world.Still);
             Assert.True(Vector3.Distance(home, world.Box(place).At) < 0.01f);
             Assert.All(heard, h => Assert.Contains(h.Name, ready));
-            Assert.Equal(16, heard.Count); // Up, turned, twice the manual with open, out, in and shut, the same with the cartridge, which is turned too, and home.
+            Assert.Equal(16, heard.Count); // Twice the manual with open, out, a leaf as it lands, in and shut, the same with the cartridge, which is turned too, and home.
         }
     }
+
+    /// <summary>The small pictures of all pages, for when the manual is closed, are never many megabytes together.</summary>
+    [Theory]
+    [InlineData(0.69, 24)]
+    [InlineData(1.37, 60)]
+    [InlineData(0.63, 400)]
+    public void SmallPagesStaySmall(double shape, int count)
+    {
+        var (w, h) = Sheets.SmallOf(shape, count);
+        Assert.InRange((long)w * h * 4 * count, 1, 48_000_000);
+        Assert.InRange(w / (double)h / shape, 0.93, 1.07);
+    }
+
+    [Fact]
+    public void AManualFitsIntoItsBox() => Assert.All(Kit.All.Values, k => Assert.All((float[])[0.6f, 0.69f, 1, 1.37f], shape =>
+    {
+        var (w, h, side) = World.PageOf(k, shape);
+        Assert.InRange(side ? h : w, 0.01f, k.Box.X);
+        Assert.InRange(side ? w : h, 0.01f, k.Box.Y);
+        Assert.Equal(shape, w / h, 0.001);
+    }));
 
     /// <summary>The background goes on from its end to its beginning without a jump, and is very quiet.</summary>
     [Fact]

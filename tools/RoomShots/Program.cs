@@ -235,7 +235,7 @@ internal static class Shots
             world.Off = float.Parse(p.ElementAtOrDefault(5) is { Length: > 0 } off ? off : "0");
             (world.R, world.Reach) = (0, 0);
             if (again >= 0) world.Restart(again);
-            // "hand=quarter,tilt,near,x,y" holds the box, "book=leaf,near,x,y,time" its manual, which is ROOM_MANUAL. Together with a time, the game runs behind it.
+            // "hand=quarter,tilt,near,x,y" holds the box, "book=leaf,near,x,y,time,shut" its manual, which is ROOM_MANUAL; shut is while it is being closed, with only the small pages there. Together with a time, the game runs behind it.
             world.Hold(null);
             (world.H, world.M, world.C) = (0, 0, 0);
             if (hand is not null)
@@ -248,7 +248,7 @@ internal static class Shots
                 var book = hand.StartsWith("book") ? Booklet.Open(Environment.GetEnvironmentVariable("ROOM_MANUAL")!).Result : null;
                 if (held != place) sheets.Open((held = place).Game, place.Kit);
                 sheets.Read(book);
-                sheets.Turn((int)n[0]);
+                sheets.Turn(n[5] > 0 && book is not null ? 0 : (int)n[0]);
                 var hands = loose ? new Hands(false, 0, n[1], n[2] > 0, n[3], n[4], 0, 0, 1) { Loose = true, Spin = (int)n[0] } : book is null ? new Hands(false, hand.StartsWith("wait") ? 0 : (int)n[0], n[1], n[2] > 0, n[3], n[4], 0, 0, 1) : new Hands(true, 0, 0, n[1] > 0, n[2], n[3], (int)n[0], book.Count, (float)book.Shape);
                 world.Life = 0.7f;
                 world.Hold(hands);
@@ -259,7 +259,9 @@ internal static class Shots
                 if (hand.StartsWith("wait")) { world.Hold(hands with { Reading = true, Got = n[0] }); for (var i = 0; i < 200; i++) world.Step(0.02f); }
                 // Half a leaf more is the moment at which it is turned.
                 if (book is not null && n[0] != (int)n[0]) { world.Hold(hands with { Leaf = (int)n[0] + 1 }); while (world.Leafed < n[0]) world.Step(0.001f); }
-                do { sheets.Give(r, 1, 200 << 20); Thread.Sleep(20); } while (!sheets.Settled);
+                var small = System.Diagnostics.Stopwatch.StartNew();
+                do { sheets.Give(r, 1, 200 << 20); Thread.Sleep(20); } while (!sheets.Settled || n[5] > 0 && book is not null && small.ElapsedMilliseconds < 60000 && Enumerable.Range(0, book.Count).Any(i => sheets.Small(i).In <= 0));
+                if (n[5] > 0 && book is not null) Console.WriteLine($"  all small pages after {small.ElapsedMilliseconds} ms");
                 sheets.Give(r, 1);
                 sheets.Give(r, 1);
             }
