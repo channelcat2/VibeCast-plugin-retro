@@ -363,9 +363,11 @@ public sealed class RoomTests
             bar.Go(Nav.Right, out _);
         }
         Assert.Equal(Kit.All.Count, kits.Count);
-        // Each with a drawing of its own, and the line still fits into one picture on a 4K screen.
+        // Each with a picture of its own, and the line still fits into one picture on a 4K screen.
         Assert.Equal(bar.Tabs.All.Count, bar.Tabs.All.Select(t => t.Badge).OfType<Badge>().Distinct().Count());
         Assert.InRange(bar.Tabs.Wide * 2, 1, 16384);
+        Assert.InRange(Browse.IconsSize(bar.Tabs).Width * 2, 1, 16384);
+        Assert.All(bar.Tabs.All, t => { Assert.True(t.Badge!.Wide <= Browse.CellWide && t.Badge.High * Browse.Grown < 2 * Browse.IconRow); Assert.InRange(t.IconAt - t.IconWide * Browse.Grown / 2, 5, t.Wide); });
     }
 
     [Theory]

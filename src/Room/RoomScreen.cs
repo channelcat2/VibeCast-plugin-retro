@@ -195,25 +195,25 @@ internal sealed class RoomScreen : Screen
         var (title, about) = (starred ? "★  " + g.Title : g.Title, g.About.Text);
         var hint = _bar is null && (InHand.With == Hand.Mouse || _shelf?.Next(p, Nav.Up) == p);
         scene.Say("hint", hint ? "hint" : null, new Size(Browse.HintWide, Browse.HintHigh), Browse.Hint);
-        scene.Say("info", $"{title}|{facts}", new Size(1080, 330), unit => Info(unit, title, facts, about));
-        if (_bar is null && (InHand.With == Hand.Mouse || GamesScreen.LookKey is not null))
-        {
-            var look = Caption.Look(GamesScreen.LookKey);
-            scene.Say("look", look.Key, look.Size, look.Draw);
-        }
-        else scene.Say("look", null);
         var play = g.Theirs ? "Suggest" : resumes ? "Continue" : "Play";
         // Without a button for the list, the menu has it.
-        (Nav Does, string? Key, string Says)[] keys = _bar is not null ? InHand.With == Hand.Mouse ? [] : [(Nav.Select, InHand.Name(Nav.Select), "To the shelf"), (Nav.Back, InHand.Name(Nav.Back), "Return")]
-            : InHand.With == Hand.Mouse ? [(Nav.Select, "Click", play), (Nav.Menu, "Right-click", "More")]
-            : [(Nav.Select, InHand.Name(Nav.Select), play), (Nav.PlayPause, _around.SwapKey, "Theme"), (Nav.Menu, InHand.Name(Nav.Menu), "More")];
+        (Nav Does, string? Key, string Says)[] keys = _bar is not null ? InHand.With == Hand.Mouse ? [] : [(Nav.Select, InHand.Name(Nav.Select), "Select"), (Nav.Back, InHand.Name(Nav.Back), "Cancel")]
+            : InHand.With == Hand.Mouse ? [(Nav.Select, "Click", play), (Nav.Forward, "Look at the box", ""), (Nav.Menu, "Right-click", "More")]
+            : [(Nav.Select, InHand.Name(Nav.Select), play), (Nav.Forward, GamesScreen.LookKey, "Look at the box"), (Nav.PlayPause, _around.SwapKey, "Theme"), (Nav.Menu, InHand.Name(Nav.Menu), "More")];
         PadStyle? pad = InHand.With == Hand.Controller ? InHand.Pad : null;
-        scene.Say("keys", $"{play} {_bar is null} {pad} {string.Join(' ', keys.Select(k => k.Key))}", new Size(660, 60), unit => Keys(unit, pad, [.. keys.Where(k => k.Key is not null)]));
+        keys = [.. keys.Where(k => k.Key is not null)];
+        var (places, wide) = Along(pad, keys);
+        // A mouse that nobody has moved yet can click it too.
+        _lookAt = Array.FindIndex(keys, k => k.Does == Nav.Forward) is >= 0 and var n ? ((float)((places[n] - 12) / wide), (float)((places[n] + KeyWide(pad, keys[n]) + SaysWide(keys[n]) + 12) / wide)) : null;
+        scene.Say("keys", $"{play} {_bar is null} {pad} {string.Join(' ', keys.Select(k => k.Key))}", new Size(wide, 60), unit => Keys(unit, pad, keys, places, wide));
+        // Both are in one line, and the words about the game make room.
+        var room = Math.Min(1080, 1920 - 2 * Scene.Edge - wide - 24 - (scene.Faces ? 56 : 0));
+        scene.Say("info", $"{title}|{facts}|{room}", new Size(room, 330), unit => Info(unit, title, facts, about, room));
     }
 
     private static readonly Brush Dim = Pieces.Solid(Color.FromRgb(0xC4, 0xC8, 0xD0)), Bright = Pieces.Solid(Color.FromRgb(0xF4, 0xF5, 0xF7)), Shade = Pieces.Solid(Colors.Black, 0.55);
 
-    private static DrawingVisual Info(double unit, string title, string facts, string? about)
+    private static DrawingVisual Info(double unit, string title, string facts, string? about, double room)
     {
         var v = new DrawingVisual();
         using var d = v.RenderOpen();
@@ -222,10 +222,10 @@ internal sealed class RoomScreen : Screen
         void Line(string text, double size, Brush colour, bool bold, int lines, double gap)
         {
             var t = Ink.Text(text, size, colour, bold);
-            (t.MaxTextWidth, t.MaxLineCount, t.Trimming, t.LineHeight) = (1076, lines, TextTrimming.CharacterEllipsis, size * 1.32);
+            (t.MaxTextWidth, t.MaxLineCount, t.Trimming, t.LineHeight) = (room - 4, lines, TextTrimming.CharacterEllipsis, size * 1.32);
             low -= t.Height;
             var dark = Ink.Text(text, size, Shade, bold);
-            (dark.MaxTextWidth, dark.MaxLineCount, dark.Trimming, dark.LineHeight) = (1076, lines, TextTrimming.CharacterEllipsis, size * 1.32);
+            (dark.MaxTextWidth, dark.MaxLineCount, dark.Trimming, dark.LineHeight) = (room - 4, lines, TextTrimming.CharacterEllipsis, size * 1.32);
             d.DrawText(dark, new Point(1.5, low + 2));
             d.DrawText(t, new Point(0, low));
             low -= gap;
@@ -236,29 +236,36 @@ internal sealed class RoomScreen : Screen
         return v;
     }
 
-    private static DrawingVisual Keys(double unit, PadStyle? pad, (Nav Does, string? Key, string Says)[] all)
+    private static PadButton ButtonOf(Nav does) => does switch { Nav.Select => PadButton.South, Nav.PlayPause => PadButton.West, Nav.Back => PadButton.East, Nav.Forward => PadButton.RightTrigger, _ => PadButton.North };
+    private static double KeyWide(PadStyle? pad, (Nav Does, string? Key, string Says) k) => pad is { } style ? Pieces.Button(style, ButtonOf(k.Does), 40, 1).Wide : Ink.Text(k.Key!, 19, Bright, true).Width + 26;
+    private static double SaysWide((Nav Does, string? Key, string Says) k) => k.Says == "" ? 0 : 12 + Ink.Text(k.Says, 21, Bright).Width;
+
+    /// <summary>Where each button begins, and how wide they are all together.</summary>
+    private static (double[] Places, double Wide) Along(PadStyle? pad, (Nav Does, string? Key, string Says)[] all)
+    {
+        var (places, x) = (new double[all.Length], 4.0);
+        for (var i = 0; i < all.Length; i++) { places[i] = x; x += KeyWide(pad, all[i]) + SaysWide(all[i]) + 32; }
+        return (places, Math.Ceiling(Math.Max(100, x - 28)));
+    }
+
+    private static DrawingVisual Keys(double unit, PadStyle? pad, (Nav Does, string? Key, string Says)[] all, double[] places, double wide)
     {
         var v = new DrawingVisual();
         using var d = v.RenderOpen();
         d.PushTransform(new ScaleTransform(unit, unit));
-        var x = 656.0;
-        foreach (var (does, key, says) in all.Reverse())
+        for (var i = 0; i < all.Length; i++)
         {
-            var (k, t) = (Ink.Text(key!, 19, Bright, true), Ink.Text(says, 21, Bright));
-            x -= t.Width;
-            d.DrawText(t, new Point(x, 30 - t.Height / 2));
-            if (pad is { } style)
+            var (x, w) = (places[i], KeyWide(pad, all[i]));
+            // The button as it looks on the controller.
+            if (pad is { } style) d.DrawImage(Pieces.Button(style, ButtonOf(all[i].Does), 40, unit).Picture, new Rect(x, 10, w, 40));
+            else
             {
-                // The button as it looks on the controller.
-                x -= 50;
-                d.DrawImage(Pieces.Button(style, does switch { Nav.Select => PadButton.South, Nav.PlayPause => PadButton.West, Nav.Back => PadButton.East, _ => PadButton.North }, 40, unit), new Rect(x, 10, 40, 40));
-                x -= 34;
-                continue;
+                var k = Ink.Text(all[i].Key!, 19, Bright, true);
+                d.DrawRoundedRectangle(Pieces.Solid(Colors.Black, 0.45), new Pen(Pieces.Solid(Colors.White, 0.6), 1.5), new Rect(x, 12, w, 36), 10, 10);
+                d.DrawText(k, new Point(x + 13, 30 - k.Height / 2));
             }
-            x -= k.Width + 40;
-            d.DrawRoundedRectangle(Pieces.Solid(Colors.Black, 0.45), new Pen(Pieces.Solid(Colors.White, 0.6), 1.5), new Rect(x, 12, k.Width + 26, 36), 10, 10);
-            d.DrawText(k, new Point(x + 13, 30 - k.Height / 2));
-            x -= 34;
+            var t = Ink.Text(all[i].Says, 21, Bright);
+            d.DrawText(t, new Point(x + w + 12, 30 - t.Height / 2));
         }
         return v;
     }
@@ -428,10 +435,12 @@ internal sealed class RoomScreen : Screen
         return true;
     }
 
-    /// <summary>A click on the button under the box.</summary>
+    /// <summary>From where to where in the words at the right below a click looks at the box, from 0 to 1.</summary>
+    private (float From, float To)? _lookAt;
+    /// <summary>A click on "Look at the box".</summary>
     private bool Pressed(float x, float y)
     {
-        if (!_revealed || _bar is not null || _scene?.OnButton(x, y) != true) return false;
+        if (!_revealed || _bar is not null || _lookAt is not { } look || _scene?.AlongKeys(x, y) is not { } at || at < look.From || at > look.To) return false;
         _retro.Host.Later(() => Take(false));
         return true;
     }

@@ -17,6 +17,7 @@ internal sealed class Ink
     private DrawingContext _on;
     // All the largest places that are still free. They lie over each other.
     private List<Rect> _free = [new(4, 4, Size - 4, Size - 4)];
+    private readonly Dictionary<(string, uint, bool, bool, string, bool), Vector4> _words = [];
 
     public Ink() => _on = _sheet.Open();
 
@@ -56,8 +57,10 @@ internal sealed class Ink
     /// <param name="high">The height of the letters' line, in metres.</param>
     public void Write(Mesh on, string text, uint colour, Vector3 middle, Vector3 right, Vector3 up, float high, bool bold = true, string font = "Arial", bool slanted = false)
     {
-        var t = Text(text, 56, Solid(colour), bold, font, slanted);
-        var r = Place(t.WidthIncludingTrailingWhitespace + 4, t.Height, d => d.DrawText(t, new Point(2, 0)));
+        // Small print needs fewer pixels, and a word that is there already is used again.
+        var t = Text(text, high < 0.0055f ? 36 : 56, Solid(colour), bold, font, slanted);
+        if (!_words.TryGetValue((text, colour, high < 0.0055f, bold, font, slanted), out var r))
+            _words[(text, colour, high < 0.0055f, bold, font, slanted)] = r = Place(t.WidthIncludingTrailingWhitespace + 4, t.Height, d => d.DrawText(t, new Point(2, 0)));
         Lay(on, r, middle, right, up, high, (float)((t.WidthIncludingTrailingWhitespace + 4) / t.Height));
     }
 
