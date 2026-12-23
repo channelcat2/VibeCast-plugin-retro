@@ -14,8 +14,8 @@ namespace VibeCast.Retro;
 /// </summary>
 internal sealed class Booklet
 {
-    /// <summary>So many scans are drawn at the same time, each out of a copy of its own, for one copy does one after the other. One of them is left for the page somebody waits for.</summary>
-    private static readonly int Hands = Math.Clamp(Environment.ProcessorCount / 3, 2, 4);
+    /// <summary>So many scans are drawn at the same time, each out of a copy of its own, for one copy does one after the other. One of them is left for the page somebody waits for. Windows draws them with the graphics card, and with more of them the room began to stutter.</summary>
+    private const int Hands = 2;
     private readonly byte[] _bytes;
     private readonly System.Collections.Concurrent.ConcurrentBag<PdfDocument> _files = [];
     private readonly IReadOnlyList<(int Scan, int Part, int Of)> _pages;
@@ -131,8 +131,8 @@ internal sealed class Booklet
     // ---- All pages, before anybody turns to them ----
 
     private readonly object _lock = new();
-    /// <summary>The scans that were drawn or are being drawn: their pages, packed as pictures, for a whole manual unpacked would take a gigabyte.</summary>
-    private readonly Dictionary<int, Task<byte[][]>> _kept = [];
+    /// <summary>The pages that were drawn or are being drawn, packed as pictures, for a whole manual unpacked would take a gigabyte.</summary>
+    private readonly Dictionary<int, Task<byte[]>> _kept = [];
     private (int W, int H) _size;
     private int _at;
     private bool _closed;
@@ -150,27 +150,26 @@ internal sealed class Booklet
 
     private async Task Fill()
     {
+        // Until the manual has come out of its box, nothing else gets in the way of that.
+        await Task.Delay(1500).ConfigureAwait(false);
         while (true)
         {
-            Task<byte[][]> next;
+            Task<byte[]> next;
             lock (_lock)
             {
                 if (_closed) return;
                 var (best, off) = (-1, int.MaxValue);
                 for (var i = 0; i < _pages.Count; i++)
                     // Forward is where most people go.
-                    if (!_kept.ContainsKey(_pages[i].Scan) && (i >= _at ? i - _at : (_at - i) * 2) is var o && o < off) (best, off) = (i, o);
+                    if (!_kept.ContainsKey(i) && (i >= _at ? i - _at : (_at - i) * 2) is var o && o < off) (best, off) = (i, o);
                 if (best < 0) return;
-                next = Kept(_pages[best].Scan);
+                next = Kept(best);
             }
             try { await next.ConfigureAwait(false); } catch (IOException) { } // Whoever comes to that page is told.
         }
     }
 
-    private Task<byte[][]> Kept(int scan) => _kept.TryGetValue(scan, out var t) ? t : _kept[scan] = Task.Run(() => Pack(scan, _size.W, _size.H));
-
-    /// <summary>How many of the scans are ready.</summary>
-    internal int Ready { get { lock (_lock) return _kept.Values.Count(t => t.IsCompletedSuccessfully); } }
+    private Task<byte[]> Kept(int number) => _kept.TryGetValue(number, out var t) ? t : _kept[number] = Task.Run(() => Draw(number, _size.W, _size.H));
 
     /// <summary>Nobody reads it any more.</summary>
     public void Close() { lock (_lock) { _closed = true; _kept.Clear(); } }
@@ -179,73 +178,51 @@ internal sealed class Booklet
     /// <exception cref="IOException">It can't be read.</exception>
     public async Task<BitmapSource> Page(int number, int width, int height)
     {
-        var (n, part, of) = _pages[number];
-        Task<byte[][]>? kept = null;
-        lock (_lock) if (!_closed && _size == (width, height)) (_at, kept) = (number, Kept(n));
-        if (kept is null) return (await Draw(n, of, width, height).ConfigureAwait(false))[part];
-        var packed = (await kept.ConfigureAwait(false))[part];
+        Task<byte[]>? kept = null;
+        lock (_lock) if (!_closed && _size == (width, height)) (_at, kept) = (number, Kept(number));
+        var packed = await (kept ?? Draw(number, width, height)).ConfigureAwait(false);
         return await Task.Run(() =>
         {
-            var b = BitmapFrame.Create(new MemoryStream(packed), BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnLoad);
-            return (BitmapSource)b;
+            BitmapSource b = BitmapFrame.Create(new MemoryStream(packed), BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnLoad);
+            if (b.PixelWidth == width && b.PixelHeight == height) return b;
+            var v = new DrawingVisual();
+            using (var d = v.RenderOpen())
+            {
+                d.DrawRectangle(Brushes.White, null, new Rect(0, 0, width, height));
+                d.DrawImage(b, new Rect((width - b.PixelWidth) / 2, (height - b.PixelHeight) / 2, b.PixelWidth, b.PixelHeight));
+            }
+            var on = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+            on.Render(v);
+            on.Freeze();
+            return on;
         }).ConfigureAwait(false);
     }
 
-    private async Task<byte[][]> Pack(int scan, int width, int height)
+    /// <summary>
+    /// A page as a packed picture, as large as fits. Windows packs it itself: every picture that goes through WPF makes .NET look for memory to give
+    /// back, and all threads wait for that, so that a manual with many pages made the room stutter.
+    /// </summary>
+    private async Task<byte[]> Draw(int number, int width, int height)
     {
-        lock (_lock) if (_closed) throw new IOException("Nobody reads this manual any more.");
-        var of = _pages.First(p => p.Scan == scan).Of;
-        return [.. (await Draw(scan, of, width, height).ConfigureAwait(false)).Select(p =>
-        {
-            var to = new JpegBitmapEncoder { QualityLevel = 94 };
-            to.Frames.Add(BitmapFrame.Create(p));
-            using var all = new MemoryStream();
-            to.Save(all);
-            return all.ToArray();
-        })];
-    }
-
-    /// <summary>All pages that are on a scan.</summary>
-    private async Task<BitmapSource[]> Draw(int scan, int of, int width, int height)
-    {
+        var (scan, part, of) = _pages[number];
         await _free.WaitAsync().ConfigureAwait(false);
         PdfDocument? file = null;
         try
         {
+            lock (_lock) if (_closed) throw new IOException("Nobody reads this manual any more.");
             if (!_files.TryTake(out file)) file = await Load(_bytes).ConfigureAwait(false);
             using var page = file.GetPage((uint)scan);
             var (w, h) = (page.Size.Width / of, page.Size.Height);
             var fit = Math.Min(width / w, height / h);
             var stretch = Math.Max(width / w, height / h) < fit * 1.12; // A little out of shape is seen by nobody, a white edge is.
             var (pw, ph) = stretch ? (width, height) : ((int)Math.Round(w * fit), (int)Math.Round(h * fit));
+            var how = new PdfPageRenderOptions { DestinationWidth = (uint)pw, DestinationHeight = (uint)ph, BitmapEncoderId = Windows.Graphics.Imaging.BitmapEncoder.JpegEncoderId, BackgroundColor = Windows.UI.Color.FromArgb(255, 255, 255, 255) };
+            if (of > 1) how.SourceRect = new(w * part, 0, w, h);
             using var made = new InMemoryRandomAccessStream();
-            await page.RenderToStreamAsync(made, new PdfPageRenderOptions
-            {
-                DestinationWidth = (uint)(pw * of), DestinationHeight = (uint)ph, BitmapEncoderId = Windows.Graphics.Imaging.BitmapEncoder.BmpEncoderId, BackgroundColor = Windows.UI.Color.FromArgb(255, 255, 255, 255),
-            }).AsTask().ConfigureAwait(false);
-            made.Seek(0);
-            var all = new BitmapImage();
-            all.BeginInit();
-            (all.CacheOption, all.CreateOptions, all.StreamSource) = (BitmapCacheOption.OnLoad, BitmapCreateOptions.IgnoreColorProfile, made.AsStreamForRead());
-            all.EndInit();
-            all.Freeze();
-            return [.. Enumerable.Range(0, of).Select(i =>
-            {
-                BitmapSource b = all;
-                var each = all.PixelWidth / of;
-                if (of > 1) { b = new CroppedBitmap(all, new Int32Rect(i * each, 0, each, all.PixelHeight)); b.Freeze(); }
-                if (stretch && b.PixelWidth == width && b.PixelHeight == height) return b;
-                var v = new DrawingVisual();
-                using (var d = v.RenderOpen())
-                {
-                    d.DrawRectangle(Brushes.White, null, new Rect(0, 0, width, height));
-                    d.DrawImage(b, new Rect((width - pw) / 2, (height - ph) / 2, pw, ph));
-                }
-                var on = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
-                on.Render(v);
-                on.Freeze();
-                return on;
-            })];
+            await page.RenderToStreamAsync(made, how).AsTask().ConfigureAwait(false);
+            var all = new byte[made.Size];
+            await made.GetInputStreamAt(0).ReadAsync(all.AsBuffer(), (uint)all.Length, InputStreamOptions.None).AsTask().ConfigureAwait(false);
+            return all;
         }
         catch (Exception e) when (e is not IOException) { throw new IOException("A page of this manual can't be read.", e); }
         finally { if (file is not null) _files.Add(file); _free.Release(); }
