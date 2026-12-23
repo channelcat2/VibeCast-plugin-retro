@@ -1,0 +1,123 @@
+diff --git a/src/libretro/CemuLibretro.cpp b/src/libretro/CemuLibretro.cpp
+index 9cdf661..373f55f 100644
+--- a/src/libretro/CemuLibretro.cpp
++++ b/src/libretro/CemuLibretro.cpp
+@@ -874,6 +874,52 @@ static auto& s_framebuffer = s_libretro_framebuffer; // alias for existing OpenG
+ // frame could be read half overwritten by the next.
+ static std::mutex s_gl_frame_mutex;
+ static uint32_t s_gl_frame_width = SCREEN_WIDTH, s_gl_frame_height = SCREEN_HEIGHT;
++// VibeCast: the frame stays on the graphics card. The two contexts share their
++// textures, so the GPU thread copies into one of three, and retro_run takes the
++// latest. Through memory a 4K frame cost 10 ms and more.
++struct SharedFrame { unsigned int texture = 0; int width = 0, height = 0; void* fence = nullptr; };
++static SharedFrame s_gl_shared[3];
++static int s_gl_shared_latest = -1, s_gl_shared_taken = -1; // both under s_gl_frame_mutex
++static void libretro_forget_shared_frames()
++{
++	std::lock_guard lock(s_gl_frame_mutex);
++	for (auto& f : s_gl_shared) f = {};
++	s_gl_shared_latest = s_gl_shared_taken = -1;
++}
++// On the GPU thread. The caller holds the mutex.
++static bool libretro_share_frame(unsigned int fbo, int width, int height)
++{
++	static const auto createTextures = (void (*)(unsigned int, int, unsigned int*))cemu_gl_get_proc("glCreateTextures");
++	static const auto storage = (void (*)(unsigned int, int, unsigned int, int, int))cemu_gl_get_proc("glTextureStorage2D");
++	static const auto copy = (void (*)(unsigned int, int, int, int, int, int, int, int))cemu_gl_get_proc("glCopyTextureSubImage2D");
++	static const auto deleteTextures = (void (*)(int, const unsigned int*))cemu_gl_get_proc("glDeleteTextures");
++	static const auto fence = (void* (*)(unsigned int, unsigned int))cemu_gl_get_proc("glFenceSync");
++	static const auto deleteFence = (void (*)(void*))cemu_gl_get_proc("glDeleteSync");
++	static const auto flush = (void (*)())cemu_gl_get_proc("glFlush");
++	static const auto bindFrame = (void (*)(unsigned int, unsigned int))cemu_gl_get_proc("glBindFramebuffer");
++	if (!createTextures || !storage || !copy || !deleteTextures || !fence || !deleteFence || !flush || !bindFrame)
++		return false;
++	int at = 0;
++	while (at == s_gl_shared_latest || at == s_gl_shared_taken) at++;
++	auto& f = s_gl_shared[at];
++	if (f.texture == 0 || f.width != width || f.height != height)
++	{
++		if (f.texture) deleteTextures(1, &f.texture);
++		f.texture = 0;
++		createTextures(0x0DE1 /*GL_TEXTURE_2D*/, 1, &f.texture);
++		if (!f.texture) return false;
++		storage(f.texture, 1, 0x8058 /*GL_RGBA8*/, width, height);
++		f.width = width;
++		f.height = height;
++	}
++	bindFrame(0x8CA8 /*GL_READ_FRAMEBUFFER*/, fbo);
++	copy(f.texture, 0, 0, 0, 0, 0, width, height);
++	if (f.fence) deleteFence(f.fence);
++	f.fence = fence(0x9117 /*GL_SYNC_GPU_COMMANDS_COMPLETE*/, 0);
++	flush();
++	s_gl_shared_latest = at;
++	return true;
++}
+ // The size of the frame retro_run uploaded last, which is what the frontend is
+ // told: the GPU thread may already have read the next one at another size.
+ static uint32_t s_gl_shown_width = SCREEN_WIDTH, s_gl_shown_height = SCREEN_HEIGHT;
+@@ -1651,10 +1697,13 @@ public:
+ 			GLuint fbo = libretro_getBackbufferFBO(width, height);
+ 			{
+ 				std::lock_guard lock(s_gl_frame_mutex);
+-				if (s_framebuffer.size() != (size_t)width * height)
+-					s_framebuffer.resize((size_t)width * height);
+-				glBindFramebuffer(GL_READ_FRAMEBUFFER_EXT, fbo);
+-				lr_glReadPixels(0, 0, width, height, GL_BGRA, GL_UNSIGNED_BYTE, s_framebuffer.data());
++				if (!libretro_share_frame(fbo, width, height))
++				{
++					if (s_framebuffer.size() != (size_t)width * height)
++						s_framebuffer.resize((size_t)width * height);
++					glBindFramebuffer(GL_READ_FRAMEBUFFER_EXT, fbo);
++					lr_glReadPixels(0, 0, width, height, GL_BGRA, GL_UNSIGNED_BYTE, s_framebuffer.data());
++				}
+ 				s_gl_frame_width = width;
+ 				s_gl_frame_height = height;
+ 			}
+@@ -6695,6 +6744,7 @@ static void libretro_context_reset()
+ 	s_frontend_read_fbo = 0;
+ 	s_frontend_read_rbo_attached = 0;
+ 	s_frontend_upload_tex = 0;
++	libretro_forget_shared_frames();
+ 
+ 	// Create or update shared GL context for GPU thread (OpenGL only)
+ #ifdef ENABLE_OPENGL
+@@ -7514,6 +7564,7 @@ RETRO_API void retro_unload_game()
+ 	s_frontend_read_fbo = 0;
+ 	s_frontend_read_rbo_attached = 0;
+ 	s_frontend_upload_tex = 0;
++	libretro_forget_shared_frames();
+ 
+ 	libretro_log(RETRO_LOG_INFO, "content closed, core unloaded\n");
+ }
+@@ -8878,11 +8929,21 @@ RETRO_API void retro_run()
+ 			// Upload flipped (OpenGL is bottom-up, framebuffer is top-down from glReadPixels).
+ 			// glTexImage2D is done with the client memory when it returns.
+ 			uint32_t frameWidth, frameHeight;
++			unsigned int frameTexture = s_frontend_upload_tex;
+ 			{
+ 				std::lock_guard lock(s_gl_frame_mutex);
+ 				frameWidth = s_gl_frame_width;
+ 				frameHeight = s_gl_frame_height;
+-				_glTexImage2D(0x0DE1, 0, 0x8058 /*GL_RGBA8*/, frameWidth, frameHeight, 0,
++				if (s_gl_shared_latest >= 0)
++				{
++					// The one taken before is free again from here on.
++					auto& f = s_gl_shared[s_gl_shared_taken = s_gl_shared_latest];
++					static const auto waitSync = (void (*)(void*, unsigned int, uint64_t))cemu_gl_get_proc("glWaitSync");
++					if (waitSync && f.fence) waitSync(f.fence, 0, ~0ull /*GL_TIMEOUT_IGNORED*/);
++					frameTexture = f.texture;
++					_glBindTexture(0x0DE1, frameTexture);
++				}
++				else if (!s_framebuffer.empty()) _glTexImage2D(0x0DE1, 0, 0x8058 /*GL_RGBA8*/, frameWidth, frameHeight, 0,
+ 					0x80E1 /*GL_BGRA*/, 0x1401 /*GL_UNSIGNED_BYTE*/, s_framebuffer.data());
+ 			}
+ 			s_gl_shown_width = frameWidth;
+@@ -8905,7 +8966,7 @@ RETRO_API void retro_run()
+ 
+ 				s_glBindFramebuffer(GL_READ_FRAMEBUFFER_EXT, s_frontend_read_fbo);
+ 				if (_glFramebufferTexture2D)
+-					_glFramebufferTexture2D(GL_READ_FRAMEBUFFER_EXT, GL_COLOR_ATTACHMENT0_, 0x0DE1 /*GL_TEXTURE_2D*/, s_frontend_upload_tex, 0);
++					_glFramebufferTexture2D(GL_READ_FRAMEBUFFER_EXT, GL_COLOR_ATTACHMENT0_, 0x0DE1 /*GL_TEXTURE_2D*/, frameTexture, 0);
+ 
+ 				// Blit directly (no flip needed - glReadPixels already gives bottom-up which matches RetroArch)
+ 				s_glBlitFramebuffer(

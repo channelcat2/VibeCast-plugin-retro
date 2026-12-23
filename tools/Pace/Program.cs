@@ -10,6 +10,7 @@ using VibeCast.Retro;
 //   seconds=60      of the console
 //   real=1          at the pace of the console, as in VibeCast. Without it, as fast as it goes. With 2, only from 3 seconds before first= on.
 //   play="..."      what is pressed: the second, a button of Button or a stick (X-1, Y0.5), and how long, such as "5 Start 0.2; 9 B 20; 9 X-0.5 3".
+//                   T0.5,0.8 touches the screen there, in parts of the whole picture.
 //                   Without it, Start and the lower button in turn, and then the lower button held with the stick moving.
 //   set:<option>=<value>     another setting of the emulator
 //   saves=folder    what the games keep, such as the shaders they made. Without it, each run is the first one.
@@ -170,6 +171,7 @@ unsafe
     {
         core.Held[0] = 0;
         core.Sticks[0] = default;
+        if (core.Finger is { } finger) core.Finger = (finger.X, finger.Y, false);
         if (play is null)
         {
             // Through the menus, and then something like playing.
@@ -183,6 +185,7 @@ unsafe
             foreach (var (from, what, how) in play)
                 if (at >= from && at < from + how)
                 {
+                    if (what[0] == 'T' && what.Split(',') is [var tx, var ty]) { core.Finger = (float.Parse(tx[1..]), float.Parse(ty), true); continue; }
                     if (Enum.TryParse<Button>(what, out var b)) { core.Held[0] |= 1 << (int)b; continue; }
                     var s = core.Sticks[0];
                     var v = float.Parse(what[1..]);
