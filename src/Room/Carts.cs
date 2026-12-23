@@ -310,7 +310,7 @@ internal static class Carts
     }, deep, fine: 16);
 
     /// <summary>A smooth curve through these points of a right half, from its lower end to the middle, and on through the left half.</summary>
-    private static float[] Arch(params float[] xy)
+    private static float[] Arch(int steps, params float[] xy)
     {
         var right = Enumerable.Range(0, xy.Length / 2).Select(i => new Vector2(xy[i * 2], xy[i * 2 + 1])).ToList();
         Vector2[] all = [.. right, .. right.SkipLast(1).Reverse().Select(p => new Vector2(-p.X, p.Y))];
@@ -318,9 +318,9 @@ internal static class Carts
         for (var i = 0; i < all.Length - 1; i++)
         {
             var (a, b, c, d) = (all[Math.Max(0, i - 1)], all[i], all[i + 1], all[Math.Min(all.Length - 1, i + 2)]);
-            for (var k = 0; k < 5; k++)
+            for (var k = 0; k < steps; k++)
             {
-                var t = k / 5f;
+                var t = (float)k / steps;
                 var p = 0.5f * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
                 line.AddRange([p.X, p.Y]);
             }
@@ -333,7 +333,7 @@ internal static class Carts
     {
         var c = new Cast(ink, near, Matter.Cart);
         const float h = 21.35f, foot = 26.65f, step = 5.0f, z = 4.2f;
-        var line = Line(0.7f, [foot, -h, foot, step - 0.4f, .. Arch(28.5f, step, 27.9f, 10.8f, 26.8f, 15.2f, 24.1f, 18.3f, 19.6f, 19.6f, 10.6f, 20.9f, 0, h), -foot, step - 0.4f, -foot, -h]);
+        var line = Line(0.7f, [foot, -h, foot, step - 0.4f, .. Arch(near ? 5 : 1, 28.5f, step, 27.9f, 10.8f, 26.8f, 15.2f, 24.1f, 18.3f, 19.6f, 19.6f, 10.6f, 20.9f, 0, h), -foot, step - 0.4f, -foot, -h]);
         var back = On();
         back.Dents.Add(new(Rect(-11.2f, 16.5f, 11.2f, 17.7f, 0.5f), 0.35f, 0.15f));
         back.Dents.Add(new(Rect(-8.3f, 14.1f, 8.3f, 15.2f, 0.5f), 0.35f, 0.15f));
@@ -346,7 +346,7 @@ internal static class Carts
         if (near) foreach (var s in new[] { -1, 1 }) back.Dents.Add(new(Rect(s * 25.0f, -h + 0.9f, s * 25.3f, -10.0f), 0.35f, 0.1f));
         c.Piece(line, -z, 0, (0.15f, 1.0f), behind: back, mouth: new(-22.5f, 22.5f, -2.6f, -0.3f, 7), of: Matter.CartWhite);
         var front = On();
-        front.Dents.Add(new(Line(1.4f, [.. Arch(24.8f, 9.6f, 23.6f, 14.6f, 21.4f, 16.4f, 11.6f, 17.9f, 0, 18.5f), .. Arch(-24.0f, 8.9f, -13.0f, 6.9f, 0, 6.2f)]), 0.4f, 0.25f));
+        front.Dents.Add(new(Line(1.4f, [.. Arch(near ? 5 : 1, 24.8f, 9.6f, 23.6f, 14.6f, 21.4f, 16.4f, 11.6f, 17.9f, 0, 18.5f), .. Arch(near ? 5 : 1, -24.0f, 8.9f, -13.0f, 6.9f, 0, 6.2f)]), 0.4f, 0.25f));
         Advance(c, front, 12.3f, 42, -0.4f);
         front.Dents.Add(new(Rect(-24.3f, -17.9f, 24.3f, 4.2f, 1.6f), 0.5f, 0.22f));
         c.Label(front, Rect(-23.7f, -17.3f, 23.7f, 3.6f, 1.2f), -0.42f);
@@ -392,7 +392,7 @@ internal static class Carts
     {
         var c = new Cast(ink, near, Matter.CartClear);
         const float h = 26.15f, foot = 27.0f, step = 0.3f, z = 3.9f, bulge = 8.2f;
-        var line = Line(0.7f, [foot, -h, foot, step - 0.4f, .. Arch(28.5f, step, 27.7f, 11.0f, 26.6f, 19.0f, 24.8f, 22.3f, 21.4f, 23.9f, 12.0f, 25.6f, 0, h), -foot, step - 0.4f, -foot, -h]);
+        var line = Line(0.7f, [foot, -h, foot, step - 0.4f, .. Arch(near ? 5 : 1, 28.5f, step, 27.7f, 11.0f, 26.6f, 19.0f, 24.8f, 22.3f, 21.4f, 23.9f, 12.0f, 25.6f, 0, h), -foot, step - 0.4f, -foot, -h]);
         var back = On();
         c.Screw(back, 0, 11.6f, 1.9f, 2.4f, Head.Wing);
         back.Dents.Add(new(Mesh.Circle(1.9f, 24, 0, 4.4f), 0.4f, 0.3f));
@@ -403,8 +403,8 @@ internal static class Carts
         c.Label(front, Rect(-23.7f, -22.0f, 23.7f, -0.9f, 1.2f), -0.42f);
         front.Dents.Add(new(Line(0.2f, 0, -25.2f, 5.4f, -23.5f, -5.4f, -23.5f), 0.3f, 0.1f));
         c.Piece(line, 0, z, (0.9f, 0.15f), front);
-        var over = Line(0.9f, [.. Arch(24.9f, 3.4f, 25.3f, 11.0f, 24.9f, 19.0f, 23.2f, 21.7f, 12.0f, 24.2f, 0, 24.9f), .. Arch(-23.4f, 5.2f, -20.6f, 8.2f, -11.0f, 9.8f, 0, 10.2f)]);
-        c.Piece(over, z - 0.3f, z + bulge, (2.4f, 0.05f));
+        var over = Line(0.9f, [.. Arch(near ? 5 : 1, 24.9f, 3.4f, 25.3f, 11.0f, 24.9f, 19.0f, 23.2f, 21.7f, 12.0f, 24.2f, 0, 24.9f), .. Arch(near ? 5 : 1, -22.4f, 6.4f, -18.6f, 8.8f, -10.0f, 9.9f, 0, 10.2f)]);
+        c.Piece(over, z - 0.3f, z + bulge, (1.5f, 0.05f));
         c.Board(43, 0.9f, -1.45f, -h + 1.0f, -h + 7, 32, 1.27f, (true, false));
         var inside = On();
         void Put(Vector2[] what, float at, float thick, Matter of) { var part = new Mesh().Plate(what, thick, 0.1f, of, 1); inside.On.Put(part, Matrix4x4.CreateTranslation(0, 0, at)); }
