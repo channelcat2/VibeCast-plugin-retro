@@ -1,5 +1,5 @@
 diff --git a/dosbox_pure_libretro.cpp b/dosbox_pure_libretro.cpp
-index 4f1dbcf..bff2277 100644
+index 4f1dbcf..b7fa7fd 100644
 --- a/dosbox_pure_libretro.cpp
 +++ b/dosbox_pure_libretro.cpp
 @@ -736,7 +736,9 @@ static bool DBP_ExtractPathInfo(const char* path, const char ** out_path_file =
@@ -13,12 +13,24 @@ index 4f1dbcf..bff2277 100644
  	for (bool had_other = false; path_file > path; path_file--)
  	{
  		bool is_slash = (path_file[-1] == '/' || path_file[-1] == '\\');
-@@ -940,6 +942,21 @@ static bool DBP_IsDiskCDISO(imageDisk* id)
+@@ -940,6 +942,33 @@ static bool DBP_IsDiskCDISO(imageDisk* id)
  	return false;
  }
  
 +// VibeCast: keys to press when the program was started, from a line '#EXT-VIBECAST-KEYS 1' in the list
 +static std::string dbp_first_keys;
++
++// VibeCast: the list is looked at again whenever the PC starts, because another sound card has another key
++static void DBP_ReadFirstKeys()
++{
++	const size_t list_end = dbp_content_path.find(".m3u");
++	FILE* f = (list_end != std::string::npos ? fopen_wrap(dbp_content_path.substr(0, list_end + 4).c_str(), "rb") : NULL);
++	if (!f) return;
++	dbp_first_keys.clear();
++	for (char line[1024]; fgets(line, sizeof(line), f);)
++		if (!strncasecmp(line, "#EXT-VIBECAST-KEYS ", 19)) dbp_first_keys.assign(line + 19, strcspn(line + 19, "\r\n"));
++	fclose(f);
++}
 +
 +// VibeCast: a drive that is the only folder on the given one, for a line '#EXT-VIBECAST-INSIDE' in the list
 +static DOS_Drive* DBP_InsideOnlyFolder(DOS_Drive* drv)
@@ -35,7 +47,7 @@ index 4f1dbcf..bff2277 100644
  static DOS_Drive* DBP_Mount(unsigned image_index = 0, bool unmount_existing = true, char remount_letter = 0, const char* boot = NULL, bool no_register_just_get_drive = false)
  {
  	DBP_Image* dbpimage = (!boot ? &dbp_images[image_index] : NULL);
-@@ -1078,7 +1095,8 @@ static DOS_Drive* DBP_Mount(unsigned image_index = 0, bool unmount_existing = tr
+@@ -1078,7 +1107,8 @@ static DOS_Drive* DBP_Mount(unsigned image_index = 0, bool unmount_existing = tr
  		if (!fread(m3u, m3u_file_size, 1, m3u_file_h)) { DBP_ASSERT(0); }
  		fclose(m3u_file_h);
  		m3u[m3u_file_size] = '\0';
@@ -45,7 +57,7 @@ index 4f1dbcf..bff2277 100644
  		patchDrive* pd = NULL;
  		for (char* p = m3u, *pEnd = p + m3u_file_size; p <= pEnd; p++)
  		{
-@@ -1086,7 +1104,7 @@ static DOS_Drive* DBP_Mount(unsigned image_index = 0, bool unmount_existing = tr
+@@ -1086,7 +1116,7 @@ static DOS_Drive* DBP_Mount(unsigned image_index = 0, bool unmount_existing = tr
  			char* m3u_line = p;
  			while (*p != '\0' && *p != '\r' && *p != '\n') p++;
  			*p = '\0';
@@ -54,7 +66,7 @@ index 4f1dbcf..bff2277 100644
  			size_t m3u_baselen = (m3u_line[0] == '\\' || m3u_line[0] == '/' || m3u_line[1] == ':' ? 0 : path_file - path);
  			std::string m3u_path = std::string(path, m3u_baselen) + m3u_line;
  			if (overlay)
-@@ -1095,6 +1113,7 @@ static DOS_Drive* DBP_Mount(unsigned image_index = 0, bool unmount_existing = tr
+@@ -1095,6 +1125,7 @@ static DOS_Drive* DBP_Mount(unsigned image_index = 0, bool unmount_existing = tr
  				if (m3u_path == path) continue;
  				DOS_Drive* drv = DBP_Mount(0, true, 0, m3u_path.c_str(), true);
  				if (!drv) continue;
@@ -63,10 +75,18 @@ index 4f1dbcf..bff2277 100644
  				if (!pd) { pd = new patchDrive(); pd->AddLayer(*drive, true, NULL, dbp_strict_mode); drive = pd; }
  				pd->AddLayer(*drv, true, NULL, dbp_strict_mode);
 diff --git a/dosbox_pure_run.h b/dosbox_pure_run.h
-index 80d02b0..3108e5c 100644
+index 80d02b0..5ed66fb 100644
 --- a/dosbox_pure_run.h
 +++ b/dosbox_pure_run.h
-@@ -715,6 +715,7 @@ struct DBP_Run
+@@ -631,6 +631,7 @@ struct DBP_Run
+ 			patch = Patch();
+ 			patchDrive::ResetVariants();
+ 		}
++		if (!newcontent && !dbp_biosreboot && autoboot.use && !autoboot.have) { DBP_ReadFirstKeys(); autoinput.str = dbp_first_keys; } // VibeCast
+ 		if (!dbp_biosreboot) startup.mode = RUN_NONE;
+ 		if (patchDrive::dos_yml.size())
+ 		{
+@@ -715,6 +716,7 @@ struct DBP_Run
  		}
  		autoboot.use = (autoboot.startup.mode != RUN_NONE);
  		autoboot.hash = HashAutoBoot();
