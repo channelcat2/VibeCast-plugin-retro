@@ -97,6 +97,8 @@ internal sealed class Holding(Wish what, Medium kind = default)
     public Did Press(Nav key)
     {
         if (key == Nav.Stop) return Did.Away;
+        // The other one comes out while this goes in, also before it was all the way there.
+        if (Reading && !Alone && key is (Nav.PlayPause or Nav.Play)) { Front(); (Reading, Loose, Got, Slow) = (false, true, 0, false); return Did.Taken; }
         if (Reading && Pages == 0) return key == Nav.Back ? Close() : Did.Nothing;
         if (key == Nav.Select) { Near = !Near; (X, Y) = Reading ? (Both ? -1 : 0, 1) : (0, 0); return Did.Moved; }
         if (key == Nav.Back && Near) { Near = false; return Did.Moved; }

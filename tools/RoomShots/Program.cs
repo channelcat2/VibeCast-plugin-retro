@@ -246,7 +246,7 @@ internal static class Shots
         Place? held = null;
         foreach (var shot in args.Skip(2))
         {
-            var hand = shot.Split(':').FirstOrDefault(q => q.StartsWith("hand=") || q.StartsWith("book=") || q.StartsWith("wait=") || q.StartsWith("loose=") || q.StartsWith("open="));
+            var hand = shot.Split(':').FirstOrDefault(q => q.StartsWith("hand=") || q.StartsWith("book=") || q.StartsWith("wait=") || q.StartsWith("loose=") || q.StartsWith("open=") || q.StartsWith("trade="));
             var (skin, time) = (shot.Split(':').FirstOrDefault(q => q.StartsWith("skin=")), shot.Split(':').FirstOrDefault(q => q.StartsWith("time=")));
             var taped = shot.Split(':').FirstOrDefault(q => q.StartsWith("tape="))?[5..].Split(',').Select(float.Parse).ToArray();
             var bar = shot.Split(':').FirstOrDefault(q => q.StartsWith("bar="))?[4..].Split(',').Select(float.Parse).ToArray();
@@ -298,7 +298,7 @@ internal static class Shots
                 world.Sheets = sheets;
                 var loose = hand.StartsWith("loose");
                 var n = hand[(hand.IndexOf('=') + 1)..].Split(',').Select(float.Parse).Concat([0f, 0, 0, 0, 0, 0]).ToArray();
-                var book = hand.StartsWith("book") || hand.StartsWith("open") && n[3] > 0 ? Booklet.Open(Environment.GetEnvironmentVariable("ROOM_MANUAL")!).Result : null;
+                var book = hand.StartsWith("book") || hand.StartsWith("trade") || hand.StartsWith("open") && n[3] > 0 ? Booklet.Open(Environment.GetEnvironmentVariable("ROOM_MANUAL")!).Result : null;
                 if (held != place) sheets.Open((held = place).Game, place.Kit);
                 sheets.Read(book);
                 sheets.Turn(n[5] > 0 && book is not null ? 0 : (int)n[0]);
@@ -315,6 +315,16 @@ internal static class Shots
                     world.Hold(into);
                     for (var i = 0; i < 200; i++) world.Step(0.02f);
                     (world.O, world.M) = (n[0], n[3]);
+                }
+                // "trade=1,0.4,open" is so long after the manual was asked for while the cartridge was held, "trade=0,0.4,open,leaf" the other way around, from that leaf, and "trade=-1,0.4,1" from the open box to the cartridge.
+                if (hand.StartsWith("trade"))
+                {
+                    var both = new Hands(false, 0, 0, false, 0, 0, 0, book!.Count, (float)book.Shape) { Manual = true, Open = n[2] > 0 };
+                    var (reads, frees) = (both with { Reading = true }, both with { Loose = true });
+                    world.Hold(n[0] < 0 ? both : n[0] > 0 ? frees : reads with { Leaf = (int)n[3] });
+                    for (var i = 0; i < 400; i++) world.Step(0.02f);
+                    world.Hold(n[0] > 0 ? reads : frees);
+                    for (var t = 0f; t < n[1]; t += 1 / 240f) world.Step(1 / 240f);
                 }
                 // "wait=0.4" is the box while so much of the manual has been loaded.
                 if (hand.StartsWith("wait")) { world.Hold(hands with { Reading = true, Got = n[0] }); for (var i = 0; i < 200; i++) world.Step(0.02f); }

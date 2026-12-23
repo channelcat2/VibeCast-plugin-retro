@@ -295,6 +295,28 @@ public class HoldingTests
         Assert.Equal(Holding.Did.Nothing, new Holding(Wish.Box).Press(Nav.Forward));
     }
 
+    /// <summary>From the manual straight to the game and back, also while the manual is still being loaded. Over a running game there is only the manual.</summary>
+    [Fact]
+    public void TheManualAndTheGameChangePlaces()
+    {
+        var h = new Holding(Wish.Box) { Opens = true };
+        h.Press(Nav.Menu);
+        Assert.Equal(Holding.Did.Taken, h.Press(Nav.PlayPause));
+        Assert.True(h.Now is { Reading: false, Loose: true });
+        Assert.Equal(Holding.Did.Manual, h.Press(Nav.Menu));
+        h.Bring(20, 0.7);
+        h.Press(Nav.Right);
+        h.Press(Nav.Select);
+        Assert.Equal(Holding.Did.Taken, h.Press(Nav.PlayPause));
+        Assert.True(h.Now is { Reading: false, Loose: true, Near: false, Spin: 0 });
+        // The page is kept.
+        h.Press(Nav.Menu);
+        Assert.Equal(1, h.Leaf);
+        var alone = Book(20);
+        alone.Press(Nav.PlayPause);
+        Assert.Equal(alone.Alone, alone.Reading);
+    }
+
     private static Holding Book(int pages, double shape = 0.7) { var h = new Holding(Wish.Manual); h.Bring(pages, shape); return h; }
 
     [Fact]
