@@ -36,6 +36,9 @@ internal sealed record Bay(Section Section, float X, int Rows, float Pitch, List
 {
     /// <summary>What the plate above it says.</summary>
     public string Name { get; init; } = "";
+    public int Columns { get; init; }
+    /// <summary>The middle of a place, whether a game stands there or not.</summary>
+    public float Middle(int column) => X + (column + 0.5f) * Plan.BayStep / Columns;
     /// <summary>The top of the board that a line stands on.</summary>
     public float Floor(int row) => Plan.ShelfHigh - (row + 1) * Pitch;
 }
@@ -58,8 +61,13 @@ internal sealed class Shelf
     public static int RowsFor(Kit kit) => (int)((Plan.ShelfHigh - Plan.ShelfLow) / (kit.Box.Y + Air));
     public const int RowsLately = 5;
 
-    public Shelf(IEnumerable<Game> games, IEnumerable<Game>? lately = null, IEnumerable<Game>? favourites = null)
+    /// <summary>What it is laid out for. Null for a bookcase.</summary>
+    public Showcase? Showcase { get; }
+
+    /// <param name="showcase">For a look that gives each game a place of its own, which takes more room.</param>
+    public Shelf(IEnumerable<Game> games, IEnumerable<Game>? lately = null, IEnumerable<Game>? favourites = null, Showcase? showcase = null)
     {
+        Showcase = showcase;
         var (places, bays) = (new List<Place>(), new List<Bay>());
         var x = Plan.ShelfX;
         var stars = (favourites ?? []).Where(g => Kit.All.ContainsKey(g.Console.Id)).ToList();
@@ -78,17 +86,17 @@ internal sealed class Shelf
                 // A few games stand where they are easy to see, and not up at the ceiling.
                 var top = needed >= rows - 1 ? 0 : Math.Clamp((int)((Plan.ShelfHigh - 0.94f) / pitch) - (needed - 1) / 2, 0, rows - needed);
                 var lines = Enumerable.Range(0, rows).Select(_ => new List<Place>()).ToArray();
-                var bay = new Bay(section, x, rows, pitch, lines);
+                var bay = new Bay(section, x, rows, pitch, lines) { Columns = columns };
                 for (var i = 0; i < here.Count; i++)
                 {
                     var (row, column) = (top + i / columns, i % columns);
                     var kit = Kit.All[here[i].Console.Id];
-                    var beside = section == Section.Console ? 0 : Math.Min(kit.MediaSize.X, step - kit.Box.X - 0.016f);
+                    var beside = showcase is not null ? showcase.For(kit, section != Section.Console).Beside : section == Section.Console ? 0 : Math.Min(kit.MediaSize.X, step - kit.Box.X - 0.016f);
                     var lean = Place.Lean * MathF.PI / 180;
                     var p = new Place(here[i], kit, places.Count, section)
                     {
                         Bay = bays.Count, Row = row, Column = column, Beside = beside, Starred = starred.Contains(here[i].Id),
-                        At = new(x + Plan.BayPost + 0.006f + (column + 0.5f) * step - beside / 2, bay.Floor(row) + kit.Box.Y / 2 * MathF.Cos(lean) + kit.Box.Z / 2 * MathF.Sin(lean) + 0.0004f, Plan.ShelfFront - 0.046f),
+                        At = new((showcase is null ? x + Plan.BayPost + 0.006f + (column + 0.5f) * step : bay.Middle(column)) - beside / 2, bay.Floor(row) + kit.Box.Y / 2 * MathF.Cos(lean) + kit.Box.Z / 2 * MathF.Sin(lean) + 0.0004f, Plan.ShelfFront - 0.046f),
                     };
                     lines[row].Add(p);
                     places.Add(p);
@@ -99,12 +107,13 @@ internal sealed class Shelf
             }
         }
 
-        Fill(Section.Lately, "Recently played", [.. (lately ?? []).Where(g => Kit.All.ContainsKey(g.Console.Id)).Take(Recent)], 3, RowsLately);
-        Fill(Section.Favourites, "Favourites", stars, 3, RowsLately);
+        var prized = showcase?.For(Kit.All.Values.First(), true).Rows ?? RowsLately;
+        Fill(Section.Lately, "Recently played", [.. (lately ?? []).Where(g => Kit.All.ContainsKey(g.Console.Id)).Take(Recent)], 3, prized);
+        Fill(Section.Favourites, "Favourites", stars, 3, prized);
         foreach (var system in games.Where(g => Kit.All.ContainsKey(g.Console.Id)).GroupBy(g => g.Console).OrderBy(g => GameSystem.All.ToList().IndexOf(g.Key)))
         {
             var kit = Kit.All[system.Key.Id];
-            Fill(Section.Console, system.Key.Name, system.ToList(), (int)((Plan.BayWide - 0.012f) / (kit.Box.X + Gap)), RowsFor(kit));
+            Fill(Section.Console, system.Key.Name, system.ToList(), showcase?.For(kit, false).Columns ?? (int)((Plan.BayWide - 0.012f) / (kit.Box.X + Gap)), showcase?.For(kit, false).Rows ?? RowsFor(kit));
         }
         (Places, Bays) = (places, bays);
     }

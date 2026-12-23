@@ -13,6 +13,9 @@ public sealed class SharedTests : IDisposable
     /// <summary>A server that is only a list and some files in memory.</summary>
     private sealed class Pretend : IServer
     {
+        public void Browses(Browsing? now) { }
+        public Browsing? BrowsingOf(string person) => null;
+        public event Action<string>? BrowsingChanged { add { } remove { } }
         public Dictionary<string, (byte[] Bytes, SharedFile File)> Files { get; } = [];
         public int Reads;
         /// <summary>What has come of files that are not whole yet, and what was asked for.</summary>

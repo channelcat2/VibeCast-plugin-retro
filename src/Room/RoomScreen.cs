@@ -41,14 +41,17 @@ internal sealed class RoomScreen : Screen
         InHand.Changed += Say;
         Background = Brushes.Black;
         _window.Visibility = Visibility.Hidden;
-        _window.Clicked += (x, y) => { if (_themes is not null) _retro.Host.Later(() => Point(x, y)); else if (_asks) _retro.Host.Later(Press); else if (_held is not null) _retro.Host.Later(() => { if (_held is { } h) Handle(h.Click(x, y)); }); else if (!_letting && _play is null && !Above(x, y) && !Pressed(x, y)) _scene?.Pick(x, y, p => _retro.Host.Later(() => Click(p))); };
-        _window.RightClicked += () => { if (_held is not null || _asks || _themes is not null) _retro.Host.Later(() => OnNav(Nav.Back)); else if (!_letting && _play is null) _retro.Host.Later(() => { if (_play is null && !_closed) OnNav(Nav.Menu); }); };
-        _window.MiddleClicked += () => { if (_held is not null) _retro.Host.Later(() => { if (_held is { } h) Push(h, Nav.Forward, Hand.Keyboard); }); };
+        // VibeCast has the buttons, as while a guest follows the host. It can't keep the mouse from this window itself.
+        _window.Clicked += (x, y) => { if (_retro.Host.ButtonsTaken) return; if (_themes is not null) _retro.Host.Later(() => Point(x, y)); else if (_asks) _retro.Host.Later(Press); else if (_held is not null) _retro.Host.Later(() => { if (_held is { } h) Handle(h.Click(x, y)); }); else if (!_letting && _play is null && !Above(x, y) && !Pressed(x, y)) _scene?.Pick(x, y, p => _retro.Host.Later(() => Click(p))); };
+        _window.RightClicked += () => { if (_retro.Host.ButtonsTaken) return; if (_held is not null || _asks || _themes is not null) _retro.Host.Later(() => OnNav(Nav.Back)); else if (!_letting && _play is null) _retro.Host.Later(() => { if (_play is null && !_closed) OnNav(Nav.Menu); }); };
+        _window.MiddleClicked += () => { if (_retro.Host.ButtonsTaken) return; if (_held is not null) _retro.Host.Later(() => { if (_held is { } h) Push(h, Nav.Forward, Hand.Keyboard); }); };
         _window.MiddleReleased += () => _retro.Host.Later(() => _grasp.Up());
-        _window.Wheel += by => { if (_held is { Reading: false } h) { if (by < 0) Handle(h.Press(Nav.PlayPause)); else if (_retro.Papers.HasManual(_focus!.Game)) Handle(h.Press(Nav.Menu)); } else if (_held is not null || _play is null) OnNav(by > 0 ? Nav.Left : Nav.Right); };
+        _window.Wheel += by => { if (_retro.Host.ButtonsTaken) return; if (_held is { Reading: false } h) { if (by < 0) Handle(h.Press(Nav.PlayPause)); else if (_retro.Papers.HasManual(_focus!.Game)) Handle(h.Press(Nav.Menu)); } else if (_held is not null || _play is null) OnNav(by > 0 ? Nav.Left : Nav.Right); };
         Children.Add(_window);
         _retro.Library.Changed += OnLibrary;
         _retro.Theirs.Changed += OnLibrary;
+        _retro.Host.Server.Changed += Invite;
+        _retro.Host.Server.BrowsingChanged += Looks;
         Loaded += (_, _) => Start();
         SizeChanged += (_, _) => Spread();
         IsVisibleChanged += (_, _) => { if (_scene is { } s) s.Visible = IsVisible; };
@@ -95,8 +98,43 @@ internal sealed class RoomScreen : Screen
         scene.Broken += () => _retro.Host.Later(() => { if (!_closed) { End(); Over(); var want = _want; _want = null; _broken(); if (want is not null) _around.Takes(want); } });
         scene.Warm = [.. _retro.Games.GroupBy(g => GameMenu.FilterOf(_retro, g).Filter).Take(3).Select(g => PlayScreen.ShowingOf(_retro, g.First()))];
         scene.Visible = IsVisible;
+        Invite();
         Fill();
         _ = _retro.Library.Look(_retro.Settings.Folder);
+    }
+
+    /// <summary>The characters of whoever looks and of their party come into the room, or go.</summary>
+    private void Invite()
+    {
+        if (_closed || _scene is not { } scene) return;
+        var server = _retro.Host.Server;
+        var all = new List<Guest>();
+        if (_retro.Settings.Walkers)
+        {
+            Guest Of(Person p, bool me)
+            {
+                var looks = me ? null : server.BrowsingOf(p.Id) is { App: PartyItem.Game } b ? b : null;
+                return new(p.Id, Avatar.IdOf(p.Avatar, p.Face), p.Colour, me, looks?.Item, looks?.Place);
+            }
+            var me = server.Me;
+            all.Add(me is null ? new("", Avatar.IdOf(null, ""), 0, true) : Of(me, true));
+            if (server.Party is { } party) all.AddRange(server.People.Where(p => p.Online && p.Id != me?.Id && party.Members.Contains(p.Id)).Take(7).Select(p => Of(p, false)));
+        }
+        if (all.SequenceEqual(_guests)) return;
+        scene.Guests = _guests = all;
+    }
+    private List<Guest> _guests = [];
+    private void Looks(string person) { if (_guests.Any(g => !g.Me && g.Key == person)) Invite(); }
+
+    /// <summary>The others of the party are told which game is in focus, or that none is.</summary>
+    private void Say(Game? g) => _retro.Host.Server.Browses(g is null ? null : new(PartyItem.Game) { Place = g.Console.Id, Item = g.Id, Title = g.Title, Detail = g.Console.Name, Picture = Papers.Cover(g) });
+
+    /// <summary>Goes to a game on the shelf as a press would. False, and nothing is done, while something else is going on or it is not there.</summary>
+    internal bool Follow(string gameId)
+    {
+        if (_closed || !_revealed || _play is not null || _held is not null || _letting || _asks || _themes is not null || _bar is not null || _want is not null || _retro.Host.MenuOpen || _shelf?.Find(gameId) is not { } at) return false;
+        if (at != _focus) To(at);
+        return true;
     }
 
     /// <summary>What it is doing until it can be seen.</summary>
@@ -149,7 +187,7 @@ internal sealed class RoomScreen : Screen
     public static void Prepare(Retro retro)
     {
         var (games, lately, favourites) = Wall(retro);
-        var shelf = new Shelf(games, lately, favourites);
+        var shelf = new Shelf(games, lately, favourites, Skin.Of(retro.Settings.RoomSkin).Showcase);
         if (shelf.Places.Count == 0) return;
         _ = Models.Ready(Skin.Of(retro.Settings.RoomSkin));
         // The first picture of the loading screen takes ten times as long as the second, and it comes just when the card on the home page starts to grow.
@@ -163,10 +201,10 @@ internal sealed class RoomScreen : Screen
         if (_closed || _scene is not { } scene || _play is not null != playing || _held is not null || _letting) return;
         if (_retro.Games.Count == 0) return; // The page around this one shows the list then.
         var (games, lately, favourites) = Wall(_retro);
-        var filled = $"{_retro.Settings.Covers}|{_retro.Theirs.Shown}|{string.Join(',', games.Select(g => g.Id))}|{string.Join(',', lately.Select(g => g.Id))}|{string.Join(',', favourites.Select(g => g.Id))}";
+        var filled = $"{(scene.Skin.Showcase is null ? "" : scene.Skin.Id)}|{_retro.Settings.Covers}|{_retro.Theirs.Shown}|{string.Join(',', games.Select(g => g.Id))}|{string.Join(',', lately.Select(g => g.Id))}|{string.Join(',', favourites.Select(g => g.Id))}";
         if (filled != _filled)
         {
-            var shelf = new Shelf(games, lately, favourites);
+            var shelf = new Shelf(games, lately, favourites, scene.Skin.Showcase);
             if (playing && (_focus is null || shelf.Find(_focus.Game.Id) is null)) return;
             (_filled, _shelf) = (filled, shelf);
             if (_shelf.Places.Count == 0) { _broken(); return; }
@@ -189,6 +227,7 @@ internal sealed class RoomScreen : Screen
         if (_focus is not { } p || _scene is not { } scene) return;
         var g = p.Game;
         _retro.At = g.Id;
+        Say(g);
         scene.Faces = _retro.Host.Server.Party is { Members.Count: > 1 };
         var turn = ++_turn;
         await Task.Delay(110);
@@ -495,6 +534,7 @@ internal sealed class RoomScreen : Screen
         yield return MenuItem.Heading("Game room");
         yield return new("Jump to", () => { }) { Icon = MenuIcons.Rows, Value = () => at.Section == Section.Console ? at.Game.Console.Name : shelf.Bays[at.Bay].Name, Help = "Jump to a console, a letter, favourites or recent games.", Sub = () => Places(shelf, at) };
         yield return new("Theme", Looks) { Icon = MenuIcons.Screen, Value = () => _scene?.Skin.Name ?? "", Help = "Change the look of the game room or switch to list view." + (GamesScreen.ThemeKey is { } key ? $" Shortcut: {key}" : "") };
+        yield return new("Characters", () => { _retro.Settings.Walkers = !_retro.Settings.Walkers; _retro.Settings.Save(); Invite(); }, Then.Stay) { Icon = MenuIcons.Person, On = () => _retro.Settings.Walkers, Help = "Shows your character and your party's in the game room. They walk along the shelves and sit down to play." };
         yield return new("Controllers", () => _retro.Host.Open(new PadsScreen(_retro)), Then.Leave) { Icon = MenuIcons.Pad };
         yield return new("Settings", () => _retro.Host.ShowSettings(_retro.Host.Manifest.Name), Then.Leave) { Icon = MenuIcons.Settings };
     }
@@ -751,6 +791,7 @@ internal sealed class RoomScreen : Screen
         if (scene.Go(how, dusty) is not { } lent) return;
         if (_retro.Settings.RoomSound == Foley.None) Sounds.Play(Cue.Select);
         _notes++;
+        if (_retro.Settings.Walkers && _focus is { } played) scene.Pad = PadSketch.InHand(played.Game.Console);
         scene.Say("note", null);
         (_coming, _arrived) = (false, false);
         Children.Add(_play = make(lent));
@@ -921,6 +962,9 @@ internal sealed class RoomScreen : Screen
         InHand.Changed -= Tell;
         InHand.Changed -= Say;
         _retro.Library.Changed -= OnLibrary;
+        _retro.Host.Server.Changed -= Invite;
+        _retro.Host.Server.BrowsingChanged -= Looks;
+        Say(null);
         _retro.Theirs.Changed -= OnLibrary;
         // The game first, for it may be drawing on what belongs to the room.
         _play?.Close();

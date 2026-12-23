@@ -22,6 +22,9 @@
         <member name="F:VibeCast.AvatarAct.Away">
             <summary>Is not there, and sleeps.</summary>
         </member>
+        <member name="F:VibeCast.AvatarAct.Browse">
+            <summary>Stands in front of a shelf and looks for something. Since version 17.</summary>
+        </member>
         <member name="T:VibeCast.Avatar">
             <summary>
             A character that stands for somebody: how it moves and what it feels. It is told what happens, and works out by itself how it looks at any
@@ -55,6 +58,9 @@
         <member name="P:VibeCast.Avatar.Moved">
             <summary>It moves a lot right now, so it should be drawn often.</summary>
         </member>
+        <member name="P:VibeCast.Avatar.Waves">
+            <summary>It waves at whoever sits in front of the screen, so it should be turned to them.</summary>
+        </member>
         <member name="M:VibeCast.Avatar.Talk(System.Int32)">
             <summary>It says something for so long.</summary>
         </member>
@@ -87,6 +93,24 @@
         </member>
         <member name="M:VibeCast.Avatar.Arm(System.Int32,System.Int32,System.Numerics.Matrix4x4)">
             <summary>Bends an arm so that its hand is where it should be. When that is too far, the arm gets a little longer, which nobody minds in somebody made of plush.</summary>
+        </member>
+        <member name="P:VibeCast.Avatar.Standing">
+            <summary>It is on its feet, for <see cref="F:VibeCast.AvatarAct.Idle"/> and <see cref="F:VibeCast.AvatarAct.Browse"/>. It gets up and sits down softly. Since version 17.</summary>
+        </member>
+        <member name="M:VibeCast.Avatar.Walk(System.Single)">
+            <summary>It has gone so far since the last time, in its own units, and its legs go along. Told for every picture; without it, it stands still. Since version 17.</summary>
+        </member>
+        <member name="P:VibeCast.Avatar.Bob">
+            <summary>How much lower it is while its legs are apart.</summary>
+        </member>
+        <member name="M:VibeCast.Avatar.Side(System.Int32)">
+            <summary>Its hands while it stands: at its sides, and to and fro while it walks.</summary>
+        </member>
+        <member name="M:VibeCast.Avatar.Browses(System.Single,VibeCast.Avatar.Hand@,VibeCast.Avatar.Hand@,System.Numerics.Vector4@,System.Numerics.Vector4@,System.Single@)">
+            <summary>In front of a shelf: now it points at what it looks at, now it thinks with a hand at its chin.</summary>
+        </member>
+        <member name="M:VibeCast.Avatar.Leg(System.Int32,System.Int32,System.Single,System.Single)">
+            <summary>A leg: forward while it sits, down while it stands, and to and fro while it walks.</summary>
         </member>
         <member name="T:VibeCast.Bone">
             <summary>The joints of a character. A is its left arm and ear, which is at the right for whoever looks at it, and B the other.</summary>
@@ -179,6 +203,61 @@
             <summary>The skin of a shape within these bounds, from pieces of about this size.</summary>
             <param name="bones">Which bones a place follows, and how much the second one.</param>
             <param name="paint">How far each coat of paint is. Null for none.</param>
+        </member>
+        <member name="T:VibeCast.AvatarPiece">
+            <summary>
+            One piece of a character, for whoever draws it with a light of their own. It stays the same object for as long as VibeCast runs, so that it has to
+            be brought to the graphics card only once. Since version 17.
+            </summary>
+        </member>
+        <member name="P:VibeCast.AvatarPiece.Points">
+            <summary>
+            Its corners, <see cref="F:VibeCast.AvatarPiece.Stride"/> bytes each: where it is and its normal, three floats each; four bytes with two bones, how much of the second
+            one, and how much light from everywhere gets there, up to 255; and four floats that are less than 0 inside of each of four coats of paint.
+            </summary>
+        </member>
+        <member name="P:VibeCast.AvatarPiece.Order">
+            <summary>Triangles, whose front is where their corners go around against the clock.</summary>
+        </member>
+        <member name="P:VibeCast.AvatarPiece.Gloss">
+            <summary>From 0, which is plush, to 1, which is polished.</summary>
+        </member>
+        <member name="P:VibeCast.AvatarPiece.Face">
+            <summary>The face is drawn on it.</summary>
+        </member>
+        <member name="M:VibeCast.AvatarPiece.Coat(System.Int32,System.Numerics.Vector3)">
+            <summary>The colour underneath and those of the four coats over it, in linear light, for somebody with this colour.</summary>
+        </member>
+        <member name="T:VibeCast.AvatarFigure">
+            <summary>A character as it is at one moment: its bones, its face, and which pieces there are. Since version 17.</summary>
+        </member>
+        <member name="F:VibeCast.AvatarFigure.BoneCount">
+            <summary>How many bones there are.</summary>
+        </member>
+        <member name="F:VibeCast.AvatarFigure.Soles">
+            <summary>How far below its middle the soles of its feet are while it stands, and how high its head goes over it without ears. In its own units.</summary>
+        </member>
+        <member name="F:VibeCast.AvatarFigure.Crown">
+            <summary>How far below its middle the soles of its feet are while it stands, and how high its head goes over it without ears. In its own units.</summary>
+        </member>
+        <member name="P:VibeCast.AvatarFigure.Bones">
+            <summary>For each bone the three rows by which a point is multiplied, as avatar.hlsl has them.</summary>
+        </member>
+        <member name="P:VibeCast.AvatarFigure.Face">
+            <summary>What drawFace of avatar.hlsl is given: eyes, gaze, brows, mouth, faceEyes, faceMouth, inkEyes and irisMouth.</summary>
+        </member>
+        <member name="P:VibeCast.AvatarFigure.Tone">
+            <summary>The colour of its clothes in linear light.</summary>
+        </member>
+        <member name="P:VibeCast.AvatarFigure.Pieces">
+            <summary>What is there now, and how much of its own light each piece has.</summary>
+        </member>
+        <member name="P:VibeCast.AvatarFigure.Source">
+            <summary>The source of how a character is painted, avatar.hlsl, for whoever has its face in a shader of their own.</summary>
+        </member>
+        <member name="M:VibeCast.AvatarFigure.Take(VibeCast.Avatar,System.Double,System.Boolean)">
+            <summary>Goes on to this moment, in seconds of any clock, and takes how it looks then. False while it is still being made, which <see cref="M:VibeCast.AvatarPainter.Warm(System.String,VibeCast.AvatarPad)"/> does.</summary>
+            <param name="chair">With its own chair, while it sits.</param>
         </member>
         <member name="T:VibeCast.AvatarButton">
             <summary>A button of a controller, in the same units as its outline.</summary>
@@ -958,6 +1037,18 @@
         <member name="M:VibeCast.IServer.Say(VibeCast.Core.Live)">
             <summary>Sends a message without waiting. Lost when the server is away.</summary>
         </member>
+        <member name="M:VibeCast.IServer.Browses(VibeCast.Core.Browsing)">
+            <summary>
+            What is in focus on the page of the plugin, for those in the party who follow along. App is the id of the plugin's app. Say it as often as it
+            changes; it goes out a few times a second at most, and stops counting when the app is left. Since version 17.
+            </summary>
+        </member>
+        <member name="M:VibeCast.IServer.BrowsingOf(System.String)">
+            <summary>What somebody in the party looks at, when they have said it. Since version 17.</summary>
+        </member>
+        <member name="E:VibeCast.IServer.BrowsingChanged">
+            <summary>The person with this id looks at something else. Since version 17.</summary>
+        </member>
         <member name="M:VibeCast.IServer.Read(System.String,System.Int64,System.Nullable{System.Int64},System.Threading.CancellationToken)">
             <summary>A file, or a part of it, as it arrives.</summary>
         </member>
@@ -1008,6 +1099,12 @@
         </member>
         <member name="P:VibeCast.PluginApp.With">
             <summary>What somebody else runs is on in this app right now, for one where the same page shows other things too. Since version 12.</summary>
+        </member>
+        <member name="P:VibeCast.PluginApp.Follow">
+            <summary>
+            Shows on the page in front what somebody else looks at, whom the person here follows. False when that page can't, such as when it lacks the
+            item: then its title is shown over the page. It must do nothing when it shows that already. Since version 17.
+            </summary>
         </member>
         <member name="P:VibeCast.PluginApp.Party">
             <summary>What the host of a party chooses about this app, beside the other things about the party. Asked for each time. Since version 13.</summary>
