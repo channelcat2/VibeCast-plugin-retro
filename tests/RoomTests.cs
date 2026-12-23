@@ -826,7 +826,7 @@ public sealed class RoomTests
             Wait(8);
             var (heard, ready) = (new List<Heard>(), Ears.Needed(place.Kit, world).ToHashSet());
             var ears = new Ears(world, heard.Add);
-            void Go(float seconds) { for (var t = 0f; t < seconds; t += 1 / 60f) { var (h, m) = (world.H, world.M); world.Step(1 / 60f); ears.Held(h, world.H, m, world.M); } }
+            void Go(float seconds) { for (var t = 0f; t < seconds; t += 1 / 60f) { var (h, m, c) = (world.H, world.M, world.C); world.Step(1 / 60f); ears.Held(h, world.H, m, world.M); ears.Loosened(c, world.C); } }
             var home = world.Box(place).At;
             Assert.True(world.Free && world.Still);
             var box = new Hands(false, 0, 0, false, 0, 0, 0, 0, 0.7f);
@@ -848,6 +848,23 @@ public sealed class RoomTests
             world.Hold(box with { Reading = true, Pages = 20, Leaf = 5 });
             Go(3);
             Assert.Equal(5, world.Leafed, 0.01);
+            // Its cartridge waits until the manual is back in there.
+            var loose = box with { Loose = true };
+            world.Hold(loose);
+            Go(0.05f);
+            Assert.Equal(0, world.C);
+            Go(6);
+            Assert.True(world.M == 0 && world.C > 1 && world.Still);
+            eye = world.Camera();
+            var far = world.LooseAt(place, eye).At - eye.At;
+            Assert.InRange(Vector3.Dot(far, Vector3.Normalize(eye.To - eye.At)), 0.05f, 1.2f);
+            ears.Turned(loose, loose with { Spin = 2 });
+            world.Hold(loose with { Spin = 2 });
+            Go(3);
+            Assert.True(world.Still);
+            world.Hold(box with { Reading = true, Pages = 20, Leaf = 5 });
+            Go(6);
+            Assert.True(world.C == 0 && world.M > 1 && world.Still);
             world.Hold(null);
             Go(0.05f);
             Assert.True(world.M > 1.1f);
@@ -855,7 +872,7 @@ public sealed class RoomTests
             Assert.True(world.Free && world.Still);
             Assert.True(Vector3.Distance(home, world.Box(place).At) < 0.01f);
             Assert.All(heard, h => Assert.Contains(h.Name, ready));
-            Assert.Equal(7, heard.Count); // Up, turned, open, out, in, shut, and home.
+            Assert.Equal(16, heard.Count); // Up, turned, twice the manual with open, out, in and shut, the same with the cartridge, which is turned too, and home.
         }
     }
 

@@ -6,6 +6,7 @@
 // "missing <games.json of a server> <a list of the pictures it has>" says which of its games have no box, label or print.
 // "pages <folder>" shows how the manuals in it are cut into pages, and "pages <folder> all" every page of them.
 // "tape=share,seconds,on,fold,swap" as one more part shows what the television shows while a game is on its way, with a share of -1 when nobody knows it.
+// "loose=quarter,tilt,near,x,y,time" holds its cartridge or its disc, a time of 0 for all the way out.
 // "next=dos,0.5" as one more part goes on to a game of that console and waits so long.
 // A shot is console:time[:zoom[:wide]], such as snes:3.2, gb:6.35:1 or nes:0. With "look=x,y,z,x,y,z" instead of the time, the camera is there.
 using System.IO;
@@ -195,7 +196,7 @@ internal static class Shots
         Place? held = null;
         foreach (var shot in args.Skip(2))
         {
-            var hand = shot.Split(':').FirstOrDefault(q => q.StartsWith("hand=") || q.StartsWith("book="));
+            var hand = shot.Split(':').FirstOrDefault(q => q.StartsWith("hand=") || q.StartsWith("book=") || q.StartsWith("loose="));
             var (skin, time) = (shot.Split(':').FirstOrDefault(q => q.StartsWith("skin=")), shot.Split(':').FirstOrDefault(q => q.StartsWith("time=")));
             var taped = shot.Split(':').FirstOrDefault(q => q.StartsWith("tape="))?[5..].Split(',').Select(float.Parse).ToArray();
             var bar = shot.Split(':').FirstOrDefault(q => q.StartsWith("bar="))?[4..].Split(',').Select(float.Parse).ToArray();
@@ -236,22 +237,24 @@ internal static class Shots
             if (again >= 0) world.Restart(again);
             // "hand=quarter,tilt,near,x,y" holds the box, "book=leaf,near,x,y,time" its manual, which is ROOM_MANUAL. Together with a time, the game runs behind it.
             world.Hold(null);
-            (world.H, world.M) = (0, 0);
+            (world.H, world.M, world.C) = (0, 0, 0);
             if (hand is not null)
             {
                 sheets ??= new Sheets(Side, g => Fetch(g, kept),
-                    g => Art.Address(g.Console, "Named_Snaps", g.Fact?.Scene) is { } url ? Fetch(url, Path.Combine(kept, $"{g.Console.Id}-{g.Id}-scene.png"), 0) : Task.FromResult<BitmapSource?>(null), Console.WriteLine);
+                    g => Art.Address(g.Console, "Named_Snaps", g.Fact?.Scene) is { } url ? Fetch(url, Path.Combine(kept, $"{g.Console.Id}-{g.Id}-scene.png"), 0) : Task.FromResult<BitmapSource?>(null), g => Environment.GetEnvironmentVariable("ROOM_NOSCAN") is null && Stickers.Address(g) is { } scan ? Fetch(scan, Path.Combine(kept, scan[(scan.LastIndexOf('/') + 1)..]), 0) : Task.FromResult<BitmapSource?>(null), Console.WriteLine);
                 world.Sheets = sheets;
-                var n = hand[5..].Split(',').Select(float.Parse).Concat([0f, 0, 0, 0, 0]).ToArray();
+                var loose = hand.StartsWith("loose");
+                var n = hand[(hand.IndexOf('=') + 1)..].Split(',').Select(float.Parse).Concat([0f, 0, 0, 0, 0, 0]).ToArray();
                 var book = hand.StartsWith("book") ? Booklet.Open(Environment.GetEnvironmentVariable("ROOM_MANUAL")!).Result : null;
                 if (held != place) sheets.Open((held = place).Game, place.Kit);
                 sheets.Read(book);
                 sheets.Turn((int)n[0]);
-                var hands = book is null ? new Hands(false, (int)n[0], n[1], n[2] > 0, n[3], n[4], 0, 0, 1) : new Hands(true, 0, 0, n[1] > 0, n[2], n[3], (int)n[0], book.Count, (float)book.Shape);
+                var hands = loose ? new Hands(false, 0, n[1], n[2] > 0, n[3], n[4], 0, 0, 1) { Loose = true, Spin = (int)n[0] } : book is null ? new Hands(false, (int)n[0], n[1], n[2] > 0, n[3], n[4], 0, 0, 1) : new Hands(true, 0, 0, n[1] > 0, n[2], n[3], (int)n[0], book.Count, (float)book.Shape);
                 world.Life = 0.7f;
                 world.Hold(hands);
                 for (var i = 0; i < 200; i++) world.Step(0.02f);
                 if (n[4] > 0 && book is not null) world.M = n[4];
+                if (n[5] > 0 && loose) world.C = n[5];
                 // Half a leaf more is the moment at which it is turned.
                 if (book is not null && n[0] != (int)n[0]) { world.Hold(hands with { Leaf = (int)n[0] + 1 }); while (world.Leafed < n[0]) world.Step(0.001f); }
                 do { sheets.Give(r, 1, 200 << 20); Thread.Sleep(20); } while (!sheets.Settled);

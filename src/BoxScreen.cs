@@ -41,9 +41,9 @@ internal sealed class BoxScreen : Screen
     private readonly TextBlock _note = Ui.Label("", 28, maxWidth: 900);
     private readonly Border _noted;
 
-    public BoxScreen(Retro retro, Game game, bool reading)
+    public BoxScreen(Retro retro, Game game, Wish what)
     {
-        (_retro, _game, _kit, _held) = (retro, game, Kit.All.GetValueOrDefault(game.Console.Id), new Holding(reading));
+        (_retro, _game, _kit, _held) = (retro, game, Kit.All.GetValueOrDefault(game.Console.Id), new Holding(what, Kit.All.GetValueOrDefault(game.Console.Id)?.Loose ?? default));
         Background = Ui.Background;
         ClipToBounds = true;
         var back = new Backdrop();
@@ -63,9 +63,9 @@ internal sealed class BoxScreen : Screen
         SizeChanged += (_, _) => Show(true);
         MouseLeftButtonUp += (_, e) => { e.Handled = true; var p = e.GetPosition(this); Handle(_held.Click((float)(p.X / ActualWidth * 2 - 1), (float)(1 - p.Y / ActualHeight * 2))); };
         MouseRightButtonUp += (_, e) => { e.Handled = true; OnNav(Nav.Back); };
-        MouseWheel += (_, e) => { e.Handled = true; if (!_held.Reading && _retro.Papers.HasManual(_game)) Handle(_held.Press(Nav.Menu)); else OnNav(e.Delta > 0 ? Nav.Left : Nav.Right); };
+        MouseWheel += (_, e) => { e.Handled = true; if (_held.Reading) OnNav(e.Delta > 0 ? Nav.Left : Nav.Right); else if (e.Delta < 0) OnNav(Nav.PlayPause); else if (_retro.Papers.HasManual(_game)) Handle(_held.Press(Nav.Menu)); };
         if (_kit is { } kit) { Build(kit); Dress(kit); }
-        if (reading) Fetch();
+        if (what == Wish.Manual) Fetch();
     }
 
     private static Image Page()
@@ -109,7 +109,86 @@ internal sealed class BoxScreen : Screen
         Face(new(-x, y, -z), new(x, y, -z), new(x, y, z), new(-x, y, z), null);
         Face(new(-x, -y, z), new(x, -y, z), new(x, -y, -z), new(-x, -y, -z), null);
         all.Transform = new Transform3DGroup { Children = { new RotateTransform3D(_yaw), new RotateTransform3D(_tilt), _place } };
-        _box.Children.Add(new ModelVisual3D { Content = new Model3DGroup { Children = { new AmbientLight(Color.FromRgb(0xA0, 0xA0, 0xA0)), new DirectionalLight(Color.FromRgb(0x60, 0x60, 0x60), new(-0.15, -0.25, -1)), all } } });
+        _box.Children.Add(new ModelVisual3D { Content = new Model3DGroup { Children = { new AmbientLight(Color.FromRgb(0xA0, 0xA0, 0xA0)), new DirectionalLight(Color.FromRgb(0x60, 0x60, 0x60), new(-0.15, -0.25, -1)), all, Medium(kit) } } });
+    }
+
+    // ---- What is in it ----
+
+    private readonly AxisAngleRotation3D _spin = new(new(0, 1, 0), 0), _lean = new(new(1, 0, 0), 0);
+    private readonly TranslateTransform3D _out = new();
+    private readonly DiffuseMaterial _label = new(Ink.Solid(0x8A8A90));
+
+    /// <summary>The same cartridge or disc as in the game room. It is in the box, which slides down off it.</summary>
+    private Model3DGroup Medium(Kit kit)
+    {
+        const int sheet = 2048;
+        var ink = new Ink(sheet);
+        var mesh = kit.Media(ink);
+        var all = new Model3DGroup();
+        var parts = new Dictionary<Matter, MeshGeometry3D>();
+        for (var i = 0; i < mesh.Indices.Count; i += 3)
+        {
+            var m = (Matter)(int)mesh.Vertices[mesh.Indices[i]].Matter;
+            if (!parts.TryGetValue(m, out var part)) parts[m] = part = new();
+            for (var k = 0; k < 3; k++)
+            {
+                var v = mesh.Vertices[mesh.Indices[i + k]];
+                part.TriangleIndices.Add(part.Positions.Count);
+                part.Positions.Add(new(v.At.X, v.At.Y, v.At.Z));
+                part.Normals.Add(new(v.Normal.X, v.Normal.Y, v.Normal.Z));
+                part.TextureCoordinates.Add(new(v.Uv.X, v.Uv.Y));
+            }
+        }
+        // Writing lies on something, and can be seen through, so it comes last.
+        foreach (var (m, part) in parts.OrderBy(p => p.Key == Matter.Decal))
+        {
+            // What has a picture is given its corners, or the brush would be laid on as much of it as there is.
+            Brush Whole(BitmapSource b) => new ImageBrush(b) { ViewportUnits = BrushMappingMode.Absolute };
+            var f = Matters.All[(int)m];
+            Material paint = m switch
+            {
+                Matter.Label => _label,
+                Matter.Decal => new DiffuseMaterial(Whole(Frozen(ink.Finish(), sheet))),
+                Matter.DiscBack or Matter.DiscSilver => new DiffuseMaterial(Whole(Frozen(Rainbow(f.Colour), 256))),
+                _ => new DiffuseMaterial(Ink.Solid(f.Colour)),
+            };
+            if (m != Matter.Decal && f.Rough < 0.6f)
+            {
+                var shine = (byte)(255 * (f.Metal > 0.5f ? 0.45 : 0.16));
+                paint = new MaterialGroup { Children = { paint, new SpecularMaterial(new SolidColorBrush(Color.FromRgb(shine, shine, shine)), 8 / Math.Max(0.1, f.Rough)) } };
+            }
+            part.Freeze();
+            all.Children.Add(new GeometryModel3D(part, paint));
+        }
+        all.Transform = new Transform3DGroup { Children = { new RotateTransform3D(_spin), new RotateTransform3D(_yaw), new RotateTransform3D(_lean), _out } };
+        return all;
+    }
+
+    private static BitmapSource Frozen(byte[] pixels, int size)
+    {
+        var b = BitmapSource.Create(size, size, 96, 96, PixelFormats.Pbgra32, null, pixels, size * 4);
+        b.Freeze();
+        return b;
+    }
+
+    /// <summary>The colours on the side of a disc that is read, in rays from its middle.</summary>
+    private static byte[] Rainbow(uint colour)
+    {
+        const int n = 256;
+        var all = new byte[n * n * 4];
+        for (var i = 0; i < n * n; i++)
+        {
+            var (x, y) = (i % n - n / 2 + 0.5, i / n - n / 2 + 0.5);
+            var turn = Math.Atan2(y, x) / Math.PI;
+            var ray = Math.Pow(Math.Abs(Math.Cos(turn * Math.PI - 0.9)), 6);
+            for (var c = 0; c < 3; c++)
+            {
+                var hue = Math.Clamp(1.35 - Math.Abs((turn * 5 + c / 3.0 + 10) % 1 * 2 - 1) * 2.1, 0, 1);
+                all[i * 4 + 2 - c] = (byte)Math.Min(255, (colour >> (16 - c * 8) & 255) + hue * ray * 110);
+            }
+            all[i * 4 + 3] = 255;
+        }
+        return all;
     }
 
     /// <summary>Each side as soon as it is there. They are painted on a thread of their own, for they are large.</summary>
@@ -134,8 +213,23 @@ internal sealed class BoxScreen : Screen
                     foreach (var m in _sides[side]) m.Brush = brush;
                 });
             }
+            void Stick()
+            {
+                const int size = 1024;
+                var b = new RenderTargetBitmap(size, size, 96, 96, PixelFormats.Pbgra32);
+                b.Render(Stickers.Large(Try(Task.Run(() => _retro.Art.Scan(_game))), Cover, _game, kit, size, size));
+                b.Freeze();
+                _retro.Host.Later(() =>
+                {
+                    if (_closed) return;
+                    var brush = new ImageBrush(b) { ViewportUnits = BrushMappingMode.Absolute };
+                    RenderOptions.SetBitmapScalingMode(brush, BitmapScalingMode.HighQuality);
+                    _label.Brush = brush;
+                });
+            }
             try
             {
+                if (_held.Direct) Stick();
                 // The cover is there already, and the sharper scan follows.
                 Put(BoxSide.Front, Cover() is { } c ? Sheets.Whole(c, w, h, kit.Printed.X / kit.Printed.Y) : Sheets.PaintBack(_game, kit, w, h, null, Pictures.Plain(_game.Crc), false, ""));
                 foreach (var side in new[] { BoxSide.Front, BoxSide.Spine, BoxSide.Back })
@@ -145,6 +239,8 @@ internal sealed class BoxScreen : Screen
                     var away = false;
                     try { scan = Task.Run(() => _retro.Art.Side(_game, side)).GetAwaiter().GetResult(); } catch (IOException) { away = true; }
                     if (Sheets.Face(side, scan, away, _game, kit, Cover, () => Try(Task.Run(() => _retro.Art.Scene(_game))), w, h) is { } v) Put(side, v);
+                    // One of the first things that can be asked for.
+                    if (side == BoxSide.Front && !_held.Direct) Stick();
                 }
             }
             catch (Exception e) when (e is System.Runtime.InteropServices.COMException or OutOfMemoryException or InvalidOperationException or NotSupportedException or ArgumentException) { _retro.Host.Log($"the box of {_game.Title} can't be painted: {e.Message}"); }
@@ -170,16 +266,17 @@ internal sealed class BoxScreen : Screen
         if (_kit is { } kit)
         {
             var s = Sight.Of(kit.Box.X, kit.Box.Y, kit.Box.X, aspect, Sight.Air);
-            var near = h.Near && !h.Reading;
+            var near = h.Near && !h.Reading && !h.Loose;
             var far = near ? s.Near : s.Far;
             _eye.FieldOfView = 2 * Math.Atan(Sight.Lens * aspect) * 180 / Math.PI;
             To(_yaw, AxisAngleRotation3D.AngleProperty, World.YawOf(h.Quarter), now);
-            To(_tilt, AxisAngleRotation3D.AngleProperty, h.Tilt * 38, now);
+            To(_tilt, AxisAngleRotation3D.AngleProperty, h.Loose ? 0 : h.Tilt * 38, now);
             To(_place, TranslateTransform3D.OffsetZProperty, -far - kit.Box.Z / 2, now);
             var side = (h.Quarter & 1) == 0 ? 1 : 0;
             To(_place, TranslateTransform3D.OffsetXProperty, near ? -h.X * side * Math.Max(0, kit.Box.X / 2 - Sight.Lens * far * aspect * Sight.Wide) : 0, now);
-            // Under the manual there is nothing to see of it.
-            To(_place, TranslateTransform3D.OffsetYProperty, reads ? -4 * Sight.Lens * far : Sight.Lens * far * Sight.Middle - (near ? h.Y * Math.Max(0, kit.Box.Y / 2 - Sight.Lens * far * Sight.High) : 0), now);
+            // Under the manual, or what was in it, there is nothing to see of it.
+            To(_place, TranslateTransform3D.OffsetYProperty, reads || h.Loose ? -4 * Sight.Lens * far : Sight.Lens * far * Sight.Middle - (near ? h.Y * Math.Max(0, kit.Box.Y / 2 - Sight.Lens * far * Sight.High) : 0), now);
+            Hold(kit, h, aspect, far, reads, now);
         }
         To(_book, OpacityProperty, reads ? 1 : 0, now);
         if (_pages is null) return;
@@ -192,6 +289,27 @@ internal sealed class BoxScreen : Screen
         To(_size, ScaleTransform.ScaleYProperty, scale / 1000, now);
         To(_shift, TranslateTransform.XProperty, x, now);
         To(_shift, TranslateTransform.YProperty, reads ? y : y + ActualHeight, now);
+    }
+
+    /// <param name="box">How far away its box is.</param>
+    private void Hold(Kit kit, Hands h, double aspect, double box, bool reads, bool now)
+    {
+        To(_spin, AxisAngleRotation3D.AngleProperty, World.YawOf(h.Spin), now);
+        // In its box it is turned as that is.
+        To(_lean, AxisAngleRotation3D.AngleProperty, h.Tilt * 38, now);
+        if (!h.Loose)
+        {
+            To(_out, TranslateTransform3D.OffsetXProperty, _place.OffsetX, now);
+            To(_out, TranslateTransform3D.OffsetYProperty, reads ? -4 * Sight.Lens * box : Sight.Lens * box * Sight.Middle, now);
+            To(_out, TranslateTransform3D.OffsetZProperty, -box - kit.Box.Z / 2, now);
+            return;
+        }
+        var s = Sight.Of(kit.MediaSize.X, kit.MediaSize.Y, kit.MediaSize.X, aspect, World.Airy);
+        var far = h.Near ? s.Near : s.Far;
+        var wide = (h.Spin & 1) == 0 ? 1 : 0;
+        To(_out, TranslateTransform3D.OffsetZProperty, -far - kit.MediaSize.Z / 2, now);
+        To(_out, TranslateTransform3D.OffsetXProperty, h.Near ? -h.X * wide * Math.Max(0, kit.MediaSize.X / 2 - Sight.Lens * far * aspect * Sight.Wide) : 0, now);
+        To(_out, TranslateTransform3D.OffsetYProperty, Sight.Lens * far * Sight.Middle - (h.Near ? h.Y * Math.Max(0, kit.MediaSize.Y / 2 - Sight.Lens * far * Sight.High) : 0), now);
     }
 
     // ---- The manual ----
@@ -305,7 +423,7 @@ internal sealed class BoxScreen : Screen
     private string _said = "";
     private void Say()
     {
-        var c = Caption.Of(_held, _game.Title, _retro.Papers.HasManual(_game));
+        var c = Caption.Of(_held, _game.Title, _retro.Papers.HasManual(_game), _kit?.Medium);
         var unit = Math.Max(1, _retro.Host.UiScale);
         if (_said == (_said = $"{c.Key} {unit}")) return;
         var (w, h) = ((int)Math.Ceiling(c.Size.Width * unit), (int)Math.Ceiling(c.Size.Height * unit));
@@ -319,6 +437,7 @@ internal sealed class BoxScreen : Screen
         switch (did)
         {
             case Holding.Did.Away: _retro.Host.CloseScreen(); return;
+            case Holding.Did.Taken: To(_spin, AxisAngleRotation3D.AngleProperty, 0, true); break;
             case Holding.Did.Shut: _fetch?.Cancel(); break;
             case Holding.Did.Manual when _held.Pages == 0: Fetch(); break;
             case Holding.Did.Leafed: Leaf(); break;
@@ -327,6 +446,6 @@ internal sealed class BoxScreen : Screen
         Show();
     }
 
-    public override bool OnNav(Nav key) { Handle(_held.Press(key)); return true; }
+    public override bool OnNav(Nav key) { if (_kit is null && key is (Nav.PlayPause or Nav.Play or Nav.Forward)) return true; Handle(_held.Press(key)); return true; }
     public override void Close() { _closed = true; _gone.Cancel(); _pages?.Close(); }
 }

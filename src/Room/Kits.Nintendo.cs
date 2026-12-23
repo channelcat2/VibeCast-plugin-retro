@@ -33,6 +33,7 @@ internal sealed class Snes : Kit
         m.Block(new(0, -0.0255f, t / 2 - 0.0002f), new(0.0860f, 0.0300f, 0.0012f), 0.0005f, Matter.CartGrey, 1);
         m.Block(new(0, -0.0205f, t / 2 + 0.0002f), new(0.0270f, 0.0200f, 0.0012f), 0.0005f, Matter.CartGrey, 1);
         Contacts(m, 0.074f, 0.0095f, -h / 2 - 0.0004f, 25);
+        Rear(m, ink, t, 0.0110f, 0.0720f, 0.0340f, new(0.0420f, -0.0290f));
         return m;
     }
 
@@ -131,6 +132,7 @@ internal sealed class Nes : Kit
         foreach (var s in new[] { -1, 1 }) m.Block(new(s * 0.0585f, 0.02f, 0), new(0.0035f, 0.070f, t * 0.55f), 0.0006f, Matter.Hole, 1);
         for (var i = 0; i < 3; i++) m.Block(new(0.0161f, -0.0300f - i * 0.0022f, t / 2 + 0.0001f), new(0.0110f - i * 0.003f, 0.0012f, 0.0003f), 0, Matter.Hole);
         Contacts(m, 0.092f, 0.0085f, -h / 2 - 0.0004f, 36);
+        Rear(m, ink, t, 0.0260f, 0.0800f, 0.0400f, new(0.0480f, -0.0400f));
         return m;
     }
 
@@ -255,9 +257,9 @@ internal sealed class GameBoy : Handheld
     protected override Vector3 SlotAt => new(0, 0.0500f, -0.0085f);
     protected override (Vector3, float, float) Glass => (new(0, 0.0330f, 0.0158f), 0.0235f, 0.02115f);
     protected override Vector3 Led => new(-0.0335f, 0.0395f, 0.0150f);
-    public override Mesh Media(Ink ink) => Pak(Matter.GbCart);
+    public override Mesh Media(Ink ink) => Pak(ink, Matter.GbCart);
 
-    internal static Mesh Pak(Matter c)
+    internal static Mesh Pak(Ink ink, Matter c)
     {
         const float w = 0.057f, h = 0.065f, t = 0.0078f;
         // One of its upper corners is lower than the rest.
@@ -268,6 +270,7 @@ internal sealed class GameBoy : Handheld
         Label(m, 0, -0.0055f, t / 2 + 0.0002f, 0.0423f, 0.0371f, 0.0010f);
         m.Block(new(0, -0.0280f, t / 2 + 0.0001f), new(0.0070f, 0.0030f, 0.0003f), 0, Matter.Hole);
         Contacts(m, 0.042f, 0.0040f, -h / 2 - 0.0003f, 32);
+        Rear(m, ink, t, 0.0080f, 0.0440f, 0.0220f, new(0, -0.0130f), 0.0022f);
         return m;
     }
 
@@ -331,7 +334,7 @@ internal sealed class GameBoyColor : Handheld
     // At its right side.
     protected override Vector3 Power => new(0.0393f, 0.0270f, 0.0020f);
     protected override IEnumerable<(Mesh, Func<Act, Vector3>)> Moving() { yield return (new Mesh().Block(Vector3.Zero, new(0.0040f, 0.0085f, 0.0060f), 0.0008f, Matter.ButtonGrey, 1), a => Power + Y * (0.0070f * a.On)); }
-    public override Mesh Media(Ink ink) => GameBoy.Pak(Matter.GbcCart);
+    public override Mesh Media(Ink ink) => GameBoy.Pak(ink, Matter.GbcCart);
 
     protected override Mesh Body(Ink ink)
     {
@@ -391,6 +394,7 @@ internal sealed class GameBoyAdvance : Handheld
         Label(m, 0, -0.0014f, t / 2 + 0.0002f, 0.0414f, 0.0224f, 0.0014f);
         m.Block(new(0, 0.0146f, t / 2 + 0.0001f), new(0.030f, 0.0010f, 0.0003f), 0, Matter.Hole);
         Contacts(m, 0.042f, 0.0040f, -h / 2 - 0.0003f, 32);
+        Rear(m, ink, t, 0.0030f, 0.0360f, 0.0170f, new(0.0225f, 0.0030f), 0.0018f);
         return m;
     }
 

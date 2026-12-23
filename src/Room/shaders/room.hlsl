@@ -59,7 +59,7 @@ Texture2DArray<float4> Covers : register(t4);
 Texture2DArray<float4> Spines : register(t5);
 Texture2D<float4> Writing : register(t6);
 Texture2DArray<float4> Fronts : register(t10);
-Texture2DArray<float4> Sides : register(t17); // of the box in the hand: front, back, spine, and its top above its bottom
+Texture2DArray<float4> Sides : register(t17); // of the box in the hand: front, back, spine, its top above its bottom, and the label of its cartridge or the print of its disc
 Texture2DArray<float4> Pages : register(t18); // of its manual
 Texture2D<float4> A : register(t7);
 Texture2D<float4> B : register(t8);
@@ -786,6 +786,8 @@ float4 Solid(V v) : SV_Target
         Bumps(s, v.Own, 0.00045, f1.z * 0.8);
         // The bare plastic of a case in the hand has a dull shine, broken by its grain.
         if (o.Held.w > 0 && o.Held.w < 2.5) { s.Coat = max(s.Coat, 0.8); CoatRough = 0.32; CoatHeld = 1 - o.Front.w; CoatWay = (s.Normal - geo) * 0.22; }
+        // That of a cartridge is a little duller still.
+        else if (o.Held.w > 3.5 && s.Metal < 0.5) { s.Coat = max(s.Coat, 0.6); CoatRough = 0.36; CoatHeld = 1 - o.Front.w; CoatWay = (s.Normal - geo) * 0.30; }
     }
     else if (kind == 2)
     {
@@ -907,6 +909,40 @@ float4 Solid(V v) : SV_Target
         // The sticker of a cartridge, or the print of a disc.
         s.Colour = LabelOf(o, v.Uv, o.Tint.rgb);
         s.Coat = 0.3;
+        [branch] if (o.Held.w > 3.5)
+        {
+            // Before the eyes: the sharp one, on glossy paper that does not lie quite flat, or in the lacquer of a disc.
+            if (o.Held.x > 0) s.Colour = lerp(s.Colour, Sides.Sample(Fine, float3(v.Uv, 4)).rgb, o.Held.x);
+            bool disc = o.Held.y > 0.5;
+            s.Coat = 0.8; CoatRough = disc ? 0.06 : 0.13; CoatHeld = 1 - o.Front.w;
+            CoatWay = (float3(Noise(v.Own * 90 + 3), Noise(v.Own * 80 + 17), 0.5) - 0.5) * (disc ? 0.004 : 0.022);
+        }
+    }
+    else if (kind == 23)
+    {
+        // The side of a disc that is read. Its fine grooves break the light into colours, which run around it as it is turned.
+        float2 out_ = v.Uv - 0.5; float r = length(out_) * 2;
+        float3 q = v.At - Eye.xyz, look = -normalize(q), x = normalize(cross(geo, abs(geo.y) < 0.9 ? float3(0, 1, 0) : float3(1, 0, 0))), y = cross(x, geo);
+        // Its own directions, whatever way it is held: how the place on it changes along the picture.
+        float3 dx = ddx(v.At), dy = ddy(v.At); float2 ux = ddx(v.Uv), uy = ddy(v.Uv);
+        float det = ux.x * uy.y - ux.y * uy.x;
+        float3 u = (dx * uy.y - dy * ux.y) / (abs(det) < 1e-12 ? 1e-12 : det), w = (dy * ux.x - dx * uy.x) / (abs(det) < 1e-12 ? 1e-12 : det);
+        float3 radial = normalize(u * out_.x + w * out_.y + 1e-7);
+        float3 lamp = normalize(Lamp.xyz - v.At), sky = normalize(float3(-0.35, 0.75, 0.55));
+        float3 bow = 0;
+        [unroll] for (int i = 0; i < 2; i++)
+        {
+            float3 l = i == 0 ? sky : lamp;
+            float along = abs(dot(l + look, radial)), across = dot(l + look, cross(geo, radial));
+            float k = along * 1.9 + r * 0.25;
+            float3 c = saturate(1.35 - abs(frac(k + float3(0, 0.33, 0.67)) * 2 - 1) * 2.1);
+            bow += c * c * exp(-across * across * 14) * saturate(along * 6) * (i == 0 ? 1.0 : 0.7);
+        }
+        // Dark rings: where the data ends, and the clear one in the middle.
+        float band = 1 - 0.16 * smoothstep(0.012, 0.0, abs(r - 0.42)) - 0.10 * smoothstep(0.010, 0.0, abs(r - 0.93));
+        s.Colour *= band;
+        s.Coat = 0.8; CoatRough = 0.05; CoatHeld = o.Held.w > 3.5 ? 1 - o.Front.w : 0;
+        glow += bow * lerp(0.35, 1, saturate(dot(s.Colour, 1))) * 0.30 / Output.z * (o.Held.w > 0 ? 1 : 1 - Glass.x);
     }
     else if (kind == 22)
     {

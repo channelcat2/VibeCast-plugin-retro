@@ -880,7 +880,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
             var active = p == Focus && T > 0;
             var held = p == Focus && !active && H > 0;
             var pose = active ? BoxWay(p)[T] : held ? Grip(p, eye) : Leaned(p, Math.Min(1, s.Now));
-            var open = active ? Lid(T) : held ? LidOf(M) : 0;
+            var open = active ? Lid(T) : held ? LidOf(Math.Max(M, C)) : 0;
             if (!active && !held) pose = pose with { At = pose.At + new Vector3(Aside(p, Math.Min(1, s.Now)) * (1 - Flows), 0, 0) };
             var body = new Thing(set.Body, pose.Matrix) { Pitch = pitch(Shelf.Bays[p.Bay]), Lit = active ? 1 - Ease.Soft(T, 0, 0.35f) : 1, Picked = active ? 1 - Ease.Soft(T, Out, OverSlot) : Math.Clamp(s.Now, 0, 1), Leaf = Made(p.Kit, true) };
             if (held) (body.Lit, body.Held) = (1 - Ease.Soft(H), new(Sheets?.Side(0) ?? 0, Sheets?.Side(1) ?? 0, Sheets?.Side(2) ?? 0, p.Kit.Kind == BoxKind.Case ? 2 : 1 + 0.49f * (Sheets?.Side(3) ?? 0)));
@@ -890,6 +890,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
             covers.Label(ref body, p);
             // Behind the box it would be seen from the other side.
             if (held ? H < 0.4f : !active || T <= OpenBox) things.Add(body with { Shape = set.Media, At = Beside(p, Math.Min(1, s.Now)).In(pose).Matrix });
+            if (held) ShowLoose(things, p, body with { Shape = set.Media }, eye);
             if (active && T > OpenBox) things.Add(body with { Shape = set.Media, At = MediaAt(p, T).Matrix });
             if (active) Dust(motes, MediaAt(p, T), p.Kit);
         }

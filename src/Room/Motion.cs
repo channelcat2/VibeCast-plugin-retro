@@ -69,7 +69,9 @@ internal struct Spring
         var (k, fall) = (Speed + w * off, MathF.Exp(-w * seconds));
         Now = to + (off + k * seconds) * fall;
         Speed = (Speed - w * k * seconds) * fall;
-        if (Math.Abs(Now - to) < 1e-5f && Math.Abs(Speed) < 1e-4f) (Now, Speed) = (to, 0);
+        // Large numbers such as 180 degrees have coarser steps, and would never get there.
+        var size = Math.Max(1, Math.Abs(to) / 40);
+        if (Math.Abs(Now - to) < 1e-5f * size && Math.Abs(Speed) < 1e-4f * size) (Now, Speed) = (to, 0);
     }
     public void Jump(float to) => (Now, Speed) = (to, 0);
     public readonly bool Rests(float to) => Now == to && Speed == 0;

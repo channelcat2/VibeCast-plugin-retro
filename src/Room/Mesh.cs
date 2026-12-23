@@ -260,7 +260,8 @@ internal sealed class Mesh
     }
 
     /// <summary>A disc, seen from its printed side: the picture around the hole, and the side that is read behind it.</summary>
-    public Mesh Disc(float radius, float hole, float thick)
+    /// <param name="back">The side that is read: silver, or black for the first PlayStation.</param>
+    public Mesh Disc(float radius, float hole, float thick, Matter back = Matter.DiscSilver)
     {
         const int n = 72;
         void Ring(float outer, float inner, float z, bool front, Matter m)
@@ -278,7 +279,7 @@ internal sealed class Mesh
         var (label, hub) = (radius - 0.0010f, hole + 0.0100f);
         Ring(radius, label, thick / 2, true, Matter.DiscEdge);
         Ring(label, hole, thick / 2, true, Matter.Label);
-        Ring(radius, hub + 0.004f, -thick / 2, false, Matter.DiscBack);
+        Ring(radius, hub + 0.004f, -thick / 2, false, back);
         Ring(hub + 0.004f, hole, -thick / 2, false, Matter.DiscEdge);
         Skin([(Circle(radius, n), -thick / 2), (Circle(radius, n), thick / 2)], Matter.DiscEdge);
         return Skin([(Circle(hole, n), thick / 2), (Circle(hole, n), -thick / 2)], Matter.DiscEdge);
@@ -373,11 +374,11 @@ internal enum Matter
     Own, OwnB, OwnC, OwnD, OwnE, OwnF, OwnG, OwnH, OwnI, OwnSeen, OwnSeenB,
     PsxKey, PadBlack, MattBlack, Piano, Smoke, GridBlue, SteelGrey, Beige, Gem, Mint,
     // Boxes: raw card, black plastic under film, the bar in a jewel case, clear plastic that is seen through, and that of a whole case.
-    BoxInner, CaseFilm, Ribbed, Clear, ClearCase, XboxCase, TrayCard, Marquee,
+    BoxInner, CaseFilm, Ribbed, Clear, ClearCase, XboxCase, TrayCard, Marquee, DiscSilver,
     Count,
 }
 
-/// <param name="Kind">0 plain, 1 grained plastic, 2 wood, 3 plaster, 4 cloth, 5 cover, 6 spine, 7 picture tube, 8 light, 9 writing, 10 label, 11 side of a box, 12 floor boards, 16 page, 17 and 18 what a room draws itself, 19 ribs, 20 clear plastic, 21 film over a case, 22 a sign with the sticker of a game on it and lamps behind.</param>
+/// <param name="Kind">0 plain, 1 grained plastic, 2 wood, 3 plaster, 4 cloth, 5 cover, 6 spine, 7 picture tube, 8 light, 9 writing, 10 label, 11 side of a box, 12 floor boards, 16 page, 17 and 18 what a room draws itself, 19 ribs, 20 clear plastic, 21 film over a case, 22 a sign with the sticker of a game on it and lamps behind, 23 the side of a disc that is read.</param>
 /// <param name="Grain">How rough the surface is to the eye, as small bumps.</param>
 internal readonly record struct Finish(uint Colour, float Rough, float Metal = 0, int Kind = 1, float Grain = 0.25f, float Coat = 0);
 
@@ -412,7 +413,7 @@ internal static class Matters
         Is(Matter.Red, new(0xB3201F, 0.38f)); Is(Matter.Orange, new(0xD9621B, 0.40f)); Is(Matter.Yellow, new(0xE0B11F, 0.40f)); Is(Matter.Lime, new(0x5DA72E, 0.40f)); Is(Matter.Teal, new(0x1E8E8C, 0.40f)); Is(Matter.Navy, new(0x24376F, 0.42f)); Is(Matter.Violet, new(0x5B3591, 0.40f)); Is(Matter.Pink, new(0xD5447F, 0.40f));
         Is(Matter.Cream, new(0xCFC4A8, 0.55f)); Is(Matter.Paper, new(0xDCD7CA, 0.80f, Kind: 0)); Is(Matter.Silver, new(0x9EA1A7, 0.32f, 0.6f, 1, 0.1f)); Is(Matter.Chrome, new(0xD8DADF, 0.12f, 1, 0)); Is(Matter.Brown, new(0x5A3A24, 0.5f)); Is(Matter.Leather, new(0x2A211D, 0.45f, Grain: 0.7f)); Is(Matter.Ceiling, new(0xD9D5CB, 0.9f, Kind: 3)); Is(Matter.Guitar, new(0xC98A4A, 0.22f, Kind: 2, Coat: 0.5f)); Is(Matter.BallOrange, new(0xB9551F, 0.6f, Grain: 0.9f));
         Is(Matter.N64Shell, new(0x303136, 0.42f, Grain: 0.35f)); Is(Matter.N64Grey, new(0x8E8D90, 0.42f)); Is(Matter.N64Cart, new(0x77787C, 0.50f)); Is(Matter.PadYellow, new(0xE3AE1E, 0.32f)); Is(Matter.PadBlue, new(0x2147A6, 0.32f)); Is(Matter.PadGreen, new(0x1F8A4C, 0.32f));
-        Is(Matter.PsxGrey, new(0x97979A, 0.50f)); Is(Matter.PsxDark, new(0x5E5E63, 0.50f)); Is(Matter.DiscBack, new(0x0B0B12, 0.10f, 0.35f, 0, Coat: 0.8f)); Is(Matter.DiscEdge, new(0x9A9DA6, 0.18f, 0.8f, 0)); Is(Matter.Jewel, new(0x3A3B40, 0.12f, Kind: 0, Coat: 0.6f));
+        Is(Matter.PsxGrey, new(0x97979A, 0.50f)); Is(Matter.PsxDark, new(0x5E5E63, 0.50f)); Is(Matter.DiscBack, new(0x0B0B12, 0.10f, 0.35f, 23, Coat: 0.8f)); Is(Matter.DiscSilver, new(0x8E9098, 0.16f, 0.75f, 23, Coat: 0.8f)); Is(Matter.DiscEdge, new(0x9A9DA6, 0.18f, 0.8f, 0)); Is(Matter.Jewel, new(0x3A3B40, 0.12f, Kind: 0, Coat: 0.6f));
         Is(Matter.LedGreen, new(0x28FF60, 0.3f, Kind: 8)); Is(Matter.BoxEdge, new(0xFFFFFF, 0.42f, Kind: 11)); Is(Matter.PageFront, new(0xEDEAE0, 0.55f, Kind: 16)); Is(Matter.PageBack, new(0xEDEAE0, 0.55f, Kind: 16));
         for (var m = Matter.Own; m <= Matter.OwnSeenB; m++) Is(m, new(0xFFFFFF, 0.6f, Kind: m >= Matter.OwnSeen ? 18 : 17));
         Is(Matter.PsxKey, new(0x35363B, 0.42f)); Is(Matter.PadBlack, new(0x28282C, 0.36f, Grain: 0.4f)); Is(Matter.MattBlack, new(0x28282B, 0.48f, Grain: 0.5f)); Is(Matter.Piano, new(0x08080A, 0.10f, Kind: 0, Coat: 0.5f)); Is(Matter.Smoke, new(0x2C2D33, 0.10f, Kind: 0, Coat: 0.6f));

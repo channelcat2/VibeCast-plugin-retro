@@ -12,14 +12,15 @@ namespace VibeCast.Retro.Room;
 /// </summary>
 internal sealed class Ink
 {
-    private const int Size = Renderer.WritingSize;
+    private readonly int _size;
     private readonly DrawingGroup _sheet = new();
     private DrawingContext _on;
     // All the largest places that are still free. They lie over each other.
-    private List<Rect> _free = [new(4, 4, Size - 4, Size - 4)];
+    private List<Rect> _free;
     private readonly Dictionary<(string, uint, bool, bool, string, bool), Vector4> _words = [];
 
-    public Ink() => _on = _sheet.Open();
+    /// <param name="size">Smaller for the writing on a single thing.</param>
+    public Ink(int size = Renderer.WritingSize) => (_size, _free, _on) = (size, [new(4, 4, size - 4, size - 4)], _sheet.Open());
 
     internal static FormattedText Text(string text, double size, Brush brush, bool bold = false, string font = "Segoe UI Variable Display, Segoe UI", bool slanted = false) =>
         new(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface(new FontFamily(font), slanted ? FontStyles.Italic : FontStyles.Normal, bold ? FontWeights.Bold : FontWeights.Normal, FontStretches.Normal), size, brush, 1);
@@ -48,7 +49,7 @@ internal sealed class Ink
         draw(_on);
         _on.Pop();
         _on.Pop();
-        var r = new Vector4((float)(x / Size), (float)(y / Size), (float)((x + w) / Size), (float)((y + h) / Size));
+        var r = new Vector4((float)(x / _size), (float)(y / _size), (float)((x + w) / _size), (float)((y + h) / _size));
         return r;
     }
 
@@ -84,7 +85,7 @@ internal sealed class Ink
         using (var d = v.RenderOpen()) d.DrawDrawing(_sheet);
         // More can come onto the same sheet later.
         _on = _sheet.Append();
-        return Pixels(v, Size, Size);
+        return Pixels(v, _size, _size);
     }
 
     internal static byte[] Pixels(Visual v, int width, int height)

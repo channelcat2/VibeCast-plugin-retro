@@ -41,7 +41,7 @@ internal sealed class RoomScreen : Screen
         _window.Visibility = Visibility.Hidden;
         _window.Clicked += (x, y) => { if (_themes is not null) _retro.Host.Later(() => Point(x, y)); else if (_asks) _retro.Host.Later(Press); else if (_held is not null) _retro.Host.Later(() => { if (_held is { } h) Handle(h.Click(x, y)); }); else if (!_letting && _play is null && !Above(x, y) && !Pressed(x, y)) _scene?.Pick(x, y, p => _retro.Host.Later(() => Click(p))); };
         _window.RightClicked += () => { if (_held is not null || _asks || _themes is not null) _retro.Host.Later(() => OnNav(Nav.Back)); else if (!_letting && _play is null) _retro.Host.Later(() => { if (_play is null && !_closed) OnNav(Nav.Menu); }); };
-        _window.Wheel += by => { if (_held is { Reading: false } h && _retro.Papers.HasManual(_focus!.Game)) Handle(h.Press(Nav.Menu)); else if (_held is not null || _play is null) OnNav(by > 0 ? Nav.Left : Nav.Right); };
+        _window.Wheel += by => { if (_held is { Reading: false } h) { if (by < 0) Handle(h.Press(Nav.PlayPause)); else if (_retro.Papers.HasManual(_focus!.Game)) Handle(h.Press(Nav.Menu)); } else if (_held is not null || _play is null) OnNav(by > 0 ? Nav.Left : Nav.Right); };
         Children.Add(_window);
         _retro.Library.Changed += OnLibrary;
         _retro.Theirs.Changed += OnLibrary;
@@ -80,7 +80,7 @@ internal sealed class RoomScreen : Screen
         UpdateLayout();
         Settle();
         var scene = _scene = new Scene(_window.Handle, _retro.Host.Hdr.On, _retro.Host.Data, g => _retro.Art.Box(g, 640), _retro.Art.Scan, (g, side) => _retro.Art.Side(g, side, side == BoxSide.Front ? 1024 : 0),
-            new Sheets((g, side) => _retro.Art.Side(g, side), g => _retro.Art.Cover(g, 1000), _retro.Art.Scene, _retro.Host.Log), () => _retro.Pads.Taken, _retro.Host.Log) { Box = _retro.Art.Ahead, Close = _retro.Art.Close, Short = _short, Hears = () => _retro.Settings.RoomSound, Skin = Skin.Of(_retro.Settings.RoomSkin) };
+            new Sheets((g, side) => _retro.Art.Side(g, side), g => _retro.Art.Cover(g, 1000), _retro.Art.Scene, _retro.Art.Scan, _retro.Host.Log), () => _retro.Pads.Taken, _retro.Host.Log) { Box = _retro.Art.Ahead, Close = _retro.Art.Close, Short = _short, Hears = () => _retro.Settings.RoomSound, Skin = Skin.Of(_retro.Settings.RoomSkin) };
         scene.Opened += () => _retro.Host.Later(() => { if (!_closed) _ready(); });
         scene.Switched += () => _retro.Host.Later(() => { _play?.Power(); if (_play is { } p) Tells(p, 450); });
         scene.Pressed += () => _retro.Host.Later(() => _play?.Reset());
@@ -351,7 +351,7 @@ internal sealed class RoomScreen : Screen
                 else if (key == Nav.Up) Open();
                 return true;
             case Nav.Select or Nav.Play: if (at.Game.Theirs) _retro.Theirs.Suggest(at.Game); else Play(HasPlace(at.Game) ? "auto" : null); return true;
-            case Nav.PlayPause: Take(false); return true;
+            case Nav.PlayPause: Take(Wish.Box); return true;
             case Nav.Forward: Looks(); return true;
             case Nav.Menu:
                 _scene.Under = true; // Before it is made, not when it is there.
@@ -595,15 +595,15 @@ internal sealed class RoomScreen : Screen
     private CancellationTokenSource? _fetch;
 
     /// <summary>Takes the box in focus from the shelf, or only wants its manual. While a game runs, that comes from below.</summary>
-    private void Take(bool reading)
+    private void Take(Wish what)
     {
         if (_closed || _held is not null || _letting || _scene is null || _focus is null || _play is not null && (!_arrived || _coming)) return;
         _notes++;
         _scene.Say("note", null);
-        _held = new Holding(reading);
+        _held = new Holding(what, _focus.Kit.Loose);
         if (_retro.Settings.RoomSound == Foley.None) Sounds.Play(Cue.Select);
         Show();
-        if (reading) Fetch();
+        if (what == Wish.Manual) Fetch();
     }
 
     private void Show()
@@ -630,7 +630,7 @@ internal sealed class RoomScreen : Screen
             return;
         }
         if (_held is not { } h || _focus is not { } p) return;
-        var c = Caption.Of(h, p.Game.Title, _retro.Papers.HasManual(p.Game));
+        var c = Caption.Of(h, p.Game.Title, _retro.Papers.HasManual(p.Game), p.Kit.Medium);
         _scene?.Say("held", c.Key, c.Size, c.Draw);
     }
 
@@ -717,7 +717,7 @@ internal sealed class RoomScreen : Screen
         var dusty = at.Kit.Blown && Dusty(_retro.Settings.Games.GetValueOrDefault(at.Game.Id)?.Played, DateTime.UtcNow);
         Run(scene, PlayScreen.ShowingOf(_retro, at.Game), dusty, lent =>
         {
-            var play = new PlayScreen(_retro, at.Game, slot, (_window, lent, Leave, Reach, () => Take(true)));
+            var play = new PlayScreen(_retro, at.Game, slot, (_window, lent, Leave, Reach, () => Take(Wish.Manual)));
             play.Failed += why => { if (_play != play) return; SayNote(why); Leave(); };
             play.Waiting += () => { if (_play == play) Tells(play); };
             return play;
