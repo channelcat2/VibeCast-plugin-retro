@@ -97,6 +97,14 @@ internal sealed class RoomScreen : Screen
         _ = _retro.Library.Look(_retro.Settings.Folder);
     }
 
+    /// <summary>Goes to a game on the shelf as a press would. False, and nothing is done, while something else is going on or it is not there.</summary>
+    internal bool Follow(string gameId)
+    {
+        if (_closed || !_revealed || _play is not null || _held is not null || _letting || _asks || _themes is not null || _bar is not null || _want is not null || _retro.Host.MenuOpen || _shelf?.Find(gameId) is not { } at) return false;
+        if (at != _focus) To(at);
+        return true;
+    }
+
     /// <summary>What it is doing until it can be seen.</summary>
     public (string, double?) Doing => _scene?.Doing ?? ("Opening game room", null);
 

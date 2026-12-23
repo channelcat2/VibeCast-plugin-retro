@@ -55,6 +55,9 @@
         <member name="P:VibeCast.Avatar.Moved">
             <summary>It moves a lot right now, so it should be drawn often.</summary>
         </member>
+        <member name="P:VibeCast.Avatar.Waves">
+            <summary>It waves at whoever sits in front of the screen, so it should be turned to them.</summary>
+        </member>
         <member name="M:VibeCast.Avatar.Talk(System.Int32)">
             <summary>It says something for so long.</summary>
         </member>
@@ -958,6 +961,18 @@
         <member name="M:VibeCast.IServer.Say(VibeCast.Core.Live)">
             <summary>Sends a message without waiting. Lost when the server is away.</summary>
         </member>
+        <member name="M:VibeCast.IServer.Browses(VibeCast.Core.Browsing)">
+            <summary>
+            What is in focus on the page of the plugin, for those in the party who follow along. App is the id of the plugin's app. Say it as often as it
+            changes; it goes out a few times a second at most, and stops counting when the app is left. Since version 17.
+            </summary>
+        </member>
+        <member name="M:VibeCast.IServer.BrowsingOf(System.String)">
+            <summary>What somebody in the party looks at, when they have said it. Since version 17.</summary>
+        </member>
+        <member name="E:VibeCast.IServer.BrowsingChanged">
+            <summary>The person with this id looks at something else. Since version 17.</summary>
+        </member>
         <member name="M:VibeCast.IServer.Read(System.String,System.Int64,System.Nullable{System.Int64},System.Threading.CancellationToken)">
             <summary>A file, or a part of it, as it arrives.</summary>
         </member>
@@ -1008,6 +1023,12 @@
         </member>
         <member name="P:VibeCast.PluginApp.With">
             <summary>What somebody else runs is on in this app right now, for one where the same page shows other things too. Since version 12.</summary>
+        </member>
+        <member name="P:VibeCast.PluginApp.Follow">
+            <summary>
+            Shows on the page in front what somebody else looks at, whom the person here follows. False when that page can't, such as when it lacks the
+            item: then its title is shown over the page. It must do nothing when it shows that already. Since version 17.
+            </summary>
         </member>
         <member name="P:VibeCast.PluginApp.Party">
             <summary>What the host of a party chooses about this app, beside the other things about the party. Asked for each time. Since version 13.</summary>
