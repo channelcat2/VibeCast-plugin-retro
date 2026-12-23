@@ -521,6 +521,7 @@ internal sealed class PlayScreen : Room.Running
         _retro.Pads.Taken = !on;
         r.Paused = on;
         if (_sharing is { } s) s.Paused = on;
+        if (on) Tidy.Soon(600, () => r.Paused);
     }
 
     /// <summary>Adds the time since it went on to what was played.</summary>

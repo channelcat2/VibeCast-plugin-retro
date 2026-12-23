@@ -129,6 +129,15 @@ internal sealed unsafe class Stage : IDisposable
 
     public void Wait() => WaitForSingleObjectEx(_free, 100, true);
 
+    /// <summary>The driver gives back what it only kept for the next time. By whoever draws, between two pictures.</summary>
+    public void Rest()
+    {
+        _context.ClearState();
+        _context.Flush();
+        using var dxgi = _device.QueryInterfaceOrNull<IDXGIDevice3>();
+        dxgi?.Trim();
+    }
+
     /// <param name="lines">How many the console sent, when that is known. A finer picture does not tell.</param>
     /// <param name="edges">How much of each side is black, as a part of the picture.</param>
     public void Take(nint data, int width, int height, int pitch, int lines = 0, (float, float, float, float) edges = default)
