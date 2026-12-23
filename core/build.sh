@@ -37,6 +37,8 @@ keep() {
 bsnes() { # Super Nintendo. GPL 3 or later.
   get bsnes-libretro https://github.com/libretro/bsnes-libretro.git f9344df74b3a6de49996cd4841038443ef595502
   sed -i "s/ -Wl,-Bdynamic//" bsnes/target-libretro/GNUmakefile
+  # The shadow stack of the processor made games with a Super FX need up to 70 ms for a picture, and the sound came in portions of 800.
+  git apply "$here/patches/bsnes.patch"
   # No OpenMP: its waiting threads would keep the processor busy for nothing.
   make -C bsnes $jobs target=libretro binary=library platform=windows local=false openmp=false compiler=$cross-g++ flags.cpp="-x c++ -std=gnu++17"
   keep bsnes/out/bsnes_libretro.dll

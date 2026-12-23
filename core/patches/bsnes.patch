@@ -1,0 +1,137 @@
+diff --git a/bsnes/target-libretro/libretro.cpp b/bsnes/target-libretro/libretro.cpp
+index 614c314..9ac416a 100644
+--- a/bsnes/target-libretro/libretro.cpp
++++ b/bsnes/target-libretro/libretro.cpp
+@@ -38,6 +38,14 @@ void audio_queue(int16_t left, int16_t right)
+ 	}
+ }
+ 
++extern "C" void co_plain(int);
++
++static void audio_rest()
++{
++	if (audio_buffer_index > 0) audio_batch_cb(audio_buffer, audio_buffer_index/2);
++	audio_buffer_index = 0;
++}
++
+ static unique_pointer<Emulator::Interface> emulator;
+ 
+ static string sgb_bios;
+@@ -833,6 +841,7 @@ void retro_run()
+ 		emulator->run();
+ 	else
+ 		run_with_runahead(run_ahead_frames);
++	audio_rest();
+ }
+ 
+ size_t retro_serialize_size()
+@@ -937,6 +946,7 @@ bool retro_load_game(const retro_game_info *game)
+ 	program->filterSize = &Filter::None::size;
+ 
+ 	update_variables();
++	co_plain(run_ahead_frames > 0);
+ 	program->updateVideoPalette();
+ 
+ 	if (string(game->path).endsWith(".gb") || string(game->path).endsWith(".gbc"))
+diff --git a/libco/libco.c b/libco/libco.c
+index 21fe4ca..1078489 100644
+--- a/libco/libco.c
++++ b/libco/libco.c
+@@ -9,6 +9,8 @@
+ #if defined(__clang__) || defined(__GNUC__)
+   #if defined(__i386__)
+     #include "x86.c"
++  #elif defined(__amd64__) && defined(_WIN32)
++    #include "windows.c"
+   #elif defined(__amd64__)
+     #include "amd64.c"
+   #elif defined(__arm__)
+diff --git a/libco/windows.c b/libco/windows.c
+new file mode 100755
+index 0000000..15bde6c
+--- /dev/null
++++ b/libco/windows.c
+@@ -0,0 +1,83 @@
++/*
++  On a processor with a shadow stack, which programs for .NET ask for, Windows looks at every return that does not lead to where the last call came from.
++  The way of amd64.c to switch makes each of those a fault of some microseconds, and games with a Super FX switch 12000 times for one picture. The fibers of
++  Windows have a shadow stack each. They can not be written into a state though, so co_plain asks for the other way: for a game that runs ahead.
++*/
++#define co_active asm_active
++#define co_derive asm_derive
++#define co_create asm_create
++#define co_delete asm_delete
++#define co_switch asm_switch
++#define co_serializable asm_serializable
++#include "amd64.c"
++#undef co_active
++#undef co_derive
++#undef co_create
++#undef co_delete
++#undef co_switch
++#undef co_serializable
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++static int fibers = 0;
++static void* made[64];
++
++static int shadowed(void) {
++  DWORD flags = 0;
++  BOOL (WINAPI *policy)(HANDLE, int, PVOID, SIZE_T) = (BOOL (WINAPI*)(HANDLE, int, PVOID, SIZE_T))(void*)GetProcAddress(GetModuleHandleA("kernel32.dll"), "GetProcessMitigationPolicy");
++  return policy && policy(GetCurrentProcess(), 15 /* ProcessUserShadowStackPolicy */, &flags, sizeof flags) && (flags & 1);
++}
++
++/* Before the threads of a game are made. */
++void co_plain(int plain) {
++  fibers = !plain && shadowed();
++}
++
++static void** place(void* handle) {
++  for(int i = 0; i < 64; i++) if(made[i] == handle) return &made[i];
++  return 0;
++}
++
++static void WINAPI fiber_start(void* entrypoint) {
++  ((void (*)(void))entrypoint)();
++}
++
++cothread_t co_active(void) {
++  if(!fibers) return asm_active();
++  if(!IsThreadAFiber()) ConvertThreadToFiber(0);
++  return (cothread_t)GetCurrentFiber();
++}
++
++cothread_t co_create(unsigned int size, void (*entrypoint)(void)) {
++  if(!fibers) return asm_create(size, entrypoint);
++  void** at = place(0);
++  return at ? (cothread_t)(*at = CreateFiberEx(65536, 1048576, 0, fiber_start, (void*)entrypoint)) : (cothread_t)0;
++}
++
++void co_delete(cothread_t handle) {
++  void** at = handle ? place(handle) : 0;
++  if(at) { *at = 0; DeleteFiber(handle); }
++  else asm_delete(handle);
++}
++
++/* The way can have changed since this one was made. */
++cothread_t co_derive(void* handle, unsigned int size, void (*entrypoint)(void)) {
++  if(!fibers && !(handle && place(handle))) return asm_derive(handle, size, entrypoint);
++  co_delete((cothread_t)handle);
++  return co_create(size, entrypoint);
++}
++
++void co_switch(cothread_t handle) {
++  if(fibers) SwitchToFiber(handle);
++  else asm_switch(handle);
++}
++
++int co_serializable(void) {
++  return !fibers;
++}
++
++#ifdef __cplusplus
++}
++#endif
