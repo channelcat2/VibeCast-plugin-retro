@@ -8,19 +8,21 @@ internal sealed partial class World
     /// <summary>The time since it began to come out of its box.</summary>
     public float C;
     private const float Freed = 1.35f, Begins = 0.30f;
-    private Spring _spin, _lean;
+    private Spring _spin, _lean, _slide;
     private bool Frees => Hands is { Loose: true };
     /// <summary>It has some more air around it than a box, which is larger.</summary>
     internal const double Airy = 1.42;
 
     private (float Spin, float Lean) Bent => Hands is { Loose: true } h ? (YawOf(h.Spin), h.Tilt * 38) : (360 * MathF.Round(_spin.Now / 360), 0);
-    private bool Settles => Frees ? C >= Freed && _spin.Rests(Bent.Spin) && _lean.Rests(Bent.Lean) : C <= 0;
+    private bool Settles => Frees ? C >= Freed && _spin.Rests(Bent.Spin) && _lean.Rests(Bent.Lean) && _slide.Rests(Drawn) : C <= 0;
+    /// <summary>The shutter of a disk is held open.</summary>
+    private float Drawn => Hands is { Loose: true, Slid: true } ? 1 : 0;
 
     /// <param name="ready">The box is before the eyes and shows its front.</param>
     private void Freeing(float seconds, bool ready)
     {
-        if (C <= 0) { _spin.Jump(0); _lean.Jump(0); }
-        else { _spin.Step(Bent.Spin, 0.095f, seconds); _lean.Step(Bent.Lean, 0.10f, seconds); }
+        if (C <= 0) { _spin.Jump(0); _lean.Jump(0); _slide.Jump(0); }
+        else { _spin.Step(Bent.Spin, 0.095f, seconds); _lean.Step(Bent.Lean, 0.10f, seconds); _slide.Step(Drawn, Drawn > 0 ? 0.055f : 0.022f, seconds); }
         if (Frees && !Over) { if (ready && M <= 0) C = Math.Min(Freed, Math.Max(C, Standing ? Begins : 0) + seconds); }
         // It shows its front again before it is back in there.
         else if (C > 0 && (C > 0.80f || Math.Abs(_spin.Now - Bent.Spin) < 12)) C = C - seconds * (Hands is null ? 1.7f : 1.25f) is var c && c > (Standing ? Begins : 0) ? c : 0;
@@ -88,9 +90,15 @@ internal sealed partial class World
     }
 
     /// <summary>In an open box it is seen, also when only the manual is wanted.</summary>
-    private void ShowLoose(List<Thing> things, Place p, Thing like, in Eye eye)
+    private void ShowLoose(List<Thing> things, Place p, Thing like, (int Bare, int Shutter)? slides, in Eye eye)
     {
-        if (C > 0) things.Add(like with { At = LooseAt(p, eye).Matrix, Held = new(Sheets?.Side(VibeCast.Retro.Room.Sheets.Label) ?? 0, p.Kit.Medium == "disc" ? 1 : 0, 0, 4) });
+        if (C > 0)
+        {
+            like = like with { At = LooseAt(p, eye).Matrix, Held = new(Sheets?.Side(VibeCast.Retro.Room.Sheets.Label) ?? 0, p.Kit.Medium == "disc" ? 1 : 0, 0, 4) };
+            things.Add(slides is { } s ? like with { Shape = s.Bare } : like);
+            // Its spring pulls the shutter back.
+            if (slides is { } t) things.Add(like with { Shape = t.Shutter, At = Matrix4x4.CreateTranslation(Carts.Slides * _slide.Now, 0, 0) * like.At });
+        }
         else if ((M > 0 || Peeping > 0) && !Over) things.Add(like with { At = InBox(p.Kit).In(Grip(p, eye)).Matrix, Held = new(Sheets?.Side(VibeCast.Retro.Room.Sheets.Label) ?? 0, p.Kit.Medium == "disc" ? 1 : 0, 0, 4) });
     }
 }

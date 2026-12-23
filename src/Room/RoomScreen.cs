@@ -36,13 +36,15 @@ internal sealed class RoomScreen : Screen
     {
         (_retro, _around, _short, _broken, _ready) = (retro, around, swapped, broken, ready);
         _page = new(retro, () => _closed ? null : _scene, () => _retro.Host.UiScale * VisualTreeHelper.GetDpi(this).DpiScaleX);
+        _grasp = new(() => _retro.Pads.Holds(Nav.Forward), () => _held is { Slid: true }, () => { if (_held is { } h) Handle(h.Let()); });
         InHand.Changed += Tell;
         InHand.Changed += Say;
         Background = Brushes.Black;
         _window.Visibility = Visibility.Hidden;
         _window.Clicked += (x, y) => { if (_themes is not null) _retro.Host.Later(() => Point(x, y)); else if (_asks) _retro.Host.Later(Press); else if (_held is not null) _retro.Host.Later(() => { if (_held is { } h) Handle(h.Click(x, y)); }); else if (!_letting && _play is null && !Above(x, y) && !Pressed(x, y)) _scene?.Pick(x, y, p => _retro.Host.Later(() => Click(p))); };
         _window.RightClicked += () => { if (_held is not null || _asks || _themes is not null) _retro.Host.Later(() => OnNav(Nav.Back)); else if (!_letting && _play is null) _retro.Host.Later(() => { if (_play is null && !_closed) OnNav(Nav.Menu); }); };
-        _window.MiddleClicked += () => { if (_held is not null) _retro.Host.Later(() => { if (_held is { } h) Handle(h.Press(Nav.Forward)); }); };
+        _window.MiddleClicked += () => { if (_held is not null) _retro.Host.Later(() => { if (_held is { } h) Push(h, Nav.Forward, Hand.Keyboard); }); };
+        _window.MiddleReleased += () => _retro.Host.Later(() => _grasp.Up());
         _window.Wheel += by => { if (_held is { Reading: false } h) { if (by < 0) Handle(h.Press(Nav.PlayPause)); else if (_retro.Papers.HasManual(_focus!.Game)) Handle(h.Press(Nav.Menu)); } else if (_held is not null || _play is null) OnNav(by > 0 ? Nav.Left : Nav.Right); };
         Children.Add(_window);
         _retro.Library.Changed += OnLibrary;
@@ -147,7 +149,7 @@ internal sealed class RoomScreen : Screen
     public static void Prepare(Retro retro)
     {
         var (games, lately, favourites) = Wall(retro);
-        var shelf = new Shelf(games, lately, favourites, Skin.Of(retro.Settings.RoomSkin).Line);
+        var shelf = new Shelf(games, lately, favourites);
         if (shelf.Places.Count == 0) return;
         _ = Models.Ready(Skin.Of(retro.Settings.RoomSkin));
         // The first picture of the loading screen takes ten times as long as the second, and it comes just when the card on the home page starts to grow.
@@ -161,10 +163,10 @@ internal sealed class RoomScreen : Screen
         if (_closed || _scene is not { } scene || _play is not null != playing || _held is not null || _letting) return;
         if (_retro.Games.Count == 0) return; // The page around this one shows the list then.
         var (games, lately, favourites) = Wall(_retro);
-        var filled = $"{scene.Skin.Line}|{_retro.Settings.Covers}|{_retro.Theirs.Shown}|{string.Join(',', games.Select(g => g.Id))}|{string.Join(',', lately.Select(g => g.Id))}|{string.Join(',', favourites.Select(g => g.Id))}";
+        var filled = $"{_retro.Settings.Covers}|{_retro.Theirs.Shown}|{string.Join(',', games.Select(g => g.Id))}|{string.Join(',', lately.Select(g => g.Id))}|{string.Join(',', favourites.Select(g => g.Id))}";
         if (filled != _filled)
         {
-            var shelf = new Shelf(games, lately, favourites, scene.Skin.Line);
+            var shelf = new Shelf(games, lately, favourites);
             if (playing && (_focus is null || shelf.Find(_focus.Game.Id) is null)) return;
             (_filled, _shelf) = (filled, shelf);
             if (_shelf.Places.Count == 0) { _broken(); return; }
@@ -331,7 +333,7 @@ internal sealed class RoomScreen : Screen
             if (key is Nav.Select or Nav.Play or Nav.PlayPause) Press(); else if (key is Nav.Back or Nav.Stop or Nav.Menu) Spare();
             return true;
         }
-        if (_held is { } held) { Handle(held.Press(key)); return true; }
+        if (_held is { } held) { Push(held, key); return true; }
         if (_themes is not null) { Choose(key); return true; }
         if (_letting) { if (_play is null && Moves(key)) _then = key; return true; }
         if (_play is { } play)
@@ -644,6 +646,16 @@ internal sealed class RoomScreen : Screen
         _scene?.Say("held", c.Key, c.Size, c.Draw);
     }
 
+    /// <summary>For what is only so while a button is held.</summary>
+    private readonly Grasp _grasp;
+
+    private void Push(Holding h, Nav key, Hand? by = null)
+    {
+        var did = h.Press(key);
+        if (key == Nav.Forward && h.Slid) _grasp.Down(by);
+        Handle(did);
+    }
+
     private void Handle(Holding.Did did)
     {
         if (_held is not { } h) return;
@@ -878,7 +890,12 @@ internal sealed class RoomScreen : Screen
         if (_scene is not null) _ = _retro.Library.Look(_retro.Settings.Folder);
     }
 
-    public override bool OnKey(Key key, bool down, bool repeat) => _held is null && !_letting && !_asks && _arrived && !_coming && _play?.OnKey(key, down, repeat) == true;
+    public override bool OnKey(Key key, bool down, bool repeat)
+    {
+        if (key == Key.Tab && !down && _held is { Slid: true }) { _grasp.Up(); return true; }
+        return Games(key, down, repeat);
+    }
+    private bool Games(Key key, bool down, bool repeat) => _held is null && !_letting && !_asks && _arrived && !_coming && _play?.OnKey(key, down, repeat) == true;
     public override bool OnEscape()
     {
         if (_held is not null || _letting || _asks || _themes is not null) return OnNav(Nav.Back);

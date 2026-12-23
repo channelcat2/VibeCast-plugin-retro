@@ -84,6 +84,8 @@ public class CartTests
     [InlineData("n64", "Turok 2 - Seeds of Evil (Europe)", "", 0x1C1C1F)]
     [InlineData("gba", "WarioWare - Twisted! (USA, Australia)", "gyro", 0x1E1F22)]
     [InlineData("gba", "Drill Dozer (USA)", "rumble", 0x6B4A3C)]
+    [InlineData("gba", "Boktai 2 - Solar Boy Django (USA)", "sun", 0x4A5452)]
+    [InlineData("gba", "Shin Bokura no Taiyou - Gyakushuu no Sabata (Japan)", "sun", 0x4A5452)]
     [InlineData("gba", "Yoshi Topsy-Turvy (USA)", "tilt", 0x1C7F4C)]
     [InlineData("gba", "Beyblade G-Revolution (USA)", "", 0x3B3A3E)]
     [InlineData("genesis", "Road Rash II (USA, Europe)", "tall", 0x1C1C1F)]
