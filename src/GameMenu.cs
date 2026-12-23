@@ -281,7 +281,7 @@ internal static class GameMenu
         };
         var tap = Fit.Port2(g) == "multitap" ? "Automatic: multitap" : Fit.Port2(g) == "scope" ? "Automatic: Super Scope" : "Automatic: controller";
         var (of, super) = (g.Console, g.Console == GameSystem.Snes);
-        if (of.Handheld) yield return Choice("Scaling", MenuIcons.Screen, "Integer scaling keeps every pixel the same size, for a sharper picture.", [((string?)null, "Fit to screen"), ("whole", "Integer")], () => s.Shape, v => s.Shape = v);
+        if (of.Handheld || Myst.Is(g)) yield return Choice("Scaling", MenuIcons.Screen, "Integer scaling keeps every pixel the same size, for a sharper picture.", [((string?)null, "Fit to screen"), ("whole", "Integer")], () => s.Shape, v => s.Shape = v);
         else if (of.Computer) yield return Choice("Aspect ratio", MenuIcons.Screen, "4:3 is how a monitor showed the game. Integer scaling keeps every line the same height.",
             [((string?)null, "4:3"), ("whole", "4:3, integer scaling"), ("square", "Square pixels")], () => s.Shape, v => s.Shape = v);
         else yield return Choice("Aspect ratio", MenuIcons.Screen, "4:3 is how a TV showed the game. Integer scaling keeps every line the same height.",
