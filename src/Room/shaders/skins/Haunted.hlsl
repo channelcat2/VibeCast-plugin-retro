@@ -79,7 +79,7 @@ float4 Haunted(V v) : SV_Target
         c = lerp(c, float3(3.2, 1.45, 0.20) * fl * (0.75 + 0.6 * saturate(-p.y + 0.3)), in_); c += float3(1.5, 0.42, 0.03) * fl * exp(-max(hole, 0) * 14) * 0.28 * (q.z > 0 ? 1 : 0);
         if (q.y > 0.90) c = lerp(c, float3(0.05, 0.07, 0.02), 0.6);
     }
-    else if (part == 5) c = float3(0.006, 0.006, 0.010) + float3(0.16, 0.19, 0.10) * Pow(1 - abs(dot(n, d)), 3); // Bats are dark, whatever the air is like.
+    else if (part == 5) c = float3(0.006, 0.006, 0.010) + float3(0.02, 0.024, 0.014) * Pow(1 - abs(dot(n, d)), 3); // Bats are dark, whatever the air is like.
     else if (part == 6)
     {
         Surface s = Plain(v, float3(0.028, 0.030, 0.034), 0.5); s.Metal = 0.7;

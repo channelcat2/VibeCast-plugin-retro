@@ -1,7 +1,7 @@
 // High over a city at night, in the rain. The window is a real one: what is behind it is worked out along each ray, bent by the drops on the glass.
 #include "skin.hlsli"
 
-static const float3 Haze = float3(0.085, 0.022, 0.125);
+static const float3 Haze = float3(0.042, 0.013, 0.078);
 
 float3 Shown(float2 q, float k, float t)
 {
@@ -72,15 +72,15 @@ float3 Town(float3 at, float3 d, float t, float fine)
         if (r > 0.5) top -= step(in_, wide * 0.16) * (0.6 + 0.5 * k);
         if (in_ > 0 && p.y < top)
         {
-            float3 b = float3(0.010, 0.010, 0.022) * (1 + r);
+            float3 b = float3(0.006, 0.006, 0.014) * (1 + r) * (0.55 + 0.75 * smoothstep(0, wide * 0.5, in_));
             float2 cell = float2(0.15 + 0.07 * k, 0.21 + 0.09 * k), g = floor(p / cell), f = frac(p / cell);
             float seen = saturate(1.7 - 2.2 * fine * s / min(cell.x, cell.y));
-            float lit = step(0.63, Any(g.x + col * 13, g.y + k * 5)); lit *= step(0.04, abs(frac(t * 0.013 + Any(g.y, g.x)) - 0.5));
+            float lit = step(0.58 + 0.34 * Any(col, k + 40), Any(g.x + col * 13, g.y + k * 5)); lit *= step(0.04, abs(frac(t * 0.013 + Any(g.y, g.x)) - 0.5));
             float pane = step(0.18, f.x) * step(f.x, 0.84) * step(0.24, f.y) * step(f.y, 0.80);
-            float3 warm = lerp(lerp(float3(1.3, 0.72, 0.28), float3(0.35, 0.85, 1.25), step(0.62, r)), float3(1.2, 0.22, 0.85), step(0.72, Any(g.y, g.x + 3)) * 0.8);
-            b += warm * lerp(0.13, lit * pane * (0.4 + 0.6 * Any(g.x, g.y + 9)), seen) * 0.62;
+            float3 warm = lerp(lerp(float3(1.3, 0.72, 0.28), float3(0.35, 0.85, 1.25), step(0.62, r)), float3(1.2, 0.22, 0.85), step(0.93, Any(g.y, g.x + 3)) * 0.8);
+            b += warm * lerp(0.09, lit * pane * (0.10 + 1.1 * Pow(Any(g.x, g.y + 9), 3)), seen) * 1.05;
             // Edges of light, signs, and large boards.
-            float line_ = r > 0.62 ? exp(-abs(in_ - 0.04) * (22 - 3 * k)) : 0; b += Hue(r * 7.3) * line_ * 1.0;
+            float line_ = r > 0.62 ? exp(-abs(in_ - 0.04) * (22 - 3 * k)) : 0; b += (Hue(r * 7.3) + 0.06) * line_ * 1.7;
             b += Hue(r * 5 + 0.1) * exp(-abs(p.y - top + 0.06) * 14) * 0.8;
             float2 q = float2((u - 0.5) * wide / 1.5 + 0.5, (top - 0.5 - p.y) / 2.25);
             [branch] if (k == 1 && r > 0.34 && all(q > 0) && all(q < 1)) { b = Shown(q, frac(r * 9.7), t + r * 30) * 1.05; float2 e = min(q, 1 - q); b *= smoothstep(0, 0.02, min(e.x, e.y)); }
@@ -90,7 +90,7 @@ float3 Town(float3 at, float3 d, float t, float fine)
                 float2 l = float2((u - 0.62) * wide / 0.42, (top - 0.35 - p.y) / 0.62); float n = floor(l.y);
                 if (l.x > -0.15 && l.x < 1.15 && l.y > -0.15 && l.y < 5.1) { float a = n >= 0 && n < 5 ? Letter((uint)(Any(n, col) * 25.99), float2(l.x, frac(l.y) * 1.28)) : 0; float on = step(0.06, Hash(float3(n, floor(t * 8), col))); b = b * 0.3 + Hue(r * 3.7 + 0.2) * (a * 1.9 * on + 0.10); }
             }
-            c = lerp(b, Haze * (0.75 + 0.25 * k) + flash * 0.12, fog) + float3(0.55, 0.12, 0.22) * exp(min(-p.y - 6, 0) * (0.42 - 0.07 * k)) * 0.35; // The streets shine up from below.
+            c = lerp(b, Haze * (0.75 + 0.25 * k) + flash * 0.12, fog) + float3(0.42, 0.08, 0.20) * exp(min(-p.y - 6, 0) * (0.42 - 0.07 * k)) * 0.35; // The streets shine up from below.
             break;
         }
         // A red light on the highest ones.

@@ -83,6 +83,31 @@ internal static class Quiet
             Wind(90, 520, much, t => { var d = Math.Abs(t - at); d = Math.Min(d, Seconds - d) / 2.6f; return MathF.Exp(-d * d); }, 0.35f);
         }
 
+        // A tone that never ends. It fits into the piece a whole number of times, like everything here.
+        void Hum(float hz, float much, float side, int breathes = 0, float at = 0)
+        {
+            var times = MathF.Round(hz * Seconds);
+            for (var i = 0; i < n; i++)
+            {
+                var v = much * (float)Math.Sin(Math.Tau * ((double)times * i / n + at)) * (breathes == 0 ? 1 : 0.25f + 0.75f * Wave((float)i / Rate, breathes, at));
+                l[i] += v * (1 - side);
+                r[i] += v * side;
+            }
+        }
+        // Something small breaks or falls: a drop, or wood in a fire.
+        void Crack(float at, float much, float side, float seconds, float dull)
+        {
+            var (count, a) = ((int)(seconds * Rate * 5), 0f);
+            for (var i = 0; i < count; i++)
+            {
+                a += (Any(-1, 1) - a) * dull;
+                var v = a * much * MathF.Min(1, i / 12f) * MathF.Exp(-i / (seconds * Rate));
+                var k = (int)(at * Rate + i) % n;
+                l[k] += v * (1 - side);
+                r[k] += v * side;
+            }
+        }
+
         // The air of any room.
         Wind(70, 260, 0.45f, t => 0.8f + 0.2f * Wave(t, 1, 0.3f), 0.6f);
         switch (era)
@@ -101,6 +126,64 @@ internal static class Quiet
                     for (var k = 0; k < (int)MathF.Round(Seconds / every); k++)
                         Call(off + k * every, much * Any(0.8f, 1.1f), side, [.. Enumerable.Repeat((pitch, pitch * 0.985f, 0.024f, 0.014f), 4)]);
                 Wind(500, 2000, 0.03f, t => 0.3f + 0.7f * Wave(t, 2, 0.1f), 0.5f);
+                break;
+            case "drive": // Warm wind on a road, and a chord that swells like the sea.
+                Wind(200, 1500, 0.10f, t => 0.4f + 0.6f * Wave(t, 3, 0.2f), 0.6f);
+                foreach (var (hz, much, side, times, at) in new[] { (110f, 0.012f, 0.5f, 2, 0f), (110.4f, 0.012f, 0.3f, 3, 0.4f), (164.8f, 0.007f, 0.7f, 3, 0.2f), (220.3f, 0.005f, 0.35f, 4, 0.6f), (277.2f, 0.0035f, 0.65f, 2, 0.5f), (329.6f, 0.003f, 0.5f, 5, 0.1f) }) Hum(hz, much, side, times, at);
+                break;
+            case "arcade": // Many machines at once, some rooms away.
+                Hum(100, 0.006f, 0.5f);
+                Hum(200, 0.003f, 0.4f);
+                for (var k = 0; k < 26; k++)
+                {
+                    var (hz, side) = (130.8f * MathF.Pow(2, chance.Next(0, 5) * 0.4166f + 1), Any(0.1f, 0.9f));
+                    var step = chance.Next(2) == 0 ? 1.26f : 0.84f;
+                    Call((k + Any(0, 0.6f)) * Seconds / 26, Any(0.0025f, 0.006f), side, [.. Enumerable.Range(0, chance.Next(3, 8)).Select(i => { var p = hz * MathF.Pow(step, i % 4); return (p, p, 0.06f, 0.02f); })]);
+                }
+                Wind(180, 900, 0.06f, t => 0.5f + 0.5f * Wave(t, 2, 0.3f), 0.5f);
+                break;
+            case "orbit": // The station breathes, and something far away reports.
+                Hum(55, 0.030f, 0.5f, 2);
+                Hum(82.5f, 0.015f, 0.35f, 3, 0.3f);
+                Hum(110.2f, 0.010f, 0.65f, 1, 0.5f);
+                Wind(300, 1200, 0.07f, t => 0.6f + 0.4f * Wave(t, 1, 0.7f), 0.7f);
+                for (var k = 0; k < 5; k++) Call(k * 5.6f + Any(0.4f, 2.4f), 0.0035f, Any(0.2f, 0.8f), (1318, 1318, 0.09f, 0.10f), (1760, 1760, 0.16f, 0));
+                break;
+            case "sea": // Deep water, bubbles, and a whale far off.
+                Wind(40, 200, 0.9f, t => 0.5f + 0.5f * Wave(t, 2, 0), 0.4f);
+                for (var k = 0; k < 40; k++) { var p = Any(260, 700); Call((k + Any(0, 0.9f)) * Seconds / 40, Any(0.002f, 0.007f), Any(0.15f, 0.85f), [.. Enumerable.Range(0, chance.Next(1, 5)).Select(i => (p * (1 + i * 0.13f), p * (1.7f + i * 0.13f), 0.05f, 0.04f))]); }
+                Call(7, 0.016f, 0.3f, (155, 205, 1.6f, 0.1f), (205, 128, 2.2f, 0.4f), (140, 175, 1.2f, 0));
+                Call(20, 0.010f, 0.7f, (120, 190, 1.9f, 0.2f), (190, 170, 1.4f, 0));
+                break;
+            case "city": // Rain on the glass, cars that fly past, thunder.
+                Wind(1400, 7000, 0.16f, t => 0.75f + 0.25f * Wave(t, 3, 0.4f), 0.85f);
+                for (var k = 0; k < 170; k++) Crack(Any(0, Seconds), Any(0.02f, 0.10f), Any(0.05f, 0.95f), 0.0022f, 0.7f);
+                Car(5, 0.55f);
+                Car(14, 0.4f);
+                Car(23, 0.6f);
+                Wind(40, 150, 1.6f, t => { var d = t - 16.5f; return d < 0 ? 0 : MathF.Min(1, d * 5) * MathF.Exp(-d / 1.7f); }, 0.4f);
+                break;
+            case "machine": // The fan, and numbers.
+                Wind(220, 1300, 0.20f, t => 0.9f + 0.1f * Wave(t, 7, 0), 0.6f);
+                Hum(118, 0.014f, 0.45f);
+                Hum(236, 0.006f, 0.6f);
+                for (var k = 0; k < 34; k++) { var side = Any(0.1f, 0.9f); Call((k + Any(0, 0.8f)) * Seconds / 34, Any(0.001f, 0.0026f), side, [.. Enumerable.Range(0, chance.Next(4, 13)).Select(_ => { var p = 900 * MathF.Pow(2, chance.Next(0, 12) / 6f); return (p, p, 0.022f, 0.012f); })]); }
+                break;
+            case "keep": // Fire, and wind around the towers.
+                Wind(90, 480, 0.40f, t => 0.35f + 0.65f * Wave(t, 9, 0.1f) * Wave(t, 5, 0.6f), 0.5f);
+                Wind(420, 760, 0.12f, t => Wave(t, 2, 0.2f) * Wave(t, 3, 0.7f), 0.3f);
+                for (var k = 0; k < 130; k++) Crack(Any(0, Seconds), 0.22f * MathF.Pow(Any(0.1f, 1), 3), Any(0.2f, 0.8f), Any(0.0012f, 0.005f), 0.55f);
+                break;
+            case "pixels": // A morning in spring.
+                Wind(900, 3200, 0.035f, t => 0.25f + Wave(t, 2, 0) * Wave(t, 5, 0.4f), 0.5f);
+                Birds(13, 0.011f);
+                for (var k = 0; k < 4; k++) Call(k * 7 + 3.2f, 0.0045f, 0.3f + 0.13f * k, (784, 784, 0.07f, 0.02f), (988, 988, 0.07f, 0.02f), (1175, 1175, 0.07f, 0.02f), (1568, 1568, 0.20f, 0));
+                break;
+            case "haunted": // Wind that sings in the trees, and an owl.
+                Wind(260, 520, 0.30f, t => 0.15f + 0.85f * Wave(t, 3, 0) * Wave(t, 2, 0.4f), 0.35f);
+                Wind(700, 2400, 0.05f, t => 0.2f + Wave(t, 5, 0.3f) * Wave(t, 3, 0.8f), 0.6f);
+                foreach (var (at, side, much) in new[] { (4.5f, 0.75f, 0.014f), (17.5f, 0.25f, 0.009f) }) Call(at, much, side, (392, 380, 0.28f, 0.22f), (400, 370, 0.16f, 0.09f), (396, 388, 0.16f, 0.09f), (392, 352, 0.75f, 0));
+                for (var k = 0; k < 9; k++) Crack(Any(0, Seconds), 0.03f, Any(0.1f, 0.9f), 0.004f, 0.3f);
                 break;
             default: // An evening in town.
                 Wind(110, 700, 0.35f, t => 0.55f + 0.45f * Wave(t, 2, 0.6f) * Wave(t, 3, 0.1f), 0.45f);

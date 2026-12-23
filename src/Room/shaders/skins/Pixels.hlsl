@@ -5,7 +5,7 @@ static const float3 Sheet[16] = { float3(0.02, 0.02, 0.04), float3(0.95, 0.95, 0
     float3(0.40, 0.75, 1.0), float3(0.50, 0.15, 0.75), float3(1.0, 0.45, 0.70), float3(0.55, 0.28, 0.10), float3(0.30, 0.14, 0.06), float3(0.95, 0.68, 0.45), float3(0.45, 0.48, 0.55), float3(0.20, 0.22, 0.28) };
 
 /// Paint as it was in those days: full of colour.
-float3 Rich(float3 c) { float g = dot(c, float3(0.3, 0.6, 0.1)); return saturate(lerp(g, c, 1.25)) * saturate(lerp(g, c, 1.25)) * 0.80; }
+float3 Rich(float3 c) { float g = dot(c, float3(0.3, 0.6, 0.1)); return Pow(saturate(lerp(g, c.r, 1.05)), 1.5) * float3(1, 0, 0) * 0.72 + Pow(saturate(lerp(g, c.g, 1.05)), 1.5) * float3(0, 1, 0) * 0.72 + Pow(saturate(lerp(g, c.b, 1.05)), 1.5) * float3(0, 0, 1) * 0.72; }
 
 /// 0 is noon, 1 is evening.
 float Evening(float t) { return smoothstep(0.35, 0.75, 0.5 - 0.5 * cos(t * 6.2832 / 150)); }
@@ -17,32 +17,32 @@ float3 Land(float3 d, float slide, float t)
     float a = atan2(d.x, -d.z), res = 118;
     float2 p = floor(float2(a, d.y) * res); float h = p.y;
     float2 dither = float2(fmod(abs(p.x), 2), fmod(abs(p.y), 2)); float di = (dither.x + dither.y * 2 - 1.5) / 4; if (dither.x == dither.y) di = -di;
-    float g = floor((h / 92 + di * 0.16) * 6) / 6;
+    float g = floor((h / 46 + di * 0.16) * 6) / 6;
     float3 c = lerp(lerp(float3(0.26, 0.58, 0.90), float3(0.018, 0.13, 0.62), saturate(g)), lerp(float3(1.05, 0.30, 0.13), float3(0.12, 0.035, 0.30), saturate(g * 1.15)), late);
     // The sun is a square one.
-    float2 s = p - float2(-44, floor(lerp(66, 25, late))); float m = max(abs(s.x), abs(s.y)), r = abs(s.x) + abs(s.y);
+    float2 s = p - float2(-12, floor(lerp(27, 13, late))); float m = max(abs(s.x), abs(s.y)), r = abs(s.x) + abs(s.y);
     c = m <= 8 && r <= 13 ? lerp(float3(1.7, 1.45, 0.65), float3(1.8, 0.75, 0.30), late) : c;
     float ray = floor(t * 2) % 2; if (m > 10 + ray && m < 14 + ray && (abs(s.x) <= 1 || abs(s.y) <= 1 || abs(abs(s.x) - abs(s.y)) <= 1)) c = lerp(float3(1.5, 1.3, 0.55), float3(1.6, 0.65, 0.25), late);
     if (late > 0.5 && h > 45 && Hash(float3(p, 3)) > 0.994) c = 1.3 * step(0.3, frac(t * 0.7 + Hash(float3(p, 5))));
     [unroll] for (int k = 0; k < 3; k++)
     {
         // Clouds: blocks with round shoulders.
-        float w = 74, x = p.x + floor(t * (1.2 + 0.9 * k) + slide * (3 + 3 * k)) + k * 31, i = floor(x / w); float2 q = float2(x - i * w - 14 - 30 * Any(i, k), h - 46 - 14 * k - floor(9 * Any(i, k + 5)));
+        float w = 74, x = p.x + floor(t * (1.2 + 0.9 * k) + slide * (3 + 3 * k)) + k * 31, i = floor(x / w); float2 q = float2(x - i * w - 14 - 30 * Any(i, k), h - 21 - 8 * k - floor(6 * Any(i, k + 5)));
         float wide = 9 + floor(9 * Any(i, k + 9)); float top = q.y < 0 ? -1 : 4 + floor(5 * Pow(saturate(1 - abs(q.x / wide)), 0.5) + 1.8 * sin(q.x * 0.6 + i));
         if (abs(q.x) < wide && q.y >= 0 && q.y < top) c = lerp(q.y < 2 ? float3(0.72, 0.86, 0.98) : float3(1.15, 1.18, 1.2), q.y < 2 ? float3(0.70, 0.30, 0.42) : float3(1.35, 0.72, 0.55), late);
     }
     [unroll] for (int j = 0; j < 3; j++)
     {
         float x = p.x + floor(slide * (4 + 5 * j)) + j * 57;
-        float top = floor(j == 0 ? 24 + 13 * sin(x * 0.045) + 6 * sin(x * 0.11 + 2) : j == 1 ? 13 + 7 * sin(x * 0.062 + 1) + 4 * sin(x * 0.17) : 3 + 5 * sin(x * 0.09));
+        float top = floor(j == 0 ? 9 + 5 * sin(x * 0.045) + 3 * sin(x * 0.11 + 2) : j == 1 ? 4 + 3 * sin(x * 0.062 + 1) + 2 * sin(x * 0.17) : 0 + 2 * sin(x * 0.09));
         float3 l = j == 0 ? float3(0.10, 0.36, 0.50) : j == 1 ? float3(0.055, 0.36, 0.17) : float3(0.040, 0.27, 0.045);
         // A castle on the far ones, and trees on the others.
         float i = floor(x / 97), u = x - i * 97;
-        if (j == 0) { float2 q = float2(u - 48, h - floor(24 + 13 * sin((i * 97 + 48) * 0.045) + 6 * sin((i * 97 + 48) * 0.11 + 2))); float2 e = float2(abs(q.x), q.y); bool in_ = e.x < 9 && e.y < 8 + 2 * fmod(e.x, 2) || abs(e.x - 9) < 3 && e.y < 14 + 2 * fmod(e.x, 2) || e.x < 3 && e.y < 20 + 2 * fmod(e.x, 2); if (in_) { c = lerp(float3(0.48, 0.55, 0.70), float3(0.42, 0.19, 0.30), late); if ((e.x == 9 && e.y > 8 && e.y < 11) || (e.x < 1 && e.y > 12 && e.y < 15) || (e.x < 2 && e.y < 5)) c = lerp(float3(0.20, 0.28, 0.45), float3(1.8, 1.1, 0.3), late); } if (e.x < 1 && e.y >= 22 && e.y < 28 || q.x > 0 && q.x < 6 - fmod(e.y, 2) + floor(frac(t * 1.5) * 2) && e.y > 24 && e.y < 28) c = float3(0.95, 0.15, 0.15); }
+        if (j == 0) { float2 q = float2(u - 48, h - floor(9 + 5 * sin((i * 97 + 48) * 0.045) + 3 * sin((i * 97 + 48) * 0.11 + 2))); float2 e = float2(abs(q.x), q.y); bool in_ = e.x < 9 && e.y < 8 + 2 * fmod(e.x, 2) || abs(e.x - 9) < 3 && e.y < 14 + 2 * fmod(e.x, 2) || e.x < 3 && e.y < 20 + 2 * fmod(e.x, 2); if (in_) { c = lerp(float3(0.48, 0.55, 0.70), float3(0.42, 0.19, 0.30), late); if ((e.x == 9 && e.y > 8 && e.y < 11) || (e.x < 1 && e.y > 12 && e.y < 15) || (e.x < 2 && e.y < 5)) c = lerp(float3(0.20, 0.28, 0.45), float3(1.8, 1.1, 0.3), late); } if (e.x < 1 && e.y >= 22 && e.y < 28 || q.x > 0 && q.x < 6 - fmod(e.y, 2) + floor(frac(t * 1.5) * 2) && e.y > 24 && e.y < 28) c = float3(0.95, 0.15, 0.15); }
         else
         {
-            float n = 17 + 8 * j, ti = floor(x / n), at = (ti + 0.3 + 0.4 * Any(ti, j)) * n, base = floor(j == 1 ? 13 + 7 * sin(at * 0.062 + 1) + 4 * sin(at * 0.17) : 3 + 5 * sin(at * 0.09)); float2 q = float2(x - floor(at), h - base);
-            float big = 5 + 2 * j; if (Any(ti, j + 3) > 0.35) { if (abs(q.x) < 1.5 && q.y < 5 && q.y > -3) c = lerp(float3(0.45, 0.24, 0.10), float3(0.25, 0.10, 0.14), late); float2 e = q - float2(0, 4 + big); if (abs(e.x) + abs(e.y) * 0.8 < big + 1 && max(abs(e.x), abs(e.y)) < big) c = lerp((e.x + e.y > big * 0.45 || Hash(float3(q, ti)) > 0.88 ? l * 1.45 : l * 0.75), float3(0.32, 0.14, 0.26), late * 0.75); }
+            float n = 17 + 8 * j, ti = floor(x / n), at = (ti + 0.3 + 0.4 * Any(ti, j)) * n, base = floor(j == 1 ? 4 + 3 * sin(at * 0.062 + 1) + 2 * sin(at * 0.17) : 0 + 2 * sin(at * 0.09)); float2 q = float2(x - floor(at), h - base);
+            float big = 2 + 2 * j; if (Any(ti, j + 3) > 0.35) { if (abs(q.x) < 1.5 && q.y < 4 && q.y > -3) c = lerp(float3(0.45, 0.24, 0.10), float3(0.25, 0.10, 0.14), late); float2 e = q - float2(0, 4 + big); if (abs(e.x) + abs(e.y) * 0.8 < big + 1 && max(abs(e.x), abs(e.y)) < big) c = lerp((e.x + e.y > big * 0.45 || Hash(float3(q, ti)) > 0.88 ? l * 1.45 : l * 0.75), float3(0.32, 0.14, 0.26), late * 0.75); }
         }
         if (h < top) { float v = h > top - 2 ? 1.35 : (fmod(abs(floor(x / 4)) + abs(floor(h / 4)), 5) == 0 ? 0.86 : 1.0); c = lerp(l * v, l * v * float3(1.15, 0.42, 0.55) + float3(0.16, 0.03, 0.10), late); }
     }
