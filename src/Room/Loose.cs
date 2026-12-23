@@ -27,9 +27,8 @@ internal sealed partial class World
     }
 
     /// <summary>In the hand, turned as somebody wants to see it.</summary>
-    private Pose Pinched(Kit k, in Eye eye)
+    private Pose Pinched(Kit k, Vector3 size, in Eye eye)
     {
-        var size = k.MediaSize;
         var r = Sight.Of(size.X, size.Y, size.X, Aspect, Airy);
         var far = Ease.Mix(r.Far, r.Near, _near.Now);
         var (v, side) = (Lens * far, MathF.Abs(MathF.Cos(_spin.Now * MathF.PI / 180)));
@@ -43,14 +42,40 @@ internal sealed partial class World
     /// <summary>Where it is, on its way out of the box and back.</summary>
     public Pose LooseAt(Place p, in Eye eye)
     {
-        var (k, hand) = (p.Kit, Pinched(p.Kit, eye));
+        var (k, hand) = (p.Kit, Pinched(p.Kit, p.Kit.SizeOf(Shells.Of(p.Game).Form), eye));
         if (C >= Freed) return hand;
-        var box = Grip(p, eye);
-        if (C <= Begins) return InBox(k).In(box);
-        // The way begins in the box as it is held, not in one that has sunk already.
-        var held = Parted(k, eye, Apart, 0);
-        return new Way().Key(Begins, InBox(k).In(held), true).Key(0.74f, Pose.Between(k.Taken.In(held), hand, 0.16f)).Key(Freed, hand)[C];
+        if (C <= Begins) return InBox(k).In(Grip(p, eye));
+        // It goes straight out of the box, wherever that is just then, and is turned and brought to the eyes only when nothing of it is around it any more.
+        // A box that opens at its top is pulled down from it as well, or a tall one would leave the picture at the top.
+        var (kept, clear, there) = (InBox(k), Clear(k), eye);
+        Pose Sliding(float c, float sunk)
+        {
+            var u = Ease.Part(c, Begins, Cleared);
+            return (kept with { At = Vector3.Lerp(kept.At, clear.At, u * u * (2.5f - 1.5f * u)) }).In(Parted(k, there, Math.Max(Apart, LooseLid(c)), sunk));
+        }
+        if (C <= Cleared) return Sliding(C, Sunk(k, C));
+        // From there on with the speed that it has, but not with that of the box, which goes the other way.
+        var (sunk, left) = (Sunk(k, Cleared), Freed - Cleared);
+        var from = Sliding(Cleared, sunk);
+        var speed = (from.At - Sliding(Cleared - 0.01f, sunk).At) / 0.01f * left;
+        var t = (C - Cleared) / left;
+        var (t2, t3) = (t * t, t * t * t);
+        return new(from.At * (2 * t3 - 3 * t2 + 1) + speed * (t3 - 2 * t2 + t) + hand.At * (3 * t2 - 2 * t3), Quaternion.Normalize(Quaternion.Slerp(from.Turn, hand.Turn, Ease.Soft(t))));
     }
+
+    private const float Cleared = 0.78f;
+
+    /// <summary>Right outside of its box, still as it lay in there.</summary>
+    private static Pose Clear(Kit k) => k.Style switch
+    {
+        BoxStyle.Top => k.Kept with { At = k.Kept.At with { Y = k.Box.Y / 2 + k.MediaSize.Y / 2 + 0.004f } },
+        BoxStyle.End => k.Kept with { At = k.Kept.At with { X = k.Box.X / 2 + k.MediaSize.X / 2 + 0.004f } },
+        // Out of its tray, and past the edge of the case.
+        _ => k.Kept with { At = k.Kept.At + new Vector3(0, 0, 0.060f + k.MediaSize.Z) },
+    };
+
+    /// <summary>How far the box has sunk. It goes when the game is out of it, or almost.</summary>
+    private static float Sunk(Kit k, float c) => Ease.Soft(c, Cleared - (k.Style == BoxStyle.Top ? 0.22f * Ease.Part(k.MediaSize.Y / k.Box.Y, 0.40f, 0.75f) : 0), 1.28f);
 
     /// <summary>Where it is in its box. In an open one of cardboard it looks out a little.</summary>
     private Pose InBox(Kit k)

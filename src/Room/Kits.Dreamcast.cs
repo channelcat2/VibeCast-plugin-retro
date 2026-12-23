@@ -28,7 +28,7 @@ internal sealed class Dreamcast : Kit
     public override Vector3 Button => new(-0.0660f, Roof, 0.0720f);
     public override bool HasReset => false;
 
-    public override Mesh Media(Ink ink) => new Mesh().Disc(0.0600f, 0.0075f, 0.0012f);
+    public override Mesh Media(Ink ink, string form, bool near) => new Mesh().Disc(0.0600f, 0.0075f, 0.0012f);
     internal override void Tray(Mesh body, float floor) => PlayStation.Holder(body, 0.0600f, floor, Hub, Lining);
 
     public override IEnumerable<Part> Console(Ink ink)
