@@ -31,6 +31,7 @@
     <EmbeddedResource Include="Room\icons\*.png" LogicalName="icons.%(Filename)" />
     <EmbeddedResource Include="Room\themes\*.jpg" LogicalName="themes.%(Filename)" />
     <EmbeddedResource Include="data\*.json.gz" LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="data\media\tall.txt" LogicalName="media.tall.txt" />
     <EmbeddedResource Include="data\media\*.json.gz" LogicalName="media.%(Filename)%(Extension)" />
     <EmbeddedResource Include="data\boxes\*.json.gz" LogicalName="boxes.%(Filename)%(Extension)" />
     <EmbeddedResource Include="data\sides\*.json.gz" LogicalName="sides.%(Filename)%(Extension)" />

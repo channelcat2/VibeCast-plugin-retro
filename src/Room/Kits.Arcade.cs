@@ -39,18 +39,7 @@ internal sealed class ArcadeBoard : Kit
     public override (Vector3 At, Vector3 To) Ready => (new(0.060f, 1.380f, 1.420f), new(0, 1.240f, -0.330f));
     public override (Vector3 At, Vector3 To) Again => (At.At + Button + new Vector3(0.060f, 0.230f, 0.290f), At.At + Button + new Vector3(0.045f, 0.020f, 0));
 
-    public override Mesh Media(Ink ink)
-    {
-        var m = new Mesh().Plate(Soften([new(MW / 2, -MH / 2 + 0.010f), new(MW / 2, MH / 2), new(-MW / 2, MH / 2), new(-MW / 2, -MH / 2 + 0.010f), new(-MW / 2 + 0.006f, -MH / 2 + 0.006f), new(MW / 2 - 0.006f, -MH / 2 + 0.006f)], 0.0030f, 3), MT, 0.0020f, Matter.CaseBlack, 3);
-        m.Quad(new(0, 0.0200f, MT / 2 + 0.0002f), X * 0.1180f, Y * 0.0390f, Matter.Label, 0, 0, 1, 1);
-        // Below, a window with the board and its chips behind it.
-        m.Block(new(0, -0.0200f, MT / 2), new(0.1120f, 0.0260f, 0.0008f), 0.0003f, Matter.Board, 1);
-        for (var i = 0; i < 5; i++) m.Block(new(-0.0420f + i * 0.0210f, -0.0150f, MT / 2 + 0.0008f), new(0.0160f, 0.0056f, 0.0020f), 0.0003f, Matter.NesBlack, 1);
-        for (var i = 0; i < 3; i++) m.Block(new(-0.0360f + i * 0.0360f, -0.0260f, MT / 2 + 0.0008f), new(0.0240f, 0.0066f, 0.0020f), 0.0003f, Matter.NesBlack, 1);
-        for (var i = 0; i < 28; i++) m.Block(new((i - 13.5f) * 0.0039f, -MH / 2 + 0.0035f, 0), new(0.0024f, 0.0070f, 0.0030f), 0, Matter.Gold);
-        Rear(m, ink, MT, 0.0140f, 0.0800f, 0.0380f, new(0.0540f, -0.0280f));
-        return m;
-    }
+    public override Mesh Media(Ink ink, string form, bool near) => Carts.Arcade(ink, near);
 
     private static readonly Matrix4x4 SideOn = Matrix4x4.CreateRotationY(-MathF.PI / 2);
 

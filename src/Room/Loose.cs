@@ -27,9 +27,8 @@ internal sealed partial class World
     }
 
     /// <summary>In the hand, turned as somebody wants to see it.</summary>
-    private Pose Pinched(Kit k, in Eye eye)
+    private Pose Pinched(Kit k, Vector3 size, in Eye eye)
     {
-        var size = k.MediaSize;
         var r = Sight.Of(size.X, size.Y, size.X, Aspect, Airy);
         var far = Ease.Mix(r.Far, r.Near, _near.Now);
         var (v, side) = (Lens * far, MathF.Abs(MathF.Cos(_spin.Now * MathF.PI / 180)));
@@ -43,7 +42,7 @@ internal sealed partial class World
     /// <summary>Where it is, on its way out of the box and back.</summary>
     public Pose LooseAt(Place p, in Eye eye)
     {
-        var (k, hand) = (p.Kit, Pinched(p.Kit, eye));
+        var (k, hand) = (p.Kit, Pinched(p.Kit, p.Kit.SizeOf(Shells.Of(p.Game).Form), eye));
         if (C >= Freed) return hand;
         if (C <= Loosened) return k.Kept.In(Grip(p, eye));
         // It goes straight out of the box, wherever that is just then, and is turned and brought to the eyes only when nothing of it is around it any more.

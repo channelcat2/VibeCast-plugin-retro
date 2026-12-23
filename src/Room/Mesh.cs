@@ -124,7 +124,8 @@ internal sealed class Mesh
     /// A skin over outlines that lie one behind the other, each with as many points as the next. Where the skin turns by less than 40 degrees it is
     /// round, elsewhere it has an edge.
     /// </summary>
-    public Mesh Skin(IReadOnlyList<(Vector2[] Line, float Z)> rings, Matter m, bool front = false, bool back = false, Func<int, Matter>? each = null)
+    /// <param name="open">Where it has a hole: between a ring and the next, from a point to the next.</param>
+    public Mesh Skin(IReadOnlyList<(Vector2[] Line, float Z)> rings, Matter m, bool front = false, bool back = false, Func<int, Matter>? each = null, Func<int, int, bool>? open = null)
     {
         var n = rings[0].Line.Length;
         Vector3 At(int ring, int i) => new(rings[ring].Line[(i + n) % n], rings[ring].Z);
@@ -149,7 +150,7 @@ internal sealed class Mesh
         for (var r = 0; r < rings.Count - 1; r++)
             for (var i = 0; i < n; i++)
             {
-                if (facets[r, i] == Vector3.Zero) continue;
+                if (facets[r, i] == Vector3.Zero || open?.Invoke(r, i) == true) continue;
                 var matter = each?.Invoke(r) ?? m;
                 var (u0, u1) = ((float)i / n, (i + 1f) / n);
                 var a = Add(At(r, i), Smooth(r, i, r, i), new(u0, r), matter);
@@ -175,7 +176,9 @@ internal sealed class Mesh
         line = like ?? line;
         // Ears are cut off one after the other until nothing is left.
         var left = Enumerable.Range(0, line.Length).ToList();
-        static float Cross(Vector2 a, Vector2 b, Vector2 c) => (b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X);
+        static double Cross(Vector2 a, Vector2 b, Vector2 c) => ((double)b.X - a.X) * ((double)c.Y - a.Y) - ((double)b.Y - a.Y) * ((double)c.X - a.X);
+        // Points on the line that an ear is cut along are in the way as well, unless nothing else is left.
+        var loose = false;
         for (var guard = 0; left.Count > 2 && guard < 20000; guard++)
         {
             var cut = false;
@@ -185,15 +188,47 @@ internal sealed class Mesh
                 var (a, b, c) = (line[ia], line[ib], line[ic]);
                 var area = Cross(a, b, c);
                 if (area < -1e-12f) continue;
-                if (area > 1e-12f && left.Any(k => k != ia && k != ib && k != ic && Cross(a, b, line[k]) > 1e-12f && Cross(b, c, line[k]) > 1e-12f && Cross(c, a, line[k]) > 1e-12f)) continue;
+                if (area > 1e-12f && left.Any(k => k != ia && k != ib && k != ic && Cross(a, b, line[k]) > 1e-12f && Cross(b, c, line[k]) > 1e-12f && Cross(c, a, line[k]) > (loose || line[k] == a || line[k] == c ? 1e-12f : -1e-12f))) continue;
                 if (area > 1e-12f) { if (front) Tri(first + ia, first + ib, first + ic); else Tri(first + ia, first + ic, first + ib); }
                 left.RemoveAt(i);
                 cut = true;
                 break;
             }
-            if (!cut) break;
+            if (!cut && loose) break;
+            loose = !cut;
         }
         return this;
+    }
+
+    /// <summary>One outline for a surface with holes: it goes to each hole, around that and back the same way.</summary>
+    /// <param name="holes">Counterclockwise like the outline, all inside of it and none in another.</param>
+    public static Vector2[] Holed(Vector2[] line, IEnumerable<Vector2[]> holes)
+    {
+        static double Side(Vector2 a, Vector2 b, Vector2 c) => ((double)b.X - a.X) * ((double)c.Y - a.Y) - ((double)b.Y - a.Y) * ((double)c.X - a.X);
+        static bool Crosses(Vector2 a, Vector2 b, Vector2 c, Vector2 d) => a != c && a != d && b != c && b != d && Side(a, b, c) * Side(a, b, d) <= 0 && Side(c, d, a) * Side(c, d, b) <= 0;
+        var left = holes.Select(h => h.Reverse().ToArray()).ToList();
+        while (left.Count > 0)
+        {
+            // The shortest way to one of them that goes through nothing.
+            (int I, int H, int J) way = (-1, 0, 0);
+            foreach (var (i, h, j, _) in (from h in Enumerable.Range(0, left.Count) from j in Enumerable.Range(0, left[h].Length) from i in Enumerable.Range(0, line.Length)
+                                          select (I: i, H: h, J: j, Far: Vector2.DistanceSquared(line[i], left[h][j]))).OrderBy(w => w.Far))
+            {
+                var (a, b) = (line[i], left[h][j]);
+                bool Through(Vector2[] of) { for (var k = 0; k < of.Length; k++) if (Crosses(a, b, of[k], of[(k + 1) % of.Length])) return true; return false; }
+                // At a point that is there twice, only one of the two sides looks at the hole.
+                var (p, q) = (line[(i + line.Length - 1) % line.Length], line[(i + 1) % line.Length]);
+                var sees = Side(p, a, q) >= 0 ? Side(a, q, b) >= 0 && Side(p, a, b) >= 0 : Side(a, q, b) >= 0 || Side(p, a, b) >= 0;
+                if (!sees || Through(line) || left.Any(Through)) continue;
+                way = (i, h, j);
+                break;
+            }
+            if (way.I < 0) throw new InvalidOperationException("A hole that nothing leads to.");
+            var hole = left[way.H];
+            line = [.. line[..(way.I + 1)], .. hole[way.J..], .. hole[..(way.J + 1)], .. line[way.I..]];
+            left.RemoveAt(way.H);
+        }
+        return line;
     }
 
     /// <summary>The outline pushed inwards, or outwards when negative.</summary>
@@ -375,6 +410,8 @@ internal enum Matter
     PsxKey, PadBlack, MattBlack, Piano, Smoke, GridBlue, SteelGrey, Beige, Gem, Mint,
     // Boxes: raw card, black plastic under film, the bar in a jewel case, clear plastic that is seen through, and that of a whole case.
     BoxInner, CaseFilm, Ribbed, Clear, ClearCase, XboxCase, TrayCard, Marquee, DiscSilver,
+    // Cartridges: dull, glossy and clear plastic, each in the colour of the game, and the board in them.
+    Cart, CartGloss, CartClear, Circuit, PrintDark, PrintGrey, PrintBlack, PrintPale, Bolt, Pad,
     Count,
 }
 
@@ -421,6 +458,8 @@ internal static class Matters
         Is(Matter.BoxInner, new(0xB7AFA0, 0.92f, Kind: 0)); Is(Matter.CaseFilm, new(0x0E0E10, 0.40f, Kind: 21, Coat: 1)); Is(Matter.Ribbed, new(0x121214, 0.34f, Kind: 19, Coat: 0.8f)); Is(Matter.Clear, new(0xE4EAEE, 0.06f, Kind: 20, Coat: 1));
         Is(Matter.ClearCase, new(0x767E84, 0.10f, Kind: 21, Coat: 1)); Is(Matter.XboxCase, new(0x246E1A, 0.16f, Kind: 21, Coat: 0.9f)); Is(Matter.TrayCard, new(0xE2E0DA, 0.45f, Kind: 21, Coat: 0.8f));
         Is(Matter.Marquee, new(0xFFFFFF, 0.24f, Kind: 22));
+        Is(Matter.Cart, new(0x858489, 0.55f, Kind: 25, Grain: 1.0f)); Is(Matter.CartGloss, new(0x151517, 0.30f, Kind: 25, Grain: 0.22f)); Is(Matter.CartClear, new(0x50555E, 0.12f, Kind: 26)); Is(Matter.Circuit, new(0x164A2C, 0.34f, Kind: 24));
+        Is(Matter.Pad, new(0xC79A3E, 0.30f, 0.40f, 0)); Is(Matter.Bolt, new(0x6B675E, 0.36f, 0.35f)); Is(Matter.PrintDark, new(0x2B2B30, 0.42f, Kind: 0)); Is(Matter.PrintGrey, new(0x57555B, 0.42f, Kind: 0)); Is(Matter.PrintBlack, new(0x0E0E10, 0.36f, Kind: 0)); Is(Matter.PrintPale, new(0x9C9AA0, 0.48f, Kind: 0));
         return all;
     }
 }

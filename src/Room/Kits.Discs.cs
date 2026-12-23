@@ -24,7 +24,7 @@ internal sealed class PlayStation2 : Kit
     public override Vector3 Button => new(0.1370f, 0.0630f, D / 2);
     public override (Vector3 At, Vector3 To) Again => (At.At + Button + new Vector3(0.02f, 0.085f, 0.235f), At.At + Button + new Vector3(-0.035f, 0.004f, 0));
 
-    public override Mesh Media(Ink ink) => new Mesh().Disc(0.0600f, 0.0075f, 0.0012f);
+    public override Mesh Media(Ink ink, string form, bool near) => new Mesh().Disc(0.0600f, 0.0075f, 0.0012f);
     internal override void Tray(Mesh body, float floor) => PlayStation.Holder(body, 0.0600f, floor, Hub, Lining);
 
     public override IEnumerable<Part> Console(Ink ink)
@@ -120,7 +120,7 @@ internal sealed class GameCube : Kit
     public override (Vector3 At, Vector3 To) Close => (new(0.10f, 1.02f, 0.56f), new(0.0f, 0.610f, -0.05f));
     public override Vector3 Button => new(-0.0590f, Roof, 0.0620f);
 
-    public override Mesh Media(Ink ink) => new Mesh().Disc(0.0400f, 0.0075f, 0.0012f);
+    public override Mesh Media(Ink ink, string form, bool near) => new Mesh().Disc(0.0400f, 0.0075f, 0.0012f);
     internal override void Tray(Mesh body, float floor) => PlayStation.Holder(body, 0.0400f, floor, Hub, Lining);
 
     public override IEnumerable<Part> Console(Ink ink)
@@ -210,7 +210,7 @@ internal sealed class Xbox : Kit
     public override (Vector3 At, Vector3 To) Close => (new(0.10f, 0.99f, 0.68f), new(-0.01f, 0.590f, 0.02f));
     public override Vector3 Button => new(0.0120f, 0.0565f, f);
 
-    public override Mesh Media(Ink ink) => new Mesh().Disc(0.0600f, 0.0075f, 0.0012f);
+    public override Mesh Media(Ink ink, string form, bool near) => new Mesh().Disc(0.0600f, 0.0075f, 0.0012f);
     internal override void Tray(Mesh body, float floor) => PlayStation.Holder(body, 0.0600f, floor, Hub, Lining);
 
     public override IEnumerable<Part> Console(Ink ink)
@@ -293,7 +293,7 @@ internal sealed class PlayStation3 : Kit
     public override (Vector3 At, Vector3 To) Close => (new(0.12f, 0.95f, 0.70f), new(0.010f, 0.585f, 0.03f));
     public override Vector3 Button => new(0.1230f, 0.0700f, f);
 
-    public override Mesh Media(Ink ink) => new Mesh().Disc(0.0600f, 0.0075f, 0.0012f);
+    public override Mesh Media(Ink ink, string form, bool near) => new Mesh().Disc(0.0600f, 0.0075f, 0.0012f);
     internal override void Tray(Mesh body, float floor) => PlayStation.Holder(body, 0.0600f, floor, Hub, Lining);
 
     /// <summary>How high the roof is.</summary>

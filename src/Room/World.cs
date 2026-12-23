@@ -7,7 +7,16 @@ internal sealed class Models
 {
     private readonly List<Mesh> _all = [];
     private byte[] _writing;
-    internal sealed record Set(Kit Kit, int Closed, int Body, (int Shape, Func<float, Matrix4x4> Moves)[] Doors, int Media, (Part Part, int Shape)[] Console);
+    internal sealed record Set(Kit Kit, int Closed, int Body, (int Shape, Func<float, Matrix4x4> Moves)[] Doors, Dictionary<string, (int Near, int Far)> Media, (Part Part, int Shape)[] Console)
+    {
+        /// <summary>The cartridge or the disc of a game, in its shape and its colour. From near by it has all its detail.</summary>
+        public Thing Of(Thing like, Game g, bool near)
+        {
+            var shell = Shells.Of(g);
+            var (one, other) = Media.TryGetValue(shell.Form, out var m) ? m : Media[Kit.Forms[0]];
+            return like with { Shape = near ? one : other, Dye = shell.Colour + 1f };
+        }
+    }
     public readonly Dictionary<string, Set> Kits = [];
     public readonly int Shell, Table, Tv, TvGlass, TvLed, Lamp, Side, Sign, Star, Leaf;
     public readonly int[] Fillers;
@@ -59,7 +68,7 @@ internal sealed class Models
         foreach (var k in Kit.All.Values)
         {
             var (body, doors) = Boxmaker.Open(k, _ink);
-            Kits[k.Id] = new(k, Take(Boxmaker.Closed(k)), Take(body), [.. doors.Select(d => (Take(d.Shape), d.Moves))], Take(k.Media(_ink)), [.. k.Console(_ink).Select(p => (p, Take(p.Shape)))]);
+            Kits[k.Id] = new(k, Take(Boxmaker.Closed(k)), Take(body), [.. doors.Select(d => (Take(d.Shape), d.Moves))], k.Forms.ToDictionary(f => f, f => (Take(k.Media(_ink, f, true)), Take(k.Media(_ink, f, false)))), [.. k.Console(_ink).Select(p => (p, Take(p.Shape)))]);
         }
         _writing = _ink.Finish();
     }
@@ -575,12 +584,15 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
         // Small ones are held nearer.
         var blown = new Pose(0.105f, 0.875f, 0.50f, -64, -6);
         blown = blown with { At = Vector3.Lerp(Mouth, blown.At, Math.Clamp(k.MediaSize.X / 0.120f, 0.52f, 1)) };
+        // Some are taller than others or go in with their other end.
+        var fits = k.Fits(Shells.Of(p.Game).Form);
+        blown = (new Pose(0, 0, 0) with { Turn = fits.Turn }).In(blown);
         if (t <= TakeOut) return k.Kept.In(box[t]);
         var way = new Way().Key(TakeOut, k.Kept.In(box[TakeOut]), true).Key(Out, k.Taken.In(box[Out]));
         if (Blow) way.Key(BlowFrom, blown, true).Key(BlowTo, blown, true);
-        way.Key(OverSlot, k.Above.In(table), true);
-        if (k.Between is { } between) way.Key(In, between.In(table), true).Key(Pushed, k.Slot.In(table));
-        else way.Key(In + 0.08f, k.Slot.In(table));
+        way.Key(OverSlot, fits.In(k.Above).In(table), true);
+        if (k.Between is { } between) way.Key(In, fits.In(between).In(table), true).Key(Pushed, fits.In(k.Slot).In(table));
+        else way.Key(In + 0.08f, fits.In(k.Slot).In(table));
         var pose = way[t];
         if (t > In && k.Slides != default) pose = k.Slot.In(table) with { At = k.Slot.In(table).At + k.Slides * Moves(k, t).Lid };
         if (k.Turns && t > Pushed) pose = pose with { Turn = Quaternion.Normalize(pose.Turn * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -Spun(t))) };
@@ -870,7 +882,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
                     if (p.Beside > 0)
                     {
                         covers.Label(ref box, p);
-                        things.Add(box with { Shape = models.Kits[p.Kit.Id].Media, At = p.Kit.Peeking(p.Beside).In(pose).Matrix });
+                        things.Add(models.Kits[p.Kit.Id].Of(box, p.Game, false) with { At = p.Kit.Peeking(p.Beside).In(pose).Matrix });
                     }
                 }
         }
@@ -889,9 +901,9 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
             foreach (var (shape, moves) in set.Doors) things.Add(body with { Shape = shape, At = moves(open) * pose.Matrix });
             covers.Label(ref body, p);
             // Behind the box it would be seen from the other side.
-            if (held ? H < 0.4f : !active || T <= OpenBox) things.Add(body with { Shape = set.Media, At = Beside(p, Math.Min(1, s.Now)).In(pose).Matrix });
-            if (held) ShowLoose(things, p, body with { Shape = set.Media }, eye);
-            if (active && T > OpenBox) things.Add(body with { Shape = set.Media, At = MediaAt(p, T).Matrix });
+            if (held ? H < 0.4f : !active || T <= OpenBox) things.Add(set.Of(body, p.Game, true) with { At = Beside(p, Math.Min(1, s.Now)).In(pose).Matrix });
+            if (held) ShowLoose(things, p, set.Of(body, p.Game, true), eye);
+            if (active && T > OpenBox) things.Add(set.Of(body, p.Game, true) with { At = MediaAt(p, T).Matrix });
             if (active) Dust(motes, MediaAt(p, T), p.Kit);
         }
         if (Focus is { } mine) ShowBook(things, motes, mine, eye);

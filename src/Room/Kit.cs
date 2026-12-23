@@ -73,13 +73,24 @@ internal abstract class Kit
 
     // ---- The game itself ----
 
+    /// <summary>The shapes that the cartridges of this console have. Most have only one.</summary>
+    public virtual string[] Forms => [""];
     /// <summary>Standing, its sticker to the front and its contacts down, around its middle.</summary>
-    public abstract Mesh Media(Ink ink);
+    /// <param name="form">One of <see cref="Forms"/>.</param>
+    /// <param name="near">With all that is seen only from near by.</param>
+    public abstract Mesh Media(Ink ink, string form, bool near);
+    /// <summary>The width of its sticker by the height, for one of its forms, and how large that is.</summary>
+    public virtual float StickerOf(string form) => Sticker;
+    public virtual Vector3 SizeOf(string form) => MediaSize;
+    /// <summary>How it goes into the console: the lower end of all of them is at the same place.</summary>
+    public virtual Pose Fits(string form) => new(0, (SizeOf(form).Y - MediaSize.Y) / 2, 0);
     public abstract Vector3 MediaSize { get; }
     /// <summary>The width of its sticker by the height.</summary>
     public virtual float Sticker => 1;
     /// <summary>Half as wide as the hole of its disc.</summary>
     public float Hole => 0.0075f;
+    /// <summary>It is a disc, not a cartridge or a floppy disk.</summary>
+    public bool IsDisc => MediaSize.X == MediaSize.Y;
     /// <summary>Somebody blows on it when it is dusty. Nobody does that with a disc.</summary>
     public virtual bool Blown => true;
     /// <summary>What the game is on, as it is called in a menu.</summary>
@@ -254,48 +265,5 @@ internal abstract class Kit
         ];
         yield return new(pad, _ => where) { Pad = true };
         yield return new(new Mesh().Cord([.. Mesh.Curve(10, way).Select(v => v with { Y = Math.Max(v.Y, thick) })], thick, Matter.Cable)) { Cable = true };
-    }
-
-    /// <summary>The bottom of a cartridge: an opening with the edge of the board and its contacts.</summary>
-    protected static void Contacts(Mesh m, float wide, float thick, float bottom, int count)
-    {
-        m.Block(new(0, bottom + 0.0045f, 0), new(wide, 0.0099f, thick), 0, Matter.Hole);
-        m.Block(new(0, bottom + 0.0020f, 0), new(wide * 0.93f, 0.0060f, 0.0014f), 0.0003f, Matter.Board, 1);
-        foreach (var side in new[] { -1, 1 })
-            for (var i = 0; i < count; i++)
-                m.Block(new((i - (count - 1) / 2f) * wide * 0.9f / count, bottom + 0.0016f, side * 0.0008f), new(wide * 0.9f / count * 0.62f, 0.0050f, 0.0003f), 0, Matter.Gold);
-    }
-
-    /// <summary>
-    /// The back of a cartridge: a paper sticker with small print, and the screws that hold its two halves together. The words are the same on all, so that
-    /// they take little room on the sheet for writing.
-    /// </summary>
-    /// <param name="y">The middle of the sticker.</param>
-    /// <param name="screws">Where they are, to the left and right of the middle.</param>
-    protected static void Rear(Mesh m, Ink ink, float thick, float y, float w, float h, Vector2 screws, float screw = 0.0032f)
-    {
-        var z = -thick / 2;
-        m.Put(new Mesh().Fill(Mesh.Round(w, h, 0.0012f, 4), 0, true, Matter.Paper), Matrix4x4.CreateRotationY(MathF.PI) * Move(0, y, z - 0.0002f));
-        string[] lines = ["CAUTION", "Turn the power off before removing the game.", "Keep the contacts clean and dry.", "Do not store in very hot or cold places.", "Do not bend, crush or open."];
-        // As large as the longest line allows.
-        var line = Math.Min(h / 7.4f, w / 19f);
-        for (var i = 0; i < lines.Length; i++) ink.Write(m, lines[i], 0x3A3A40, new(0, y + h / 2 - line * (i == 0 ? 1.25f : 1.65f + i * 1.12f), z - 0.0002f), -X, Y, line * (i == 0 ? 1.25f : 0.95f), i == 0);
-        foreach (var s in new[] { -1, 1 })
-        {
-            m.Put(new Mesh().Turned(Matter.Hole, true, false, 24, (screw, 0), (screw * 0.98f, 0.0002f)), Matrix4x4.CreateRotationY(MathF.PI) * Move(s * screws.X, screws.Y, z));
-            m.Put(new Mesh().Turned(Matter.SteelGrey, true, false, 6, (screw * 0.62f, 0), (screw * 0.62f, 0.0006f), (screw * 0.50f, 0.0008f)), Matrix4x4.CreateRotationY(MathF.PI) * Move(s * screws.X, screws.Y, z));
-        }
-    }
-
-    /// <summary>A hollow shell of a cartridge, so that its contacts are seen from below.</summary>
-    /// <summary>Its sticker, with round corners, around a place on its front.</summary>
-    protected static void Label(Mesh m, float x, float y, float z, float w, float h, float round) => m.Fill(Mesh.Round(w, h, round, 5, x, y), z, true, Matter.Label);
-
-    protected static Mesh Husk(Vector2[] line, float thick, float round, Matter m, float opening, float openingThick, float bottom)
-    {
-        // The plate itself is whole; the opening is a dark block that comes out of it by a hair.
-        var c = new Mesh().Plate(line, thick, round, m, 3);
-        c.Block(new(0, bottom + 0.0002f, 0), new(opening, 0.0008f, openingThick), 0, Matter.Hole);
-        return c;
     }
 }

@@ -764,6 +764,15 @@ float4 Over(Object o, float4 c) { return o.Held.w > 0 ? c : float4(c.rgb * (1 - 
 /// What the air does to what is farther away.
 float3 Aired(float3 at, float3 c) { return Air.z > 0 ? lerp(Fog.rgb, c, exp(-length(at - Eye.xyz) * Air.z)) : c; }
 
+/// The colour of the plastic of a cartridge: that of the game, or what its material says.
+float3 Dyed(Object o, float3 c)
+{
+    if (o.Tint.w < 0.5) return c;
+    uint d = (uint)(o.Tint.w - 0.5);
+    float3 s = float3(d >> 16 & 255, d >> 8 & 255, d & 255) / 255;
+    return s <= 0.04045 ? s / 12.92 : pow((s + 0.055) / 1.055, 2.4);
+}
+
 float4 Solid(V v) : SV_Target
 {
     Object o = Objects[v.Id];
@@ -894,6 +903,44 @@ float4 Solid(V v) : SV_Target
         float a = lerp(0.42, 0.035, smoothstep(0.55, 0.98, abs(o.Leaf.x > 3.5 ? dot(geo, normalize(float3(o.X.z, o.Y.z, o.Z.z))) : 1)));
         a = saturate(a + 0.5 * pow(1 - nv, 5));
         return Over(o, float4((min(body, 1.1 / Output.z) * a + Gloss) / a, a));
+    }
+    else if (kind == 26)
+    {
+        // The clear, tinted plastic of a cartridge: the board behind it is seen through its colour, less so where one looks along it.
+        s.Colour = Dyed(o, s.Colour);
+        s.Coat = 0.7; CoatRough = 0.07; CoatHeld = 1;
+        float3 look = normalize(Eye.xyz - v.At);
+        float nv = saturate(dot(geo, look)), flat_ = abs(dot(geo, normalize(float3(o.X.z, o.Y.z, o.Z.z))));
+        ao = lerp(1, ao, 0.4);
+        float3 body = Shade(v.At, s, geo, ao, o.Front, o.Extra.z);
+        float a = saturate(lerp(0.88, 0.58, smoothstep(0.50, 0.97, flat_)) + 0.45 * pow(1 - nv, 3));
+        return Over(o, float4(min(body, 1.1 / Output.z) + Gloss / max(a, 0.3), a * min(o.Extra.y, 1)));
+    }
+    else if (kind == 25)
+    {
+        // The plastic of a cartridge, as its mold left it: a fine grain and a coarser one, and not quite the same colour everywhere.
+        s.Colour = Dyed(o, s.Colour);
+        float fine = Clouds(v.Own * 55);
+        s.Colour *= 0.965 + 0.07 * fine;
+        Bumps(s, v.Own, 0.00026, f1.z * 0.55);
+        Bumps(s, v.Own + 7.3, 0.00085, f1.z * 0.14);
+        // How much of the light a hollow keeps away is written in its corners.
+        if (v.Uv.y < -0.5) { float open_ = saturate(2 + v.Uv.y); ao *= open_; s.Colour *= lerp(1, open_, 0.65); s.Coat *= open_; }
+        s.Rough = saturate(s.Rough + (fine - 0.5) * 0.10);
+        if (o.Held.w > 3.5) { s.Coat = max(s.Coat, 0.6); CoatRough = lerp(0.20, 0.38, saturate(f1.z)); CoatHeld = 1 - o.Front.w; CoatWay = (s.Normal - geo) * 0.30; }
+    }
+    else if (kind == 24)
+    {
+        // A board: copper below green lacquer, in lines that run down to the contacts and turn aside here and there.
+        float2 p = v.Own.xy / 0.00127;
+        float row = floor(p.y / 7), aside = (Hash(float3(floor(p.x / 4), row, 5)) - 0.5) * 6 * smoothstep(0.35, 0.65, frac(p.y / 7));
+        float at = abs(frac(p.x + aside) - 0.5), px = fwidth(p.x) + 0.02;
+        float copper = smoothstep(0.17 + px, 0.17 - px, at) * step(0.25, Hash(float3(floor(p.x + aside), row, 2))) * saturate(1.4 - px * 1.6);
+        float2 c = frac(p / 5) - 0.5;
+        float via = smoothstep(0.065, 0.045, length(c)) * step(0.80, Hash(float3(floor(p / 5), 9)));
+        s.Colour *= 1 + 0.45 * copper;
+        s.Colour = lerp(s.Colour, float3(0.62, 0.60, 0.55), via * saturate(1.4 - px * 1.6));
+        if (o.Held.w > 3.5) { s.Coat = 0.5; CoatRough = 0.16; CoatHeld = 1 - o.Front.w; }
     }
     else if (kind == 16)
     {

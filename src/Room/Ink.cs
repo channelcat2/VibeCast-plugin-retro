@@ -65,6 +65,36 @@ internal sealed class Ink
         Lay(on, r, middle, right, up, high, (float)((t.WidthIncludingTrailingWhitespace + 4) / t.Height));
     }
 
+    /// <summary>
+    /// Something that is molded in the plastic and stands out of it. Only its edges are drawn, light where they look up and dark where they look down,
+    /// so that it fits on a surface of any colour.
+    /// </summary>
+    /// <param name="shape">Within this width and height.</param>
+    public void Mold(Mesh on, string name, double w, double h, Func<Geometry> shape, Vector3 middle, Vector3 right, Vector3 up, float high, bool sunk = false)
+    {
+        if (!_words.TryGetValue((name, sunk ? 1u : 0u, false, false, "molded", false), out var r))
+            _words[(name, sunk ? 1u : 0u, false, false, "molded", false)] = r = Place(w, h, d =>
+            {
+                var g = shape();
+                var (deep, way) = (Math.Max(1.6, h * 0.030), sunk ? -1 : 1);
+                Geometry Edge(double by) { var moved = new GeometryGroup { FillRule = FillRule.Nonzero, Children = { g }, Transform = new TranslateTransform(by * 0.6, by) }; return Geometry.Combine(moved, g, GeometryCombineMode.Exclude, null, 0.05, ToleranceType.Absolute); }
+                d.DrawGeometry(Solid(0xFFFFFF, 0.05), null, g);
+                for (var i = 3; i > 0; i--)
+                {
+                    d.DrawGeometry(Solid(0x000000, 0.24), null, Edge(way * deep * i / 3));
+                    d.DrawGeometry(Solid(0xFFFFFF, 0.17), null, Edge(-way * deep * i / 4));
+                }
+            });
+        Lay(on, r, middle, right, up, high, (float)(w / h));
+    }
+
+    /// <summary>Words that are molded in the plastic.</summary>
+    public void Mold(Mesh on, string text, Vector3 middle, Vector3 right, Vector3 up, float high, bool sunk = false, string font = "Arial", bool bold = true, bool slanted = false)
+    {
+        var t = Text(text, high < 0.0030f ? 34 : 64, Brushes.White, bold, font, slanted);
+        Mold(on, $"{text}|{font}|{slanted}|{high < 0.0030f}", t.WidthIncludingTrailingWhitespace + 12, t.Height, () => t.BuildGeometry(new(6, 0)), middle, right, up, high, sunk);
+    }
+
     /// <summary>A sign that draws itself on a square or a strip.</summary>
     public void Draw(Mesh on, double w, double h, Action<DrawingContext> draw, Vector3 middle, Vector3 right, Vector3 up, float high) => Lay(on, Place(w, h, draw), middle, right, up, high, (float)(w / h));
 

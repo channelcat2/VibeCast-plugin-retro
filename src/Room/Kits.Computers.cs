@@ -28,25 +28,7 @@ internal sealed class DosPc : Kit
     public override Vector3 Button => new(-0.0620f * Large, 0.0300f * Large, Front * Large);
     public override (Vector3 At, Vector3 To) Again => (At.At + Button + new Vector3(0.05f, 0.105f, 0.265f), At.At + Button + new Vector3(0.018f, 0.018f, 0));
 
-    public override Mesh Media(Ink ink) => Floppy(Matter.NesBlack, Matter.Silver);
-
-    /// <summary>A disk of three and a half inches: standing, its sticker above and the metal slide below.</summary>
-    internal static Mesh Floppy(Matter shell, Matter slide)
-    {
-        const float w = 0.090f, h = 0.094f, t = 0.0033f;
-        // One corner is cut off, so that it only goes in one way.
-        var m = new Mesh().Plate(Soften([new(w / 2 - 0.0045f, -h / 2), new(w / 2, -h / 2 + 0.0045f), new(w / 2, h / 2), new(-w / 2, h / 2), new(-w / 2, -h / 2)], 0.0014f), t, 0.0005f, shell, 2);
-        m.Quad(new(0, 0.0155f, t / 2 + 0.0002f), X * 0.0720f, Y * 0.0560f, Matter.Label, 0.02f, 0.04f, 0.98f, 0.96f);
-        foreach (var s in new[] { -1, 1 })
-        {
-            m.Block(new(-0.0040f, -h / 2 + 0.0155f, s * (t / 2 + 0.0001f)), new(0.0500f, 0.0305f, 0.0003f), 0.0001f, slide, 1);
-            m.Block(new(0.0060f, -h / 2 + 0.0155f, s * (t / 2 + 0.0003f)), new(0.0100f, 0.0230f, 0.0002f), 0, Matter.Hole);
-        }
-        // The hub at the back, and the two holes at the corners.
-        m.Put(new Mesh().Turned(Matter.Silver, true, false, 28, (0.0130f, 0), (0.0130f, 0.0003f)), Matrix4x4.CreateRotationY(MathF.PI) * Move(0, 0.0030f, -t / 2));
-        foreach (var x in new[] { -1, 1 }) m.Block(new(x * 0.0400f, h / 2 - 0.0065f, 0), new(0.0038f, 0.0038f, t + 0.0003f), 0, Matter.Hole);
-        return m;
-    }
+    public override Mesh Media(Ink ink, string form, bool near) => Carts.Floppy(ink, near);
 
     private static IEnumerable<Part> Unit(Ink ink)
     {
@@ -221,7 +203,7 @@ internal sealed class Macintosh : Kit
     public override Vector3 Button => new(-W / 2 * Large, 0.0300f * Large, 0.0300f * Large);
     public override (Vector3 At, Vector3 To) Again => (At.At + new Vector3(-0.300f, 0.150f, 0.250f), At.At + new Vector3(-W / 2 * Large, 0.055f, 0.040f));
 
-    public override Mesh Media(Ink ink) => DosPc.Floppy(Matter.DmgGrey, Matter.Silver);
+    public override Mesh Media(Ink ink, string form, bool near) => Carts.Floppy(ink, near);
 
     public override IEnumerable<Part> Console(Ink ink)
     {
