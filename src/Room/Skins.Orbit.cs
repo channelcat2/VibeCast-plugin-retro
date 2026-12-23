@@ -32,7 +32,7 @@ internal static partial class Skins
             [Matter.Wood] = Shiny(0xA0A7B4, 0.26f, 0.4f), [Matter.DarkWood] = Shiny(0x59616F, 0.32f, 0.4f), [Matter.LampFoot] = new(0x9AA2B0, 0.25f, 1, 0), [Matter.Sign] = Lit(0x49D4FF, 1.2f), [Matter.Strip] = new(0x9FEAFF, 0.9f, Kind: 8),
             [Matter.TvShell] = Shiny(0xD5D8DF, 0.30f, 0.4f), [Matter.TvFront] = Shiny(0xE2E4EA, 0.24f, 0.5f), [Matter.TvTrim] = Shiny(0x23262D, 0.25f),
         },
-        Rack = new() { Curl = -1 / Station, Hovers = (i, t) => new(0, 0.007f + 0.0045f * MathF.Sin(t * 0.9f + i * 1.7f), 0, 0, 1.6f * MathF.Sin(t * 0.6f + i * 2.3f)) },
+        Rack = new() { Curl = -1 / Station },
         Build = ink =>
         {
             var f = new Fittings { Shell = Dome(), Table = OrbitTable(), Tv = OrbitTv(ink), Bay = (r, p) => Rack.Along(OrbitBay(r, p), -1 / Station), BayEnd = OrbitEnd };

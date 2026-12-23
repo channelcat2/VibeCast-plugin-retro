@@ -1,7 +1,6 @@
-// A road into a sunset that never ends: a grid of light, mountains of wire, and palms that go by.
+// A road into a sunset that never ends: a grid of light, mountains of wire, and palms along the way.
 #include "skin.hlsli"
 
-static const float Speed = 4.2;
 static const float3 SunAt = normalize(float3(-0.150, 0.150, -1));
 
 float Ridge(float a, float k) { return Noise(float3(a * 5, k, 3)) * 0.6 + Noise(float3(a * 11, k, 9)) * 0.28 + Noise(float3(a * 27, k, 5)) * 0.12; }
@@ -65,8 +64,8 @@ float4 Drive(V v) : SV_Target
     if (part == 0) c = Heaven(float3(d.x, max(d.y, 0.0005), d.z), t);
     else if (part == 1)
     {
-        // The ground comes towards whoever looks.
-        float2 p = float2(v.At.x + o.Extra.x, v.At.z - t * Speed);
+        // The ground with its grid.
+        float2 p = float2(v.At.x + o.Extra.x, v.At.z);
         float2 q = p / 2.4;
         float far = length(v.At.xz - Eye.xz);
         Surface s = Plain(v, float3(0.030, 0.012, 0.060), 0.22 + 0.12 * Noise(float3(p * 3, 1)));

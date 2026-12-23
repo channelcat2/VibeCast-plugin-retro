@@ -28,21 +28,43 @@ public sealed class RoomTests
         Assert.Equal(shelf.Places.Count, seen.Count);
     }
 
-    /// <summary>Where the games stand in one long line, every one is reached with Left and Right alone, and is found again on the shelf of another look.</summary>
+    /// <summary>In every look the shelf stands still, whatever the time and wherever somebody goes, and so does the room. Only a tower turns, on its place, before a camera that stays.</summary>
     [Fact]
-    public void InOneLineEveryGameIsReachedToo()
+    public void NothingRollsAlong()
     {
-        var games = Games(20);
-        var (line, wall) = (new Shelf(games, line: true), new Shelf(games));
-        Assert.Equal(line.Places.Count, line.Places.Select(p => (p.Bay, p.Row, p.Column)).Distinct().Count());
-        Assert.All(line.Places, p => Assert.Equal(0, p.Row));
-        var (at, seen) = (line.Places[0], new HashSet<Place> { line.Places[0] });
-        while (line.Next(at, Nav.Right) is var next && seen.Add(next)) at = next;
-        Assert.Equal(line.Places.Count, seen.Count);
-        while (line.Next(at, Nav.Left) is var before && before != at) { Assert.True(before.At.X < at.At.X); at = before; }
-        Assert.Same(line.Places[0], at);
-        Assert.All(line.Places, p => Assert.Equal(p.Game.Id, wall.Again(p)?.Game.Id));
-        Assert.All(wall.Places, p => Assert.Equal(p.Game.Id, line.Again(p)?.Game.Id));
+        var shelf = new Shelf(Games(60));
+        foreach (var skin in Skin.All)
+        {
+            var world = new World(null!, shelf, null!) { Wide = 0, Life = 0, Skin = skin };
+            var (at, turns) = (shelf.Places[0], skin.Rooms[0].Rack.Turns);
+            world.Look(at);
+            void Wait(float seconds) { for (var t = 0f; t < seconds; t += 1 / 60f) world.Step(1 / 60f); }
+            Wait(3);
+            world.Life = 1;
+            var other = shelf.Next(shelf.Next(at, Nav.Right), Nav.Right);
+            var (home, eye) = (world.Box(other), world.Camera());
+            Wait(5);
+            Assert.Equal(home, world.Box(other));
+            for (var i = 0; i < 60; i++)
+            {
+                world.Look(at = shelf.Next(at, i % 5 == 4 ? Nav.PageDown : i % 7 == 6 ? Nav.Down : Nav.Right));
+                for (var k = 0; k < 9; k++)
+                {
+                    world.Step(1 / 60f);
+                    if (turns) { Assert.Equal(0, world.Slid); Assert.InRange(MathF.Abs(world.Camera().At.X - eye.At.X), 0, 0.01f); }
+                    else Assert.All(shelf.Places.Where(p => p.Index % 17 == 3 && !ReferenceEquals(p, at)), p => Assert.InRange(MathF.Abs(world.Box(p).At.Y - p.At.Y), 0, 0.15f));
+                }
+                if (turns) continue;
+                var far = shelf.Places[(at.Index + shelf.Places.Count / 2) % shelf.Places.Count];
+                Assert.InRange(MathF.Abs(world.Box(far).At.X + world.Slid - far.At.X), 0, 0.06f);
+            }
+            Wait(4);
+            Assert.InRange(MathF.Abs(world.Box(at).At.X - world.Camera().At.X), 0, 0.55f);
+            // The one in the middle is found where it is seen.
+            var seen = world.Camera();
+            var to = world.Box(at).At - seen.At;
+            Assert.True(to.Z < 0 && MathF.Abs(to.X) < -to.Z);
+        }
     }
 
     /// <summary>The look that is used is made first, and all others come to it. Then every room has what it needs.</summary>
