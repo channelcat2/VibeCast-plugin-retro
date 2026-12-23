@@ -71,7 +71,8 @@ internal static partial class Dos
             }
             if (kind == ".exe" && !Runs(file) || kind == ".com" && file.Size > 0x20000) continue;
             var crc = file.Crc ?? (file.Size <= 16 << 20 ? Sum(file) : 0);
-            var fact = crc != 0 && known.ContainsKey(crc.ToString("X8")) ? crc.ToString("X8") : null;
+            var fact = crc == 0 ? null : Same.GetValueOrDefault(crc.ToString("X8"), crc.ToString("X8"));
+            if (fact is not null && !known.ContainsKey(fact)) fact = null;
             runs.Add((file, score + (fact is null ? 0 : 60), fact));
         }
         if (!runs.Any(r => !r.File.Path.EndsWith(".bat", StringComparison.OrdinalIgnoreCase))) return null;
@@ -84,6 +85,9 @@ internal static partial class Dos
             Cards = all[0].File.Path.EndsWith(".bat", StringComparison.OrdinalIgnoreCase) ? [.. DosText.Follow(files, all[0].File, drive).Cards.Where(c => SoundCard.Of(c) is not null).Distinct()] : [],
         };
     }
+
+    /// <summary>Other versions of programs in the list of known games: the DOS version of Red Alert from its later discs.</summary>
+    private static readonly Dictionary<string, string> Same = new() { ["F40404A9"] = "13113BBC" };
 
     [GeneratedRegex(@"^(run|start|play|go|game|menu|pick|choose|begin|launch)$", RegexOptions.IgnoreCase)] private static partial Regex Leads();
 
@@ -143,6 +147,24 @@ internal static partial class Dos
 
     public static Found? Zip(string path, ZipArchive zip) => zip.Entries.Any(e => IsProgram(e.Name) || Myst.IsData(e.Name)) && !zip.Entries.Any(e => e.IsEncrypted)
         ? Look(Path.GetFileNameWithoutExtension(path), [.. Pieces(zip)]) : null;
+
+    private static bool IsDisc(string path) => Path.GetExtension(path).ToLowerInvariant() is ".iso" or ".cue";
+    /// <summary>A CD with a game that starts from it, or whose folder only has to be copied. Null when it is none, or has nothing but an installer.</summary>
+    /// <returns>The game, and what the disc is called.</returns>
+    public static (Found Game, string Label)? Disc(string path)
+    {
+        if (!IsDisc(path)) return null;
+        try
+        {
+            using var disc = new Iso(path);
+            if (Look(Path.GetFileNameWithoutExtension(path), disc.Files) is not { } found || found.Fact is null && Beside().IsMatch(Path.GetFileNameWithoutExtension(found.Programs[0]).ToLowerInvariant())) return null;
+            // All discs of a game mostly have the same programs where it lies, and are one game by that. Beside it can be others, such as a catalogue.
+            var folder = found.Programs[0][..(found.Programs[0].LastIndexOf('\\') + 1)];
+            var programs = disc.Files.Where(f => IsProgram(f.Path) && f.Size > 0 && f.Path.LastIndexOf('\\') + 1 == folder.Length && f.Path.StartsWith(folder, StringComparison.OrdinalIgnoreCase)).Select(f => $"{f.Path.ToUpperInvariant()}:{f.Size}").Order(StringComparer.Ordinal);
+            return (found with { Sum = Crc32.HashToUInt32(Encoding.UTF8.GetBytes(string.Join('|', programs))) }, disc.Label);
+        }
+        catch (Exception e) when (e is InvalidDataException or EndOfStreamException or ArgumentException) { return null; }
+    }
 
     private static IEnumerable<Piece> Pieces(ZipArchive zip) => zip.Entries.Where(e => e.Name.Length > 0).Select(e => new Piece(e.FullName.Replace('/', '\\'), e.Length, e.Open) { Crc = e.Crc32 });
     private static IEnumerable<Piece> Pieces(string folder, IEnumerable<FileInfo> files) => files.Select(f => new Piece(Path.GetRelativePath(folder, f.FullName), f.Length, () => f.Open(FileMode.Open, FileAccess.Read, FileShare.ReadWrite)));
@@ -267,6 +289,7 @@ internal static partial class Dos
     internal static (string List, string? Program, string? Within) Listed(Game g, string data, GameSettings s)
     {
         var (program, within, keys, year) = (Starts(g, s), (string?)null, "", Year(g));
+        if (IsDisc(g.Path)) return Discs(g, program, year, data, s.Card is null or "sb");
         try
         {
             using var zip = Directory.Exists(g.Path) ? null : new ZipArchive(DiscFile.Open(g.Path), ZipArchiveMode.Read);
@@ -287,6 +310,46 @@ internal static partial class Dos
             + $"#EXT-DOSBOX-PURE-OVERLAY\n{Place(within is not null && plain ? Path.Combine(g.Path, within) : g.Path, own)}\n");
         return (list, program, within);
     }
+
+    /// <summary>
+    /// A game on CDs. Its folder on the first becomes drive C, as after an installation, and all discs are in drives of their own, so nobody has to
+    /// change them. One that lies in the outermost folder is started from the CD.
+    /// </summary>
+    private static (string List, string? Program, string? Within) Discs(Game g, string? program, int? year, string data, bool sixteen)
+    {
+        var own = Directory.CreateDirectory(Path.Combine(data, "dos", g.Id, year?.ToString() ?? "")).FullName;
+        var (list, drive, folder) = (Path.Combine(own, Name + ".m3u"), Path.Combine(own, sixteen ? "drive.zip" : "drive8.zip"), program is not null && program.LastIndexOf('\\') is > 0 and var at ? program[..at] : null);
+        var discs = g.Discs.Count > 1 ? g.Discs : [g.Path];
+        if (!File.Exists(drive))
+        {
+            using var disc = new Iso(discs[0]);
+            using (var zip = ZipFile.Open(drive + ".part", ZipArchiveMode.Create))
+            {
+                foreach (var f in disc.Files.Where(f => folder is not null && f.Path.StartsWith(folder + "\\", StringComparison.OrdinalIgnoreCase)))
+                {
+                    using var to = zip.CreateEntry(f.Path[(folder!.Length + 1)..].Replace('\\', '/'), CompressionLevel.Fastest).Open();
+                    using var from = f.Open();
+                    if (Installed(f, sixteen) is { } text) to.Write(Encoding.ASCII.GetBytes(text)); else from.CopyTo(to);
+                }
+                if (folder is null) using (var to = new StreamWriter(zip.CreateEntry("START.BAT").Open(), Encoding.ASCII)) to.Write($"@echo off\r\nD:\r\n{program}\r\n");
+            }
+            File.Move(drive + ".part", drive, true);
+        }
+        File.WriteAllText(list, $"#EXT-DOSBOX-PURE-OVERLAY\n{drive}\n" + string.Concat(discs.Take(8).Select((d, i) => $"{d}#{(char)('D' + i)}\n")));
+        return (list, folder is null ? "START.BAT" : program![(folder.Length + 1)..], null);
+    }
+
+    /// <summary>What the installer of a game would have written into a file, for the Sound Blaster that is in the PC. Null when the file is right as it is.</summary>
+    /// <param name="sixteen">Whether it is the Sound Blaster 16, or one that knows less.</param>
+    private static string? Installed(Piece f, bool sixteen)
+    {
+        // Red Alert has no sound without a card in there. The numbers are those of its drivers, for 16 bits in stereo and 8 bits in mono.
+        if (!Path.GetFileName(f.Path).Equals("REDALERT.INI", StringComparison.OrdinalIgnoreCase) || f.Size > 1 << 14) return null;
+        using var r = new StreamReader(f.Open(), Encoding.ASCII);
+        var text = r.ReadToEnd();
+        return NoCard().Replace(text, "[Sound]\r\n" + (sixteen ? "Card=e018\r\nPort=220h\r\nIRQ=7\r\nDMA=5\r\nBitsPerSample=16\r\nChannels=2" : "Card=e000\r\nPort=220h\r\nIRQ=7\r\nDMA=1\r\nBitsPerSample=8\r\nChannels=1") + "\r\nReverse=0\r\nSpeed=22050\r\n");
+    }
+    [GeneratedRegex(@"\[Sound\]\s*\r?\nCard=0\s*\r?\n(\w+=[^\r\n]*\r?\n)*", RegexOptions.IgnoreCase)] private static partial Regex NoCard();
 
     /// <summary>What a game wrote when the drive was still taken to be around its folder is brought to where the game looks for it now.</summary>
     private static void Outside(string written, string within)

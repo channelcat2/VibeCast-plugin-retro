@@ -174,7 +174,7 @@ internal sealed class PlayScreen : Room.Running
             if (mac is { From: not null } && opens is not null && settings.Program is null && MacApps.Installs(opens))
             {
                 var library2 = Path.Combine(_retro.Host.Folder, mac.Library);
-                var installing = Task.Run(() => MacInstall.Installed(mac.Disks[0], saves, _game.Title) is not null || state is null && MacInstall.Run(library2, mac.Disks, saves, _retro.Host.Data,
+                var installing = Task.Run(() => MacInstall.Installed(mac.Disks[0], saves, _game.Title) is not null || state is null && !MacInstall.Asks(mac.Disks.Skip(1), opens) && MacInstall.Run(library2, mac.Disks, saves, _retro.Host.Data,
                     Mac.Options(_game, new GameSettings { Speed = "4" }, _retro.Host.Data, mac.Second, opens), _game.Title, _retro.Host.Log, _gone.Token));
                 for (var wait = 500; await Task.WhenAny(installing, Task.Delay(wait)) != installing; wait = 500)
                 {

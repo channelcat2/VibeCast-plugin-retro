@@ -6,7 +6,7 @@ namespace VibeCast.Retro;
 /// Some games come as an installer alone, which puts the game on the hard disk of the Mac. The first time, a Mac that nobody sees runs it and takes
 /// what it suggests. The game is then on the startup disk, among what is kept of the changes on it, and is opened from there.
 /// </summary>
-internal static class MacInstall
+internal static partial class MacInstall
 {
     /// <summary>A disk with what a game wrote on it. The file itself never changes.</summary>
     private sealed class Changed(Stream disk, long from, long length, Dictionary<uint, byte[]> blocks) : Stream
@@ -68,6 +68,26 @@ internal static class MacInstall
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { return null; }
     }
+
+    /// <summary>The installer shows an agreement. Only the person can agree to that, so they see the installer then.</summary>
+    internal static bool Asks(IEnumerable<string> disks, MacApps.App installer)
+    {
+        foreach (var disk in disks)
+            try
+            {
+                using var on = new MacVolume(disk);
+                if (!on.About.AsSpan(36, 28).StartsWith((byte[])[(byte)installer.Disk.Length, .. installer.Disk])) continue;
+                // It can also be in the script that lies beside the installer.
+                foreach (var f in on.Files.Where(f => f.In == installer.Folder && f.Resources.Length < 8 << 20))
+                {
+                    var text = System.Text.Encoding.Latin1.GetString(on.All(f.Resources)) + (f.Data.Length < 1 << 20 ? System.Text.Encoding.Latin1.GetString(on.All(f.Data)) : "");
+                    if (Agreement().IsMatch(text)) return true;
+                }
+            }
+            catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { return true; }
+        return false;
+    }
+    [System.Text.RegularExpressions.GeneratedRegex(@"licen[sc]e agreement|terms of (this|the) (licen[sc]e|agreement)|\bdisagree\b|\bI (agree|accept)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)] private static partial System.Text.RegularExpressions.Regex Agreement();
 
     /// <summary>Lets the installer run. False when the game is not there afterwards, and then nothing is kept of it.</summary>
     /// <param name="options">How the emulator opens the installer.</param>

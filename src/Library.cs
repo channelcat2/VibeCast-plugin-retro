@@ -263,6 +263,8 @@ internal sealed class Library(string data, Action<string> log)
         public bool Old => System == Dos.Id ? Rules != Dos.Rules : Length == 0 && Packs is null && Rules != DiscFile.Rules;
         /// <summary>What was found in a file as it was at this time.</summary>
         internal Known Dated(long size, long time) => this with { Size = size, Time = time, Rules = Length == 0 && Packs is null ? DiscFile.Rules : Rules };
+        /// <summary>For DOS, what a CD is called.</summary>
+        public string? Label { get; init; }
     }
 
     public List<Game> Games { get; private set; } = [];
@@ -399,7 +401,9 @@ internal sealed class Library(string data, Action<string> log)
     internal static Known Archive(string path) => Discs(path) is var discs && (discs.Length > 0 || Packed.IsSeven(path)) ? discs : Made(Dos.Zip(path));
 
     /// <summary>What is known of a file that has not changed since. An archive in which nothing was found before discs were looked for is new.</summary>
-    private Known? Remembered(FileInfo f) => _files.TryGetValue(f.FullName, out var k) && k.Size == f.Length && k.Time == f.LastWriteTimeUtc.Ticks && !k.Old && !(k.Length == 0 && k.Packs is null && Packed.Is(f.Name)) ? k : null;
+    private Known? Remembered(FileInfo f) => _files.TryGetValue(f.FullName, out var k) && k.Size == f.Length && k.Time == f.LastWriteTimeUtc.Ticks && !k.Old && !(k.Length == 0 && k.Packs is null && Packed.Is(f.Name))
+        // Before the games for DOS on CDs were known, nothing was found on them.
+        && !(k.Length == 0 && k.Rules != Dos.Rules && (f.Extension.ToLowerInvariant() is ".iso" or ".cue")) ? k : null;
 
     /// <summary>The disc in a file, or all those in an archive, with their names.</summary>
     private static IEnumerable<(string Path, string Name, Known Known)> Found(string path, Known k) => k.Packs is { Count: > 0 } all
@@ -415,7 +419,15 @@ internal sealed class Library(string data, Action<string> log)
     /// <summary>Several discs are one game, which goes by its first.</summary>
     private static IEnumerable<Game> Discs(IEnumerable<(string Path, string Name, Known Known)> discs)
     {
-        foreach (var g in discs.GroupBy(d => DiscFile.Part(d.Name) is { Number: > 0 } p ? $"{d.Known.System} {p.Name}" : d.Path, StringComparer.OrdinalIgnoreCase))
+        var kinds = discs.ToLookup(d => d.Known.System == Dos.Id);
+        foreach (var g in kinds[true].GroupBy(d => (Path.GetDirectoryName(d.Path)!.ToUpperInvariant(), d.Known.Crc)))
+        {
+            // Mostly they are called CD1 and CD2, or after the game with a number.
+            var all = g.OrderBy(d => d.Known.Label, StringComparer.OrdinalIgnoreCase).ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase).DistinctBy(d => d.Known.Label is { Length: > 0 } l ? l : d.Name).ToList();
+            var (path, name, k) = all[0];
+            yield return Game.Of(path, null, k.Crc, k.Length, k.Serial, all.Count > 1 ? [.. all.Select(d => d.Path)] : null, GameSystem.Of(Dos.Id), name) with { Programs = k.Programs ?? [] };
+        }
+        foreach (var g in kinds[false].GroupBy(d => DiscFile.Part(d.Name) is { Number: > 0 } p ? $"{d.Known.System} {p.Name}" : d.Path, StringComparer.OrdinalIgnoreCase))
         {
             var all = g.OrderBy(d => DiscFile.Part(d.Name).Number).DistinctBy(d => DiscFile.Part(d.Name).Number).ToList();
             var (path, name, k) = all[0];
@@ -427,7 +439,8 @@ internal sealed class Library(string data, Action<string> log)
     /// <summary>A disc goes by its number, so that it is the same game in any kind of file. Without one it goes by its name.</summary>
     internal static Known Disc(string path, long length)
     {
-        if (DiscFile.Look(path) is not ({ } system, var serial)) return new(0, 0, 0, null, 0);
+        if (DiscFile.Look(path) is not ({ } system, var serial))
+            return Dos.Disc(path) is ({ } dos, var label) ? Made(dos) with { Packs = null, Label = label } : new(0, 0, 0, null, 0) { Rules = Dos.Rules };
         return new(0, 0, Sum(serial ?? DiscFile.Called(path).ToLowerInvariant()), null, Math.Max(1, length), serial, system);
     }
 

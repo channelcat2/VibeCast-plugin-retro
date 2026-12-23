@@ -166,5 +166,5 @@ internal sealed record GameSystem(string Id, string Name, string Emulator, strin
     /// <summary>How large a file with this ending can be, or -1 when it is no game.</summary>
     public static long Room(string file) { var e = DiscFile.Ending(file); return All.Where(s => s.Endings.Contains(e)).Select(s => s.Largest).DefaultIfEmpty(-1).Max(); }
     /// <summary>For sentences about the files that are found.</summary>
-    public static string Files => string.Join(", ", All.Select(s => $"{s.Name} ({(s.Id == Dos.Id ? "a folder or .zip" : s.Id == Arcade.Id ? ".zip" : s.Endings[0])})"));
+    public static string Files => string.Join(", ", All.Select(s => $"{s.Name} ({(s.Id == Dos.Id ? "a folder, .zip or .iso" : s.Id == Arcade.Id ? ".zip" : s.Endings[0])})"));
 }

@@ -252,6 +252,78 @@ public sealed class DosTests(ITestOutputHelper say) : IDisposable
         Assert.Empty(_log);
     }
 
+    /// <summary>A CD as a file of 2048 byte blocks, with these files in one folder or in none.</summary>
+    private static byte[] Iso(string label, string folder, params (string Name, byte[] What)[] files)
+    {
+        var blocks = 20 + files.Sum(f => f.What.Length / 2048 + 1);
+        var all = new byte[blocks * 2048];
+        Span<byte> At(int block) => all.AsSpan(block * 2048);
+        static void Both(Span<byte> to, int n) { BitConverter.TryWriteBytes(to, n); System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(to[4..], n); }
+        static int Entry(Span<byte> to, string name, int block, int size, bool folder)
+        {
+            var length = 33 + name.Length + (name.Length % 2 == 0 ? 1 : 0);
+            (to[0], to[18], to[19], to[20], to[25], to[28], to[31], to[32]) = ((byte)length, 93, 4, 1, (byte)(folder ? 2 : 0), 1, 1, (byte)name.Length);
+            Both(to[2..], block); Both(to[10..], size);
+            Encoding.Latin1.GetBytes(name, to[33..]);
+            return length;
+        }
+        var head = At(16);
+        head[0] = 1; "CD001"u8.CopyTo(head[1..]); head[6] = 1;
+        head[8..72].Fill((byte)' '); Encoding.ASCII.GetBytes(label, head[40..]);
+        Both(head[80..], blocks); (head[120], head[123], head[124], head[127], head[129], head[130]) = (1, 1, 1, 1, 8, 8);
+        Entry(head[156..], "\0", 18, 2048, true);
+        head[881] = 1;
+        var end = At(17);
+        end[0] = 255; "CD001"u8.CopyTo(end[1..]); end[6] = 1;
+        foreach (var block in new[] { 18, 19 }) { var i = Entry(At(block), "\0", block, 2048, true); Entry(At(block)[i..], "\u0001", 18, 2048, true); }
+        if (folder.Length > 0) Entry(At(18)[68..], folder, 19, 2048, true);
+        var (into, next) = (68, 20);
+        foreach (var (name, what) in files)
+        {
+            into += Entry(At(folder.Length > 0 ? 19 : 18)[into..], name + ";1", next, what.Length, false);
+            what.CopyTo(At(next));
+            next += what.Length / 2048 + 1;
+        }
+        return all;
+    }
+    private void Put(string name, byte[] what) { Directory.CreateDirectory(Games); File.WriteAllBytes(Path.Combine(Games, name), what); }
+
+    /// <summary>Two discs with the same folder are one game. Both are in drives of their own at once, and what the folder holds is on drive C.</summary>
+    [Theory, InlineData("INSTALL"), InlineData("")]
+    public async Task DiscsAreOneGameWithoutChangingThem(string folder)
+    {
+        var run = Encoding.ASCII.GetBytes("@echo off\r\ntype D:\\WHICH.TXT > C:\\ONE.TXT\r\ntype E:\\WHICH.TXT > C:\\TWO.TXT\r\nD:\\BALL.COM\r\n".Replace("D:\\W", folder.Length > 0 ? $"D:\\{folder}\\W" : "D:\\W").Replace("E:\\W", folder.Length > 0 ? $"E:\\{folder}\\W" : "E:\\W").Replace("D:\\B", folder.Length > 0 ? $"D:\\{folder}\\B" : "D:\\B"));
+        byte[] Disc(string label, string which) => Iso(label, folder, ("BALL.COM", Program()), ("RUN.BAT", run), ("WHICH.TXT", Encoding.ASCII.GetBytes(which)));
+        // The names are the other way round, as the first is the one that says so.
+        Put("ball_b.iso", Disc("CD1", "the first")); Put("ball_a.iso", Disc("CD2", "the second"));
+        Put("notes.iso", Iso("NOTES", "", ("README.TXT", [65])));
+        var g = Assert.Single((await Look()).Games);
+        Assert.Equal((Dos.Id, 2, "ball_b.iso"), (g.Console.Id, g.Discs.Count, Path.GetFileName(g.Path)));
+        Assert.Single((await Look()).Games); // From what was written down.
+        var core = Start(g, out var saves, new GameSettings { Program = g.Programs.Single(p => p.EndsWith("RUN.BAT")) });
+        try { Run(core, 500); Press(core, 'c'); Assert.NotEqual(0u, _middle); Press(core, DosKeys.Escape); Run(core, 100); }
+        finally { core.Close(); }
+        using var written = ZipFile.OpenRead(Path.Combine(saves, "game.pure.zip"));
+        string Said(string name) { using var r = new StreamReader(written.Entries.Single(e => e.FullName.Equals(name, StringComparison.OrdinalIgnoreCase)).Open()); return r.ReadToEnd(); }
+        Assert.Equal(("the first", "the second"), (Said("ONE.TXT"), Said("TWO.TXT")));
+        Assert.Empty(_log);
+    }
+
+    [Theory, InlineData(null, "e018"), InlineData("sbpro", "e000")]
+    public async Task RedAlertGetsASoundCard(string? card, string number)
+    {
+        Put("redalert_allied.iso", Iso("CD1", "INSTALL", ("RA.EXE", Exe("")), ("REDALERT.INI", "[Sound]\r\nCard=0\r\nPort=3F8h\r\nIRQ=4\r\nDMA=-1\r\n\r\n[Options]\r\nHardwareFills=no\r\n"u8.ToArray())));
+        var g = Assert.Single((await Look()).Games);
+        var (list, program, _) = Dos.Listed(g, Data, new() { Card = card });
+        Assert.Equal("RA.EXE", program);
+        using var zip = ZipFile.OpenRead(File.ReadAllLines(list)[1]);
+        using var r = new StreamReader(zip.GetEntry("REDALERT.INI")!.Open());
+        var text = r.ReadToEnd();
+        Assert.Contains($"Card={number}\r\nPort=220h", text);
+        Assert.DoesNotContain("3F8h", text);
+        Assert.Contains("\r\n[Options]\r\nHardwareFills=no", text);
+    }
+
     private static Dos.Piece File_(string path, string text) => new(path, text.Length, () => new MemoryStream(Encoding.Latin1.GetBytes(text)));
 
     [Fact]
