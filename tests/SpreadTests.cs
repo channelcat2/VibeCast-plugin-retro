@@ -72,6 +72,6 @@ public sealed class SpreadTests
         var s = new GameSettings { Mode = new() { Mode = "game", Night = true, Behind = 1 } };
         Assert.False(s.Empty);
         Assert.Equal(s.Mode, JsonSerializer.Deserialize<GameSettings>(JsonSerializer.Serialize(s))!.Mode);
-        Assert.Equal("Off", new RetroSettings().Mode.Name);
+        Assert.Equal("Standard", new RetroSettings().Mode.Name);
     }
 }

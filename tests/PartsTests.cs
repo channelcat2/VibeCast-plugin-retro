@@ -407,7 +407,7 @@ public sealed class PartsTests : IDisposable
         filter = SoundFilter.Match;
         Assert.Equal(("Match picture filter", "Arcade cabinet"), (Lines()[0].Value!(), Lines()[0].Sub!().ElementAt(1).Value!()));
 
-        Assert.Equal("Off", GameMenu.SoundSaid(null, new()));
+        Assert.Equal("Standard", GameMenu.SoundSaid(null, new()));
         Assert.Equal("Video tape", GameMenu.SoundSaid("Video tape", new()));
         Assert.Equal("Cinema", GameMenu.SoundSaid(null, new() { Mode = "cinema" }));
         Assert.Equal("Video tape, Cinema", GameMenu.SoundSaid("Video tape", new() { Mode = "cinema" }));

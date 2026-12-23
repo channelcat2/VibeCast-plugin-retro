@@ -111,11 +111,19 @@ internal sealed unsafe class Audio : IDisposable
     /// <summary>Makes up some sound whenever the game takes too long. After a while that is silence, and the sound card gets no more.</summary>
     private void Guard()
     {
+        var looked = Environment.TickCount64;
         while (!_over)
         {
             Thread.Sleep(4);
             lock (_gate)
             {
+                if (!_over && Environment.TickCount64 - looked > 250)
+                {
+                    looked = Environment.TickCount64;
+                    Look();
+                    // Windows was set to another number of speakers while the game runs.
+                    if (_spread is not null && _spread.Channels != Spread.Usable(Speakers)) Spreads();
+                }
                 if (_over || !_playing || _trying || _heard == 0 || _mend.Made > 0.15) continue;
                 // Between two pictures little may wait. Only when the next is overdue, the sound card must not come too near to the end.
                 if (Waiting >= (Environment.TickCount64 - Volatile.Read(ref _came) > 28 ? _least : 0.004)) continue;
@@ -165,17 +173,21 @@ internal sealed unsafe class Audio : IDisposable
         _mode = mode;
         if (_stream is null) return;
         Look(); // Another output may have been chosen in Windows since.
-        if (!mode.Active || _spread?.Channels != Spread.Usable(Speakers))
-        {
-            _spread = mode.Active ? new(_rate, Speakers, mode) : null;
-            var spec = new SDL_AudioSpec { format = _spread is null ? SDL_AudioFormat.SDL_AUDIO_S16LE : SDL_AudioFormat.SDL_AUDIO_F32LE, channels = _spread?.Channels ?? 2, freq = _rate };
-            // What waits was counted in the old way, so it goes.
-            SDL_ClearAudioStream(_stream);
-            SDL_SetAudioStreamFormat(_stream, &spec, null);
-            _second = _rate * (_spread is null ? 4 : 4 * _spread.Channels);
-        }
+        if (!mode.Active || _spread?.Channels != Spread.Usable(Speakers)) Spreads();
         else _spread.Choice = mode;
         Again();
+    }
+
+    /// <summary>Begins anew with the mode, for the speakers there are.</summary>
+    private void Spreads()
+    {
+        var mode = _mode;
+        _spread = mode.Active ? new(_rate, Speakers, mode) : null;
+        var spec = new SDL_AudioSpec { format = _spread is null ? SDL_AudioFormat.SDL_AUDIO_S16LE : SDL_AudioFormat.SDL_AUDIO_F32LE, channels = _spread?.Channels ?? 2, freq = _rate };
+        // What waits was counted in the old way, so it goes.
+        SDL_ClearAudioStream(_stream);
+        SDL_SetAudioStreamFormat(_stream, &spec, null);
+        _second = _rate * (_spread is null ? 4 : 4 * _spread.Channels);
     }
 
     /// <summary>Another filter, or null for none. While the game stands still, its last seconds are played again with it, so that it can be heard at once.</summary>

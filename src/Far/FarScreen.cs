@@ -70,6 +70,7 @@ internal sealed class FarScreen : Room.Running
         Sounds.Stop();
         _retro.Pads.Taken = _lent is null;
         if (_lent is null && _retro.Settings.Hdr && _retro.Host.Hdr is { Supported: true, On: false }) { _hdr = true; await _retro.Host.UseHdr(true); }
+        if (!_closed) await _retro.Host.UseSurround(GameMenu.ModeOf(_retro, _game).Surround);
         if (_closed) return;
         UpdateLayout();
         Settle();
@@ -316,6 +317,7 @@ internal sealed class FarScreen : Room.Running
         if (_far is not { } f) return;
         f.Showing = Showing();
         (f.Filter, f.Mode) = (GameMenu.SoundNow(_retro, _game), GameMenu.ModeOf(_retro, _game));
+        if (!_closed) _ = _retro.Host.UseSurround(f.Mode.Surround);
         if (_runner is not { } r) return;
         r.Showing = f.Showing;
         _ = r.Sound(f.Filter);
@@ -414,6 +416,7 @@ internal sealed class FarScreen : Room.Running
             if (_retro.With == this) _retro.With = null; // In the room it is over when the box is back.
         }
         if (_hdr) _ = _retro.Host.UseHdr(false);
+        _ = _retro.Host.UseSurround(false);
     }
 
     // ---- Keyboard and remote ----

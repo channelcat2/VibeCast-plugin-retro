@@ -148,6 +148,7 @@ internal sealed class PlayScreen : Room.Running
             if (Program is not null) settings.Program = Program;
             _retro.Pads.Sticks = Fit.Sticks(_game, settings);
             if (_lent is null && _retro.Settings.Hdr && _retro.Host.Hdr is { Supported: true, On: false }) { _hdr = true; await _retro.Host.UseHdr(true); }
+            if (!_closed) await _retro.Host.UseSurround(GameMenu.ModeOf(_retro, _game).Surround); // Before the sound starts.
             await _retro.Shared.Programs(_game.Console, _gone.Token);
             if (await Task.Run(() => ConsoleFiles.Missing(_retro, _game.Console) ?? Arcade.Missing(_game) ?? WiiU.Missing(_retro, _game)) is { } missing)
             {
@@ -718,7 +719,9 @@ internal sealed class PlayScreen : Room.Running
         if (_runner is not { } r) return;
         r.Showing = Showing();
         _ = r.Sound(GameMenu.SoundNow(_retro, _game));
-        _ = r.Mode(GameMenu.ModeOf(_retro, _game));
+        var mode = GameMenu.ModeOf(_retro, _game);
+        _ = r.Mode(mode); // At once. The sound finds out by itself when there are more speakers.
+        _ = _retro.Host.UseSurround(mode.Surround);
     }
 
     /// <summary>For the Wii U: from the picture of the television to that of its controller, and back.</summary>
@@ -851,6 +854,7 @@ internal sealed class PlayScreen : Room.Running
         _view.Mouse -= OnMouse;
         if (_lent is null) _view.Dispose();
         if (_hdr) _ = _retro.Host.UseHdr(false);
+        _ = _retro.Host.UseSurround(false);
     }
 
     // ---- Keyboard and remote ----

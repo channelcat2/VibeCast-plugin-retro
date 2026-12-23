@@ -166,7 +166,7 @@ internal static class GameMenu
     }
     private static readonly Lock Finding = new();
 
-    /// <summary>What is on, in few words. "Off" when nothing is.</summary>
+    /// <summary>What is on, in few words. "Standard" when nothing is.</summary>
     /// <param name="filter">What the filter is called here. Null without one.</param>
     public static string SoundSaid(string? filter, SoundChoice mode) => filter is null ? mode.Name : mode.Active ? $"{filter}, {mode.Name}" : filter;
 
@@ -193,7 +193,7 @@ internal static class GameMenu
             yield return at > 0 ? line : line with
             {
                 Label = "Sound mode", Icon = SoundMenu.Icon,
-                Help = speakers is 1 or 2 ? "Windows is set to stereo. For surround, set up 5.1 or 7.1 in the Windows sound settings." : "Plays the game on your surround speakers. Left and Right change it. OK shows the full list.",
+                Help = speakers is 1 or 2 ? "The sound output is in stereo. Surround requires a TV or receiver that supports 5.1 or 7.1, and Automatic surround output in Settings > Sound." : "Plays the game on your surround speakers. Left and Right change it. OK shows the full list.",
                 // The lines below it are in the list before this one already.
                 Sub = () => SoundMenu.Build(mode, setMode, "Plays the original stereo sound.").TakeWhile(i => i.Radio),
             };
