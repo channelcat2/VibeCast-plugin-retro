@@ -58,6 +58,27 @@ public class PicturesTests
         Assert.True(bad.Count == 0, string.Join("\n", bad));
     }
 
+    /// <summary>A leap needs many boxes at once, so what was made of a cover or of words is only read the next time. Another cover is another picture.</summary>
+    [Fact]
+    public void ABoxIsMadeOnlyOnce()
+    {
+        var games = Games(6);
+        var shelf = new Shelf(games);
+        var folder = Directory.CreateTempSubdirectory("boxes").FullName;
+        List<(string Name, DateTime At)> Go(Func<Game, BitmapSource?> load)
+        {
+            using var p = new Pictures(folder, g => Task.FromResult(load(g)), () => false, _ => { }) { Gap = -1 };
+            var to = new Places();
+            p.Around(shelf, shelf.Places[0]);
+            Assert.True(SpinWait.SpinUntil(() => { p.Take(to, 1, 40); Thread.Sleep(5); return p.Settled && to.Fronts.Count >= 6; }, 60000));
+            return [.. new DirectoryInfo(Path.Combine(folder, "room")).GetFiles("*.front").Select(f => (f.Name, f.LastWriteTimeUtc)).Order()];
+        }
+        var first = Go(g => g.Id == "g0" ? null : Red());
+        Assert.NotEmpty(first);
+        Assert.Equal(first, Go(g => g.Id == "g0" ? null : Red()));
+        Assert.True(Go(_ => null).Count > first.Count);
+    }
+
     [Fact]
     public void ABoxWhoseCoverCanNeverBeReadHasItsNameOnIt()
         => Assert.Equal("", Missing(g => g.Id == "g0" ? Task.FromException<BitmapSource?>(new IOException("no")) : Task.FromResult<BitmapSource?>(Red()), -1));
