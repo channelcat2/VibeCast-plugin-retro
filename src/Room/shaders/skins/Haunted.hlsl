@@ -1,7 +1,8 @@
 // A graveyard behind an old house, at midnight, in the fog.
 #include "skin.hlsli"
 
-float Hill(float a) { return 0.055 + 0.030 * sin(a * 2.3 + 0.5) + 0.012 * Noise(float3(a * 14, 1, 1)); }
+/// The house stands on a flat top.
+float Hill(float a) { return lerp(0.055 + 0.030 * sin(a * 2.3 + 0.5) + 0.012 * Noise(float3(a * 14, 1, 1)), 0.092, smoothstep(0.46, 0.17, abs(a + 0.30))); }
 
 float3 Heaven(float3 d, float t, out float flash)
 {
