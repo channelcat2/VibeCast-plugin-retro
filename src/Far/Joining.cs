@@ -15,7 +15,7 @@ internal sealed class Joining : IDisposable
     private readonly Pads _pads;
     private readonly Action<string> _log;
     private readonly string _who = Guid.NewGuid().ToString("N");
-    private readonly Wire _wire;
+    private readonly GuestLine _wire;
     private readonly ConcurrentQueue<byte[]> _came = new();
     private readonly AutoResetEvent _wake = new(false);
     private readonly Thread _buttons;
@@ -114,7 +114,7 @@ internal sealed class Joining : IDisposable
     private volatile Words? _says;
     /// <summary>Words over the picture, for as long as they are true.</summary>
     public Words? Says { set { _says = value; _redraw = true; _wake.Set(); } }
-    public string Describe() => $"{_pictures} pictures from afar, {_delay} ms from a button to its picture, {_behind} pictures not shown in time";
+    public string Describe() => $"{_pictures} pictures from afar, {_wire.Ways}, {_delay} ms from a button to its picture, {_behind} pictures not shown in time";
 
     private void Take(byte[] m)
     {
