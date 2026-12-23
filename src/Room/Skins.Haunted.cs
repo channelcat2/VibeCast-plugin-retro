@@ -40,10 +40,8 @@ internal static partial class Skins
         },
         Rack = new()
         {
-            Hangs = 0,
-            // None of them stands straight, and all of them creak.
-            Sways = (i, t) => new(0, 0, 0, 0, 2.4f * MathF.Sin(i * 2.4f + 1), 1.5f * MathF.Sin(i * 1.9f + 0.6f) + 0.22f * MathF.Sin(t * 0.7f + i)),
-            Hovers = (i, t) => new(0, 0.006f + 0.004f * MathF.Sin(t * 1.3f + i * 1.9f), 0, 0, 0, 1.4f * MathF.Sin(t * 0.8f + i * 2.7f)),
+            // None of them stands straight.
+            Leans = i => new(0, 0, 0, 0, 2.4f * MathF.Sin(i * 2.4f + 1), 1.5f * MathF.Sin(i * 1.9f + 0.6f)),
         },
         Build = ink =>
         {
