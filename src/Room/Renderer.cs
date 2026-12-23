@@ -46,7 +46,7 @@ internal struct Thing(int shape, Matrix4x4 at)
     public Vector4 Leaf;
 }
 
-internal struct Mote { public Vector3 At; public float Size; public Vector3 Colour; public float Strength; }
+internal struct Mote { public Vector3 At; public float Size; public Vector3 Colour; public float Strength; /* One of those in Floating, how far it is turned, and how long it is against its width. */ public float Shape, Turn, Along, _; }
 
 /// <summary>Something drawn flat over the picture: words, or a dark veil.</summary>
 internal readonly record struct Panel(ID3D11ShaderResourceView? Picture, Vector4 Where, float Seen, bool Veil = false);
@@ -78,12 +78,13 @@ internal struct FrameValues
 [StructLayout(LayoutKind.Sequential)]
 internal struct RoomValues
 {
-    public Vector4 VolMin, VolInv, BoxMin, BoxMax, BoxAt, WinAt, WinX, WinY, WinZ, Cone, WallA, WallA2, WallB, WallB2, FloorA, FloorA2, FloorB, FloorB2, RugA, RugA2, RugB, RugB2, Track, Mix;
+    public Vector4 VolMin, VolInv, BoxMin, BoxMax, BoxAt, WinAt, WinX, WinY, WinZ, Cone, WallA, WallA2, WallB, WallB2, FloorA, FloorA2, FloorB, FloorB2, RugA, RugA2, RugB, RugB2, Track, Mix, Wave, WaveColour, Moving, MovingColour, Strip, Air, Fog;
 }
 
 /// <summary>Which room it is, or how far it has changed from one to the other.</summary>
 /// <param name="End">Where the bookcase ends: the room is as long as it has to be.</param>
-internal readonly record struct Look(Era From, Era To, float Mix, float End);
+/// <param name="Crossing">The one goes over into the other behind a wave of light.</param>
+internal readonly record struct Look(Era From, Era To, float Mix, float End, Live Lights, bool Crossing = false);
 
 [StructLayout(LayoutKind.Sequential)]
 internal struct ObjectValues { public Vector4 X, Y, Z, Tint, Slots, More, Front, Extra, Held, Leaf; }
@@ -161,9 +162,9 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
     private readonly ID3D11ShaderResourceView _thingsView, _motesView;
     private readonly ID3D11SamplerState _smooth, _fine, _border, _repeat;
     private readonly ID3D11ShaderResourceView _grains;
-    private readonly ID3D11RasterizerState _solid, _cast, _flat;
+    private readonly ID3D11RasterizerState _solid, _cast, _flat, _open;
     private readonly ID3D11DepthStencilState _deep, _see, _no;
-    private readonly ID3D11BlendState _over, _add, _panelOver;
+    private readonly ID3D11BlendState _over, _add, _panelOver, _ownOver;
     private readonly ID3D11Texture2D _castDepth, _covers, _spines, _fronts;
     private readonly ID3D11DepthStencilView _castDepthView;
     private readonly ID3D11ShaderResourceView _coversView, _spinesView, _frontsView;
@@ -175,7 +176,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
     private ID3D11Buffer? _points, _corners;
     private readonly List<Vertex> _allPoints = [];
     private readonly List<int> _allCorners = [];
-    private readonly List<(int First, int Count, int Seen, int SeenCount)> _shapes = []; // The second pair is what is seen through, such as writing.
+    private readonly List<(string? Own, (int First, int Count)[] Parts)> _shapes = []; // See Part.
     private bool _changed;
 
     private (int W, int H) _size;
@@ -204,7 +205,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         _whole = device.CreateVertexShader(Bytes("Whole"));
         _motePlace = device.CreateVertexShader(Bytes("MotePlace"));
         _panelPlace = device.CreateVertexShader(Bytes("PanelPlace"));
-        foreach (var n in new[] { "Cast", "CastBlur", "Near", "Dark", "DarkBlur", "Solid", "MoteLight", "Down", "Up", "Final", "PanelShow" }) _pixel[n] = device.CreatePixelShader(Bytes(n));
+        foreach (var n in new[] { "Cast", "CastBlur", "Near", "Dark", "DarkBlur", "Solid", "MoteLight", "Down", "Up", "Final", "PanelShow" }.Concat(Era.All.Select(e => e.Own).OfType<string>()).Distinct()) _pixel[n] = device.CreatePixelShader(Bytes(n));
         _layout = device.CreateInputLayout([
             new InputElementDescription("POSITION", 0, Format.R32G32B32_Float, 0, 0), new InputElementDescription("NORMAL", 0, Format.R32G32B32_Float, 12, 0),
             new InputElementDescription("TEXCOORD", 0, Format.R32G32_Float, 24, 0), new InputElementDescription("TEXCOORD", 1, Format.R32_Float, 32, 0)], code);
@@ -213,7 +214,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         _rooms = Constants(sizeof(RoomValues));
         _things = device.CreateBuffer(new BufferDescription((uint)(MostThings * sizeof(ObjectValues)), BindFlags.ShaderResource, ResourceUsage.Dynamic, CpuAccessFlags.Write, ResourceOptionFlags.BufferStructured, (uint)sizeof(ObjectValues)));
         _thingsView = device.CreateShaderResourceView(_things);
-        _motes = device.CreateBuffer(new BufferDescription((uint)(256 * sizeof(Mote)), BindFlags.ShaderResource, ResourceUsage.Dynamic, CpuAccessFlags.Write, ResourceOptionFlags.BufferStructured, (uint)sizeof(Mote)));
+        _motes = device.CreateBuffer(new BufferDescription((uint)(Floating.Most * sizeof(Mote)), BindFlags.ShaderResource, ResourceUsage.Dynamic, CpuAccessFlags.Write, ResourceOptionFlags.BufferStructured, (uint)sizeof(Mote)));
         _motesView = device.CreateShaderResourceView(_motes);
         _smooth = device.CreateSamplerState(new SamplerDescription(Filter.MinMagMipLinear, TextureAddressMode.Clamp));
         _fine = device.CreateSamplerState(new SamplerDescription(Filter.Anisotropic, TextureAddressMode.Clamp, 0, 8));
@@ -229,6 +230,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         _solid = device.CreateRasterizerState(new RasterizerDescription(CullMode.Back, FillMode.Solid) { FrontCounterClockwise = true, MultisampleEnable = true, DepthClipEnable = true });
         _cast = device.CreateRasterizerState(new RasterizerDescription(CullMode.None, FillMode.Solid) { FrontCounterClockwise = true, DepthClipEnable = false });
         _flat = device.CreateRasterizerState(new RasterizerDescription(CullMode.None, FillMode.Solid));
+        _open = device.CreateRasterizerState(new RasterizerDescription(CullMode.None, FillMode.Solid) { FrontCounterClockwise = true, MultisampleEnable = true, DepthClipEnable = true });
         _deep = device.CreateDepthStencilState(new DepthStencilDescription(true, DepthWriteMask.All, ComparisonFunction.GreaterEqual));
         _see = device.CreateDepthStencilState(new DepthStencilDescription(true, DepthWriteMask.Zero, ComparisonFunction.GreaterEqual));
         _no = device.CreateDepthStencilState(DepthStencilDescription.None);
@@ -236,6 +238,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         _over = Blend(Vortice.Direct3D11.Blend.SourceAlpha, Vortice.Direct3D11.Blend.InverseSourceAlpha, ColorWriteEnable.Red | ColorWriteEnable.Green | ColorWriteEnable.Blue);
         _add = Blend(Vortice.Direct3D11.Blend.One, Vortice.Direct3D11.Blend.One, ColorWriteEnable.Red | ColorWriteEnable.Green | ColorWriteEnable.Blue);
         _panelOver = Blend(Vortice.Direct3D11.Blend.One, Vortice.Direct3D11.Blend.InverseSourceAlpha, ColorWriteEnable.All);
+        _ownOver = Blend(Vortice.Direct3D11.Blend.One, Vortice.Direct3D11.Blend.InverseSourceAlpha, ColorWriteEnable.Red | ColorWriteEnable.Green | ColorWriteEnable.Blue);
         (_shadow, _shadowWay) = (new(device, CastSize, CastSize, Format.R32G32B32A32_Float, mips: true), new(device, CastSize, CastSize, Format.R32G32B32A32_Float));
         _castDepth = device.CreateTexture2D(new Texture2DDescription(Format.D32_Float, CastSize, CastSize, 1, 1, BindFlags.DepthStencil));
         _castDepthView = device.CreateDepthStencilView(_castDepth);
@@ -363,6 +366,8 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         }
         _mirrorIn = Math.Min(1, _mirrorIn + seconds / 0.5f);
         (_r.BoxMin, _r.BoxMax, _r.BoxAt) = (new(Era.Left, 0, Plan.WallZ, 0), new(look.End + Era.Beyond, Era.High, Era.Front, _mirrorIn), new(MirrorAt, _mirrors[_newest].There ? 1 : 0));
+        // Without walls, what is mirrored is far away.
+        if ((mix < 0.5f ? a : b).Far is not null) (_r.BoxMin, _r.BoxMax) = (new(-30, -0.02f, -30, 0), new(30, 30, 30, _mirrorIn));
         var m2 = mix;
         float M(float x, float y) => Ease.Mix(x, y, m2);
         (_r.WinAt, _r.WinX, _r.WinY, _r.WinZ) = (new(Era.WindowAt, M(a.Through, b.Through)), new(0, 0, Era.WindowHalfWide, mix < 0.5f ? a.Slats : b.Slats), new(0, Era.WindowHalfHigh, 0, M(a.Soft, b.Soft)), new(1, 0, 0, 0));
@@ -370,11 +375,18 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         (_r.WallA, _r.WallA2, _r.WallB, _r.WallB2) = (a.Wall.A, a.Wall.B, b.Wall.A, b.Wall.B);
         (_r.FloorA, _r.FloorA2, _r.FloorB, _r.FloorB2) = (a.Floor.A, a.Floor.B, b.Floor.A, b.Floor.B);
         (_r.RugA, _r.RugA2, _r.RugB, _r.RugB2) = (a.Rug.A, a.Rug.B, b.Rug.A, b.Rug.B);
-        _r.Track = new(Vector3.Lerp(a.Track, b.Track, mix), 0);
+        var live = look.Lights;
+        _r.Track = new(Vector3.Lerp(a.Track, b.Track, mix) * live.Track, 0);
+        (_r.Wave, _r.WaveColour) = (new(Plan.TvScreen, look.Crossing ? 9.2f * MathF.Pow(Ease.Clamp(look.Mix), 1.35f) - 0.1f : -1), new(b.Comes, 0));
+        (_r.Moving, _r.MovingColour) = (new(live.Moving, 0), new(live.MovingColour, live.MovingColour == Vector3.Zero ? 0 : 1));
+        _r.Strip = new(Vector3.Lerp(a.Strip, b.Strip, mix) * live.Strip, 0);
+        var gobo = mix < 0.5f ? a.Gobo : b.Gobo;
+        _r.Air = new(gobo.Kind, gobo.Much * MathF.Abs(1 - 2 * mix), M(a.Thick, b.Thick), 0);
+        _r.Fog = new(a.Thick <= 0 ? b.Fog : b.Thick <= 0 ? a.Fog : Vector3.Lerp(a.Fog, b.Fog, mix), 0);
         _r.Mix = new(mix, a.Stars, b.Stars, 0);
         var sun = Vector3.Normalize(Vector3.Lerp(Vector3.Normalize(a.Sun), Vector3.Normalize(b.Sun), mix));
-        (_f.Sun, _f.SunColour) = (new(sun, 1), new(Vector3.Lerp(a.SunColour, b.SunColour, mix), 0));
-        (_f.Lamp, _f.LampColour) = (new(LampAt, 0), new(Vector3.Lerp(a.Lamp, b.Lamp, mix), 0));
+        (_f.Sun, _f.SunColour) = (new(sun, 1), new(Vector3.Lerp(a.SunColour, b.SunColour, mix) * live.Sun, 0));
+        (_f.Lamp, _f.LampColour) = (new(LampAt, 0), new(Vector3.Lerp(a.Lamp, b.Lamp, mix) * live.Lamp, 0));
     }
 
     /// <summary>There is something to look at again for the reflections: then everything in the room is wanted, not only what the camera sees.</summary>
@@ -396,7 +408,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         _f.View = Matrix4x4.Transpose(view);
         _f.ViewProj = Matrix4x4.Transpose(view * lens);
         _f.LightProj = Matrix4x4.Transpose(Light(new(_f.Sun.X, _f.Sun.Y, _f.Sun.Z), new() { At = at, To = at + way * 1.6f }, way));
-        _f.Eye = new(at, 0);
+        _f.Eye = new(at, 7);
         (_f.RayX, _f.RayY, _f.RayZ) = (new(right, 0), new(up, 0), new(way, 0));
         _f.Picture = new(0, 1, 1, 0);
         _f.Glass = default;
@@ -419,6 +431,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         _context.RSSetViewport(new Viewport(0, 0, Mirror.Size, Mirror.Size));
         Mesh();
         Things(things, count, _place, "Solid", static _ => true);
+        Things(things, count, _place, null, static _ => true, Part.Own);
         _context.ClearState();
         if (++_side < 6) return;
         _context.GenerateMips(to.View);
@@ -428,22 +441,27 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
     // ---- What there is ----
 
     /// <summary>Takes a shape. The answer is its number.</summary>
-    public int Add(Mesh m)
+    /// <param name="own">What draws the parts of it that belong to one room only.</param>
+    public int Add(Mesh m, string? own = null)
     {
         var points = _allPoints.Count;
         _allPoints.AddRange(m.Vertices);
-        bool Through(int i) => Matters.All[(int)m.Vertices[i].Matter].Kind == 9;
-        var first = _allCorners.Count;
-        for (var pass = 0; pass < 2; pass++)
+        Part Of(int i) => Matters.All[(int)m.Vertices[i].Matter].Kind switch { 9 => Part.Seen, 17 => Part.Own, 18 => Part.OwnSeen, _ => Part.Solid };
+        var parts = new (int, int)[4];
+        for (var part = Part.Solid; part <= Part.OwnSeen; part++)
         {
+            var first = _allCorners.Count;
             for (var i = 0; i < m.Indices.Count; i += 3)
-                if (Through(m.Indices[i]) == (pass == 1)) for (var k = 0; k < 3; k++) _allCorners.Add(points + m.Indices[i + k]);
-            if (pass == 0) _shapes.Add((first, _allCorners.Count - first, _allCorners.Count, 0));
+                if (Of(m.Indices[i]) == part) for (var k = 0; k < 3; k++) _allCorners.Add(points + m.Indices[i + k]);
+            parts[(int)part] = (first, _allCorners.Count - first);
         }
-        _shapes[^1] = _shapes[^1] with { SeenCount = _allCorners.Count - _shapes[^1].Seen };
+        _shapes.Add((own, parts));
         _changed = true;
         return _shapes.Count - 1;
     }
+
+    /// <summary>What of a shape is drawn in one step: most of it, what is seen through, such as writing, and both of what only its room can draw.</summary>
+    private enum Part { Solid, Seen, Own, OwnSeen }
 
     private void Upload()
     {
@@ -574,6 +592,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         _context.RSSetViewport(new Viewport(0, 0, _near.Width, _near.Height));
         Mesh();
         Things(things, count, _place, "Near", static _ => true);
+        Things(things, count, _place, "Near", static t => !t.NoShadow, Part.Own);
         Step("Dark", _dark!, _near.View!, null, new(eye.Lens * aspect, eye.Lens, 0, 0));
         Step("DarkBlur", _darkWay!, null, _dark!.View!, new(1f / _dark.Width, 0, 0, 0));
         Step("DarkBlur", _dark, null, _darkWay!.View!, new(0, 1f / _dark.Height, 0, 0));
@@ -589,12 +608,16 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         _context.RSSetViewport(new Viewport(0, 0, _size.W, _size.H));
         Mesh();
         Things(things, count, _place, "Solid", static _ => true);
+        Things(things, count, _place, null, static _ => true, Part.Own);
         _context.OMSetDepthStencilState(_see);
         _context.OMSetBlendState(_over);
-        Things(things, count, _place, "Solid", static _ => true, true);
+        Things(things, count, _place, "Solid", static _ => true, Part.Seen);
+        _context.OMSetBlendState(_ownOver);
+        _context.RSSetState(_open); // Both sides of it.
+        Things(things, count, _place, null, static _ => true, Part.OwnSeen);
         if (motes.Count > 0)
         {
-            var n = Math.Min(256, motes.Count);
+            var n = Math.Min(Floating.Most, motes.Count);
             fixed (Mote* m = CollectionsMarshal.AsSpan(motes)) Write(_motes, m, n * sizeof(Mote));
             _context.OMSetBlendState(_add);
             _context.RSSetState(_flat);
@@ -698,6 +721,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         _context.OMSetRenderTargets(_shadow.Target, _castDepthView);
         _context.RSSetViewport(new Viewport(0, 0, CastSize, CastSize));
         Things(things, count, _castPlace, "Cast", static t => !t.NoShadow);
+        Things(things, count, _castPlace, "Cast", static t => !t.NoShadow, Part.Own);
         Step("CastBlur", _shadowWay, _shadow.View!, null, new(1f / CastSize, 0, 0, 0));
         Step("CastBlur", _shadow, _shadowWay.View!, null, new(0, 1f / CastSize, 0, 0));
         _context.OMSetRenderTargets((ID3D11RenderTargetView)null!);
@@ -738,10 +762,11 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         _context.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
     }
 
-    private void Things(List<Thing> things, int count, ID3D11VertexShader place, string look, Func<Thing, bool> which, bool through = false)
+    private void Things(List<Thing> things, int count, ID3D11VertexShader place, string? look, Func<Thing, bool> which, Part part = Part.Solid)
     {
         _context.VSSetShader(place);
-        _context.PSSetShader(_pixel[look]);
+        if (look is not null) _context.PSSetShader(_pixel[look]);
+        string? with = null;
         var d = stackalloc uint[4];
         for (var i = 0; i < count;)
         {
@@ -749,7 +774,8 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
             var n = 1;
             while (i + n < count && things[i + n].Shape == shape) n++;
             var s = _shapes[shape];
-            var (first, corners) = through ? (s.Seen, s.SeenCount) : (s.First, s.Count);
+            var (first, corners) = s.Parts[(int)part];
+            if (corners > 0 && look is null && with != s.Own) _context.PSSetShader(_pixel[with = s.Own!]);
             if (corners > 0 && which(things[i]))
             {
                 d[0] = (uint)i;
@@ -789,7 +815,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         foreach (var m in _mirrors) m.Dispose();
         for (var i = 0; i < 3; i++) { _gridViews[i]?.Dispose(); _grids[i]?.Dispose(); }
         foreach (var c in _clocks) { c.Frame.Dispose(); c.From.Dispose(); c.To.Dispose(); c.Again.Dispose(); c.End.Dispose(); }
-        foreach (var d in new IDisposable?[] { _place, _castPlace, _whole, _motePlace, _panelPlace, _layout, _frame, _draw, _finishes, _panel, _thingsView, _things, _motesView, _motes, _smooth, _fine, _border, _solid, _cast, _flat,
-            _deep, _see, _no, _over, _add, _panelOver, _shadow, _shadowWay, _castDepthView, _castDepth, _coversView, _covers, _spinesView, _spines, _frontsView, _fronts, _writing, _points, _corners, _mirrorDepth, _bright, _rooms, _repeat, _grains }) d?.Dispose();
+        foreach (var d in new IDisposable?[] { _place, _castPlace, _whole, _motePlace, _panelPlace, _layout, _frame, _draw, _finishes, _panel, _thingsView, _things, _motesView, _motes, _smooth, _fine, _border, _solid, _cast, _flat, _open,
+            _deep, _see, _no, _over, _add, _panelOver, _ownOver, _shadow, _shadowWay, _castDepthView, _castDepth, _coversView, _covers, _spinesView, _spines, _frontsView, _fronts, _writing, _points, _corners, _mirrorDepth, _bright, _rooms, _repeat, _grains }) d?.Dispose();
     }
 }

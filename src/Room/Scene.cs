@@ -100,6 +100,12 @@ internal sealed class Scene : IDisposable
     public bool Faces { set { if (_faces == value) return; _faces = value; Touch(); } }
     private volatile bool _faces;
 
+    /// <summary>The look of the room. It changes in front of whoever is there.</summary>
+    public Skin Skin { get => _skin; set { _skin = value; Do(() => { _touched = Environment.TickCount64; if (_world is not null) _world.Skin = value; }); } }
+    private volatile Skin _skin = Skin.All[0];
+    /// <summary>All of the room is seen, for choosing its look.</summary>
+    public bool Whole { set => Do(() => { _touched = Environment.TickCount64; if (_world is not null) _world.Showing = value; }); }
+
     /// <summary>Somebody is there.</summary>
     public void Touch() { _touched = Environment.TickCount64; _wake.Set(); }
     public void Pick(float x, float y, Action<Place> found) => Do(() => { if (_way == Way.Shelf && _world?.Pick(x, y) is { } p) found(p); });
@@ -343,7 +349,7 @@ internal sealed class Scene : IDisposable
     /// <summary>What was chosen in the settings: one of <see cref="Foley.Ways"/>. Asked each time, on any thread.</summary>
     public Func<string> Hears { private get; init; } = () => Foley.All;
     private double _tended;
-    private (Kit, bool)? _needed;
+    private (Kit, bool, Skin)? _needed;
 
     /// <summary>The background of the room, and what will be heard next.</summary>
     private void Tend(double now)
@@ -352,10 +358,10 @@ internal sealed class Scene : IDisposable
         _tended = now;
         if (Sounds is not { } s || _world is not { } w || _focus is not { } f) return;
         var idle = Environment.TickCount64 - _touched > 120_000;
-        s.Tend(passed, !_visible || !_revealed || idle || _lent?.Room == false ? 0 : _way == Way.Shelf ? 1 : 0.5f * (1 - Ease.Soft(w.Z)), Era.Of(f.Kit).Id);
-        if (_needed == (f.Kit, w.Blow)) return;
-        _needed = (f.Kit, w.Blow);
-        s.Ready(Ears.Needed(f.Kit, w), Era.Of(f.Kit).Id);
+        s.Tend(passed, !_visible || !_revealed || idle || _lent?.Room == false ? 0 : _way == Way.Shelf ? 1 : 0.5f * (1 - Ease.Soft(w.Z)), w.Skin.For(f.Kit).Id);
+        if (_needed == (f.Kit, w.Blow, w.Skin)) return;
+        _needed = (f.Kit, w.Blow, w.Skin);
+        s.Ready(Ears.Needed(f.Kit, w), w.Skin.For(f.Kit).Id);
     }
 
     private void Run()
@@ -417,6 +423,9 @@ internal sealed class Scene : IDisposable
         }
     }
 
+    /// <summary>How long the room goes on moving when nobody does anything. Where much is to be seen, that is longer.</summary>
+    private int Patience => _world?.Room.To.Own is null ? 9000 : 180_000;
+
     private void Loop(Stopwatch timer)
     {
         double Now() => timer.Elapsed.TotalSeconds;
@@ -434,7 +443,7 @@ internal sealed class Scene : IDisposable
             if (!_visible || _shelf is null || _focus is null || !mine) { _wake.WaitOne(mine ? 100 : 4); last = Now(); still = 0; continue; }
             if (_world is null)
             {
-                _world = new World(_models!, _shelf, _pictures!) { Sheets = _sheets, Fade = 1, Wide = Short ? 0.5f : 1 };
+                _world = new World(_models!, _shelf, _pictures!) { Sheets = _sheets, Fade = 1, Wide = Short ? 0.5f : 1, Skin = _skin };
                 _world.Look(_focus);
                 _ears = new Ears(_world, h => Sounds?.Play(h));
                 _pictures!.Around(_shelf, _focus);
@@ -443,11 +452,11 @@ internal sealed class Scene : IDisposable
             var stage = _stage!;
             _world.Aspect = (float)stage.Size.W / stage.Size.H; // How long the room is depends on it.
             // The light of this room first, then that of the others.
-            if (Renderer.Known(_world.Room)) foreach (var e in Era.All) if (!Baker.For(e, _world.Room.End, true).IsCompleted) break;
+            if (Renderer.Known(_world.Room)) foreach (var e in _world.Showing ? [.. _skin.Rooms, .. _skin.Next(1).Rooms.Take(1), .. _skin.Next(-1).Rooms.Take(1)] : _skin.Rooms) if (!Baker.For(e, _world.Room.End, true).IsCompleted) break;
             if (Now() - looked > 3) { looked = Now(); hz = Stage.RefreshOf(_window); }
             // Nobody is there: everything stands still, and the graphics card rests.
-            var idle = Environment.TickCount64 - _touched > 9000 && (_way is Way.Shelf or Way.Reading || _way == Way.Again && !_sure && !_spared && _world.R >= World.Near);
-            if (idle && still > 30) { _wake.WaitOne(250); last = Now(); if (Environment.TickCount64 - _touched > 9000 && _orders.IsEmpty && _painted.IsEmpty && _pictures!.Settled && _sheets.Rests) continue; still = 0; }
+            var idle = Environment.TickCount64 - _touched > Patience && (_way is Way.Shelf or Way.Reading || _way == Way.Again && !_sure && !_spared && _world.R >= World.Near);
+            if (idle && still > 30) { _wake.WaitOne(250); last = Now(); if (Environment.TickCount64 - _touched > Patience && _orders.IsEmpty && _painted.IsEmpty && _pictures!.Settled && _sheets.Rests) continue; still = 0; }
             if (_under && opened && _revealed && _way == Way.Shelf && _world.Still && _orders.IsEmpty && Said && _sheets.Rests) { _wake.WaitOne(30); last = Now(); still = 0; continue; }
             // Without its light there is nothing to draw, and the computer has enough to do.
             if (!opened && !Renderer.Known(_world.Room))
@@ -517,13 +526,13 @@ internal sealed class Scene : IDisposable
             if (r.Curious(_world.Room)) { _world.Show(things, motes, true); r.Reflect(things, _world.Room); }
             _world.Show(things, motes);
             panels.Clear();
-            var seen = (1 - Ease.Soft(_world.T, 0, 0.30f)) * (1 - Ease.Soft(_world.Wide, 0.05f, 0.45f)) * (1 - _world.Fade) * (1 - Ease.Soft(_world.H));
+            var seen = (1 - Ease.Soft(_world.T, 0, 0.30f)) * (1 - Ease.Soft(Math.Max(_world.Wide, _world.Whole), 0.05f, 0.45f)) * (1 - _world.Fade) * (1 - Ease.Soft(_world.H));
             if (seen > 0) panels.Add(new(null, new(0, -0.62f, 1, 0.38f), 0.94f * seen, true));
             Words(r, panels, seconds, seen, w, h);
             var most = Math.Min(1, MathF.Sqrt(8.3e6f / ((float)w * h)));
             if (pictures == 0) Sharp.Begin(stage.Spare, (float)w * h);
             var scale = Math.Min(Sharp.Scale, most);
-            r.Draw(stage.Target!, w, h, scale, _world.Camera(), _world.Screen(), _world.Dark, things, motes, panels, game, stage.Hdr, white, now, _world.Room, seconds, _world.Dim);
+            r.Draw(stage.Target!, w, h, scale, _world.Camera(), _world.Screen(), _world.Dark, things, motes, panels, game, stage.Hdr, white, _world.Time, _world.Room, seconds, _world.Dim);
             if (!stage.Present(1)) { Lost(); continue; }
             pictures++;
             still = _world.Life <= 0 && _world.Still && _pictures!.Settled && _sheets.Rests && Said ? still + 1 : 0;

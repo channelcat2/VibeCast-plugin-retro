@@ -38,9 +38,35 @@ internal sealed class Era
     public (Vector3 At, Vector3 Colour)[] Small = [];
     public float Exposure = 1;
 
+    // ---- What only the other looks of the room have, see Skin.cs ----
+
+    /// <summary>What draws everything made of <see cref="Matter.Own"/> and those after it: the name of its part of skins.hlsl. Null for a plain room.</summary>
+    public string? Own;
+    /// <summary>What it is built of. Null for the furniture of every room and what <see cref="Dressing"/> has for it.</summary>
+    public Func<Ink, Fittings>? Build;
+    /// <summary>Its lights at a time, in seconds.</summary>
+    public Func<float, Live>? Lives;
+    /// <summary>Small things that shine and float in it at a time, around whoever looks.</summary>
+    public Action<Floating>? Floats;
+    /// <summary>The light that comes from far away in a direction. It has no walls then.</summary>
+    public Func<Vector3, Vector3>? Far;
+    /// <summary>The light under the boards of the bookcase.</summary>
+    public Vector3 Strip = new(1.0f, 0.80f, 0.56f);
+    /// <summary>What falls over the light of the sun: 1 for waves of water, 2 for the spots of a mirror ball, and how strongly.</summary>
+    public (int Kind, float Much) Gobo;
+    /// <summary>What the air does to things that are farther away, and how thick it is.</summary>
+    public Vector3 Fog;
+    public float Thick;
+    /// <summary>The colour in which it comes, when somebody chooses it.</summary>
+    public Vector3 Comes = new(1.2f, 1.0f, 0.7f);
+    /// <summary>How much farther away from the bookcase whoever looks stands, and from where all of it is seen.</summary>
+    public float Back;
+    public (Vector3 At, Vector3 To) Whole = (new(0.56f, 1.34f, 2.62f), new(0.44f, 0.80f, -0.4f));
+
     private static Vector3 V(float x, float y, float z) => new(x, y, z);
 
-    public static readonly Era[] All =
+    /// <summary>The rooms of the years: each console has the one of its own time.</summary>
+    public static readonly Era[] Years =
     [
         // Late afternoon in a den: panels of wood, a thick carpet, and the sun through the blinds.
         new()
@@ -97,10 +123,11 @@ internal sealed class Era
     static Era()
     {
         // The back of the bookcase is of the same wood.
-        foreach (var e in All) e.Finishes[Matter.Panel] = e.Finishes[Matter.Wood] with { Rough = 0.62f, Coat = 0 };
+        foreach (var e in Years) e.Finishes[Matter.Panel] = e.Finishes[Matter.Wood] with { Rough = 0.62f, Coat = 0 };
     }
 
-    public static Era Of(Kit k) => All.FirstOrDefault(e => e.Systems.Contains(k.Id)) ?? All[1];
+    /// <summary>All rooms there are.</summary>
+    public static IEnumerable<Era> All => Skin.All.SelectMany(s => s.Rooms);
 
     // ---- What the room is like without its things ----
 
@@ -119,10 +146,10 @@ internal sealed class Era
             new(V(-1.05f, 0.10f, -0.78f), V(-0.45f, 0.49f, 0.11f), dark), new(V(0.15f, 0.10f, -0.78f), V(0.75f, 0.49f, 0.11f), dark),
             new(V(-0.35f, 0.54f, -0.60f), V(0.35f, 1.10f, -0.22f), C(Matter.TvFront)),
             // Between the boards it is bright from the strips.
-            new(V(Plan.ShelfX, 0.10f, -0.79f), V(end, 1.36f, -0.60f), V(0.22f, 0.18f, 0.16f), V(0.30f, 0.225f, 0.145f)),
+            new(V(Plan.ShelfX, 0.10f, -0.79f), V(end, 1.36f, -0.60f), V(0.22f, 0.18f, 0.16f), Strip * V(0.30f, 0.281f, 0.259f)),
             new(V(Plan.ShelfX, 1.36f, -0.79f), V(end, 1.43f, -0.545f), wood), new(V(Plan.ShelfX, 0, -0.79f), V(end, 0.10f, -0.56f), wood),
             // A couch behind whoever looks.
-            new(V(-0.9f, 0, 2.0f), V(1.2f, 0.42f, 2.8f), C(Matter.Cloth)), new(V(-0.9f, 0.42f, 2.6f), V(1.2f, 0.82f, 2.85f), C(Matter.Cloth)),
+            .. Own is not null ? [] : new Blocker[] { new(V(-0.9f, 0, 2.0f), V(1.2f, 0.42f, 2.8f), C(Matter.Cloth)), new(V(-0.9f, 0.42f, 2.6f), V(1.2f, 0.82f, 2.85f), C(Matter.Cloth)) },
         ];
     }
 }
@@ -308,6 +335,7 @@ internal static class Baker
                 if (d.Y > 0 && Vector2.Distance(new(at.X, at.Z), new(0.4f, 1.0f)) < 0.42f) shine = era.Ceiling * 3;
             }
             else { n = new(0, 0, -MathF.Sign(d.Z)); colour = wall; }
+            var free = era.Far is not null && (far != f.Y || d.Y > 0);
             foreach (ref readonly var k in blocks.AsSpan())
             {
                 var (p, q) = ((k.Min - o) / d, (k.Max - o) / d);
@@ -316,8 +344,9 @@ internal static class Baker
                 if (near < 0.001f || near > end_ || near >= far) continue;
                 far = near;
                 n = near == m.X ? new(-MathF.Sign(d.X), 0, 0) : near == m.Y ? new(0, -MathF.Sign(d.Y), 0) : new(0, 0, -MathF.Sign(d.Z));
-                (colour, shine) = (k.Colour, k.Glow);
+                (colour, shine, free) = (k.Colour, k.Glow, false);
             }
+            if (free) return era.Far!(d);
             at = o + d * far;
             return shine + colour * (Direct(at, n) + Take(at, n));
         }

@@ -151,16 +151,20 @@ internal static class Shots
         foreach (var shot in args.Skip(2))
         {
             var hand = shot.Split(':').FirstOrDefault(q => q.StartsWith("hand=") || q.StartsWith("book="));
-            var p = shot.Split(':').Where(q => q != hand).ToArray();
+            var (skin, time) = (shot.Split(':').FirstOrDefault(q => q.StartsWith("skin=")), shot.Split(':').FirstOrDefault(q => q.StartsWith("time=")));
+            var p = shot.Split(':').Where(q => q != hand && q != skin && q != time).ToArray();
             var kit = p[0];
             var place = shelf.Places.Where(q => kit is "lately" ? q.Section == Section.Lately : kit is "favourites" ? q.Section == Section.Favourites : !q.Prized && q.Kit.Id == kit).Take(1 + int.Parse(p.ElementAtOrDefault(4) ?? "33")).Last();
             // ROOM_TITLE names the game.
             if (Environment.GetEnvironmentVariable("ROOM_TITLE") is { } title) place = shelf.Places.FirstOrDefault(q => q.Kit.Id == kit && q.Game.Title.Contains(title, StringComparison.OrdinalIgnoreCase)) ?? place;
             world.Look(place);
+            // "skin=drive" is a look of the room, "time=12.5" the moment in it, "from=sea,0.4" how far it has come in the place of another.
+            if (Environment.GetEnvironmentVariable("ROOM_SKIN") is { } skinned) world.Skin = Skin.Of(skinned);
+            if (skin is not null) world.Skin = Skin.Of(skin[5..]);
             (world.T, world.Z, world.Wide) = (0, 0, 0);
             world.Aspect = (float)w / h;
             world.Step(0.001f);
-            foreach (var e in Era.All) Baker.For(e, world.Room.End).Wait();
+            foreach (var e in world.Skin.Rooms) Baker.For(e, world.Room.End).Wait();
             for (var i = 0; i < 400; i++) world.Step(0.02f);
             var looking = System.Diagnostics.Stopwatch.StartNew();
             pictures.Around(shelf, place);
@@ -206,20 +210,21 @@ internal static class Shots
                 sheets.Give(r, 1);
                 sheets.Give(r, 1);
             }
+            world.Time = time is null ? 20 : float.Parse(time[5..]);
             world.Show(things, motes, look is not null);
             var eye = look is null ? world.Camera() : new Eye { At = new(look[0], look[1], look[2]), To = new(look[3], look[4], look[5]), Lens = World.Lens };
             var baking = System.Diagnostics.Stopwatch.StartNew();
             Baker.For(world.Room.To, world.Room.End).Wait();
             if (baking.ElapsedMilliseconds > 2) Console.WriteLine($"  the light took {baking.ElapsedMilliseconds} ms");
-            r.Draw(target.Target, w, h, 1, eye, world.Screen(), world.Dark, things, motes, panels, game, false, 80, 1.5, world.Room, 1, world.Dim);
+            r.Draw(target.Target, w, h, 1, eye, world.Screen(), world.Dark, things, motes, panels, game, false, 80, world.Time, world.Room, 1, world.Dim);
             var (every, none) = (new List<Thing>(), new List<Mote>());
             while (r.Curious(world.Room)) { world.Show(every, none, true); r.Reflect(every, world.Room); }
             world.Show(things, motes, look is not null);
             // ROOM_IN shows the labels while they come in, from 0 to 1.
             if (Environment.GetEnvironmentVariable("ROOM_IN") is { } part)
                 for (var i = 0; i < things.Count; i++) if (things[i].Front >= Renderer.FrontSlots) things[i] = things[i] with { FrontIn = float.Parse(part), Was = things.First(t => t.Front >= 0).Front };
-            for (var i = 0; i < 6; i++) r.Draw(target.Target, w, h, 1, eye, world.Screen(), world.Dark, things, motes, panels, game, false, 80, 1.5, world.Room, 1, world.Dim);
-            if (Environment.GetEnvironmentVariable("ROOM_RUNS") is { } runs) for (var i = 0; i < int.Parse(runs); i++) { r.Draw(target.Target, w, h, 1, eye, world.Screen(), world.Dark, things, motes, panels, game, false, 80, 1.5, world.Room, 1, world.Dim); context!.Flush(); }
+            for (var i = 0; i < 6; i++) r.Draw(target.Target, w, h, 1, eye, world.Screen(), world.Dark, things, motes, panels, game, false, 80, world.Time, world.Room, 1, world.Dim);
+            if (Environment.GetEnvironmentVariable("ROOM_RUNS") is { } runs) for (var i = 0; i < int.Parse(runs); i++) { r.Draw(target.Target, w, h, 1, eye, world.Screen(), world.Dark, things, motes, panels, game, false, 80, world.Time, world.Room, 1, world.Dim); context!.Flush(); }
             context!.CopyResource(read, target.Texture);
             var map = context.Map(read, 0, MapMode.Read);
             var bytes = new byte[w * h * 4];

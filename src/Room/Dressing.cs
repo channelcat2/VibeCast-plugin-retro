@@ -6,7 +6,20 @@ namespace VibeCast.Retro.Room;
 
 /// <summary>One thing that belongs to a room of some years.</summary>
 /// <param name="AtEnd">It stands at the right end of the room, and its x is counted from where the bookcase ends.</param>
-internal sealed record Prop(Mesh Shape, Matrix4x4 At, bool AtEnd = false, bool NoShadow = false);
+internal sealed record Prop(Mesh Shape, Matrix4x4 At, bool AtEnd = false, bool NoShadow = false)
+{
+    /// <summary>What it does at a time, before it is put into its place.</summary>
+    public Func<float, Matrix4x4>? Moves { get; init; }
+    /// <summary>Where it is on its way at a time, seen from its place, and how large it is there.</summary>
+    public Func<float, Era, (Vector3 At, float Size)>? Travel { get; init; }
+    /// <summary>It is there once for each part of the bookcase that is in the room.</summary>
+    public bool InBays { get; init; }
+    /// <summary>There is one of it after each such distance, along the whole bookcase, and it goes along when that slides.</summary>
+    public float Every { get; init; }
+    public Vector3 Tint { get; init; } = new(0.5f);
+    /// <summary>How it bends by itself: how far, how fast, when, and which way: 1 like grass, from its foot, 2 like a fish, 3 like a bell of a jellyfish, 4 like a flag that hangs. See Place in room.hlsl.</summary>
+    public Vector4 Sway { get; init; }
+}
 
 /// <summary>What lies, hangs and stands around in each room. All of it is made here; no brand and no picture is anybody else's.</summary>
 internal static class Dressing
