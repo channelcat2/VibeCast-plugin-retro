@@ -8,7 +8,7 @@ internal static partial class Skins
     private static Skin Arcade() => One("Midnight arcade", "Rows of machines that play by themselves, neon, a carpet under black light, and a ball of mirrors.", new()
     {
         Id = "arcade", Systems = [], Wall = None, Floor = new(0, 0x0B0920, 0x0B0920), Rug = None, Own = "Arcade",
-        Sun = V(-0.30f, 0.82f, 0.48f), SunColour = V(1.15f, 0.85f, 1.45f), Lamp = V(0.36f, 0.13f, 0.62f), Ceiling = default, Track = V(1.50f, 1.15f, 1.65f), Strip = V(0.45f, 0.80f, 1.25f), Exposure = 1.15f, Gobo = (2, 0.85f),
+        Sun = V(-0.30f, 0.82f, 0.48f), SunColour = V(1.15f, 0.85f, 1.45f), Lamp = V(0.36f, 0.13f, 0.62f), Ceiling = default, Track = V(1.95f, 1.55f, 2.10f), Strip = V(0.45f, 0.80f, 1.25f), Exposure = 1.15f, Gobo = (2, 0.85f),
         Fog = V(0.040f, 0.010f, 0.075f), Thick = 0.02f, Comes = V(0.9f, 0.25f, 1.7f), Back = 0.24f, Whole = (V(0.50f, 1.12f, 3.00f), V(0.42f, 1.02f, -0.4f)),
         Small = [(V(-0.8f, 1.1f, -1.6f), V(0.5f, 0.1f, 0.4f)), (V(1.2f, 1.1f, -1.6f), V(0.1f, 0.35f, 0.5f))],
         Far = d => d.Y > 0.5f ? V(0.05f, 0.03f, 0.09f) : V(0.20f, 0.07f, 0.30f) + (d.Z < 0 ? V(0.10f, 0.12f, 0.20f) : default),
@@ -21,7 +21,7 @@ internal static partial class Skins
         },
         Finishes = new()
         {
-            [Matter.Wood] = Shiny(0x15131D, 0.20f, 0.5f), [Matter.DarkWood] = Shiny(0x0D0C13, 0.26f, 0.4f), [Matter.LampFoot] = new(0x2A2830, 0.3f, 0.6f, 0), [Matter.Sign] = Lit(0x35D6FF, 1.3f), [Matter.Strip] = new(0x8FE6FF, 0.9f, Kind: 8),
+            [Matter.TvShell] = Shiny(0x5A4B86, 0.34f, 0.4f), [Matter.TvFront] = Shiny(0x6C5A9C, 0.28f, 0.5f), [Matter.Wood] = Shiny(0x342A55, 0.20f, 0.5f), [Matter.DarkWood] = Shiny(0x251D40, 0.26f, 0.4f), [Matter.LampFoot] = new(0x2A2830, 0.3f, 0.6f, 0), [Matter.Sign] = Lit(0x35D6FF, 1.3f), [Matter.Strip] = new(0x8FE6FF, 0.9f, Kind: 8),
         },
         Build = ink =>
         {

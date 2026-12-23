@@ -190,7 +190,7 @@ float4 Arcade(V v) : SV_Target
         Surface s = Plain(v, lerp(float3(0.010, 0.008, 0.040), shapes * 0.35, all), 0.9);
         float seen = Seen(v.At, 0.02);
         s.Colour *= 0.75 + 0.5 * lerp(0.5, Noise(float3(x * 160, 1, v.At.z * 160)), seen);
-        c = Shade(v.At, s, n, Corner(v), 0, 0) + shapes * all * 0.34 * Corner(v);
+        c = Shade(v.At, s, n, Corner(v), 0, 0) + shapes * all * 0.60 * Corner(v);
         float back = max(v.At.z + 1.75, 0);
         c += Cabinet(cell) * flick * 0.16 * exp(-back * 1.5) * (0.5 + 0.5 * cos((x / 0.98 - cell) * 6.28)) * step(-1.9, v.At.z);
     }
@@ -209,7 +209,7 @@ float4 Arcade(V v) : SV_Target
             if (all(abs(q) < float2(0.045, 0.075))) { s.Colour = 0.05; s.Metal = 0.7; if (all(abs(q - float2(0, 0.015)) < float2(0.016, 0.026))) c += float3(1.7, 0.18, 0.08) * (0.6 + 0.4 * sin(t * 2 + id)); }
         }
         c += Shade(v.At, s, n, Corner(v), 0, 0);
-        if (n.z > 0.2) c += own * 0.05 * flick;
+        if (n.z > 0.2) c += own * 0.05 * flick * exp(-max(1.0 - v.Own.y, 0) * 3.2);
     }
     else if (part == 3)
     {
