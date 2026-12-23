@@ -1,0 +1,15 @@
+diff --git a/src/gb/mbc.c b/src/gb/mbc.c
+index 8f41902..9e25177 100644
+--- a/src/gb/mbc.c
++++ b/src/gb/mbc.c
+@@ -272,8 +272,8 @@ void GBMBCSwitchSramBank(struct GB* gb, int bank) {
+ 			return;
+ 		}
+ 		bankStart &= toPow2(gb->sramSize) - 1;
+-		if (bankStart + GB_SIZE_EXTERNAL_RAM > gb->sramSize) {
+-			return;
++		if (bankStart + GB_SIZE_EXTERNAL_RAM > gb->sramSize && bankStart) {
++			return; // The first bank is there also when it is smaller, as with an MBC2: its memory has another place after a save was loaded.
+ 		}
+ 		bank = bankStart / GB_SIZE_EXTERNAL_RAM;
+ 	}

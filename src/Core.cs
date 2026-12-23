@@ -96,11 +96,29 @@ internal unsafe class Core
     /// <summary>How long it may take, in seconds.</summary>
     [ThreadStatic] public static int Patience;
 
+    /// <summary>Virtua Racing for the Genesis has a processor of its own, the SVP. BlastEm doesn't have it, and ends the whole program when the game asks for it.</summary>
+    internal static bool NeedsSvp(string rom)
+    {
+        try
+        {
+            using var f = File.OpenRead(rom);
+            var all = new byte[512 + 16384];
+            var there = f.ReadAtLeast(all, all.Length, false);
+            if (there < 0x200) return false;
+            // The number of the game. In a .smd file, the bytes at odd places come first, and then those between them.
+            var plain = System.Text.Encoding.Latin1.GetString(all, 0x180, 16);
+            var mixed = string.Concat(Enumerable.Range(0x180, 16).Select(i => (char)all[512 + (i % 2 == 0 ? 8192 : 0) + i / 2]));
+            return new[] { plain, mixed }.Any(n => n.Contains("MK-1229") || n.Contains("G-7001"));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
+
     /// <summary>Starts a game. Null when the file is not a game that works. Waits for another one that is still ending.</summary>
     public static Core? Load(string library, string rom, string saves, string system, IReadOnlyDictionary<string, string> options, Device one, Device two)
     {
         // The emulators say yes to nearly anything. The smallest cartridges had 8 KB, and those of the SNES 32. For a disc the file only names others.
         if (new FileInfo(Dos.Bare(rom)) is not { Exists: true } file || file.Length < (library.Contains("bsnes") ? 0x8000 : library.Contains("pcsx") || library.Contains("rpcs3") || library.Contains("dosbox") || library.Contains("flycast") || rom.EndsWith(".m3u", StringComparison.OrdinalIgnoreCase) ? 1 : 0x1000)) return null;
+        if (library.Contains("blastem") && NeedsSvp(rom)) return null;
         if (Apart.Wants(library)) return Apart.Start(library, rom, saves, system, options, one, two);
         // A game that hangs would never leave its place.
         if (!One.TryEnter(10_000)) throw new InvalidOperationException("The game before this one never ended.");

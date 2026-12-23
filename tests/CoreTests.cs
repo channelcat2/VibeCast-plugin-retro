@@ -44,6 +44,44 @@ public unsafe class CoreTests(ITestOutputHelper say) : IDisposable
         return core;
     }
 
+    /// <summary>Kirby's Pinball Land and others with an MBC2 read their save right away, which ended the whole program.</summary>
+    [Fact]
+    public void A_cartridge_with_an_MBC2_reads_its_small_memory()
+    {
+        var rom = new byte[0x8000];
+        new byte[] { 0x00, 0xC3, 0x50, 0x01, 0xCE, 0xED, 0x66, 0x66 }.CopyTo(rom, 0x100);
+        rom[0x147] = 6;
+        // Opens the memory, writes a 5 there, and reads it again and again.
+        new byte[] { 0x3E, 0x0A, 0xEA, 0x00, 0x00, 0x3E, 0x05, 0xEA, 0x00, 0xA0, 0xFA, 0x00, 0xA0, 0xEA, 0x00, 0xC0, 0x18, 0xF8 }.CopyTo(rom, 0x150);
+        var sum = 0;
+        for (var i = 0x134; i < 0x14D; i++) sum = sum - rom[i] - 1;
+        rom[0x14D] = (byte)sum;
+        var file = Path.Combine(_folder, "small.gb");
+        File.WriteAllBytes(file, rom);
+        var core = Load(file)!;
+        for (var i = 0; i < 30; i++) core.Run();
+        var kept = core.Memory(2)[0]; // What it read, in the memory of the console.
+        core.Close();
+        Assert.Equal(5, kept & 15);
+    }
+
+    [Theory, InlineData(false, "GM MK-1229 -00"), InlineData(true, "GM MK-1229 -00"), InlineData(false, "GM G-7001  -00"), InlineData(false, "GM MK-1079 -00")]
+    public void Virtua_Racing_is_known_by_its_number(bool mixed, string number)
+    {
+        var plain = new byte[16384];
+        System.Text.Encoding.ASCII.GetBytes(number).CopyTo(plain, 0x180);
+        var rom = plain;
+        if (mixed)
+        {
+            rom = new byte[512 + 16384];
+            for (var i = 0; i < plain.Length; i++) rom[512 + (i % 2 == 0 ? 8192 : 0) + i / 2] = plain[i];
+        }
+        var file = Path.Combine(_folder, "racing.md");
+        File.WriteAllBytes(file, rom);
+        Assert.Equal(!number.Contains("1079"), Core.NeedsSvp(file));
+        if (Core.NeedsSvp(file)) Assert.Null(Load(file));
+    }
+
     /// <summary>Continuing the next day: the emulator that reads the state is not the one that wrote it.</summary>
     [Theory, MemberData(nameof(Roms))]
     public void Another_run_of_the_emulator_reads_what_was_saved(string rom)

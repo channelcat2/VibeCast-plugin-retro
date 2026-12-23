@@ -15,6 +15,7 @@ using VibeCast.Retro;
 //   saves=folder    what the games keep, such as the shaders they made. Without it, each run is the first one.
 //   state=file      goes to a saved place first
 //   cores=8         only so many threads of the processor
+//   collect=1       memory is cleaned up a thousand times a second, which finds emulators that can not take it
 //   shots=6         pictures of the run
 //
 // For each game one line with how long a picture took, how much sound came, and what the sound buffer of VibeCast would have done with it.
@@ -28,6 +29,7 @@ unsafe
     var real = given.GetValueOrDefault("real") == "1";
     var shots = int.Parse(given.GetValueOrDefault("shots", "6"));
     if (given.TryGetValue("cores", out var some)) Process.GetCurrentProcess().ProcessorAffinity = (nint)((1L << int.Parse(some)) - 1);
+    if (given.GetValueOrDefault("collect") == "1") new Thread(() => { while (true) { GC.KeepAlive(new byte[2000]); GC.Collect(0); Thread.Sleep(1); } }) { IsBackground = true }.Start();
     Core.OnTrouble = s => Console.WriteLine("    " + s);
     foreach (var rom in games.Select(Path.GetFullPath))
     {

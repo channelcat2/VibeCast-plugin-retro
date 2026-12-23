@@ -64,6 +64,8 @@ FILES
 
 mgba() { # Game Boy, Game Boy Color and Game Boy Advance. MPL 2.
   get mgba https://github.com/libretro/mgba.git 0756cfb071bf1031b60777cfa02efa360a015c32
+  # Games with an MBC2, such as Kirby's Pinball Land, read their save from where it no longer was, and crashed.
+  git apply "$here/patches/mgba.patch"
   cmake -S . -B b -G Ninja -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=x86_64 -DCMAKE_C_COMPILER=$cross-gcc -DCMAKE_CXX_COMPILER=$cross-g++ -DCMAKE_RC_COMPILER=$cross-windres \
     -DCMAKE_BUILD_TYPE=Release -DBUILD_LIBRETRO=ON -DSKIP_LIBRARY=ON -DBUILD_QT=OFF -DBUILD_SDL=OFF -DUSE_ZLIB=OFF -DUSE_MINIZIP=OFF -DUSE_LIBZIP=OFF -DUSE_LZMA=OFF -DUSE_PNG=OFF -DCMAKE_SHARED_LINKER_FLAGS=-static
   ninja -C b
