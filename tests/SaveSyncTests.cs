@@ -29,7 +29,11 @@ public sealed class SaveSyncTests : IDisposable
         public bool Old { get; set; }
         public string? Id => "ABCD";
         public string Title => "Attic";
-        public Person? Me => People.First(p => p.Id == who);
+        public Person? Me => People.FirstOrDefault(p => p.Id == who);
+        /// <summary>Somebody else is here now, or nobody.</summary>
+        public void Now(string person) { who = person; Changed?.Invoke(); }
+        /// <summary>Happens before the server answers what it has.</summary>
+        public Action? Asked { get; set; }
         public IReadOnlyList<Person> People { get; } = [new("ann", "Ann", "fox", 0), new("ben", "Ben", "bear", 1)];
         public Party? Party => null;
         public event Action? Changed;
@@ -42,6 +46,7 @@ public sealed class SaveSyncTests : IDisposable
         public Task<T> Ask<T>(HttpMethod how, string path, object? body, CancellationToken ct)
         {
             Ready();
+            if (Asked is { } asked) { Asked = null; asked(); }
             var key = Key(path);
             if (how != HttpMethod.Delete) return Task.FromResult((T)(object)attic.All.Where(a => a.Key.StartsWith(key)).Select(a => a.Value.Save).ToList());
             if (attic.All.TryGetValue(key, out var was) && was.Save.Rev != Of(path, "had")) throw new ServerRefused(HttpStatusCode.Conflict, "");
@@ -67,10 +72,10 @@ public sealed class SaveSyncTests : IDisposable
     private readonly Game _game = Game.Of("x.sfc", null, 7, 1);
     public void Dispose() { foreach (var s in _all) s.Dispose(); Directory.Delete(_folder, true); }
 
-    private (SaveSync Sync, Desk Desk, RetroSettings Settings) At(string pc, string who, RetroSettings? settings = null)
+    private (SaveSync Sync, Desk Desk, RetroSettings Settings) At(string pc, string who, RetroSettings? settings = null, Func<string?>? profile = null)
     {
         var (desk, set) = (new Desk(_attic, who), settings ?? new RetroSettings());
-        var sync = new SaveSync(desk, set, new Library(Path.Combine(_folder, pc), _ => { }), Path.Combine(_folder, pc), t => throw new InvalidOperationException(t), a => a());
+        var sync = new SaveSync(desk, set, new Library(Path.Combine(_folder, pc), _ => { }), Path.Combine(_folder, pc), t => throw new InvalidOperationException(t), a => a(), profile);
         _all.Add(sync);
         return (sync, desk, set);
     }
@@ -110,6 +115,57 @@ public sealed class SaveSyncTests : IDisposable
         await one.Sync(_game);
         Assert.Null(one.Of(_game).When("1"));
         Assert.Equal("memory.zip", _attic.Names("ann"));
+    }
+
+    /// <summary>A profile has its saves apart from the first one, with a server and without, and they stay in one place when it turns out who that is on the server.</summary>
+    [Fact]
+    public async Task EachProfileHasItsOwn()
+    {
+        string? profile = null;
+        var (s, desk, set) = At("one", "ann", null, () => profile);
+        s.Of(_game).Write("1", State(1), null, 0);
+        await s.Sync(_game);
+
+        desk.Now("nobody");
+        (profile, set.Person) = ("b", null);
+        s.Rebind();
+        Assert.Equal(Path.Combine(_folder, "one", "people", "p-b", _game.Id), s.Of(_game).Folder);
+        Assert.Null(s.Of(_game).When("1"));
+        s.Of(_game).Write("1", State(2), null, 0);
+        await s.Sync(_game); // Nobody is known there yet, so nothing is sent.
+        Assert.Equal("", _attic.Names("ben"));
+        desk.Now("ben");
+        await s.Sync(_game);
+        Assert.Equal((2, "1.state", "ann"), (Mark(s, "1"), _attic.Names("ben"), set.SavesOf));
+
+        (profile, set.Person, set.SavesIn) = (null, "ann", null);
+        desk.Now("ann");
+        s.Rebind();
+        await s.Sync(_game);
+        Assert.Equal((1, "1.state"), (Mark(s, "1"), _attic.Names("ann")));
+    }
+
+    /// <summary>Whoever had saves on this PC before there were profiles goes on with them.</summary>
+    [Fact]
+    public void AProfileFindsItsFolderFromBefore()
+    {
+        new Saves(Path.Combine(_folder, "one", "people", "ben", _game.Id)).Write("1", State(7), null, 0);
+        var (s, _, _) = At("one", "ben", new() { SavesOf = "ann", SavesServer = "ABCD" }, () => "b");
+        Assert.Equal(7, Mark(s, "1"));
+    }
+
+    /// <summary>Somebody else is here before the server answers. What it has of them says nothing about the saves that were being compared.</summary>
+    [Fact]
+    public async Task AChangeOfPersonStopsTheComparing()
+    {
+        var (s, desk, _) = At("one", "ann");
+        s.Of(_game).Write("1", State(1), null, 0);
+        await s.Sync(_game);
+        var folder = s.Of(_game).Folder;
+        desk.Asked = () => desk.Now("ben"); // Ben has none, which must not look as if Ann had deleted hers.
+        await s.Sync(_game);
+        Assert.Equal((byte?)1, new Saves(folder).Read("1")?[3]);
+        Assert.Equal("", _attic.Names("ben"));
     }
 
     [Fact]

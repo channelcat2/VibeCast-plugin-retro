@@ -29,7 +29,7 @@ internal sealed record Retro(IPluginHost Host, RetroSettings Settings, Library L
     private static readonly Archive Archive = new();
     public Art Art => field ??= new(Host, Settings, Shelf, Archive);
     public Papers Papers => field ??= new(Host.Data, Settings, Shelf, Host.Log, Archive);
-    public SaveSync Saves { get; } = new(Host.Server, Settings, Library, Host.Data, Host.Log, Host.Later);
+    public SaveSync Saves { get; } = new(Host.Server, Settings, Library, Host.Data, Host.Log, Host.Later, () => Host.Profile);
     /// <summary>The boxes of the list. While a game runs, nothing is fetched.</summary>
     public Boxes Boxes => field ??= new(Host.Data, Settings, Shelf, () => Pads.Taken, Host.Log);
     /// <summary>The width of the page, in units of a screen 1080 high.</summary>

@@ -9,6 +9,7 @@ public sealed class RetroPlugin : IPlugin
     public void Start(IPluginHost host)
     {
         var settings = RetroSettings.Load(host.Data, host.Log);
+        settings.Use(host.Profile is null ? null : host.ProfileData, host.Log);
         Core.OnTrouble = said => host.Log($"the emulator says: {said}");
         var pads = new Pads(settings, () => host.InFront, host.Later, host.Log);
         pads.Pressed += host.Press;
@@ -36,6 +37,12 @@ public sealed class RetroPlugin : IPlugin
         host.AddSettings(() => Options(retro));
         Room.Baker.Folder = System.IO.Path.Combine(host.Data, "light");
         _ = GetReady(retro);
+        host.ProfileChanged += () =>
+        {
+            settings.Use(host.Profile is null ? null : host.ProfileData, host.Log);
+            retro.Saves.Rebind();
+            if (settings.View == GamesScreen.Room && retro.Library.Looked && retro.Games.Count > 0) Room.RoomScreen.Prepare(retro);
+        };
         retro.Theirs.Changed += () => { if (settings.View == GamesScreen.Room && retro.Theirs.Shown) Room.RoomScreen.Prepare(retro); };
     }
 

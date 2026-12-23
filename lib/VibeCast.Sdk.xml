@@ -708,6 +708,9 @@
         <member name="P:VibeCast.MenuItem.Backs">
             <summary>With Then.Stay: how many lists it goes back once it is done.</summary>
         </member>
+        <member name="P:VibeCast.MenuItem.Relists">
+            <summary>With Then.Stay: the list has other lines once it is done, or the same ones in another order.</summary>
+        </member>
         <member name="T:VibeCast.MenuWriting">
             <summary>What a line of a menu asks for. Start is offered: OK takes it, and the first letter replaces it. Done says what is wrong with the text, or null.</summary>
         </member>
@@ -888,6 +891,21 @@
         </member>
         <member name="P:VibeCast.IPluginHost.Data">
             <summary>Where the plugin keeps what it saves. Stays through updates, and until the plugin is removed.</summary>
+        </member>
+        <member name="P:VibeCast.IPluginHost.Profile">
+            <summary>
+            Who uses VibeCast, by an id that stays theirs. Null for the first profile, and while there are none: everything a plugin saved before there
+            were profiles belongs to them. Since version 21.
+            </summary>
+        </member>
+        <member name="P:VibeCast.IPluginHost.ProfileName">
+            <summary>What the one who uses VibeCast is called. Null while there are no profiles. Since version 21.</summary>
+        </member>
+        <member name="P:VibeCast.IPluginHost.ProfileData">
+            <summary>Where the plugin keeps what belongs to them alone, such as their settings. For the first profile it is Data itself. Since version 21.</summary>
+        </member>
+        <member name="E:VibeCast.IPluginHost.ProfileChanged">
+            <summary>Somebody else uses VibeCast now. No page of the plugin is open then. Since version 21.</summary>
         </member>
         <member name="M:VibeCast.IPluginHost.AddApp(VibeCast.PluginApp)">
             <summary>An app on the home page and in the line of apps of the menu.</summary>
@@ -1157,6 +1175,9 @@
             movement when something slides under a pointer that is lying still, so the place on the screen decides.
             </summary>
         </member>
+        <member name="P:VibeCast.Pointer.Pretend">
+            <summary>A scripted check moves this, and not the pointer of whoever is using the PC.</summary>
+        </member>
         <member name="M:VibeCast.Pointer.Watch">
             <summary>Watches the mouse over every window of the app. Windows that are not WPF's report to <see cref="M:VibeCast.Pointer.Moved"/> themselves.</summary>
         </member>
@@ -1266,6 +1287,12 @@
         </member>
         <member name="M:VibeCast.Chip.Icon(System.String)">
             <summary>A line drawing before the words, in their colour.</summary>
+        </member>
+        <member name="M:VibeCast.Chip.Only(System.String)">
+            <summary>Only a line drawing. The label is what screen readers say.</summary>
+        </member>
+        <member name="P:VibeCast.Chip.Dot">
+            <summary>Something new is behind this button.</summary>
         </member>
         <member name="P:VibeCast.Chip.Rest">
             <summary>What it is filled with while nothing is up with it.</summary>

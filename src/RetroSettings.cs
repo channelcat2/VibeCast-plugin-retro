@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using VibeCast.Core;
 
 namespace VibeCast.Retro;
 
@@ -66,7 +67,10 @@ internal sealed class GameRecord
     public bool? Together { get; set; }
 }
 
-/// <summary>Everything the plugin remembers, in settings.json of its data folder.</summary>
+/// <summary>
+/// Everything the plugin remembers, in settings.json of its data folder. What is [Personal] is that of the profile in use. The first profile has its own
+/// in the same file, and each other one in a file in its own folder, of which only that is read.
+/// </summary>
 internal sealed class RetroSettings
 {
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, Converters = { new JsonStringEnumConverter() } };
@@ -86,27 +90,29 @@ internal sealed class RetroSettings
     /// <summary>Those that were downloaded to stay, by <see cref="Game.Id"/>.</summary>
     public HashSet<string> Kept { get; set; } = [];
     /// <summary>What <see cref="GameRecord.Together"/> is for games without a choice.</summary>
-    public bool SavesTogether { get; set; }
+    [Personal] public bool SavesTogether { get; set; }
     /// <summary>Whoever used this VibeCast last on the server, for when that is away.</summary>
-    public string? Person { get; set; }
+    [Personal] public string? Person { get; set; }
+    /// <summary>The folder below "people" with the saves of a profile that isn't the first one, once it is decided.</summary>
+    [Personal] public string? SavesIn { get; set; }
     /// <summary>The person who has the saves in the folder "games", and the server that knows them.</summary>
     public string? SavesOf { get; set; }
     public string? SavesServer { get; set; }
     /// <summary>In a party everybody runs the game themselves, and only the buttons are shared. Off, it is streamed.</summary>
-    public bool Netplay { get; set; }
+    [Personal] public bool Netplay { get; set; }
     /// <summary>The people of a shared game are beside its picture, with what they press.</summary>
-    public bool Beside { get; set; } = true;
+    [Personal] public bool Beside { get; set; } = true;
     public bool PadsMove { get; set; } = true;
     /// <summary>The characters of whoever is here walk around in the game room.</summary>
-    public bool Walkers { get; set; } = true;
+    [Personal] public bool Walkers { get; set; } = true;
     /// <summary>Games of the PlayStation start with the console's own intro, when its starting program is there.</summary>
-    public bool Intro { get; set; } = true;
+    [Personal] public bool Intro { get; set; } = true;
     /// <summary>Controllers shake when a game wants it.</summary>
-    public bool Shakes { get; set; } = true;
+    [Personal] public bool Shakes { get; set; } = true;
     /// <summary>One of <see cref="MenuButton.Ways"/>: what opens the menu in a game, besides the button in the middle and Start with Select.</summary>
-    public string MenuWith { get; set; } = MenuButton.Back;
+    [Personal] public string MenuWith { get; set; } = MenuButton.Back;
     /// <summary>The first game since VibeCast was opened says how its menu opens.</summary>
-    public bool MenuHint { get; set; } = true;
+    [Personal] public bool MenuHint { get; set; } = true;
     private bool _hinted;
     /// <summary>True for the game that says it now, so once. On the interface thread.</summary>
     public bool Hints() => MenuHint && !_hinted && (_hinted = true);
@@ -115,19 +121,19 @@ internal sealed class RetroSettings
     /// <summary>How bright white is then, in nits.</summary>
     public int White { get; set; } = 250;
     /// <summary>For every game of a console without one of its own.</summary>
-    public FilterChoice Filter { get; set; } = new() { Filter = "crt", Preset = FirstLook };
+    [Personal] public FilterChoice Filter { get; set; } = new() { Filter = "crt", Preset = FirstLook };
     /// <summary>The preset of the picture tube that consoles begin with.</summary>
     internal const string FirstLook = "vivid";
     /// <summary>Which first look it began with. Before 1 that was a Trinitron, before 2 the living room television.</summary>
-    public int Looks { get; set; }
+    [Personal] public int Looks { get; set; }
     /// <summary>The same for handhelds, which had no picture tube.</summary>
-    public FilterChoice Handheld { get; set; } = new() { Filter = "handheld" };
+    [Personal] public FilterChoice Handheld { get; set; } = new() { Filter = "handheld" };
     /// <summary>The same for consoles made for flat screens.</summary>
-    public FilterChoice Flat { get; set; } = new();
+    [Personal] public FilterChoice Flat { get; set; } = new();
     /// <summary>And for computers, which had a monitor with finer dots.</summary>
-    public FilterChoice Monitor { get; set; } = new() { Filter = "crt", Preset = "computer" };
+    [Personal] public FilterChoice Monitor { get; set; } = new() { Filter = "crt", Preset = "computer" };
     /// <summary>Consoles that have another one than the rest with their kind of screen, by <see cref="GameSystem.Id"/>.</summary>
-    public Dictionary<string, FilterChoice> ConsoleFilters { get; set; } = [];
+    [Personal] public Dictionary<string, FilterChoice> ConsoleFilters { get; set; } = [];
 
     /// <summary>What counts for all consoles with the screen of this one.</summary>
     public FilterChoice ScreenFilter(GameSystem s) => s.Computer ? Monitor : s.Handheld ? Handheld : s.Flat ? Flat : Filter;
@@ -168,19 +174,19 @@ internal sealed class RetroSettings
         _ => ([.. GameSystem.All.Where(s => SameScreen(s, g.Console) && ConsoleFilters.ContainsKey(s.Id))], [.. all.Where(o => SameScreen(o.Console, g.Console) && OwnFilter(o) is not null)]),
     };
     /// <summary>The console whose games are shown, or null for all.</summary>
-    public string? Shown { get; set; }
+    [Personal] public string? Shown { get; set; }
     /// <summary>How the games are shown: <see cref="GamesScreen.List"/> or <see cref="GamesScreen.Room"/>.</summary>
-    public string View { get; set; } = GamesScreen.Room;
+    [Personal] public string View { get; set; } = GamesScreen.Room;
     /// <summary>What is heard in the game room: one of <see cref="Room.Foley.Ways"/>.</summary>
-    public string RoomSound { get; set; } = Room.Foley.All;
+    [Personal] public string RoomSound { get; set; } = Room.Foley.All;
     /// <summary>The look of the game room: one of <see cref="Room.Skin.All"/>.</summary>
-    public string RoomSkin { get; set; } = Room.Skin.All[0].Id;
-    public string Sound { get; set; } = SoundFilter.Off;
-    public SoundChoice Mode { get; set; } = new();
+    [Personal] public string RoomSkin { get; set; } = Room.Skin.All[0].Id;
+    [Personal] public string Sound { get; set; } = SoundFilter.Off;
+    [Personal] public SoundChoice Mode { get; set; } = new();
     /// <summary>By the kind of controller. For one console only, its id follows after a slash.</summary>
     public Dictionary<string, Dictionary<Button, int[]>> Bindings { get; set; } = [];
     /// <summary>By <see cref="Game.Id"/>.</summary>
-    public Dictionary<string, GameRecord> Games { get; set; } = [];
+    [Personal] public Dictionary<string, GameRecord> Games { get; set; } = [];
 
     public static RetroSettings Load(string folder, Action<string> log)
     {
@@ -202,16 +208,47 @@ internal sealed class RetroSettings
 
     public GameRecord Of(Game g) => Games.TryGetValue(g.Id, out var r) ? r : Games[g.Id] = new();
 
+    /// <summary>What belongs to the first profile while another one is in use, with the file of the one in use.</summary>
+    private RetroSettings? _first;
+    private string? _own;
+
+    /// <summary>Another profile is in use from now on. On the interface thread.</summary>
+    /// <param name="folder">Where that profile keeps its own, or null for the first one.</param>
+    public void Use(string? folder, Action<string> log)
+    {
+        var own = folder is null ? null : Path.Combine(folder, "settings.json");
+        if (own == _own) return;
+        Save();
+        if (_first is null) { _first = new() { _file = _file }; Copy(this, _first, true); }
+        Copy(folder is null ? _first : Load(folder, log), this, true);
+        _own = own;
+        if (own is null) _first = null;
+    }
+
+    private static readonly System.Reflection.PropertyInfo[] All = [.. typeof(RetroSettings).GetProperties().Where(p => p.CanWrite && p.CanRead)];
+    private static void Copy(RetroSettings from, RetroSettings to, bool personal)
+    {
+        foreach (var p in All) if (Attribute.IsDefined(p, typeof(PersonalAttribute)) == personal) p.SetValue(to, p.GetValue(from));
+    }
+
     /// <summary>On the interface thread.</summary>
     public void Save()
     {
-        if (_file is null) return;
+        if (_first is null) { Write(_file); return; }
+        Copy(this, _first, false);
+        _first.Write(_file);
+        Write(_own);
+    }
+
+    private void Write(string? file)
+    {
+        if (file is null) return;
         var text = JsonSerializer.Serialize(this, Json);
         lock (_writing)
             try
             {
-                File.WriteAllText(_file + ".new", text);
-                File.Move(_file + ".new", _file, true);
+                File.WriteAllText(file + ".new", text);
+                File.Move(file + ".new", file, true);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }

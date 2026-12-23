@@ -29,6 +29,10 @@ internal sealed class SaveSync : IDisposable
     private readonly string _data;
     private readonly Action<string> _log;
     private readonly Action<Action> _later;
+    private readonly Func<string?> _profile;
+    /// <summary>Ends as soon as somebody else is here, since the server then answers with their saves.</summary>
+    private volatile CancellationTokenSource _same = new();
+    private string? _whose;
     private readonly CancellationTokenSource _end = new();
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _gates = [];
     private readonly ConcurrentDictionary<string, string> _news = [];
@@ -39,9 +43,9 @@ internal sealed class SaveSync : IDisposable
     /// <summary>The saves of a game are others now, or who can have them. On the interface thread.</summary>
     public event Action? Changed;
 
-    public SaveSync(IServer server, RetroSettings settings, Library library, string data, Action<string> log, Action<Action> later)
+    public SaveSync(IServer server, RetroSettings settings, Library library, string data, Action<string> log, Action<Action> later, Func<string?>? profile = null)
     {
-        (_server, _settings, _library, _data, _log, _later) = (server, settings, library, data, log, later);
+        (_server, _settings, _library, _data, _log, _later, _profile) = (server, settings, library, data, log, later, profile ?? (() => null));
         _server.Changed += OnServer;
         _server.Heard += OnHeard;
         _library.Changed += OnLibrary;
@@ -75,11 +79,38 @@ internal sealed class SaveSync : IDisposable
     private Saves Of(Game g, bool together)
     {
         var folder = together ? Path.Combine(_data, "together", _server.Id!, g.Id)
+            : _profile() is { } profile ? Path.Combine(_data, "people", In(profile), g.Id)
             : Me is { } me && _settings.SavesOf is { } first && me != first ? Path.Combine(_data, "people", me, g.Id)
             : Path.Combine(_data, "games", g.Id);
         var saves = new Saves(folder);
         if (Offers(g)) { saves.Far = Read(saves, together).Items; saves.Bring = slot => Bring(g, together, saves, slot); saves.Forget = slot => Forget(together, saves, slot); }
         return saves;
+    }
+
+    /// <summary>The folder of a profile that isn't the first one. Whoever had one before there were profiles goes on with it. It never changes after that, so no save has to move.</summary>
+    private string In(string profile)
+    {
+        if (_settings.SavesIn is { } known) return known;
+        var one = Me is { } me && me != _settings.SavesOf && Directory.Exists(Path.Combine(_data, "people", me)) ? me : "p-" + profile;
+        // Without a server it could still turn out to be somebody who was here before.
+        if (Me is not null || Directory.Exists(Path.Combine(_data, "people", one))) _settings.SavesIn = one;
+        return one;
+    }
+
+    /// <summary>Another profile is in use, with its settings. On the interface thread.</summary>
+    public void Rebind()
+    {
+        Another();
+        _news.Clear();
+        OnServer();
+    }
+
+    private void Another()
+    {
+        _whose = _server.Me?.Id;
+        var was = _same;
+        _same = new();
+        was.Cancel();
     }
 
     /// <summary>What somebody should know about the saves of a game, such as that somebody else plays with them now.</summary>
@@ -92,17 +123,21 @@ internal sealed class SaveSync : IDisposable
 
     private void OnServer()
     {
+        var came = _server.Me?.Id != _whose;
+        if (came) Another();
         if (_server.Joined && _server.Me?.Id is { } me && _server.Id is { } id)
         {
             // Saves from before belong to whoever was here first. After a change of server, or when they are gone from it, to whoever is here now.
-            var first = _settings.SavesOf is { } was && _settings.SavesServer == id && _server.People.Any(p => p.Id == was) ? was : me;
-            if ((_settings.Person, _settings.SavesOf, _settings.SavesServer) != (me, first, id)) { (_settings.Person, _settings.SavesOf, _settings.SavesServer) = (me, first, id); _settings.Save(); }
+            var first = _profile() is not null ? _settings.SavesOf : _settings.SavesOf is { } was && _settings.SavesServer == id && _server.People.Any(p => p.Id == was) ? was : me;
+            var on = _profile() is not null ? _settings.SavesServer : id;
+            if ((_settings.Person, _settings.SavesOf, _settings.SavesServer) != (me, first, on)) { (_settings.Person, _settings.SavesOf, _settings.SavesServer) = (me, first, on); _settings.Save(); }
         }
         if (_server.Online != _online)
         {
             _online = _server.Online;
             if (_online) { _supported = true; Say(); _ = SendAll(); }
         }
+        else if (came && _online && _whose is not null) _ = SendAll();
         Changed?.Invoke();
     }
 
@@ -119,11 +154,12 @@ internal sealed class SaveSync : IDisposable
     {
         if (_sending || !_server.Online) return;
         _sending = true;
+        var same = _same;
         try
         {
             foreach (var g in _library.Games.Where(g => _settings.Games.ContainsKey(g.Id)).ToList())
             {
-                if (_end.IsCancellationRequested || !_server.Online) return;
+                if (_end.IsCancellationRequested || !_server.Online || same != _same) return;
                 if (!Offers(g)) continue;
                 foreach (var together in new[] { false, true })
                     if (await Task.Run(() => Directory.Exists(Of(g, together).Folder) && Unsent(g, together))) await Sync(g, together);
@@ -131,6 +167,7 @@ internal sealed class SaveSync : IDisposable
         }
         catch (Exception e) when (Shared.IsTrouble(e)) { _log($"the saves could not be compared with the server: {e.Message}"); }
         finally { _sending = false; }
+        if (same != _same && !_end.IsCancellationRequested) _ = SendAll(); // Those of whoever came meanwhile.
     }
 
     private bool Unsent(Game g, bool together)
@@ -246,10 +283,12 @@ internal sealed class SaveSync : IDisposable
 
     private async Task Sync(Game g, bool together, CancellationToken ct = default)
     {
-        if (!Offers(g) || !_server.Online) return;
+        var same = _same;
+        // While the server still has somebody else here, it would compare their saves with these.
+        if (!Offers(g) || !_server.Online || _server.Me is null || _server.Me.Id != _whose) return;
         var saves = Of(g, together);
         var gate = _gates.GetOrAdd(saves.Folder, _ => new(1));
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct, _end.Token);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct, _end.Token, same.Token);
         var changed = false;
         try
         {
@@ -268,6 +307,7 @@ internal sealed class SaveSync : IDisposable
     private async Task<bool> Compare(Game g, bool together, Saves saves, CancellationToken ct)
     {
         var far = (await _server.Ask<List<SharedSave>>(HttpMethod.Get, At(g, together), null, ct).ConfigureAwait(false)).ToDictionary(s => s.Name);
+        ct.ThrowIfCancellationRequested();
         var list = Read(saves, together);
         var known = list.Items;
         var changed = false;
@@ -400,7 +440,7 @@ internal sealed class SaveSync : IDisposable
         if (!list.Items.TryGetValue(slot + ".state", out var k) || !k.Away) return;
         try
         {
-            var state = Get(g, together, new(slot + ".state", k.Rev, k.Size, k.Time, k.By, k.Note), _end.Token).GetAwaiter().GetResult();
+            var state = Get(g, together, new(slot + ".state", k.Rev, k.Size, k.Time, k.By, k.Note), _same.Token).GetAwaiter().GetResult();
             saves.Put(slot, state, null, int.TryParse(k.Note, out var disc) ? disc : 0, new DateTime(k.Time, DateTimeKind.Utc));
             list.Items[slot + ".state"] = k with { Away = false, Stamp = Here(saves).GetValueOrDefault(slot + ".state") ?? "" };
             Write(saves, list);
