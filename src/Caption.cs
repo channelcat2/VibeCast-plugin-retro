@@ -33,6 +33,7 @@ internal sealed record Caption(string Key, Size Size, Func<double, DrawingVisual
             var swap = mouse ? "Wheel \u2193" : InHand.With == Hand.Keyboard ? "F4" : InHand.Name(Nav.PlayPause);
             if (h.Loose) Add(Nav.PlayPause, swap, "Box");
             else if (medium is not null) Add(Nav.PlayPause, swap, char.ToUpperInvariant(medium[0]) + medium[1..]);
+            if (h.Opens && !h.Loose) Add(Nav.Forward, mouse ? "Middle-click" : InHand.With == Hand.Keyboard ? "Tab" : GamesScreen.ThemeKey, h.Open ? "Close" : "Open");
             if (manual) Add(Nav.Menu, mouse ? "Wheel \u2191" : InHand.Name(Nav.Menu), "Manual");
         }
         Add(Nav.Back, back, h.Near ? "Zoom out" : h.Reading ? h.Alone ? "Close" : "Back to box" : h.Loose && !h.Direct ? "Back to box" : "Put back");
@@ -71,8 +72,9 @@ internal sealed record Caption(string Key, Size Size, Func<double, DrawingVisual
     private static FormattedText Title(string s) { var t = Ink.Text(s, 25, Bright, true); (t.MaxTextWidth, t.MaxLineCount, t.Trimming) = (640, 1, TextTrimming.CharacterEllipsis); return t; }
     private static FormattedText Says(string s) => Ink.Text(s, 23, Bright);
     private static FormattedText KeyText(string s) => Ink.Text(s, 20, Bright, true);
-    private static bool Drawn(Nav does, PadStyle? pad) => pad is not null && does is Nav.Select or Nav.Back or Nav.PlayPause or Nav.Menu;
-    private static double KeyWide((Nav Does, string? Key, string) k, PadStyle? pad) => Drawn(k.Does, pad) ? 42 : KeyText(k.Key!).Width + 26;
+    private static bool Drawn(Nav does, PadStyle? pad) => pad is not null && does is Nav.Select or Nav.Back or Nav.PlayPause or Nav.Menu or Nav.Forward;
+    private static (ImageSource Picture, double Wide) Glyph(Nav does, PadStyle pad, double unit) => Pieces.Button(pad, does switch { Nav.Select => PadButton.South, Nav.PlayPause => PadButton.West, Nav.Back => PadButton.East, Nav.Forward => PadButton.RightTrigger, _ => PadButton.North }, 42, unit);
+    private static double KeyWide((Nav Does, string? Key, string) k, PadStyle? pad) => Drawn(k.Does, pad) ? Glyph(k.Does, pad!.Value, 1).Wide : KeyText(k.Key!).Width + 26;
 
     private static DrawingVisual Paint(double unit, string title, PadStyle? pad, List<(Nav Does, string? Key, string Says)> all, double wide)
     {
@@ -85,7 +87,7 @@ internal sealed record Caption(string Key, Size Size, Func<double, DrawingVisual
         foreach (var k in all)
         {
             var w = KeyWide(k, pad);
-            if (Drawn(k.Does, pad)) d.DrawImage(Pieces.Button(pad!.Value, k.Does switch { Nav.Select => PadButton.South, Nav.PlayPause => PadButton.West, Nav.Back => PadButton.East, _ => PadButton.North }, 42, unit).Picture, new Rect(x, (High - 42) / 2, 42, 42));
+            if (Drawn(k.Does, pad)) d.DrawImage(Glyph(k.Does, pad!.Value, unit).Picture, new Rect(x, (High - 42) / 2, w, 42));
             else
             {
                 d.DrawRoundedRectangle(null, new Pen(Pieces.Solid(Colors.White, 0.6), 1.5), new Rect(x, 15, w, High - 30), 10, 10);

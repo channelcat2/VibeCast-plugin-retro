@@ -894,6 +894,60 @@ public sealed class RoomTests
         }
     }
 
+    /// <summary>It is opened to look into it, and stays open for whatever is taken out of it and put back.</summary>
+    [Fact]
+    public void ABoxStaysOpen()
+    {
+        var shelf = new Shelf(Games(3));
+        foreach (var place in shelf.Places.GroupBy(p => p.Kit).Select(g => g.First()))
+        {
+            var world = new World(null!, shelf, null!);
+            world.Look(place);
+            var (heard, ready) = (new List<string>(), Ears.Needed(place.Kit, world).ToHashSet());
+            var ears = new Ears(world, h => heard.Add(h.Name));
+            void Go(float seconds) { for (var t = 0f; t < seconds; t += 1 / 60f) { var (h, m, c, o) = (world.H, world.M, world.C, world.O); world.Step(1 / 60f); ears.Held(h, world.H, m, world.M); ears.Loosened(c, world.C); ears.Opened(o, world.O); } }
+            Go(8);
+            var (shut, home) = (new Hands(false, 0, 0, false, 0, 0, 0, 0, 0.7f), world.Box(place).At);
+            var open = shut with { Open = true, Manual = true };
+            // Asked for at once, it opens before the eyes and not on the shelf.
+            world.Hold(open);
+            Go(0.2f);
+            Assert.Equal(0, world.O);
+            Go(6);
+            Assert.True(world.O == 1 && world.Still);
+            // The manual comes without a wait, and the box is still open when it is back. So it is with the game.
+            world.Hold(open with { Reading = true, Pages = 20 });
+            Go(0.1f);
+            Assert.True(world.M > 0.5f);
+            Go(4);
+            Assert.True(world is { M: > 1, O: 1 } && world.Still);
+            world.Hold(open);
+            Go(4);
+            Assert.True(world is { M: 0, O: 1 } && world.Still);
+            world.Hold(open with { Loose = true });
+            Go(4);
+            Assert.True(world is { C: > 1, O: 1 } && world.Still);
+            world.Hold(open);
+            Go(4);
+            Assert.True(world is { C: 0, O: 1 } && world.Still);
+            Assert.Single(heard, h => h.StartsWith("open."));
+            Assert.DoesNotContain(heard, h => h.StartsWith("shut."));
+            // Nothing is in its way when it closes, and it is closed when it is back on the shelf.
+            world.Hold(shut with { Quarter = 1 });
+            Go(4);
+            Assert.True(world.O == 0 && world.Still);
+            Assert.Single(heard, h => h.StartsWith("shut."));
+            world.Hold(open with { Reading = true, Pages = 20 });
+            Go(6);
+            world.Hold(null);
+            Go(8);
+            Assert.True(world.Free && world.Still);
+            Assert.True(Vector3.Distance(home, world.Box(place).At) < 0.01f);
+            Assert.Equal(2, heard.Count(h => h.StartsWith("shut.")));
+            Assert.All(heard, h => Assert.Contains(h, ready));
+        }
+    }
+
     /// <summary>The small pictures of all pages, for when the manual is closed, are never many megabytes together.</summary>
     [Theory]
     [InlineData(0.69, 24)]
