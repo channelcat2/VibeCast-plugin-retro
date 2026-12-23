@@ -354,6 +354,8 @@ internal sealed class Pictures : ICovers, IDisposable
 
     /// <summary>Where the scan of this side is, or null when the box does without it: a picture that somebody put beside the game goes before all others.</summary>
     private string? Scan(Game g, BoxSide side) => _side is null || side == BoxSide.Front && Art.Own(g) is not null ? null : Papers.Part(g, side)?.Key;
+    /// <summary>The scan of this side is kept on the disk, and not only what stands in for it.</summary>
+    internal bool Keeps(Place p, BoxSide side) => Scan(p.Game, side) is { } address && File.Exists(SideFile(address, p.Kit, side == BoxSide.Spine ? What.Spine : What.Front));
     /// <summary>The spine is a part of a large scan of the Internet Archive that is not here yet. That is not asked for a whole wall at once.</summary>
     private bool Slow(Game g) => Papers.Part(g, BoxSide.Spine) is { Slow: true } && Close?.Invoke(g, BoxSide.Spine) != true;
     private string SideFile(string address, Kit kit, What what) => Kept($"{Version}|side|{address}|{kit.Cut}", what == What.Spine ? ".spine" : ".front");
