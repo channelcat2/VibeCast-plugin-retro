@@ -16,6 +16,10 @@ internal sealed class GameView : HwndHost
     private bool _left, _right;
     /// <summary>A click at a place, from -1 to 1 from the left and from below, and a turn of the wheel. For the room.</summary>
     public event Action<float, float>? Clicked;
+    /// <summary>The mouse is at that place now.</summary>
+    public event Action<float, float>? Moved;
+    /// <summary>What is under the mouse can be clicked.</summary>
+    public bool Hand { get; set; }
     public event Action<int>? Wheel;
     public event Action? RightClicked;
     public event Action? MiddleClicked;
@@ -75,11 +79,15 @@ internal sealed class GameView : HwndHost
         }
         else if (msg == 0x20)
         {
-            SetCursor(Pointer.Hidden || _taking ? 0 : LoadCursorW(0, 32512));
+            SetCursor(Pointer.Hidden || _taking ? 0 : LoadCursorW(0, Hand ? 32649 : 32512));
             handled = true;
             return 1;
         }
-        else if (msg == 0x200) Pointer.Moved();
+        else if (msg == 0x200)
+        {
+            Pointer.Moved();
+            if (Moved is { } moved && !Pointer.Hidden && GetClientRect(hwnd, out var all)) moved((short)l * 2f / Math.Max(1, all.R) - 1, 1 - (short)(l >> 16) * 2f / Math.Max(1, all.B));
+        }
         else if (msg == 0x201 && Clicked is { } clicked && GetClientRect(hwnd, out var r))
         {
             Pointer.Show();

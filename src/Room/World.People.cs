@@ -271,6 +271,35 @@ internal sealed partial class World
         static float Round(float a) => MathF.IEEERemainder(a, MathF.Tau);
     }
 
+    // ---- The mouse ----
+
+    /// <summary>What they consist of, roughly: the head and the body, in their own units. A little less than what is seen, so that what is beside them can be clicked.</summary>
+    private static readonly (Vector3 At, Vector3 Size)[] Bulk = [(new(0, 1.45f, 0), new(0.92f, 0.80f, 0.80f)), (new(0, 0.15f, 0), new(0.52f, 0.75f, 0.45f))];
+
+    /// <summary>Whose character is at a place of the window, from -1 to 1 in both directions, while somebody is at the shelf. The game that is chosen comes before them.</summary>
+    public string? Who(float x, float y)
+    {
+        if (T > 0 || Focus is null || !Free || Pick(x, y) == Focus) return null;
+        var (eye, best, whose) = (Camera(), float.MaxValue, (string?)null);
+        var ray = Ray(eye, x, y, Aspect);
+        foreach (var w in _people)
+        {
+            if (!w.There || w.Leaves || w.Seen < 0.5f || w.Guest.Key.Length == 0) continue;
+            var back = Matrix4x4.CreateRotationY(-w.Yaw);
+            var (from, along) = (Vector3.Transform(eye.At - new Vector3(w.At.X, HeightOf(w), w.At.Y), back) / Size, Vector3.TransformNormal(ray, back));
+            foreach (var (at, size) in Bulk)
+            {
+                var (o, d) = ((from - at) / size, along / size);
+                var (a, b, c) = (d.LengthSquared(), Vector3.Dot(o, d), o.LengthSquared() - 1);
+                if (b * b - a * c is >= 0 and var under && (-b - MathF.Sqrt(under)) / a is > 0 and var far && far < best) (best, whose) = (far, w.Guest.Key);
+            }
+        }
+        return whose;
+    }
+
+    /// <summary>The mouse came to somebody: they look up.</summary>
+    public void Notice(string key) { if (_people.Find(w => w.Guest.Key == key) is { } w) lock (w.Who) w.Who.Notice(); }
+
     // ---- What they stand and sit on ----
 
     private void ShowPerches(List<Thing> things)

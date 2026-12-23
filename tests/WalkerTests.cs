@@ -122,6 +122,31 @@ public class WalkerTests
         }
     }
 
+    /// <summary>The mouse finds everybody who is seen, and beside them the games, and always the one that is chosen.</summary>
+    [Fact]
+    public void CharactersAndGamesCanBeClicked()
+    {
+        foreach (var skin in Skin.All)
+        {
+            var shelf = new Shelf(Games(30), showcase: skin.Showcase);
+            var world = Of(shelf, skin, "snes", [Party[0] with { Key = "me" }, Party[1] with { Game = shelf.Places.Where(p => !p.Prized && p.Kit.Id == "snes").ElementAt(8).Game.Id }]);
+            world.Aspect = 16 / 9f;
+            Wait(world, 2);
+            var (people, games) = (new Dictionary<string, int>(), new HashSet<Place>());
+            for (var y = -0.975f; y < 1; y += 0.05f)
+                for (var x = -0.975f; x < 1; x += 0.05f)
+                {
+                    var (who, game) = (world.Who(x, y), world.Pick(x, y));
+                    if (game == world.Focus) Assert.Null(who);
+                    if (who is not null) people[who] = people.GetValueOrDefault(who) + 1; else if (game is not null) games.Add(game);
+                }
+            Assert.True(people.GetValueOrDefault("me") is > 24 and < 240, $"{skin.Id}: {people.GetValueOrDefault("me")} of 1600");
+            Assert.True(games.Count >= 8 && games.Contains(world.Focus!), $"{skin.Id}: {games.Count} games");
+            world.T = 0.5f;
+            Assert.Null(world.Who(0.72f, -0.3f));
+        }
+    }
+
     [Fact]
     public void WhoeverLeavesIsGone()
     {

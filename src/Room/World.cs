@@ -977,14 +977,20 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
         }
     }
 
+    /// <summary>What is seen at a place of the window lies along this.</summary>
+    private static Vector3 Ray(Eye eye, float x, float y, float aspect)
+    {
+        var z = Vector3.Normalize(eye.To - eye.At);
+        var right = Vector3.Normalize(Vector3.Cross(z, Vector3.UnitY));
+        return z + right * (x * Lens * aspect) + Vector3.Cross(right, z) * (y * Lens);
+    }
+
     /// <summary>The game at a place of the window, from -1 to 1 in both directions.</summary>
     public Place? Pick(float x, float y)
     {
         if (T > 0 || Focus is null || !Free) return null;
         var eye = Camera();
-        var z = Vector3.Normalize(eye.To - eye.At);
-        var right = Vector3.Normalize(Vector3.Cross(z, Vector3.UnitY));
-        var ray = z + right * (x * Lens * Aspect) + Vector3.Cross(right, z) * (y * Lens);
+        var ray = Ray(eye, x, y, Aspect);
         // How far away the front of a box is hit, however it stands.
         float? Hit(Place p, Pose at)
         {
