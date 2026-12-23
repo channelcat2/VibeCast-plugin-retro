@@ -28,7 +28,7 @@ internal sealed class DosPc : Kit
     public override Vector3 Button => new(-0.0620f * Large, 0.0300f * Large, Front * Large);
     public override (Vector3 At, Vector3 To) Again => (At.At + Button + new Vector3(0.05f, 0.105f, 0.265f), At.At + Button + new Vector3(0.018f, 0.018f, 0));
 
-    public override Mesh Media(Ink ink) => Floppy(Matter.NesBlack, Matter.Metal);
+    public override Mesh Media(Ink ink) => Floppy(Matter.NesBlack, Matter.Silver);
 
     /// <summary>A disk of three and a half inches: standing, its sticker above and the metal slide below.</summary>
     internal static Mesh Floppy(Matter shell, Matter slide)
@@ -43,7 +43,7 @@ internal sealed class DosPc : Kit
             m.Block(new(0.0060f, -h / 2 + 0.0155f, s * (t / 2 + 0.0003f)), new(0.0100f, 0.0230f, 0.0002f), 0, Matter.Hole);
         }
         // The hub at the back, and the two holes at the corners.
-        m.Put(new Mesh().Turned(Matter.Metal, true, false, 28, (0.0130f, 0), (0.0130f, 0.0003f)), Matrix4x4.CreateRotationY(MathF.PI) * Move(0, 0.0030f, -t / 2));
+        m.Put(new Mesh().Turned(Matter.Silver, true, false, 28, (0.0130f, 0), (0.0130f, 0.0003f)), Matrix4x4.CreateRotationY(MathF.PI) * Move(0, 0.0030f, -t / 2));
         foreach (var x in new[] { -1, 1 }) m.Block(new(x * 0.0400f, h / 2 - 0.0065f, 0), new(0.0038f, 0.0038f, t + 0.0003f), 0, Matter.Hole);
         return m;
     }
@@ -221,7 +221,7 @@ internal sealed class Macintosh : Kit
     public override Vector3 Button => new(-W / 2 * Large, 0.0300f * Large, 0.0300f * Large);
     public override (Vector3 At, Vector3 To) Again => (At.At + new Vector3(-0.300f, 0.150f, 0.250f), At.At + new Vector3(-W / 2 * Large, 0.055f, 0.040f));
 
-    public override Mesh Media(Ink ink) => DosPc.Floppy(Matter.DmgGrey, Matter.Metal);
+    public override Mesh Media(Ink ink) => DosPc.Floppy(Matter.DmgGrey, Matter.Silver);
 
     public override IEnumerable<Part> Console(Ink ink)
     {

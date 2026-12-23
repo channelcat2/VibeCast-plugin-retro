@@ -30,8 +30,9 @@ internal sealed record Caption(string Key, Size Size, Func<double, DrawingVisual
         {
             if (h.Near && !mouse) Add(Nav.Down, "\u2190 \u2191 \u2193 \u2192", "Move"); else Add(Nav.Right, sides, "Rotate");
             Add(Nav.Select, middle, h.Near ? "Zoom out" : "Zoom in");
-            if (h.Loose) Add(Nav.PlayPause, mouse ? "Wheel \u2193" : InHand.Name(Nav.PlayPause), "Box");
-            else if (medium is not null) Add(Nav.PlayPause, mouse ? "Wheel \u2193" : InHand.Name(Nav.PlayPause), char.ToUpperInvariant(medium[0]) + medium[1..]);
+            var swap = mouse ? "Wheel \u2193" : InHand.With == Hand.Keyboard ? "F4" : InHand.Name(Nav.PlayPause);
+            if (h.Loose) Add(Nav.PlayPause, swap, "Box");
+            else if (medium is not null) Add(Nav.PlayPause, swap, char.ToUpperInvariant(medium[0]) + medium[1..]);
             if (manual) Add(Nav.Menu, mouse ? "Wheel \u2191" : InHand.Name(Nav.Menu), "Manual");
         }
         Add(Nav.Back, back, h.Near ? "Zoom out" : h.Reading ? h.Alone ? "Close" : "Back to box" : h.Loose && !h.Direct ? "Back to box" : "Put back");

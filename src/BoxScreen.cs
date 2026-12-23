@@ -446,6 +446,6 @@ internal sealed class BoxScreen : Screen
         Show();
     }
 
-    public override bool OnNav(Nav key) { if (_kit is null && key is (Nav.PlayPause or Nav.Play)) return true; Handle(_held.Press(key)); return true; }
+    public override bool OnNav(Nav key) { if (_kit is null && key is (Nav.PlayPause or Nav.Play or Nav.Forward)) return true; Handle(_held.Press(key)); return true; }
     public override void Close() { _closed = true; _gone.Cancel(); _pages?.Close(); }
 }

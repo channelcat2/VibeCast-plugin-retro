@@ -101,7 +101,7 @@ internal sealed class Holding(Wish what, Medium kind = default)
         {
             // Asked for by itself, all of it goes back at once.
             case Nav.Back when Direct: return Did.Away;
-            case Nav.Back or Nav.PlayPause or Nav.Play: Front(); Loose = false; return Did.Shut;
+            case Nav.Back or Nav.PlayPause or Nav.Play or Nav.Forward: Front(); Loose = false; return Did.Shut;
             case Nav.Menu: Front(); (Loose, Reading) = (false, true); return Did.Manual;
             case Nav.Left or Nav.Right or Nav.PageUp or Nav.PageDown:
                 var by = key is Nav.Right or Nav.PageDown ? 1 : -1;
@@ -127,7 +127,8 @@ internal sealed class Holding(Wish what, Medium kind = default)
         {
             case Nav.Back: return Did.Away;
             case Nav.Menu: Front(); Reading = true; return Did.Manual;
-            case Nav.PlayPause or Nav.Play: Front(); (Loose, Spin) = (true, 0); return Did.Taken;
+            // Forward is F4, the key for the box on a keyboard.
+            case Nav.PlayPause or Nav.Play or Nav.Forward: Front(); (Loose, Spin) = (true, 0); return Did.Taken;
             // The side of a box is so narrow that all of it is seen from near by too.
             case Nav.Left or Nav.Right or Nav.PageUp or Nav.PageDown:
                 var by = key is Nav.Right or Nav.PageDown ? 1 : -1;
