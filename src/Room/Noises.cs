@@ -201,6 +201,8 @@ internal static class Noises
             // A deep knock from the coil, the glass crackles as it charges, and a very high whistle that dies away.
             case "tube": return New(1.5f).Of(Console(2.2f), t => t.Hit(0.004f, 0.5f, 1.6f).Hit(0.030f, 1.8f, 3)).Hum(t => 60 - 6 * t, t => 0.06f * MathF.Exp(-t * 8) * Ease.Soft(t, 0.02f, 0.04f), 1, 0.55f, 0.3f, 0.12f).Of(Glass, t => t.Hit(0.030f, 1.5f, 0.6f))
                 .Of(Static, t => t.Crackle(0.035f, 0.95f, 900, 0.07f, 3.2f, 0.16f)).Air(6200, 0.7f, t => 0.11f * MathF.Exp(-t * 5.5f) * Ease.Soft(t, 0.02f, 0.09f)).Hum(_ => 11800, t => 0.0045f * Ease.Soft(t, 0.05f, 0.3f) * (1 - Ease.Soft(t, 0.5f, 1.45f)), 1).At(-22.5f);
+            // It goes over to another signal: a small relay, and a breath of snow that is soon over.
+            case "caught": return New(0.55f).Of(Shell(0.8f), t => t.Hit(0.012f, 0.30f, 1.3f).Hit(0.030f, 0.4f, 0.7f)).Air(2600, 0.6f, t => 0.30f * Swell(t, 0.01f, 0.30f, 0.25f)).Air(900, 0.8f, t => 0.12f * Swell(t, 0.02f, 0.40f, 0.3f)).Dull(5200).At(-27);
             // It goes dark: a knock, and the glass gives its charge away.
             case "dark": return New(1.0f).Of(Console(2.2f), t => t.Hit(0.003f, 0.6f, 2.2f).Hit(0.019f, 1.6f, 2.4f)).Hum(t => 150 * MathF.Exp(-t * 7) + 38, t => 0.06f * MathF.Exp(-t * 13), 1, 0.5f, 0.2f).Of(Static, t => t.Crackle(0.02f, 0.75f, 750, 0.07f, 3.0f, 0.14f)).Air(5600, 0.7f, t => 0.10f * MathF.Exp(-t * 8) * Ease.Soft(t, 0, 0.02f)).At(-24);
 

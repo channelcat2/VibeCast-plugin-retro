@@ -70,7 +70,9 @@ internal sealed class PlayScreen : Room.Running
     /// <summary>What is being done until the first picture is there, and how much of it is done when that is known. It can be said from any thread.</summary>
     private (string What, double? Share) _doing = ("Getting the game ready", null);
     /// <summary>The same, for the room. Null when the game runs, or can't.</summary>
-    public override string? Doing => _began || _over ? null : Telling().Item1;
+    public override (string, double?)? Doing => _began || _over ? null : (_brief ?? Telling().Item1, _doing.Share);
+    /// <summary>The same in fewer words, for a picture that has the name of the game and how much of it is there.</summary>
+    private string? _brief;
     private (string, double?) Telling()
     {
         if (_runner is null || _game.Console.Patience <= 60) return _doing;
@@ -131,10 +133,9 @@ internal sealed class PlayScreen : Room.Running
             if (!await Fetched() || !await Unpacking()) return;
             var newest = _retro.Saves.Begin(_game);
             // Mostly it is over before anybody could read about it.
-            if (await Task.WhenAny(newest, Task.Delay(700)) != newest) { _doing = ($"Getting the newest saves from {_retro.Saves.Title}", null); Waiting?.Invoke(_doing.What); }
+            if (await Task.WhenAny(newest, Task.Delay(700)) != newest) { _doing = ($"Getting the newest saves from {_retro.Saves.Title}", null); Waiting?.Invoke(); }
             await newest;
             _doing = ("Getting the game ready", null);
-            Waiting?.Invoke(null);
             _begun = true;
             if (_closed) { Finish(); return; }
             _saves = _retro.Saves.Of(_game);
@@ -210,14 +211,13 @@ internal sealed class PlayScreen : Room.Running
         for (var wait = 500; await Task.WhenAny(task, Task.Delay(wait)) != task; wait = 250)
         {
             if (_closed) break;
-            _doing = ($"Getting {_game.Title} from {_retro.Shared.Title}\n{part:P0}", part);
-            Waiting?.Invoke(_doing.What);
+            (_doing, _brief) = (($"Getting {_game.Title} from {_retro.Shared.Title}\n{part:P0}", part), $"Coming from {_retro.Shared.Title}");
+            Waiting?.Invoke();
         }
         try { await task; }
         catch (OperationCanceledException) when (_gone.IsCancellationRequested) { }
         catch (Exception e) when (Shared.IsTrouble(e)) { _retro.Host.Log($"{_game.Title} can't be fetched: {e.Message}"); Fail(Shared.Why(e)); return false; }
-        _doing = ("Getting the game ready", null);
-        Waiting?.Invoke(null);
+        (_doing, _brief) = (("Getting the game ready", null), null);
         return !_closed && !_leaving;
     }
 
@@ -230,8 +230,8 @@ internal sealed class PlayScreen : Room.Running
         for (var wait = 300; await Task.WhenAny(task, Task.Delay(wait)) != task; wait = 250)
         {
             if (_closed) break;
-            _doing = ($"Unpacking {_game.Title}, only this first time\n{part:P0}", part);
-            Waiting?.Invoke(_doing.What);
+            (_doing, _brief) = (($"Unpacking {_game.Title}, only this first time\n{part:P0}", part), "Unpacking, only this first time");
+            Waiting?.Invoke();
         }
         try { _discs = await task; }
         catch (OperationCanceledException) when (_gone.IsCancellationRequested) { return false; }
@@ -241,15 +241,14 @@ internal sealed class PlayScreen : Room.Running
             Fail(e is CantUnpack ? e.Message : "This game can't be unpacked: " + e.Message);
             return false;
         }
-        _doing = ("Getting the game ready", null);
-        Waiting?.Invoke(null);
+        (_doing, _brief) = (("Getting the game ready", null), null);
         return !_closed && !_leaving;
     }
     /// <summary>Where they are then.</summary>
     private IReadOnlyList<string>? _discs;
     private readonly CancellationTokenSource _gone = new();
-    /// <summary>What it waits for, or null when that is over. The room says it.</summary>
-    public event Action<string?>? Waiting;
+    /// <summary>It takes more than a moment. The room shows <see cref="Doing"/> then.</summary>
+    public event Action? Waiting;
 
     private Action? _tell;
     private bool _mouse, _powered, _arrived, _leaving;
