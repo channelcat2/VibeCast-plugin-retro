@@ -113,7 +113,7 @@ internal static partial class Mac
     // ---- Which Mac, and which disks ----
 
     /// <summary>Whether a game fits the Macintosh II, with its colours. The very first games were written for one screen only, and those on floppy disks with a system of their own for one that the later Mac doesn't know.</summary>
-    internal static bool Later(Game g, Volume? disk) => (g.Fact?.Year ?? Year(g.Title + " " + g.Tags)) is { } year ? year >= 1988 : disk is not { First: true } and not { Size: <= 800 << 10 };
+    internal static bool Later(Game g, Volume? disk) => (g.Fact?.Year ?? Year(g.Title + " " + g.Tags)) is { } year ? year >= 1988 : disk is not { First: true } and not { Starts: true, Size: <= 800 << 10 };
     private static int? Year(string name) => Years().Match(name) is { Success: true } m ? int.Parse(m.Value) : null;
     [GeneratedRegex(@"\b(19[89]\d)\b")] private static partial Regex Years();
     [GeneratedRegex(@"system|start ?up|mac ?os|boot|finder", RegexOptions.IgnoreCase)] private static partial Regex Startup();
@@ -125,7 +125,12 @@ internal static partial class Mac
     internal sealed record Setup(bool Second, IReadOnlyList<string> Disks, Game? Packed = null, Game? From = null)
     {
         public string Library => Second ? SecondCore : PlusCore;
+        /// <summary>The program that is opened right away, or null for the desktop.</summary>
+        public MacApps.App? Opens(Game g, GameSettings s) => From is null && Startup().IsMatch(g.Title) && s.Program is null ? null : MacApps.Of(g, s, From is null ? Disks : Disks.Skip(1));
     }
+    /// <summary>The programs on the disks of a game, as far as they can be read without waiting: not in an archive and not only on the server.</summary>
+    internal static List<MacApps.App> Programs(Game g) => Startup().IsMatch(g.Title) ? [] : MacApps.Sort((g.Discs.Count > 1 ? g.Discs : [g.Path])
+        .Where(d => Packed.Inside(d) is null && !d.EndsWith(".m3u", StringComparison.OrdinalIgnoreCase) && File.Exists(d)).SelectMany(MacApps.On), g.Title);
 
     /// <param name="all">Everything in the folder, among which there may be a disk with a system.</param>
     /// <returns>Null when there is no system.</returns>
@@ -171,10 +176,13 @@ internal static partial class Mac
         ["mac_speed"] = s.Speed is "0" or "1" or "2" or "3" or "4" ? s.Speed : Speed(g), ["mac_cross"] = s.Port1 == "pointer" ? "pointer" : "keys",
     };
     /// <summary>The same and where its ROM is.</summary>
-    public static Dictionary<string, string> Options(Game g, GameSettings s, string data, bool second) => new(Options(g, s)) { ["mac_rom"] = RomFile(data, second) };
+    /// <param name="opens">The program to open without the desktop.</param>
+    public static Dictionary<string, string> Options(Game g, GameSettings s, string data, bool second, MacApps.App? opens = null) =>
+        new(Options(g, s)) { ["mac_rom"] = RomFile(data, second), ["mac_open"] = opens is null ? "" : MacApps.Wish(opens, second ? Colours(opens.Kind) : 0) };
 
     /// <summary>How many bits a point has for a game that can't start with the colours the Mac comes with. 0 leaves them.</summary>
-    internal static int Colours(string kind) => 0;
+    /// <param name="kind">Glider 4 stops with 16 colours, and Cap'n Magneto knows only black and white. Both ask otherwise.</param>
+    internal static int Colours(string kind) => kind is "GLID" or "GWCM" ? 1 : 0;
 
     // ---- A remote control ----
 

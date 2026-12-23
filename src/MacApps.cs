@@ -96,6 +96,9 @@ internal static partial class MacApps
 
     private static string Plain(string s) => string.Concat(s.Where(char.IsLetterOrDigit)).ToLowerInvariant();
 
+    /// <summary>The one to open by itself. A disk with many programs, none of them called like it, is one to look around in.</summary>
+    public static App? Likely(List<App> sorted, string title) => sorted.Count(a => !Beside().IsMatch(a.Title)) > 2 && Fits(Plain(sorted[0].Title), Plain(title)) == 3 ? null : sorted.FirstOrDefault();
+
     /// <summary>Those that may be the game, the most likely one first. Those of the system are left out.</summary>
     public static List<App> Sort(IEnumerable<App> apps, string title)
     {
@@ -103,16 +106,16 @@ internal static partial class MacApps
         return [.. apps.Where(a => !System.Contains(a.Kind) && !a.Path.StartsWith("System Folder:", StringComparison.OrdinalIgnoreCase) && !a.Path.StartsWith("Trash:", StringComparison.Ordinal))
             .OrderBy(a => Beside().IsMatch(a.Title) && !Beside().IsMatch(title) ? 1 : 0)
             .ThenBy(a => Fits(Plain(a.Title), wanted)).ThenBy(a => a.Path.Count(c => c == ':')).ThenByDescending(a => a.Size)];
-        // The same, one that begins like the other, and the rest.
-        static int Fits(string a, string b) => a.Length < 2 || b.Length < 2 ? 2 : a == b ? 0 : a.StartsWith(b, StringComparison.Ordinal) || b.StartsWith(a, StringComparison.Ordinal) ? 1 : a.Contains(b) || b.Contains(a) ? 2 : 3;
     }
+    /// <summary>0 for the same, 1 for one that begins like the other, 2 for one within the other, and 3.</summary>
+    private static int Fits(string a, string b) => a.Length < 2 || b.Length < 2 ? 3 : a == b ? 0 : a.StartsWith(b, StringComparison.Ordinal) || b.StartsWith(a, StringComparison.Ordinal) ? 1 : a.Contains(b) || b.Contains(a) ? 2 : 3;
 
     /// <summary>Which one a game is started with, or null for the desktop.</summary>
     public static App? Of(Game g, GameSettings s, IEnumerable<string> disks)
     {
         if (s.Program == Desktop) return null;
         var all = Sort(disks.SelectMany(On), g.Title);
-        return all.Find(a => a.Path == s.Program) ?? all.FirstOrDefault();
+        return all.Find(a => a.Path == s.Program) ?? Likely(all, g.Title);
     }
 
     /// <summary>What the emulator is told of it, for the small program in its core/mac/starter.h.</summary>
