@@ -381,9 +381,12 @@ internal sealed class Scene : IDisposable
         if (Sounds is not { } s || _world is not { } w || _focus is not { } f) return;
         var idle = Environment.TickCount64 - _touched > 120_000;
         s.Tend(passed, !_visible || !_revealed || idle || _lent?.Room == false ? 0 : _way == Way.Shelf ? 1 : 0.5f * (1 - Ease.Soft(w.Z)), Era.Of(f.Kit).Id);
+        // The console is heard until the game has the screen: from then on, only that is.
+        var turns = _way != Way.Shelf && _visible && _lent?.Room == true && w.T >= w.Switch + 0.5f && w.Off == 0 && w.Fold == 0 && w.Press < 0.5f;
+        s.Runs(passed, w.Station is { } k ? Ears.Turns(k) : null, turns ? 1 - Ease.Soft(w.Z) : 0);
         if (_needed == (f.Kit, w.Blow)) return;
         _needed = (f.Kit, w.Blow);
-        s.Ready(Ears.Needed(f.Kit, w), Era.Of(f.Kit).Id);
+        s.Ready(Ears.Needed(f.Kit, w), Era.Of(f.Kit).Id, Ears.Turns(f.Kit));
     }
 
     private void Run()
@@ -592,7 +595,7 @@ internal sealed class Scene : IDisposable
                 var far = Math.Clamp(0.62f + 0.08f * Vector3.Distance(w.Box(_focus!).At, Vector3.Zero), World.Arrive, 1.15f);
                 var to = (w.T < World.Arrive ? World.Arrive / far : 1) * (_hurry ? 1.8f : 1);
                 _rate += (to - _rate) * Math.Min(1, seconds * 9);
-                w.T = Math.Min(w.End, w.T + seconds * _rate);
+                w.T = Math.Min(w.End, w.T + seconds * _rate * (_hurry ? 1 : w.Pace));
                 Heard(before, w.T);
                 var first = _lent is { Number: > 0 };
                 Tell(w, seconds, first);
@@ -638,7 +641,7 @@ internal sealed class Scene : IDisposable
                 if (w.Off is 0 or >= 1) w.Warm = 0;
                 if (w.Z > 0) break;
                 _rate += (World.Homeward(w.T, _hurry) - _rate) * Math.Min(1, seconds * 9);
-                w.T = Math.Max(0, w.T - seconds * _rate);
+                w.T = Math.Max(0, w.T - seconds * _rate * (_hurry ? 1 : w.Pace));
                 Heard(before, w.T);
                 if (w.T > 0) break;
                 (_way, _lent, _showing, w.Off, w.Back, _rate) = (Way.Shelf, null, null, 0, false, 1);

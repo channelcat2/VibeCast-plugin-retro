@@ -384,6 +384,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
         else way.Key(In + 0.08f, k.Slot.In(table));
         var pose = way[t];
         if (t > In && k.Slides != default) pose = k.Slot.In(table) with { At = k.Slot.In(table).At + k.Slides * Moves(k, t).Lid };
+        if (k.Turns && t > Pushed) pose = pose with { Turn = Quaternion.Normalize(pose.Turn * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -Spun(t))) };
         if (Blow && t > BlowFrom && t < BlowTo)
         {
             // It is moved along in front of the mouth, there and back, and trembles in the breath.
@@ -394,6 +395,19 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
         }
         return pose;
     }
+
+    /// <summary>
+    /// How far a disc has turned: it begins when it lies in its place and the lid comes down. Backwards, whoever opens the lid too soon sees it turn for a
+    /// moment, slower and slower, as it is with a real one.
+    /// </summary>
+    private float Spun(float t)
+    {
+        const float fast = 34, up = 0.42f; // Five times a second.
+        t -= Pushed;
+        return t <= 0 ? 0 : t < up ? fast * t * t / (2 * up) : fast * (t - up / 2);
+    }
+    /// <summary>How fast the hours go here: slower while there is a disc to be seen that turns.</summary>
+    public float Pace => Focus is { Kit.Turns: true } ? 1 - 0.48f * Ease.Soft(T, Pushed - 0.12f, Pushed + 0.02f) * (1 - Ease.Soft(T, Pushed + 0.16f, Pushed + 0.30f)) : 1;
 
     /// <summary>How hard is blown: two breaths.</summary>
     public static float Breath(float t)
