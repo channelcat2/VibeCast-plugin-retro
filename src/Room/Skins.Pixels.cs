@@ -8,9 +8,9 @@ internal static partial class Skins
     private static Skin Pixels() => One("Pixel land", "A sunny land of blocks with coins that turn, slimes that hop, a knight on his way, and an evening every few minutes.", new()
     {
         Id = "pixels", Systems = [], Wall = None, Floor = new(0, 0x4F9A34, 0x4F9A34), Rug = None, Own = "Pixels",
-        Sun = Vector3.Normalize(new(-0.50f, 0.74f, 0.46f)), SunColour = V(2.75f, 2.45f, 1.95f), Lamp = V(0.55f, 0.32f, 0.09f), Ceiling = default, Track = V(1.00f, 1.05f, 1.15f), Strip = V(1.0f, 0.85f, 0.55f), Exposure = 1.0f, Soft = 0.004f,
+        Sun = Vector3.Normalize(new(-0.50f, 0.74f, 0.46f)), SunColour = V(2.9f, 2.55f, 1.95f), Lamp = V(0.55f, 0.32f, 0.09f), Ceiling = default, Track = V(1.00f, 1.05f, 1.15f), Strip = V(1.0f, 0.85f, 0.55f), Exposure = 1.0f, Soft = 0.004f,
         Comes = V(1.6f, 1.3f, 0.3f), Back = 0.24f, Whole = (V(0.50f, 1.02f, 3.00f), V(0.42f, 0.96f, -0.4f)),
-        Far = d => d.Y < 0 ? V(0.12f, 0.24f, 0.08f) : Vector3.Lerp(V(0.62f, 0.86f, 1.0f), V(0.22f, 0.45f, 0.95f), Ease.Clamp(d.Y * 1.5f)),
+        Far = d => d.Y < 0 ? V(0.12f, 0.24f, 0.08f) : Vector3.Lerp(V(0.52f, 0.66f, 0.78f), V(0.24f, 0.40f, 0.72f), Ease.Clamp(d.Y * 1.5f)),
         Lives = t => { var late = Ease.Clamp((0.5f - 0.5f * MathF.Cos(t * MathF.Tau / 150) - 0.35f) / 0.40f); late = late * late * (3 - 2 * late); return new() { Sun = 1 - 0.45f * late, Track = 1 - 0.25f * late, Lamp = 0.6f + 1.1f * late }; },
         Floats = f =>
         {

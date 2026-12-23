@@ -4,24 +4,24 @@
 float3 Night(float3 d, float t)
 {
     float h = d.y;
-    float3 c = lerp(float3(0.055, 0.115, 0.23), float3(0.006, 0.011, 0.040), smoothstep(-0.02, 0.60, h));
+    float3 c = lerp(float3(0.040, 0.085, 0.18), float3(0.005, 0.009, 0.034), smoothstep(-0.02, 0.60, h));
     c += Stars(d, 0.16, t) * smoothstep(0.02, 0.25, h) * 1.1;
-    float3 m = normalize(float3(0.30, 0.33, -1)); float3 x = normalize(cross(float3(0, 1, 0), m)), y = cross(m, x);
-    float2 q = float2(dot(d, x), dot(d, y)) / 0.115; float r = length(q), px = fwidth(r);
-    c += float3(0.42, 0.55, 0.80) * exp(-max(r - 1, 0) * 1.7) * 0.42;
+    float3 m = normalize(float3(0.30, 0.27, -1)); float3 x = normalize(cross(float3(0, 1, 0), m)), y = cross(m, x);
+    float2 q = float2(dot(d, x), dot(d, y)) / 0.080; float r = length(q), px = fwidth(r);
+    c += float3(0.42, 0.55, 0.80) * exp(-max(r - 1, 0) * 1.3) * 0.34;
     float face = 0.72 + 0.5 * Clouds(float3(q * 1.6, 4)) - 0.35 * smoothstep(0.5, 0.75, Noise(float3(q * 2.3, 9)));
     c = lerp(c, float3(1.55, 1.50, 1.32) * face, smoothstep(1 + px, 1 - px, r) * step(0, dot(d, m)));
     // Clouds go past, lit by the moon.
     float2 s = d.xz / max(h + 0.10, 0.03);
     float k = Clouds(float3(s * 0.9 + float2(t * 0.022, 0), t * 0.012)); k = smoothstep(0.44, 0.72, k) * smoothstep(0.0, 0.14, h);
-    c = lerp(c, float3(0.035, 0.060, 0.125) + float3(0.55, 0.65, 0.85) * exp(-r * 0.75) * 0.75, k * 0.80);
+    c = lerp(c, float3(0.035, 0.060, 0.125) + float3(0.55, 0.65, 0.85) * exp(-r * 0.60) * 0.55, k * 0.75);
     // Mountains with snow, and a tower with lights far off.
     float a = atan2(d.x, -d.z);
     [unroll] for (int i = 0; i < 3; i++)
     {
         float f = 3.2 + 2.6 * i, top = 0.030 + (0.25 - 0.075 * i) * Pow(Noise(float3(a * f + i * 5, i, 2)), 1.5) + 0.030 * Noise(float3(a * f * 5, i, 4)) + 0.010 * Noise(float3(a * f * 15, i, 6)) - 0.02 * i;
         float in_ = smoothstep(top + 0.002, top - 0.002, h);
-        float snow = smoothstep(0.35, 0.8, Noise(float3(a * f * 8, h * 60, i))) * smoothstep(top - 0.09, top, h);
+        float snow = smoothstep(0.45, 0.62, Noise(float3(a * f * 14 + h * 40, h * 55, i)) * 0.7 + 0.3 * Noise(float3(a * f * 45, h * 160, i))) * smoothstep(top - 0.09, top, h);
         c = lerp(c, lerp(float3(0.030, 0.060, 0.120), float3(0.008, 0.017, 0.035), i / 2.0) + snow * float3(0.15, 0.20, 0.30) * (1 - i * 0.4), in_);
     }
     float2 w = float2(a + 0.42, h - 0.10); float tower = max(abs(w.x) - (w.y > 0.045 ? 0.024 : 0.018), w.y - 0.075 + 0.012 * step(0.5, frac(w.x * 120)));
@@ -58,6 +58,14 @@ float4 Keep(V v) : SV_Target
     fire = float3(1.5, 0.52, 0.11) * flick / (dd + 0.10);
     float wrap = saturate(dot(n, to / sqrt(dd)) * 0.75 + 0.25);
     if (part == 0) c = Night(d, t);
+    else if (part == 1 && v.At.z < -1.75)
+    {
+        // Outside it goes down to a valley with a lake, far below.
+        float2 p = float2(x, v.At.z) * 5; float far = length(v.At.xz - Eye.xz);
+        float k = Clouds(float3(p * 0.10, 1)); float lake = smoothstep(0.47, 0.44, k);
+        c = lerp(float3(0.006, 0.013, 0.018) * (0.5 + 1.6 * Noise(float3(p * 1.4, 2))), float3(0.020, 0.040, 0.085) + float3(0.55, 0.60, 0.70) * Bell((d.x / -d.z - 0.30) / 0.10) * (0.25 + 0.75 * Noise(float3(p.x * 0.8, p.y * 6, t * 0.6))) * 0.7, lake);
+        c = lerp(c, float3(0.040, 0.075, 0.145), 1 - exp(-max(far - 3, 0) * 0.055));
+    }
     else if (part == 1)
     {
         Surface s = Stones(v, float2(x, v.At.z), float2(0.62, 0.46), float3(0.22, 0.20, 0.185));

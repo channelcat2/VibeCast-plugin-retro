@@ -7,20 +7,20 @@ float3 Sky(float3 d, float t, out float flash)
 {
     float h = d.y, a = atan2(d.x, -d.z);
     float n = floor(t / 13); float u = frac(t / 13) * 13; flash = (u < 0.10 || u > 0.18 && u < 0.45) && Any(n, 3) > 0.25 ? exp(-frac(u * 3.7) * 2.5) : 0;
-    float3 c = lerp(float3(0.115, 0.175, 0.135), float3(0.020, 0.018, 0.050), smoothstep(0.0, 0.55, h));
+    float3 c = lerp(float3(0.050, 0.092, 0.072), float3(0.010, 0.010, 0.034), smoothstep(0.0, 0.55, h));
     float3 m = normalize(float3(-0.02, 0.30, -1)), x = normalize(cross(float3(0, 1, 0), m)), y = cross(m, x);
-    float2 q = float2(dot(d, x), dot(d, y)) / 0.185; float r = length(q), px = fwidth(r);
-    c += float3(0.62, 0.70, 0.38) * exp(-max(r - 1, 0) * 1.9) * 0.40;
+    float2 q = float2(dot(d, x), dot(d, y)) / 0.150; float r = length(q), px = fwidth(r);
+    c += float3(0.62, 0.70, 0.38) * exp(-max(r - 1, 0) * 2.3) * 0.22;
     float pits = Clouds(float3(q * 1.5, 2)) + 0.35 * smoothstep(0.62, 0.45, Noise(float3(q * 2.7, 6)));
     c = lerp(c, float3(1.55, 1.50, 0.95) * (0.55 + 0.75 * pits) * (1 - 0.22 * r * r), smoothstep(1 + px, 1 - px, r) * step(0, dot(d, m)));
     float2 s = float2(a * 2.4, h * 5.5); float k = smoothstep(0.42, 0.75, Clouds(float3(s.x + t * 0.035, s.y, t * 0.02)));
-    c = lerp(c, float3(0.050, 0.055, 0.085) + float3(0.55, 0.60, 0.35) * exp(-r * 1.1) * 0.35 + flash * float3(0.5, 0.5, 0.8), k * 0.72);
+    c = lerp(c, float3(0.026, 0.032, 0.052) + float3(0.55, 0.60, 0.35) * exp(-r * 1.1) * 0.24 + flash * float3(0.5, 0.5, 0.8), k * 0.72);
     c += flash * float3(0.16, 0.16, 0.30);
     // The bolt itself.
     if (flash > 0) { float at = Any(n, 1) * 1.5 - 0.6 + 0.09 * (Noise(float3(h * 14, n, 1)) - 0.5) + 0.04 * (Noise(float3(h * 50, n, 4)) - 0.5); c += float3(1.6, 1.6, 2.6) * flash * exp(-abs(a - at) * 330) * step(Hill(a), h) * 1.6; }
     // The house on its hill.
     float hill = Hill(a);
-    float2 w = float2((a - 0.62) * 1.02, h - Hill(0.62) + 0.008); float2 e = float2(abs(w.x), w.y);
+    float2 w = float2((a + 0.30) * 0.86, h - Hill(-0.30) + 0.008); float2 e = float2(abs(w.x), w.y);
     float body = max(e.x - 0.085, w.y - 0.085), roof = max(e.x * 0.85 + w.y - 0.170, 0.083 - w.y);
     float2 l = w - float2(-0.098, 0); float left = max(abs(l.x) - 0.028, l.y - 0.150), cap = max(abs(l.x) * 2.7 + l.y - 0.250, 0.148 - l.y);
     float2 g = w - float2(0.105, 0); float right = max(abs(g.x) - 0.022, g.y - 0.115), hat = max(abs(g.x) * 2.7 + g.y - 0.190, 0.113 - g.y);
@@ -47,7 +47,7 @@ float4 Haunted(V v) : SV_Target
         // Wet earth and dead grass.
         float2 p = float2(x, v.At.z); float k = Clouds(float3(p * 1.4, 1)), g = Noise(float3(p * 34, 1)) * Seen(v.At, 0.05);
         Surface s = Plain(v, lerp(float3(0.040, 0.050, 0.026), float3(0.060, 0.044, 0.032), smoothstep(0.40, 0.60, k)) * (0.6 + 0.9 * g), 0.8);
-        Bumps(s, float3(p.x, 0, p.y), 0.05, 1.2);
+        Bumps(s, float3(p.x, 0, p.y), 0.02, 0.5);
         c = Shade(v.At, s, n, Corner(v), 0, 0) + float3(0.30, 0.34, 0.20) * Pow(saturate(dot(reflect(d, s.Normal), moon)), 9) * 0.22;
     }
     else if (part == 2)
@@ -55,7 +55,7 @@ float4 Haunted(V v) : SV_Target
         // Stones, with moss, and letters that nobody can read any more.
         float k = Clouds(v.Own * 9 + o.More.z);
         Surface s = Plain(v, lerp(float3(0.20, 0.21, 0.22) * (0.5 + 0.9 * k), float3(0.045, 0.085, 0.030), saturate(k * 2.6 - 1.05 + 0.4 * n.y)), 0.85);
-        if (n.z > 0.7) { float2 q = float2(v.Own.x * 26, v.Own.y * 20), g = floor(q); if (abs(v.Own.x) < 0.12 && v.Own.y > 0.26 && v.Own.y < 0.48) { float m = Letter((uint)(Any(g.x + o.More.z * 7, g.y) * 25.9), float2(frac(q.x) * 1.4, 1.2 - frac(q.y) * 1.4)); s.Colour *= 1 - 0.55 * m * step(0.25, Any(g.x, g.y + 5)) * Seen(v.At, 0.03); } }
+        if (n.z > 0.7) { float2 q = float2(v.Own.x * 26, v.Own.y * 20), g = floor(q); if (abs(v.Own.x) < 0.12 && v.Own.y > 0.26 && v.Own.y < 0.48) { float m = Letter((uint)(Any(g.x + o.More.z * 7, g.y) * 25.9), float2(frac(q.x) * 1.4, 1.2 - frac(q.y) * 1.4)); s.Colour *= 1 - 0.40 * m * step(0.25, Any(g.x, g.y + 5)) * Seen(v.At, 0.03); } }
         Bumps(s, v.Own, 0.012, 1.0);
         c = Shade(v.At, s, n, Corner(v), 0, 0) + float3(0.36, 0.42, 0.24) * Pow(1 - abs(dot(n, d)), 3) * saturate(dot(n, moon) + 0.6) * 0.5;
     }
@@ -79,7 +79,7 @@ float4 Haunted(V v) : SV_Target
         c = lerp(c, float3(3.2, 1.45, 0.20) * fl * (0.75 + 0.6 * saturate(-p.y + 0.3)), in_); c += float3(1.5, 0.42, 0.03) * fl * exp(-max(hole, 0) * 14) * 0.28 * (q.z > 0 ? 1 : 0);
         if (q.y > 0.90) c = lerp(c, float3(0.05, 0.07, 0.02), 0.6);
     }
-    else if (part == 5) c = float3(0.006, 0.006, 0.010) + float3(0.16, 0.19, 0.10) * Pow(1 - abs(dot(n, d)), 3); // Bats.
+    else if (part == 5) c = float3(0.006, 0.006, 0.010) + float3(0.16, 0.19, 0.10) * Pow(1 - abs(dot(n, d)), 3); // Bats are dark, whatever the air is like.
     else if (part == 6)
     {
         Surface s = Plain(v, float3(0.028, 0.030, 0.034), 0.5); s.Metal = 0.7;
@@ -101,8 +101,8 @@ float4 Haunted(V v) : SV_Target
         // Fog, in sheets that slide past each other.
         float2 q = float2(x * 0.55 + t * (0.05 + 0.02 * o.Tint.x), v.At.y * 1.4 - t * 0.008);
         float k = Clouds(float3(q, o.Tint.x * 9 + t * 0.03)); k = smoothstep(0.30, 0.78, k) * smoothstep(0, 0.10, v.Uv.y) * Pow(saturate(1 - v.Uv.y), 1.5);
-        float a = k * 0.55; return float4(float3(0.125, 0.185, 0.135) * a * (1 + 2.5 * flash), a);
+        float a = k * 0.55; return float4(float3(0.070, 0.112, 0.088) * a * (1 + 2.5 * flash), a);
     }
     c += flash * float3(0.10, 0.10, 0.17) * saturate(n.y + 0.4);
-    return Behind(o, float4(Aired(v.At, c) + edge, 0));
+    return Behind(o, float4((part == 5 ? c : Aired(v.At, c)) + edge, 0));
 }
