@@ -11,6 +11,9 @@ internal delegate float Form(Vector3 at);
 /// </summary>
 internal static class Clay
 {
+    /// <summary>Not all of the processor: something is drawn meanwhile.</summary>
+    private static readonly ParallelOptions Some = new() { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2) };
+
     // ---- Shapes ----
 
     public static Form Ball(Vector3 middle, Vector3 size)
@@ -34,18 +37,42 @@ internal static class Clay
     };
 
     /// <summary>How far a place is from an outline that goes counterclockwise.</summary>
-    public static Func<Vector2, float> Line(Vector2[] line) => p =>
+    public static Func<Vector2, float> Line(Vector2[] line)
     {
-        var (least, inside) = (float.MaxValue, false);
-        for (int i = 0, j = line.Length - 1; i < line.Length; j = i++)
+        static float Away(Vector2 p, Vector2 a, Vector2 b) { var (e, w) = (b - a, p - a); return (w - e * Math.Clamp(Vector2.Dot(w, e) / Math.Max(1e-12f, e.LengthSquared()), 0, 1)).LengthSquared(); }
+        bool Inside(Vector2 p)
         {
-            var (e, w) = (line[j] - line[i], p - line[i]);
-            var d = w - e * Math.Clamp(Vector2.Dot(w, e) / Math.Max(1e-12f, e.LengthSquared()), 0, 1);
-            least = Math.Min(least, d.LengthSquared());
-            if (line[i].Y > p.Y != line[j].Y > p.Y && p.X < (line[j].X - line[i].X) * (p.Y - line[i].Y) / (line[j].Y - line[i].Y) + line[i].X) inside = !inside;
+            var inside = false;
+            for (int i = 0, j = line.Length - 1; i < line.Length; j = i++) if (line[i].Y > p.Y != line[j].Y > p.Y && p.X < (line[j].X - line[i].X) * (p.Y - line[i].Y) / (line[j].Y - line[i].Y) + line[i].X) inside = !inside;
+            return inside;
         }
-        return inside ? -MathF.Sqrt(least) : MathF.Sqrt(least);
-    };
+        // A map says for each small square which edges can be the nearest there, and whether all of it is inside or outside. So only a few are looked at.
+        const float cell = 0.004f, half = cell * 0.7072f;
+        var low = line.Aggregate(Vector2.Min) - new Vector2(0.024f);
+        var size = line.Aggregate(Vector2.Max) + new Vector2(0.024f) - low;
+        var (nx, ny) = ((int)(size.X / cell) + 1, (int)(size.Y / cell) + 1);
+        var map = new (int[] Edges, int Side)[nx * ny];
+        Parallel.For(0, ny, Some, y =>
+        {
+            var far = new float[line.Length];
+            for (var x = 0; x < nx; x++)
+            {
+                var p = low + new Vector2(x + 0.5f, y + 0.5f) * cell;
+                for (var i = 0; i < line.Length; i++) far[i] = MathF.Sqrt(Away(p, line[i], line[(i + 1) % line.Length]));
+                var least = far.Min();
+                map[y * nx + x] = ([.. Enumerable.Range(0, line.Length).Where(i => far[i] <= least + 2 * half + 1e-5f)], least <= half + 1e-5f ? 0 : Inside(p) ? -1 : 1);
+            }
+        });
+        var all = Enumerable.Range(0, line.Length).ToArray();
+        return p =>
+        {
+            var (x, y) = ((int)MathF.Floor((p.X - low.X) / cell), (int)MathF.Floor((p.Y - low.Y) / cell));
+            var (edges, side) = x >= 0 && y >= 0 && x < nx && y < ny ? map[y * nx + x] : (all, 1);
+            var least = float.MaxValue;
+            foreach (var i in edges) least = Math.Min(least, Away(p, line[i], line[i + 1 == line.Length ? 0 : i + 1]));
+            return (side == 0 ? Inside(p) ? -1 : 1 : side) * MathF.Sqrt(least);
+        };
+    }
 
     public static Func<Vector2, float> Ring(float radius, float x, float y) => p => Vector2.Distance(p, new(x, y)) - radius;
 
@@ -86,7 +113,9 @@ internal static class Clay
 
     public static Vector3 Normal(Form f, Vector3 p, float e = 0.0003f)
     {
-        var n = new Vector3(f(p with { X = p.X + e }) - f(p with { X = p.X - e }), f(p with { Y = p.Y + e }) - f(p with { Y = p.Y - e }), f(p with { Z = p.Z + e }) - f(p with { Z = p.Z - e }));
+        // From the four corners of a small tetrahedron.
+        var (a, b, c, d) = (f(p + new Vector3(e, -e, -e)), f(p + new Vector3(-e, -e, e)), f(p + new Vector3(-e, e, -e)), f(p + new Vector3(e, e, e)));
+        var n = new Vector3(a - b - c + d, -a - b + c + d, -a + b - c + d);
         return n.LengthSquared() < 1e-16f ? Vector3.UnitZ : Vector3.Normalize(n);
     }
 
@@ -115,7 +144,9 @@ internal static class Clay
         Vector3 P(float x, float y, float z) => low + new Vector3(x, y, z) * grid;
         // Most of the room is far from the skin, and is passed over in larger steps.
         const int b = 4;
-        Parallel.For(0, (nz + b - 1) / b, layer =>
+        var (bx, by) = ((nx + b - 1) / b, (ny + b - 1) / b);
+        var near = new bool[bx * by * ((nz + b - 1) / b)];
+        Parallel.For(0, (nz + b - 1) / b, Some, layer =>
         {
             var z = layer * b;
             for (var y = 0; y < ny; y += b)
@@ -123,6 +154,7 @@ internal static class Clay
                 {
                     var far = f(P(x + b / 2f, y + b / 2f, z + b / 2f));
                     var skip = Math.Abs(far) > grid * b * 1.25f;
+                    near[(layer * by + y / b) * bx + x / b] = !skip;
                     for (var k = z; k < Math.Min(nz, z + b); k++) for (var j = y; j < Math.Min(ny, y + b); j++) for (var i = x; i < Math.Min(nx, x + b); i++) d[At(i, j, k)] = skip ? far : f(P(i, j, k));
                 }
         });
@@ -134,6 +166,8 @@ internal static class Clay
             for (var y = 0; y < ny - 1; y++)
                 for (var x = 0; x < nx - 1; x++)
                 {
+                    // The skin only runs through pieces that are near it.
+                    if (x % b == 0 && !near[(z / b * by + y / b) * bx + x / b]) { x += b - 1; continue; }
                     var inside = 0;
                     for (var i = 0; i < 8; i++) { c[i] = d[At(x + (i & 1), y + (i >> 1 & 1), z + (i >> 2))]; if (c[i] < 0) inside++; }
                     if (inside is 0 or 8) continue;
@@ -152,9 +186,9 @@ internal static class Clay
                 }
         var normals = new Vector3[places.Count];
         var skin = places.ToArray();
-        Parallel.For(0, skin.Length, n =>
+        Parallel.For(0, skin.Length, Some, n =>
         {
-            for (var i = 0; i < 2; i++) skin[n] -= Normal(f, skin[n]) * Math.Clamp(f(skin[n]), -grid, grid) * 0.9f;
+            skin[n] -= Normal(f, skin[n]) * Math.Clamp(f(skin[n]), -grid, grid);
             normals[n] = Normal(f, skin[n]);
         });
         var made = new Dictionary<(int, Matter), int>();
