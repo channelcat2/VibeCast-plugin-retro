@@ -15,9 +15,9 @@ internal enum BoxSide { Front, Back, Spine }
 /// <summary>
 /// The scans of boxes and manuals: which belong to which game, and those that were fetched. The lists are in src/data/boxes, made by tools/boxes.py out
 /// of the LaunchBox Games Database, and in src/data/manuals, made by tools/manuals.py out of the Internet Archive. They hold only names. A scan is
-/// fetched when somebody takes this one box or manual into the hand, and is kept then.
+/// fetched when it is needed, a manual when somebody opens it, and is kept then. The VibeCast server is asked for it before the internet, see <see cref="ArtShelf"/>.
 /// </summary>
-internal sealed class Papers(string data, RetroSettings settings, Action<string> log)
+internal sealed class Papers(string data, RetroSettings settings, ArtShelf shelf, Action<string> log)
 {
     private sealed class Boxes
     {
@@ -41,6 +41,9 @@ internal sealed class Papers(string data, RetroSettings settings, Action<string>
         return JsonSerializer.Deserialize<T>(open)!;
     })).Value;
 
+    /// <summary>What is shown as the box of a game. The first collection has few leaflets of arcade games, so another one stands in for it there.</summary>
+    public static string? Cover(Game g) => Art.Address(g.Console, "Named_Boxarts", g.Fact?.Box) ?? (g.Console.Id is Arcade.Id or "dc" ? Side(g, BoxSide.Front) : null);
+
     /// <summary>Where the scan of a side of its box is, or null when there is none.</summary>
     public static string? Side(Game g, BoxSide side) => g.Fact is { } f && List<Boxes>("boxes." + g.Console.Id) is var all && all.Games.TryGetValue(f.Name, out var three) && three[(int)side] is >= 0 and var n
         ? "https://images.launchbox-app.com/" + Uri.EscapeDataString(all.Pictures[n]) : null;
@@ -48,6 +51,10 @@ internal sealed class Papers(string data, RetroSettings settings, Action<string>
     /// <summary>Where the scan of its manual is: the item of the Internet Archive, and which file there. Without a file, the item is about this manual alone.</summary>
     public static (string Item, string? File)? Scanned(Game g) => g.Fact is { } f && List<Manuals>("manuals." + g.Console.Id) is var all && all.Games.TryGetValue(f.Name, out var n)
         ? (all.Items[all.Files[n][0].GetInt32()], all.Files[n].Length > 1 ? all.Files[n][1].GetString() : null) : null;
+
+    /// <summary>What its manual is known by on every PC and on the server. Null when there is none.</summary>
+    public static string? Address(Game g) => Scanned(g) is { } at ? at.File is { } file ? $"https://archive.org/download/{at.Item}/{file}" : "https://archive.org/details/" + at.Item : null;
+    public static bool IsManual(ReadOnlySpan<byte> start) => start[..Math.Min(1024, start.Length)].IndexOf("%PDF-"u8) >= 0;
 
     /// <summary>One that lies beside the game, with the same name, or in the folder of a game.</summary>
     public static string? Own(Game g)
@@ -105,6 +112,8 @@ internal sealed class Papers(string data, RetroSettings settings, Action<string>
         return c;
     }
     private readonly SemaphoreSlim _one = new(1);
+    /// <summary>One that is fetched for the server alone. It gives way to somebody who wants to read.</summary>
+    private CancellationTokenSource? _aside;
     private long _rest;
     private int _refused;
 
@@ -115,20 +124,63 @@ internal sealed class Papers(string data, RetroSettings settings, Action<string>
     {
         if (!g.Theirs && await Task.Run(() => Own(g), stop).ConfigureAwait(false) is { } own) return own;
         if (!settings.Covers || Scanned(g) is not { } at) throw new IOException($"There is no scan of the manual of {g.Title}.");
-        // Different files of one item have names of their own, and so do items.
-        var name = $"{at.Item}-{System.IO.Hashing.XxHash3.HashToUInt64(System.Text.Encoding.UTF8.GetBytes(at.Item + "/" + at.File)):x16}.pdf";
-        var file = Path.Combine(data, "manuals", name);
-        if (Used(file)) return file;
+        var (file, address) = (FileOf(at), Address(g)!);
+        if (Used(file)) { shelf.Have(address, file); return file; }
+        try { Volatile.Read(ref _aside)?.Cancel(); } catch (ObjectDisposedException) { }
         await _one.WaitAsync(stop).ConfigureAwait(false);
         try
         {
             if (Used(file)) return file;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            if (await shelf.Paper(address, file, stop).ConfigureAwait(false))
+            {
+                log($"the manual of {g.Title} is here from the server: {new FileInfo(file).Length >> 10} KB in {clock.Elapsed.TotalSeconds:0.0} s");
+                try { Tidy(file, MostManuals); } catch (IOException) { }
+                return file;
+            }
+            Keep(file, await Download(g, at, part, stop).ConfigureAwait(false), MostManuals);
+            if (!File.Exists(file)) throw new IOException("The manual can't be kept on this computer. Is its drive full?");
+            shelf.Have(address, file);
+            return file;
+        }
+        finally { _one.Release(); }
+    }
+
+    // Different files of one item have names of their own, and so do items.
+    private string FileOf((string Item, string? File) at) => Path.Combine(data, "manuals", $"{at.Item}-{System.IO.Hashing.XxHash3.HashToUInt64(System.Text.Encoding.UTF8.GetBytes(at.Item + "/" + at.File)):x16}.pdf");
+
+    /// <summary>
+    /// The manual of a game for the server, and whether it had to come over the internet. It is not kept here then, for nobody here wants to read it. Null when
+    /// it can't be had at all.
+    /// </summary>
+    /// <exception cref="IOException">It can't be had now.</exception>
+    public async Task<(byte[] All, bool Far)?> ForServer(Game g, CancellationToken stop)
+    {
+        if (Scanned(g) is not { } at) return null;
+        if (FileOf(at) is var file && File.Exists(file)) return (await File.ReadAllBytesAsync(file, stop).ConfigureAwait(false), false);
+        if (Environment.TickCount64 < _rest) throw new IOException("The archive is left alone for a while.");
+        using var aside = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        await _one.WaitAsync(stop).ConfigureAwait(false);
+        try
+        {
+            Volatile.Write(ref _aside, aside);
+            return (await Download(g, at, null, aside.Token).ConfigureAwait(false), true);
+        }
+        catch (IOException) when (Environment.TickCount64 >= _rest) { return null; } // It is not there any more, or too large.
+        catch (OperationCanceledException) when (!stop.IsCancellationRequested) { throw new IOException("Somebody wants to read."); }
+        finally { Volatile.Write(ref _aside, null); _one.Release(); }
+    }
+
+    private async Task<byte[]> Download(Game g, (string Item, string? File) at, Action<double>? part, CancellationToken stop)
+    {
+        try
+        {
             if (Environment.TickCount64 < _rest) throw new IOException("The Internet Archive, which has this manual, does not answer right now. Try it again in a few minutes.");
             var inside = at.File ?? await Which(at.Item, stop).ConfigureAwait(false) ?? throw new IOException($"The scan of the manual of {g.Title} is not there any more.");
             var url = $"https://archive.org/download/{at.Item}/{string.Join('/', inside.Split('/').Select(Uri.EscapeDataString))}";
             log($"fetching the manual of {g.Title}: {url}");
             var clock = System.Diagnostics.Stopwatch.StartNew();
-            using var answer = await Site.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, stop).ConfigureAwait(false);
+            using var answer = await Ask(url, stop).ConfigureAwait(false);
             answer.EnsureSuccessStatusCode();
             var size = answer.Content.Headers.ContentLength;
             if (size > MostOne) throw new IOException($"The scan of the manual of {g.Title} is too large.");
@@ -148,11 +200,10 @@ internal sealed class Papers(string data, RetroSettings settings, Action<string>
             }
             if (size is { } whole && all.Length != whole) throw new HttpRequestException("it ended too soon");
             var bytes = all.ToArray();
-            if (bytes.Length < 5 || MemoryExtensions.IndexOf(bytes.AsSpan(0, Math.Min(1024, bytes.Length)), "%PDF-"u8) < 0) throw new IOException($"The scan of the manual of {g.Title} can't be read.");
-            Keep(file, bytes, MostManuals);
+            if (!IsManual(bytes)) throw new IOException($"The scan of the manual of {g.Title} can't be read.");
             _refused = 0;
             log($"the manual of {g.Title} is here: {bytes.Length >> 10} KB in {clock.Elapsed.TotalSeconds:0.0} s");
-            return File.Exists(file) ? file : throw new IOException("The manual can't be kept on this computer. Is its drive full?");
+            return bytes;
         }
         catch (HttpRequestException e) when (e.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone or HttpStatusCode.Forbidden)
         {
@@ -167,7 +218,18 @@ internal sealed class Papers(string data, RetroSettings settings, Action<string>
             log($"the manual of {g.Title} did not come: {e.Message}. Asking again in {pause} s at the earliest");
             throw new IOException("The Internet Archive, which has this manual, does not answer right now. Try it again in a few minutes.", e);
         }
-        finally { _one.Release(); }
+    }
+
+    /// <summary>Now and then one of its many computers has a hiccup, and the next one asked has not.</summary>
+    private static async Task<HttpResponseMessage> Ask(string url, CancellationToken stop)
+    {
+        for (var pause = 1000; ; pause *= 3)
+        {
+            var answer = await Site.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, stop).ConfigureAwait(false);
+            if (answer.StatusCode != HttpStatusCode.InternalServerError || pause > 3000) return answer;
+            answer.Dispose();
+            await Task.Delay(pause, stop).ConfigureAwait(false);
+        }
     }
 
     private async Task<string?> Which(string item, CancellationToken stop)

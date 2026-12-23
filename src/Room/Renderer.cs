@@ -42,7 +42,10 @@ internal struct Thing(int shape, Matrix4x4 at)
     /// a case. A leaf of a manual: its front, its back, how far it is open, and 3.
     /// </summary>
     public Vector4 Held;
-    /// <summary>The places of the pictures on the two sides of a leaf, the angle at which it leaves the back of the manual, and how much it is bent up to its edge.</summary>
+    /// <summary>
+    /// The places of the pictures on the two sides of a leaf, the angle at which it leaves the back of the manual, and how much it is bent up to its edge.
+    /// Of a box: 1 for one of cardboard, which has its spine on both sides.
+    /// </summary>
     public Vector4 Leaf;
 }
 
@@ -152,7 +155,7 @@ internal interface IPlaces
 
 internal sealed unsafe class Renderer : IPlaces, IDisposable
 {
-    public const int CoverSize = 512, CoverSlots = 24, FrontSlots = 512, LabelSlots = 112, SpineW = 128, SpineH = 512, SpineSlots = 192, WritingSize = 4096;
+    public const int CoverSize = 512, CoverSlots = 24, FrontSlots = 512, LabelSlots = 112, SpineW = 128, SpineH = 512, SpineSlots = 320, WritingSize = 4096;
     private const int CastSize = 1536, MostThings = 4096;
     private static readonly ConcurrentDictionary<string, byte[]> Code = [];
 
@@ -463,6 +466,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         _changed = true;
         return _shapes.Count - 1;
     }
+    public int Shapes => _shapes.Count;
 
     /// <summary>What of a shape is drawn in one step: most of it, what is seen through, such as writing, and both of what only its room can draw.</summary>
     private enum Part { Solid, Seen, Own, OwnSeen }

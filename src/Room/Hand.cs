@@ -92,7 +92,7 @@ internal sealed partial class World
     /// <summary>The box in the hand, without how far it has sunk.</summary>
     private Pose Gripped(Kit k, in Eye eye)
     {
-        var r = Sight.Of(k.Box.X, k.Box.Y, k.Box.X, Aspect);
+        var r = Sight.Of(k.Box.X, k.Box.Y, k.Box.X, Aspect, Sight.Air);
         var far = Ease.Mix(r.Far, r.Near, _near.Now);
         var (v, side) = (Lens * far, MathF.Abs(MathF.Cos(_yaw.Now * MathF.PI / 180)));
         var x = -_panX.Now * Math.Max(0, k.Box.X / 2 * side - v * Aspect * Sight.Wide);
@@ -105,7 +105,7 @@ internal sealed partial class World
     private Pose Grip(Place p, in Eye eye)
     {
         var hand = Gripped(p.Kit, eye);
-        var r = Sight.Of(p.Kit.Box.X, p.Kit.Box.Y, p.Kit.Box.X, Aspect);
+        var r = Sight.Of(p.Kit.Box.X, p.Kit.Box.Y, p.Kit.Box.X, Aspect, Sight.Air);
         // It slides down off the manual.
         var sunk = Ease.Soft(M, 0.38f, 1.08f) * (Lens * r.Far + p.Kit.Box.Y) * 1.25f;
         hand = hand with { At = hand.At - Vector3.Transform(Vector3.UnitY, Before(eye, 1, 0, 0).Turn) * sunk };

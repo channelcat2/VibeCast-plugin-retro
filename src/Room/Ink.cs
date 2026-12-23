@@ -13,12 +13,12 @@ namespace VibeCast.Retro.Room;
 internal sealed class Ink
 {
     private const int Size = Renderer.WritingSize;
-    private readonly DrawingVisual _sheet = new();
-    private readonly DrawingContext _on;
+    private readonly DrawingGroup _sheet = new();
+    private DrawingContext _on;
     // All the largest places that are still free. They lie over each other.
     private List<Rect> _free = [new(4, 4, Size - 4, Size - 4)];
 
-    public Ink() => _on = _sheet.RenderOpen();
+    public Ink() => _on = _sheet.Open();
 
     internal static FormattedText Text(string text, double size, Brush brush, bool bold = false, string font = "Segoe UI Variable Display, Segoe UI", bool slanted = false) =>
         new(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface(new FontFamily(font), slanted ? FontStyles.Italic : FontStyles.Normal, bold ? FontWeights.Bold : FontWeights.Normal, FontStretches.Normal), size, brush, 1);
@@ -77,7 +77,11 @@ internal sealed class Ink
     public byte[] Finish()
     {
         _on.Close();
-        return Pixels(_sheet, Size, Size);
+        var v = new DrawingVisual();
+        using (var d = v.RenderOpen()) d.DrawDrawing(_sheet);
+        // More can come onto the same sheet later.
+        _on = _sheet.Append();
+        return Pixels(v, Size, Size);
     }
 
     internal static byte[] Pixels(Visual v, int width, int height)

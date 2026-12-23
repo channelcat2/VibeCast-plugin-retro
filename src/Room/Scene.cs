@@ -19,6 +19,7 @@ internal sealed class Scene : IDisposable
     private readonly nint _window;
     private readonly string _data;
     private readonly Func<Game, Task<BitmapSource?>> _cover, _scan;
+    private readonly Func<Game, BoxSide, Task<BitmapSource?>> _side;
     private readonly Sheets _sheets;
     private readonly Func<bool> _busy;
     private readonly Action<string> _log;
@@ -53,9 +54,9 @@ internal sealed class Scene : IDisposable
     /// <summary>What it is doing before that, and how much of it is done.</summary>
     public (string What, double? Share) Doing => _renderer is null ? (_models is null ? "Setting up the consoles" : "Turning on the lights", null) : ("Putting your games on the shelf", _pictures?.First);
 
-    public Scene(nint window, bool hdr, string data, Func<Game, Task<BitmapSource?>> cover, Func<Game, Task<BitmapSource?>> scan, Sheets sheets, Func<bool> busy, Action<string> log)
+    public Scene(nint window, bool hdr, string data, Func<Game, Task<BitmapSource?>> cover, Func<Game, Task<BitmapSource?>> scan, Func<Game, BoxSide, Task<BitmapSource?>> side, Sheets sheets, Func<bool> busy, Action<string> log)
     {
-        (_window, _hdr, _data, _cover, _scan, _sheets, _busy, _log) = (window, hdr, data, cover, scan, sheets, busy, log);
+        (_window, _hdr, _data, _cover, _scan, _side, _sheets, _busy, _log) = (window, hdr, data, cover, scan, side, sheets, busy, log);
         _thread = new Thread(Run) { IsBackground = true, Name = "Room", Priority = ThreadPriority.Highest };
         // For painting the words on things.
         _thread.SetApartmentState(ApartmentState.STA);
@@ -228,7 +229,10 @@ internal sealed class Scene : IDisposable
         public (int W, int H) Size;
         public Sign? Next;
     }
-    private readonly Dictionary<string, Slot> _slots = new() { ["info"] = new(), ["keys"] = new(), ["hint"] = new(), ["tab"] = new(), ["letter"] = new(), ["tabs"] = new(), ["letters"] = new(), ["held"] = new(), ["note"] = new(), ["tape"] = new() };
+    private readonly Dictionary<string, Slot> _slots = new() { ["info"] = new(), ["keys"] = new(), ["hint"] = new(), ["tab"] = new(), ["letter"] = new(), ["tabs"] = new(), ["letters"] = new(), ["held"] = new(), ["note"] = new(), ["look"] = new(), ["tape"] = new() };
+    /// <summary>Where the button at the game in focus is, from -1 to 1 over the window: its middle and half its size.</summary>
+    private volatile Tuple<float, float, float, float>? _button;
+    public bool OnButton(float x, float y) => _button is { } b && Math.Abs(x - b.Item1) < b.Item3 && Math.Abs(y - b.Item2) < b.Item4;
 
     /// <summary>Puts words into one of the places for them: "info" at the left below, "keys" at the right below, "note" in the middle, "held" at the middle below, "hint" above. The bar above the shelves has "tabs" and "letters", and what lies behind the choice in each. Null for none.</summary>
     /// <param name="draw">Paints them, on another thread.</param>
@@ -330,13 +334,15 @@ internal sealed class Scene : IDisposable
         foreach (var b in _bar) b.Step(seconds);
         if (_drop > 0) panels.Add(new(null, new(0, 0.55f, 1, -0.50f), 0.97f * Ease.Soft(_drop) * seen, true));
         var (unit, above) = (height / 1080f, (Ease.Out(_drop) - 1) * 70);
+        var foot = _world?.Foot();
+        _button = null;
         foreach (var (name, s) in _slots)
         {
             if (name == "tape") continue; // The television has that one.
             // Words can be painted before the order for them is seen here, so others than the wanted ones are kept, not thrown away.
             var next = s.Next is { } ready && ready.Key == s.Wanted ? s.Next : null;
             // A note that counts changes in its place.
-            var counts = name is "note" or "held" or "tab" or "letter" or "tabs" or "letters" && s.Shown is not null && s.Wanted is not null;
+            var counts = name is "note" or "held" or "look" or "tab" or "letter" or "tabs" or "letters" && s.Shown is not null && s.Wanted is not null;
             var right = counts || s.Shown == s.Wanted && next is null && s.Shown is not null;
             s.Seen = Math.Clamp(s.Seen + seconds * (right ? 7 : -11), 0, 1);
             if (counts && next is not null || !right && s.Seen <= 0)
@@ -356,13 +362,16 @@ internal sealed class Scene : IDisposable
             if (name is "tab" or "letter") w = rail.Wide.Now * unit;
             var (x, y) = name switch
             {
+                // Right under the box, wherever that goes.
+                "look" => foot is { } f ? ((f.X + 1) / 2 * width - w / 2, Math.Min((1 - f.Y) / 2 * height + 14 * unit, height - h - 14 * unit)) : (0, -h * 2),
                 "hint" => (left + (page - w) / 2, Browse.HintTop * unit), "held" => ((width - w) / 2, height - 14 * unit - h),
                 "tabs" => (left + rail.Start.Now * unit, (Browse.TabsTop + above) * unit), "letters" => (left + rail.Start.Now * unit, (Browse.LettersTop + above) * unit),
                 "tab" => (left + (rail.Start.Now + rail.At.Now) * unit, (Browse.TabsTop + above) * unit), "letter" => (left + (rail.Start.Now + rail.At.Now) * unit, (Browse.LettersTop + above) * unit),
                 "info" => (left + edge + (_faces ? 56 * unit : 0), height - edge * 0.85f - h), "keys" => (left + page - edge - w, height - edge * 0.85f - h), _ => ((width - w) / 2, (height - h) / 2),
             };
+            if (name == "look" && s.Seen > 0.5f && right && foot is not null) _button = Tuple.Create((x + w / 2) / width * 2 - 1, 1 - (y + h / 2) / height * 2, w / width, h / height);
             if (rail.Rests || name is not ("tab" or "tabs" or "letter" or "letters")) (x, y) = (MathF.Round(x), MathF.Round(y));
-            panels.Add(new(s.View, new((x + w / 2) / width * 2 - 1, 1 - (y + h / 2) / height * 2, w / width, h / height), Ease.Soft(s.Seen) * (name is "note" or "held" ? 1 : seen)));
+            panels.Add(new(s.View, new((x + w / 2) / width * 2 - 1, 1 - (y + h / 2) / height * 2, w / width, h / height), Ease.Soft(s.Seen) * (name is "note" or "held" ? 1 : seen) * (name == "look" ? Ease.Soft(foot?.Out ?? 0) : 1)));
         }
     }
 
@@ -405,8 +414,8 @@ internal sealed class Scene : IDisposable
             painter.Start();
             // The sounds may take longer than all the rest, when the loudspeakers have to wake up.
             var sounds = Task.Run(() => new Foley(_log, Hears));
-            _pictures = new Pictures(_data, _cover, _busy, _log, _scan);
-            _models = Models.Ready.GetAwaiter().GetResult();
+            _pictures = new Pictures(_data, _cover, _busy, _log, _scan, _side);
+            _models = Models.Ready(_skin).GetAwaiter().GetResult();
             _sounds = sounds;
             Loop(timer);
         }
@@ -478,12 +487,15 @@ internal sealed class Scene : IDisposable
             if (!_visible || _shelf is null || _focus is null || !mine) { _wake.WaitOne(mine ? 100 : 4); last = Now(); still = 0; continue; }
             if (_world is null)
             {
+                _models!.Merge(!_models.Has(_skin));
                 _world = new World(_models!, _shelf, _pictures!) { Sheets = _sheets, Fade = 1, Wide = Short ? 0.5f : 1, Skin = _skin };
                 _world.Look(_focus);
                 _ears = new Ears(_world, h => Sounds?.Play(h));
                 _pictures!.Around(_shelf, _focus);
             }
             var r = Ready();
+            // The other looks come to it while nothing moves, or when one of them is wanted.
+            if (_models!.More && (still > 0 || _under || _world.Showing || !_revealed || !_models.Has(_skin))) { _models.Merge(); _models.Give(r); }
             var stage = _stage!;
             _world.Aspect = (float)stage.Size.W / stage.Size.H; // How long the room is depends on it.
             // The light of this room first, then that of the others.

@@ -18,8 +18,10 @@ internal static class GameMenu
             // In the room they are things, and otherwise a page.
             var how = hold is null ? Then.Leave : Then.Close;
             hold ??= reading => r.Host.Open(new BoxScreen(r, g, reading));
-            if (Room.Kit.All.ContainsKey(g.Console.Id)) yield return new("Look at the box", () => hold(false), how) { Icon = Box, Help = "From near by, and from all sides." };
-            if (r.Papers.HasManual(g)) yield return new("Read the manual", () => hold(true), how) { Icon = Book, Help = "The booklet that came with the game." };
+            // The manual lies in the box, so one line is enough for both.
+            var manual = r.Papers.HasManual(g);
+            if (Room.Kit.All.ContainsKey(g.Console.Id)) yield return new(manual ? "Box and manual" : "Look at the box", () => hold(false), how) { Icon = Box, Help = manual ? "Turn the box around, and read the booklet that is in it." : "From near by, and from all sides." };
+            else if (manual) yield return new("Read the manual", () => hold(true), how) { Icon = Book, Help = "The booklet that came with the game." };
         }
         if (g.Theirs)
         {
@@ -41,10 +43,7 @@ internal static class GameMenu
         if (Whose(r, g, changed) is { } whose) yield return whose;
         yield return new("Favourite", () => { var rec = r.Settings.Of(g); rec.Favourite = !rec.Favourite; r.Settings.Save(); changed(); }, Then.Stay) { Icon = Star, On = () => r.Settings.Of(g).Favourite };
         if (FromServer(r, g, changed) is { } server) yield return server;
-        yield return Filter(r, g, null);
-        yield return Sound(r, g, null);
-        yield return Mode(r, g, null);
-        yield return new("Settings of this game", () => { }) { Icon = MenuIcons.Settings, Sub = () => Settings(r, g, null) };
+        yield return new("Settings of this game", () => { }) { Icon = MenuIcons.Settings, Value = () => FilterName(r.Filters, FilterOf(r, g)), Help = "Its picture, its sound, and how the console is set up.", Sub = () => [Filter(r, g, null), Sound(r, g, null), Mode(r, g, null), .. Settings(r, g, null)] };
     }
 
     /// <summary>Brings a game of the VibeCast server here to stay, or takes it off this PC. Null for one's own.</summary>
@@ -250,6 +249,8 @@ internal static class GameMenu
             [(1, "As on the console"), (2, "Twice as fine")], () => s.Sharper ?? 1, v => s.Sharper = v == 1 ? null : v);
         if (of.Id == "gc") yield return Choice("Fineness", MenuIcons.Sun, "How many points figures and landscapes are drawn with. More want a stronger graphics card.",
             [(1, "As on the console"), (2, "Twice as fine"), (3, "3 times"), (4, "4 times"), (6, "6 times"), (8, "8 times")], () => s.Sharper ?? 3, v => s.Sharper = v == 3 ? null : v);
+        if (of.Id == "dc") yield return Choice("Fineness", MenuIcons.Sun, "How many points figures and landscapes are drawn with. More want a stronger graphics card. Counts from the next start of the game.",
+            [(1, "As on the console"), (2, "Twice as fine"), (3, "3 times"), (4, "4 times"), (6, "6 times")], () => s.Sharper ?? 3, v => s.Sharper = v == 3 ? null : v);
         if (of.Id == "xbox") yield return Choice("Fineness", MenuIcons.Sun, "How many points figures and landscapes are drawn with. More want a stronger graphics card. Counts from the next start of the game.",
             [(1, "As on the console"), (2, "Twice as fine"), (3, "3 times"), (4, "4 times"), (6, "6 times")], () => s.Sharper ?? 3, v => s.Sharper = v == 3 ? null : v);
         if (of.Id == "ps3") yield return Choice("Fineness", MenuIcons.Sun, "How many points figures and landscapes are drawn with. More want a stronger graphics card. Counts from the next start of the game.",

@@ -133,7 +133,7 @@ internal sealed class Boxes : IDisposable
         string Name(string from) => Path.Combine(_folder, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(from)), 0, 12) + ".jpg");
         foreach (var e in Art.Endings)
             if (new FileInfo(Path.ChangeExtension(g.Path, e)) is { Exists: true } f) return (f.FullName, null, Name($"{f.FullName}|{f.Length}|{f.LastWriteTimeUtc.Ticks}"));
-        return _settings.Covers && Art.Address(g.Console, "Named_Boxarts", g.Fact?.Box) is { } url ? (null, url, Name(url)) : null;
+        return _settings.Covers && Papers.Cover(g) is { } url ? (null, url, Name(url)) : null;
     }
 
     /// <summary>Covers were turned on or off.</summary>

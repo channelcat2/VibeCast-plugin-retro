@@ -17,6 +17,7 @@ internal sealed record Drive(float Turn, float Rush, float Air, float Up, float 
     {
         ["cd"] = new(142, 760, 0.30f, 0.9f, 0, 0, (310, 5)),
         ["mini"] = new(196, 1150, 0.26f, 0.6f, 0.10f, 0, (420, 4)),
+        ["giga"] = new(178, 900, 0.36f, 0.8f, 0.20f, 0, (400, 7)), // It was known for being loud.
         ["dvd"] = new(172, 940, 0.34f, 0.8f, 0.12f, 0, (360, 5)),
         ["disk"] = new(150, 820, 0.26f, 0.8f, 0.24f, 890, (270, 6)), // A disc and a hard disk.
         ["slot"] = new(128, 700, 0.24f, 1.0f, 0.30f, 0, (290, 3)),

@@ -123,6 +123,14 @@ internal sealed class GamesScreen : Screen
     /// <summary>What is pressed for that on what is used now. Null when it has nothing for it, and the menu does it.</summary>
     public string? SwapKey => InHand.With == Hand.Keyboard ? "Tab" : InHand.Name(Nav.PlayPause);
 
+    /// <summary>What is pressed to look at the box of the game one is at. Null when what is used has nothing for it, and the menu does it.</summary>
+    public static string? LookKey => InHand.With switch
+    {
+        Hand.Keyboard => "F4", Hand.Controller => PadNames.Of(InHand.Pad, PadButton.RightTrigger),
+        // A remote without Play/Pause has no other keys for films either.
+        Hand.Remote when InHand.Name(Nav.PlayPause) is not null => "▶▶", _ => null,
+    };
+
     /// <summary>A box or a manual is in the hand, and the buttons are for that.</summary>
     private bool Holds => _inner is Room.RoomScreen { Holds: true };
     public void Swap()
@@ -134,14 +142,16 @@ internal sealed class GamesScreen : Screen
         _retro.Settings.Save();
         _retro.Host.Later(Pick);
     }
-    /// <summary>The same as a line of a menu.</summary>
-    public MenuItem SwapItem => new(_view == Room ? "Show as a list" : "Go to the game room", Swap) { Icon = Other.Icon, Value = () => SwapKey ?? "", Help = Other.Help };
+    /// <summary>What the button does: in the room it goes through its looks and then to the list, and from the list to the room.</summary>
+    private void Turn() { if (_inner is not Room.RoomScreen room) Swap(); else room.Restyle(); }
+    /// <summary>The way from the list to the room as a line of a menu.</summary>
+    public MenuItem SwapItem => new("Go to the game room", Swap) { Icon = Other.Icon, Value = () => SwapKey ?? "", Help = Other.Help };
 
     // ---- Everything goes on to the one that is there ----
 
     public override bool OnNav(Nav key)
     {
-        if (key == Nav.PlayPause && !Busy && !Holds && _retro.Games.Count > 0) { Swap(); return true; }
+        if (key == Nav.PlayPause && !Busy && !Holds && _retro.Games.Count > 0) { Turn(); return true; }
         return _inner?.OnNav(key) ?? key != Nav.Back;
     }
     public override void OnShown()
@@ -160,9 +170,10 @@ internal sealed class GamesScreen : Screen
     {
         if (_inner?.OnKey(key, down, repeat) == true) return true;
         if (Busy || !down) return false;
+        if (key == Key.F4 && Keyboard.Modifiers == ModifierKeys.None) { if (!repeat) OnNav(Nav.Forward); return true; }
         if (key != Key.Tab || Keyboard.Modifiers != ModifierKeys.None) return false;
         if (Holds) { if (!repeat) OnNav(Nav.PlayPause); }
-        else if (!repeat) Swap();
+        else if (!repeat) Turn();
         return true;
     }
     public override bool OnEscape() => _inner?.OnEscape() ?? false;

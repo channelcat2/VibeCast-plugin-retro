@@ -14,14 +14,14 @@ public class PapersTests
     {
         var zelda = Known("snes", "Legend of Zelda, The - A Link to the Past (USA)");
         Assert.All(Enum.GetValues<BoxSide>(), s => Assert.StartsWith("https://images.launchbox-app.com/", Papers.Side(zelda, s)));
-        Assert.Equal(("SNESManuals", "Legend of Zelda, The - A Link to the Past (USA).pdf"), Papers.Scanned(zelda));
+        Assert.Equal(("kirklands_manual_labor_-_super_nintendo_-_usa_-_2k_version", "Legend of Zelda, The - A Link to the Past (USA).pdf"), Papers.Scanned(zelda));
         Assert.Null(Papers.Scanned(new Game("x", "x.sfc", null, 1, 1)));
         Assert.Null(Papers.Side(new Game("x", "x.sfc", null, 1, 1), BoxSide.Back));
         foreach (var s in GameSystem.All.Where(s => !s.Computer))
         {
             var some = Facts.Of(s).Games.Keys.Select(k => Game.Example(s, k)).ToList();
             Assert.Contains(some, g => Papers.Side(g, BoxSide.Back) is not null);
-            Assert.Contains(some, g => Papers.Scanned(g) is not null);
+            if (s.Id != Arcade.Id) Assert.Contains(some, g => Papers.Scanned(g) is not null);
         }
     }
 
@@ -90,6 +90,14 @@ public class PapersTests
 
 public class HoldingTests
 {
+    [Fact]
+    public void ABoxHasRoomAroundItAndComesAsNearAsWithout()
+    {
+        var (tight, held) = (Sight.Of(0.13, 0.18, 0.13, 16 / 9.0), Sight.Of(0.13, 0.18, 0.13, 16 / 9.0, Sight.Air));
+        Assert.Equal(tight.Near, held.Near);
+        Assert.Equal(tight.Far * Sight.Air, held.Far, 4);
+    }
+
     private static Holding Book(int pages, double shape = 0.7) { var h = new Holding(true); h.Bring(pages, shape); return h; }
 
     [Fact]

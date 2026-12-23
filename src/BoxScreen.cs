@@ -158,7 +158,7 @@ internal sealed class BoxScreen : Screen
         var reads = h is { Reading: true, Pages: > 0 };
         if (_kit is { } kit)
         {
-            var s = Sight.Of(kit.Box.X, kit.Box.Y, kit.Box.X, aspect);
+            var s = Sight.Of(kit.Box.X, kit.Box.Y, kit.Box.X, aspect, Sight.Air);
             var near = h.Near && !h.Reading;
             var far = near ? s.Near : s.Far;
             _eye.FieldOfView = 2 * Math.Atan(Sight.Lens * aspect) * 180 / Math.PI;
@@ -262,6 +262,8 @@ internal sealed class BoxScreen : Screen
             var book = await Booklet.Open(await got);
             if (_closed || stop.IsCancellationRequested) return;
             _pages = book;
+            var (w, h) = Sheets.SizeOf(book.Shape);
+            book.Ahead(w, h);
             _held.Bring(book.Count, book.Shape);
             Note(null);
             Lay();
@@ -315,5 +317,5 @@ internal sealed class BoxScreen : Screen
     }
 
     public override bool OnNav(Nav key) { Handle(_held.Press(key)); return true; }
-    public override void Close() { _closed = true; _gone.Cancel(); }
+    public override void Close() { _closed = true; _gone.Cancel(); _pages?.Close(); }
 }
