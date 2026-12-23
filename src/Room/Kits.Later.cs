@@ -14,7 +14,8 @@ internal sealed class Nintendo64 : Kit
     public override Pose Slot => new(0, 0.0903f, -0.030f);
     public override Pose Above => new(0, 0.1750f, -0.030f);
 
-    public override Mesh Media(Ink ink, string form, bool near) => Carts.N64(ink, near);
+    public override string[] Forms => ["", "pair"];
+    public override Mesh Media(Ink ink, string form, bool near) => Carts.N64(ink, near, form == "pair");
 
     private const float W = 0.260f, D = 0.190f;
     /// <summary>How high the shell is from the left to the right: a hump between two shoulders.</summary>

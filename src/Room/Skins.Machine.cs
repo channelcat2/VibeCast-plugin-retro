@@ -5,7 +5,6 @@ namespace VibeCast.Retro.Room;
 internal static partial class Skins
 {
     /// <summary>The radius of the wheel on which the games turn.</summary>
-    private const float Drum = 0.40f;
     /// <summary>Where the games really happen.</summary>
     private static Skin Machine() => One("Inside the machine", "As small as an electron, on the board of a console: chips like houses, light that runs through copper, and a fan as large as a wheel at the fair.", new()
     {
@@ -21,7 +20,7 @@ internal static partial class Skins
             {
                 var u = Floating.Part(Floating.Chance(i, 1) + f.Time * (0.05f + 0.06f * Floating.Chance(i, 2)));
                 var x = -3 + 9 * Floating.Part(Floating.Chance(i, 3) - f.Slid / 9);
-                f.Add(new(x, 0.05f + 2.6f * u, -5 + 5.6f * Floating.Chance(i, 4)), 0.006f + 0.008f * Floating.Chance(i, 5), i % 4 == 0 ? new(1.5f, 0.7f, 0.1f) : i % 4 == 1 ? new(0.2f, 0.9f, 1.4f) : new(0.2f, 1.4f, 0.5f), 0.55f * MathF.Sin(MathF.PI * u) * (Floating.Chance((int)(f.Time * 5) + i, 6) > 0.12f ? 1 : 0.1f), Floating.Square);
+                f.Add(new(x, 0.05f + 2.6f * u, -5 + 4 * Floating.Chance(i, 4)), 0.006f + 0.008f * Floating.Chance(i, 5), i % 4 == 0 ? new(1.5f, 0.7f, 0.1f) : i % 4 == 1 ? new(0.2f, 0.9f, 1.4f) : new(0.2f, 1.4f, 0.5f), 0.55f * MathF.Sin(MathF.PI * u) * (Floating.Chance((int)(f.Time * 5) + i, 6) > 0.12f ? 1 : 0.1f), Floating.Square);
             }
             for (var i = 0; i < 18; i++)
             {
@@ -36,10 +35,9 @@ internal static partial class Skins
             [Matter.Wood] = Shiny(0x2C463D, 0.26f, 0.5f), [Matter.DarkWood] = Shiny(0x1E312B, 0.32f, 0.4f), [Matter.LampFoot] = new(0xE8B95C, 0.24f, 0.45f, 0), [Matter.Sign] = new(0xE8C06A, 0.22f, 1), [Matter.Strip] = new(0x8CFFB8, 0.9f, Kind: 8),
             [Matter.TvShell] = Shiny(0x2C3A36, 0.34f, 0.3f), [Matter.TvFront] = Shiny(0x374843, 0.28f, 0.4f),
         },
-        Rack = new() { Roll = 1 / Drum },
         Build = ink =>
         {
-            var f = new Fittings { Shell = Dome().Put(Ground()), Table = MachineTable(ink), Tv = MachineTv(ink), Board = MachineBoard(), Bay = (_, _) => MachineBay(Drum), BayEnd = (_, _) => new() };
+            var f = new Fittings { Shell = Dome().Put(Ground()), Table = MachineTable(ink), Tv = MachineTv(ink), Bay = MachineBay, BayEnd = MachineEnd };
             f.Props.Add(new(MachineSeat(), At(-0.42f, 0, 1.50f), NoShadow: true));
             const float every = 13.2f;
             void Many(Mesh m, float x, float y, float z, Vector3 tint, float yaw = 0, float size = 1) => f.Props.Add(new(m, At(x, y, z, yaw, size), NoShadow: true) { Every = every, Tint = tint });

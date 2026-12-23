@@ -216,17 +216,22 @@ internal sealed unsafe class Stage : IDisposable
     /// <summary>In the lower corners: in the black beside the picture, or over its edges when there is none.</summary>
     private void Beside(Far.SideView view, float white, bool people)
     {
-        var at = 0;
+        var (at, now) = (0, Far.Entrance.Now);
         _sides!.Begin(_context, _target!);
         foreach (var p in view.Panels)
         {
             var (x, y) = (p.Right ? _size.W - p.X - p.From.W : p.X, _size.H - p.Up - p.From.H);
+            // What is below the place is cut off, for somebody else may sit there.
+            var low = p.Moves?.Below(now) ?? 0;
+            var below = (int)Math.Round((low <= 0 ? low : Math.Max(0, low - Far.Entrance.Slump) / (1 - Far.Entrance.Slump)) * p.From.H);
+            var slump = Math.Max(0, (int)Math.Round(low * p.From.H) - below);
+            y += below;
             if (p.Who is not null)
             {
-                if (people) _sides.Put(_context, _painter!.Picture, _wide, _high, x + p.At.X, y + p.At.Y, new(at, 0, p.At.W, p.At.H), _hdr, white);
+                if (people) _sides.Put(_context, _painter!.Picture, _wide, _high, x + p.At.X, y + p.At.Y + slump, new(at, 0, p.At.W, Math.Min(p.At.H, p.From.H - below - p.At.Y) - slump), _hdr, white);
                 at += p.At.W;
             }
-            _sides.Put(_context, x, y, p.From, 1, _hdr, white);
+            _sides.Put(_context, x, y, p.From with { H = p.From.H - Math.Max(0, below) }, 1, _hdr, white);
         }
         _sides.End(_context);
     }
