@@ -61,6 +61,9 @@
         <member name="P:VibeCast.Avatar.Waves">
             <summary>It waves at whoever sits in front of the screen, so it should be turned to them.</summary>
         </member>
+        <member name="M:VibeCast.Avatar.Notice">
+            <summary>The mouse came to it: it looks up at whoever has it, with a small hop. Not while it feels something.</summary>
+        </member>
         <member name="M:VibeCast.Avatar.Talk(System.Int32)">
             <summary>It says something for so long.</summary>
         </member>
@@ -966,6 +969,12 @@
             <summary>
             The page in front shows people of the party itself, with the middle of each face here on a page of 1920 by 1080. Their reactions and messages
             come out of there then, and nobody is shown twice. Null when it no longer does. Since version 11.
+            </summary>
+        </member>
+        <member name="M:VibeCast.IPluginHost.OpenPerson(System.String)">
+            <summary>
+            Somebody of the party was clicked on a page that shows them: opens the party with what there is to do with them. Those of
+            <see cref="M:VibeCast.IPluginHost.PlacePeople(System.Collections.Generic.IReadOnlyDictionary{System.String,System.Windows.Point})"/> over a game that runs answer to the mouse without this. Since version 19.
             </summary>
         </member>
         <member name="M:VibeCast.IPluginHost.UnderGame(VibeCast.GameUnder)">

@@ -224,14 +224,19 @@ public class StickerTests
         var folder = Directory.CreateTempSubdirectory("boxes").FullName;
         var kit = Kit.All["ps2"];
         var (front, spine) = (Plain(70, 100, 230, 20), Plain((int)(500 * kit.Box.Z / kit.Box.Y), 500, 230, 20));
-        int Made(string ending) => Directory.GetFiles(Path.Combine(folder, "room"), ending).Length;
+        // What stands in for a front until its scan is there is kept as well, and does not count.
+        var (fronts, spines) = (0, 0);
         using (var p = new Pictures(folder, _ => Task.FromResult<BitmapSource?>(null), () => false, _ => { }, null, (_, s) => Task.FromResult<BitmapSource?>(s == BoxSide.Front ? front : spine)) { Gap = 1, Pause = 50, Reach = 5 })
         {
             p.Around(shelf, shelf.Places[0]);
             var to = new Places();
-            Until(() => Made("*.front") >= shelf.Places.Count && Made("*.spine") >= shelf.Places.Count, () => p.Take(to, 1, 40));
+            Until(() => (fronts, spines) == (40, 40), () =>
+            {
+                p.Take(to, 1, 40);
+                (fronts, spines) = (shelf.Places.Count(q => p.Keeps(q, BoxSide.Front)), shelf.Places.Count(q => p.Keeps(q, BoxSide.Spine)));
+            });
         }
-        Assert.Equal((40, 40, 40), (shelf.Places.Count, Made("*.front"), Made("*.spine")));
+        Assert.Equal((40, 40, 40, 40), (shelf.Places.Count, fronts, spines, Directory.GetFiles(Path.Combine(folder, "room"), "*.spine").Length));
     }
 
     [Fact]

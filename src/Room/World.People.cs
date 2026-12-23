@@ -95,9 +95,9 @@ internal sealed partial class World
         _taken.Clear();
         _alive += seconds;
         // What stands before a straight shelf stays before it while that slides along.
-        var slid = _is.Rack.Turns ? _wasSlid : _slid.Now;
+        var slid = _is.Rack.Turns ? _wasSlid : _slid.Now + _passed;
         var (along, seat) = (slid - _wasSlid, 0);
-        _wasSlid = _slid.Now;
+        _wasSlid = _slid.Now + _passed;
         for (var i = _people.Count - 1; i >= 0; i--)
         {
             var w = _people[i];
@@ -127,6 +127,7 @@ internal sealed partial class World
 
     /// <summary>So far from where somebody looks nothing is in the picture.</summary>
     private float Far => 0.95f + Lens * Aspect;
+    private bool Outside(float x) => MathF.Abs(x - Stands) > 0.2f + Lens * Aspect;
 
     private Footing Footing => (_change < 0.5f ? _was : _is).Footing;
     private float GroundAt(Vector2 at) => Footing.Ground?.Invoke(at.X, at.Y) ?? 0;
@@ -166,9 +167,10 @@ internal sealed partial class World
             var (near, side) = (MathF.Abs(from) < 0.62f, from < 0.62f ? -1 : 1);
             var beside = near ? -0.50f - from : side * 0.16f;
             // The table stands at the left end of the shelf. There they are on the other side.
-            if (x + beside < Corner + 0.12f) (side, beside) = (1, near ? OwnSide + 0.2f - from : Math.Max(0.16f, Corner + 0.12f - x));
+            void Aside() { if (x + beside < Corner + 0.12f) (side, beside) = (1, near ? OwnSide + 0.2f - from : Math.Max(0.16f, Corner + 0.12f - x)); }
+            Aside();
             // Two who look at the same stand side by side.
-            while (_taken.Exists(t => MathF.Abs(t - x - beside) < 0.17f)) beside += side * 0.18f;
+            while (_taken.Exists(t => MathF.Abs(t - x - beside) < 0.17f)) { beside += side * 0.18f; Aside(); }
             _taken.Add(x + beside);
             to = Ground(Stand(new(new(x + beside, 0, Plan.ShelfFront + Footing.Aisle + 0.02f), Quaternion.Identity), (int)MathF.Floor((x + beside - Left(0)) / Plan.BayStep)).At);
             high = looks.At.Y - 0.33f;
@@ -179,9 +181,15 @@ internal sealed partial class World
             // It comes in from the side.
             (w.There, w.At, w.High) = (true, to + new Vector2(w.Guest.Me ? 0.55f : 0.3f, 0.10f), high);
         }
-        // Whoever jumps along the shelf does not wait for it: it runs into the picture from where that ends.
+        // Whoever jumps along the shelf does not wait for it: it runs into the picture from where that ends. One's own always comes from the right, for from the left it would pass before the game.
         var ahead = to.X - w.At.X;
-        if (w.At.X > Corner && MathF.Abs(ahead) > Far) w.At.X = to.X - MathF.Sign(ahead) * Far is var x && x > Corner ? x : to.X + Far;
+        if (w.At.X > Corner && MathF.Abs(ahead) > Far && Outside(w.At.X))
+        {
+            var x = w.Guest.Me ? to.X + Far : to.X - MathF.Sign(ahead) * Far;
+            // Nobody comes up in the middle of the picture. Who goes to a place that is not in it is there already.
+            if (x <= Corner || Outside(to.X) && !Outside(x)) x = Outside(to.X) ? to.X : to.X + Far;
+            w.At.X = x;
+        }
         Go(w, to, w.Guest.Me ? 0.55f + 2.4f * MathF.Abs(ahead) : 0.42f + 0.5f * MathF.Abs(ahead), seconds);
         // Up and down only near the place, so that it does not roll along high above the table.
         var there = w.At.X > Corner - 0.05f;
@@ -270,6 +278,35 @@ internal sealed partial class World
         w.Who.Screen = new(Math.Clamp(Round(to - w.Yaw) / 0.75f, -1, 1), Math.Clamp(MathF.Atan2(what.Y - eyes, there.Length()) / 0.6f, -1, 1));
         static float Round(float a) => MathF.IEEERemainder(a, MathF.Tau);
     }
+
+    // ---- The mouse ----
+
+    /// <summary>What they consist of, roughly: the head and the body, in their own units. A little less than what is seen, so that what is beside them can be clicked.</summary>
+    private static readonly (Vector3 At, Vector3 Size)[] Bulk = [(new(0, 1.45f, 0), new(0.92f, 0.80f, 0.80f)), (new(0, 0.15f, 0), new(0.52f, 0.75f, 0.45f))];
+
+    /// <summary>Whose character is at a place of the window, from -1 to 1 in both directions, while somebody is at the shelf. The game that is chosen comes before them.</summary>
+    public string? Who(float x, float y)
+    {
+        if (T > 0 || Focus is null || !Free || Pick(x, y) == Focus) return null;
+        var (eye, best, whose) = (Camera(), float.MaxValue, (string?)null);
+        var ray = Ray(eye, x, y, Aspect);
+        foreach (var w in _people)
+        {
+            if (!w.There || w.Leaves || w.Seen < 0.5f || w.Guest.Key.Length == 0) continue;
+            var back = Matrix4x4.CreateRotationY(-w.Yaw);
+            var (from, along) = (Vector3.Transform(eye.At - new Vector3(w.At.X, HeightOf(w), w.At.Y), back) / Size, Vector3.TransformNormal(ray, back));
+            foreach (var (at, size) in Bulk)
+            {
+                var (o, d) = ((from - at) / size, along / size);
+                var (a, b, c) = (d.LengthSquared(), Vector3.Dot(o, d), o.LengthSquared() - 1);
+                if (b * b - a * c is >= 0 and var under && (-b - MathF.Sqrt(under)) / a is > 0 and var far && far < best) (best, whose) = (far, w.Guest.Key);
+            }
+        }
+        return whose;
+    }
+
+    /// <summary>The mouse came to somebody: they look up.</summary>
+    public void Notice(string key) { if (_people.Find(w => w.Guest.Key == key) is { } w) lock (w.Who) w.Who.Notice(); }
 
     // ---- What they stand and sit on ----
 

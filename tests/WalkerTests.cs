@@ -1,5 +1,6 @@
 using System.IO;
 using System.Numerics;
+using VibeCast.Core;
 using VibeCast.Retro.Room;
 using Xunit;
 
@@ -120,6 +121,71 @@ public class WalkerTests
                 }
             }
         }
+    }
+
+    /// <summary>However far one jumps, in both directions: one's own is back in the picture soon, and nobody who is seen goes from one place to another in a moment.</summary>
+    [Fact]
+    public void JumpsDontTearThem()
+    {
+        foreach (var skin in Skin.All)
+        {
+            var shelf = new Shelf(Games(30), showcase: skin.Showcase);
+            var world = Of(shelf, skin, "snes", Party);
+            foreach (var jump in new[] { 0.95f, 0.3f, 0.5f, 0.05f, 0.7f })
+            {
+                world.Look(shelf.Places[(int)(jump * (shelf.Places.Count - 1))]);
+                for (var i = 0; i < 150; i++)
+                {
+                    var before = world.Seats.Select(s => s.At.X - world.LooksAt).ToList();
+                    world.Step(1 / 60f);
+                    foreach (var (was, now) in before.Zip(world.Seats.Select(s => s.At.X - world.LooksAt)))
+                        Assert.False(MathF.Abs(was) < 0.6f && MathF.Abs(now) < 0.6f && MathF.Abs(now - was) > 0.45f, $"{skin.Id} {jump} {i}: from {was} to {now}");
+                }
+                Assert.InRange(world.Seats[0].At.X - world.LooksAt, 0.25f, 0.5f);
+            }
+        }
+    }
+
+    /// <summary>The mouse finds everybody who is seen, and beside them the games, and always the one that is chosen.</summary>
+    [Fact]
+    public void CharactersAndGamesCanBeClicked()
+    {
+        foreach (var skin in Skin.All)
+        {
+            var shelf = new Shelf(Games(30), showcase: skin.Showcase);
+            var world = Of(shelf, skin, "snes", [Party[0] with { Key = "me" }, Party[1] with { Game = shelf.Places.Where(p => !p.Prized && p.Kit.Id == "snes").ElementAt(8).Game.Id }]);
+            world.Aspect = 16 / 9f;
+            Wait(world, 2);
+            var (people, games) = (new Dictionary<string, int>(), new HashSet<Place>());
+            for (var y = -0.975f; y < 1; y += 0.05f)
+                for (var x = -0.975f; x < 1; x += 0.05f)
+                {
+                    var (who, game) = (world.Who(x, y), world.Pick(x, y));
+                    if (game == world.Focus) Assert.Null(who);
+                    if (who is not null) people[who] = people.GetValueOrDefault(who) + 1; else if (game is not null) games.Add(game);
+                }
+            Assert.True(people.GetValueOrDefault("me") is > 24 and < 240, $"{skin.Id}: {people.GetValueOrDefault("me")} of 1600");
+            Assert.True(games.Count >= 8 && games.Contains(world.Focus!), $"{skin.Id}: {games.Count} games");
+            world.T = 0.5f;
+            Assert.Null(world.Who(0.72f, -0.3f));
+        }
+    }
+
+    [Fact]
+    public void OnlyAPartyIsThere()
+    {
+        Person me = new("a", "Ann", "fox", 1) { Online = true }, bo = new("b", "Bo", "cat", 2) { Online = true }, cy = new("c", "Cy", "frog", 3) { Online = true };
+        static Party Of(params string[] members) => new("p", "a", [.. members], [], [], null, false);
+        List<Guest> There(Person? who, Party? party, params Person[] all) => RoomScreen.Together(who, all, party, id => id == "b" ? new Browsing("retro") { Item = "game", Place = "snes" } : null);
+
+        Assert.Empty(There(null, null));
+        Assert.Empty(There(me, null, me, bo));
+        Assert.Empty(There(me, Of("a"), me, bo));
+        Assert.Empty(There(me, Of("a", "b"), me, bo with { Online = false }));
+        var all = There(me, Of("b", "a"), cy, bo, me);
+        Assert.Equal(["a", "b"], all.Select(g => g.Key));
+        Assert.True(all[0].Me && !all[1].Me);
+        Assert.Equal((null, "game", "snes"), (all[0].Game, all[1].Game, all[1].Console));
     }
 
     [Fact]
