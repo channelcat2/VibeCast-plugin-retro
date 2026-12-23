@@ -334,7 +334,7 @@ internal sealed class PlayScreen : Room.Running
     private bool IsMac => _game.Console.Id == Mac.Id;
     private bool UsesMouse(Device one, Device two) => _game.Console.Computer || one == Device.Mouse || two is Device.Mouse or Device.SuperScope;
 
-    /// <summary>The game was quit in the game itself. There is no place to carry on from then, so the next time it starts from its beginning.</summary>
+    /// <summary>The game was quit in the game itself. There is no place to continue from then, so the next time it starts from its beginning.</summary>
     private void Quit()
     {
         if (_closed || _leaving) return;
@@ -428,7 +428,7 @@ internal sealed class PlayScreen : Room.Running
     private IEnumerable<MenuItem> Items()
     {
         yield return new("Go on", () => { }) { Icon = MenuIcons.Play };
-        yield return new("Leave the game", () => { if (_leave is null) _retro.Host.CloseScreen(); else _leave(); }, _leave is null ? Then.Leave : Then.Close) { Icon = MenuIcons.Leave, Help = _game.Console.Moments ? "You can carry on from here next time." : "Save in the game itself first. Moments can't be kept on this console." };
+        yield return new("Leave the game", () => { if (_leave is null) _retro.Host.CloseScreen(); else _leave(); }, _leave is null ? Then.Leave : Then.Close) { Icon = MenuIcons.Leave, Help = _game.Console.Moments ? "You can continue from here next time." : "Save in the game itself first. Moments can't be kept on this console." };
         if (_game.Console.Moments) yield return new("Save", () => _retro.Host.Open(new SavesScreen(_retro, _game, _saves, SaveTo, Resume)), Then.Leave) { Icon = MenuIcons.Save, Help = $"Keeps this exact moment, in one of {Saves.Slots} slots." };
         if (_game.Console.Moments) yield return new("Load", () => _retro.Host.Open(new SavesScreen(_retro, _game, _saves, GoTo, running: true)), Then.Leave) { Icon = MenuIcons.Update, Help = "Goes back to a moment you saved." };
         if (_retro.Papers.HasManual(_game)) yield return new("Read the manual", () =>

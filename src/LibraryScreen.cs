@@ -165,7 +165,7 @@ internal sealed class LibraryScreen : Screen
         GameRecord? Of(Game g) => theirs ? null : records.GetValueOrDefault(g.Id);
         var lines = new List<Line>();
         void Shelf(string name, IEnumerable<Game> of) { if (of.ToList() is { Count: > 0 } l) lines.Add(new(name, l)); }
-        Shelf("Carry on", games.Where(g => Of(g)?.Played is not null).OrderByDescending(g => Of(g)!.Played).Take(20));
+        Shelf("Continue", games.Where(g => Of(g)?.Played is not null).OrderByDescending(g => Of(g)!.Played).Take(20));
         Shelf("Favourites", games.Where(g => Of(g)?.Favourite == true));
         if (_several && of is null)
             foreach (var s in GameSystem.All) Shelf(s.Name, games.Where(g => g.Console == s).OrderByDescending(g => g.Fact?.Text is not null).ThenByDescending(g => g.Fact?.Box is not null).Take(40));

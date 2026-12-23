@@ -32,7 +32,7 @@ internal static class GameMenu
         var then = play is null ? Then.Leave : Then.Close;
         play ??= slot => r.Host.Open(new PlayScreen(r, g, slot));
         var saves = r.Saves.Of(g);
-        if (saves.When("auto") is not null) yield return new("Carry on", () => play("auto"), then) { Icon = MenuIcons.Play, Help = "Where you left it." };
+        if (saves.When("auto") is not null) yield return new("Continue", () => play("auto"), then) { Icon = MenuIcons.Play, Help = "Where you left it." };
         yield return new(saves.When("auto") is null ? "Play" : "Start from the beginning", () => play(null), then) { Icon = saves.When("auto") is null ? MenuIcons.Play : MenuIcons.Restart, Help = "As if the console was just turned on. What the game itself has saved is there." };
         foreach (var i in Papers()) yield return i;
         if (swap is not null) yield return swap;

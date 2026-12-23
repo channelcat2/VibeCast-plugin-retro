@@ -44,7 +44,7 @@ public unsafe class CoreTests(ITestOutputHelper say) : IDisposable
         return core;
     }
 
-    /// <summary>Carrying on the next day: the emulator that reads the state is not the one that wrote it.</summary>
+    /// <summary>Continuing the next day: the emulator that reads the state is not the one that wrote it.</summary>
     [Theory, MemberData(nameof(Roms))]
     public void Another_run_of_the_emulator_reads_what_was_saved(string rom)
     {
