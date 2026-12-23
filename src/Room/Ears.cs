@@ -120,11 +120,23 @@ internal sealed class Ears(World world, Action<Heard> play, Random? chance = nul
         if (Up(m1, m0, 0.30f)) play(new("shut." + box, 1, 0, 1, 0));
     }
 
+    /// <summary>Its cartridge or its disc came out of the box, or went back into it.</summary>
+    public void Loosened(float from, float to)
+    {
+        if (world.Focus is not { } p || from == to) return;
+        var box = Voice.Of(p.Kit).Box;
+        bool Up(float a, float b, float at) => a < at && b >= at;
+        if (Up(from, to, 0.0001f)) play(new("open." + box, 1, 0, 1, 0));
+        if (Up(from, to, 0.38f) || Up(to, from, 0.90f)) play(new("slide", 0.8f, 0, 1, 0));
+        if (Up(to, from, 0.20f)) play(new("shut." + box, 1, 0, 1, 0));
+    }
+
     /// <summary>What is held was turned, or a leaf of it.</summary>
     public void Turned(Hands? from, Hands to)
     {
         if (from is not { } was || world.Focus is not { } p) return;
-        if (was.Quarter != to.Quarter && !to.Reading) play(new("turn." + Voice.Of(p.Kit).Box, 1, Math.Sign(to.Quarter - was.Quarter) * 0.25f, 1, 0));
+        if (was.Quarter != to.Quarter && !to.Reading && !to.Loose) play(new("turn." + Voice.Of(p.Kit).Box, 1, Math.Sign(to.Quarter - was.Quarter) * 0.25f, 1, 0));
+        if (was.Loose && to.Loose && was.Spin != to.Spin) play(new("turn." + Voice.Of(p.Kit).Box, 0.7f, Math.Sign(to.Spin - was.Spin) * 0.25f, 1, 0));
         if (!was.Reading || !to.Reading || was.Leaf == to.Leaf) return;
         var side = Math.Sign(to.Leaf - was.Leaf) * 0.25f;
         play(new("leaf", 1, side, 1, 0));

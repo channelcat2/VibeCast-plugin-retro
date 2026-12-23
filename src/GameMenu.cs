@@ -8,21 +8,26 @@ internal static class GameMenu
     public const string Box = "M3 7L12 3L21 7V17L12 21L3 17Z M3 7L12 11L21 7 M12 11V21", Book = "M12 6C10 4.5 6.5 4 3 4.5V19C6.5 18.5 10 19 12 20.5C14 19 17.5 18.5 21 19V4.5C17.5 4 14 4.5 12 6Z M12 6V20.5";
     public const string Star = "M12 2.5L15 9L22 9.8L16.8 14.6L18.2 21.5L12 18L5.8 21.5L7.2 14.6L2 9.8L9 9Z";
 
+    private const string Disc = "M12 2.5A9.5 9.5 0 1 0 12 21.5A9.5 9.5 0 1 0 12 2.5Z M12 9A3 3 0 1 0 12 15A3 3 0 1 0 12 9Z", Cartridge = "M4 3H20V17H18V21H6V17H4Z M7.5 6.5H16.5V12.5H7.5Z";
+    /// <summary>What its games are on, as an icon.</summary>
+    private static string Shape(Room.Kit kit) => kit.Medium == "disc" ? Disc : Cartridge;
+
     /// <summary>For a game in the list.</summary>
     /// <param name="play">Starts it from a saved place, or from the beginning with null. As a page of its own when this is not said.</param>
     /// <param name="swap">To the other way of showing the games, with its name.</param>
-    /// <param name="hold">Takes its box into the hand, or with true its manual. Pages of their own when this is not said.</param>
-    public static IEnumerable<MenuItem> For(Retro r, Game g, Action changed, Action<string?>? play = null, MenuItem? swap = null, Action<bool>? hold = null)
+    /// <param name="hold">Takes its box into the hand, its manual or what it comes on. Pages of their own when this is not said.</param>
+    public static IEnumerable<MenuItem> For(Retro r, Game g, Action changed, Action<string?>? play = null, MenuItem? swap = null, Action<Wish>? hold = null)
     {
         IEnumerable<MenuItem> Papers()
         {
             // In the room they are things, and otherwise a page.
             var how = hold is null ? Then.Leave : Then.Close;
-            hold ??= reading => r.Host.Open(new BoxScreen(r, g, reading));
+            hold ??= what => r.Host.Open(new BoxScreen(r, g, what));
             // The manual lies in the box, so one line is enough for both.
             var manual = r.Papers.HasManual(g);
-            if (Room.Kit.All.ContainsKey(g.Console.Id)) yield return new(manual ? "Box and manual" : "View box", () => hold(false), how) { Icon = Box, Help = manual ? "See the box from every side and read the original manual." : "See the box from every side." };
-            else if (manual) yield return new("View manual", () => hold(true), how) { Icon = Book, Help = "Read the original manual." };
+            if (Room.Kit.All.ContainsKey(g.Console.Id)) yield return new(manual ? "Box and manual" : "View box", () => hold(Wish.Box), how) { Icon = Box, Help = manual ? "See the box from every side and read the original manual." : "See the box from every side." };
+            if (Room.Kit.All.TryGetValue(g.Console.Id, out var kit)) yield return new($"View {kit.Medium}", () => hold(Wish.Game), how) { Icon = Shape(kit), Help = $"See the {kit.Medium} up close." };
+            else if (manual) yield return new("View manual", () => hold(Wish.Manual), how) { Icon = Book, Help = "Read the original manual." };
         }
         if (g.Theirs)
         {

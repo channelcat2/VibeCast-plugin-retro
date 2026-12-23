@@ -16,6 +16,7 @@ internal sealed class ArcadeBoard : Kit
     public override uint Band => 0xE0457B;
     private const float MW = 0.132f, MH = 0.096f, MT = 0.0190f;
     public override Vector3 MediaSize => new(MW, MH, MT);
+    public override string Medium => "game board";
     public override float Sticker => 0.1180f / 0.0390f;
 
     // Its side, from the back at the bottom around to the back at the top: how far to the front, and how high.
@@ -47,6 +48,7 @@ internal sealed class ArcadeBoard : Kit
         for (var i = 0; i < 5; i++) m.Block(new(-0.0420f + i * 0.0210f, -0.0150f, MT / 2 + 0.0008f), new(0.0160f, 0.0056f, 0.0020f), 0.0003f, Matter.NesBlack, 1);
         for (var i = 0; i < 3; i++) m.Block(new(-0.0360f + i * 0.0360f, -0.0260f, MT / 2 + 0.0008f), new(0.0240f, 0.0066f, 0.0020f), 0.0003f, Matter.NesBlack, 1);
         for (var i = 0; i < 28; i++) m.Block(new((i - 13.5f) * 0.0039f, -MH / 2 + 0.0035f, 0), new(0.0024f, 0.0070f, 0.0030f), 0, Matter.Gold);
+        Rear(m, ink, MT, 0.0140f, 0.0800f, 0.0380f, new(0.0540f, -0.0280f));
         return m;
     }
 

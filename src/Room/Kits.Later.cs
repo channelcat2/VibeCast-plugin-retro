@@ -27,6 +27,7 @@ internal sealed class Nintendo64 : Kit
         // Grooves for the fingers at both sides.
         foreach (var s in new[] { -1, 1 }) for (var i = 0; i < 4; i++) m.Block(new(s * 0.0515f, 0.014f - i * 0.0060f, t / 2 - 0.0001f), new(0.0070f, 0.0016f, 0.0006f), 0, Matter.Hole);
         Contacts(m, 0.074f, 0.0088f, -h / 2 - 0.0004f, 25);
+        Rear(m, ink, t, 0.0040f, 0.0640f, 0.0310f, new(0.0420f, -0.0200f));
         return m;
     }
 
@@ -117,7 +118,7 @@ internal sealed class PlayStation : Kit
     public override (Vector3 At, Vector3 To) Close => (new(0.10f, 1.00f, 0.56f), new(0.0f, 0.575f, -0.05f));
     public override Vector3 Button => new(-0.1040f, Roof, 0.0110f);
 
-    public override Mesh Media(Ink ink) => new Mesh().Disc(0.0600f, 0.0075f, 0.0012f);
+    public override Mesh Media(Ink ink) => new Mesh().Disc(0.0600f, 0.0075f, 0.0012f, Matter.DiscBack);
 
     internal override void Tray(Mesh body, float floor) => Holder(body, 0.0600f, floor, Hub, Lining);
     /// <summary>What holds a disc in its case.</summary>

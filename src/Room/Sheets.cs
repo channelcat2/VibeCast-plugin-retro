@@ -6,7 +6,7 @@ using System.Windows.Media.Imaging;
 namespace VibeCast.Retro.Room;
 
 /// <summary>
-/// The large pictures of what is held in the hand: all sides of one box, and the pages around the open ones of its manual. They are fetched and
+/// The large pictures of what is held in the hand: all sides of one box, and the pages around the open ones of its manual, and the label of its cartridge or the print of its disc. They are fetched and
 /// painted on a thread of their own, and go to the graphics card a strip at a time.
 /// </summary>
 internal sealed class Sheets : ISheets, IDisposable
@@ -15,14 +15,15 @@ internal sealed class Sheets : ISheets, IDisposable
     public const int Around = 8;
     /// <summary>The front is always there too, for a manual that is closed.</summary>
     private const int Places = Around + 1;
-    /// <summary>The sides of a box that there are pictures of: three that are scanned, and one with its top and its bottom.</summary>
-    private const int Rest = 3, Faces = Rest + 1;
+    /// <summary>The sides of a box that there are pictures of: three that are scanned, and one with its top and its bottom. Then the label or the print of what is in it.</summary>
+    internal const int Rest = 3, Label = 4;
+    private const int Faces = Label + 1;
     private static int PlaceOf(int number) => number == 0 ? Around : number % Around;
     /// <summary>The longer side of a picture.</summary>
     private const int Long = 2160;
 
     private readonly Func<Game, BoxSide, Task<BitmapSource?>> _scan;
-    private readonly Func<Game, Task<BitmapSource?>> _cover, _scene;
+    private readonly Func<Game, Task<BitmapSource?>> _cover, _scene, _label;
     private readonly Action<string> _log;
     private readonly object _lock = new();
     private readonly Thread _thread;
@@ -49,9 +50,9 @@ internal sealed class Sheets : ISheets, IDisposable
     private float[] _smallIn = [];
     private volatile bool _busy;
 
-    public Sheets(Func<Game, BoxSide, Task<BitmapSource?>> scan, Func<Game, Task<BitmapSource?>> cover, Func<Game, Task<BitmapSource?>> scene, Action<string> log)
+    public Sheets(Func<Game, BoxSide, Task<BitmapSource?>> scan, Func<Game, Task<BitmapSource?>> cover, Func<Game, Task<BitmapSource?>> scene, Func<Game, Task<BitmapSource?>> label, Action<string> log)
     {
-        (_scan, _cover, _scene, _log) = (scan, cover, scene, log);
+        (_scan, _cover, _scene, _label, _log) = (scan, cover, scene, label, log);
         Array.Fill(_painted, -1);
         Array.Fill(_pageAt, -1);
         _thread = new Thread(Work) { IsBackground = true, Name = "Room sheets", Priority = ThreadPriority.BelowNormal };
@@ -71,7 +72,7 @@ internal sealed class Sheets : ISheets, IDisposable
             _held = game is not null && kit is not null ? (game, kit) : null;
             _sides = game is null ? [] : [.. Enum.GetValues<BoxSide>().Select(s => Task.Run(() => _scan(game, s)))];
             // Its top and its bottom wait for nothing: nobody has scans of them.
-            if (kit?.Kind == BoxKind.Carton && game is not null) _sides = [.. _sides, Task.FromResult<BitmapSource?>(null)];
+            if (game is not null) _sides = [.. _sides, Task.FromResult<BitmapSource?>(null), Task.Run(() => _label(game))];
             foreach (var t in _sides) t.ContinueWith(_ => Wake(), TaskScheduler.Default);
             _sideDone = new bool[Faces];
             if (_held is null) Take(null);
@@ -192,7 +193,8 @@ internal sealed class Sheets : ISheets, IDisposable
             {
                 if (_end) return;
                 // The one side of the box that is there, or a page.
-                var side = Array.FindIndex(_sides, 0, t => t.IsCompleted && !_sideDone[Array.IndexOf(_sides, t)]);
+                var side = -1;
+                for (var i = _sides.Length - 1; i >= 0; i--) if (_sides[i].IsCompleted && !_sideDone[i]) side = i;
                 if (_ready.Count < 3)
                 {
                     if (_held is { } h && side >= 0)
@@ -281,8 +283,10 @@ internal sealed class Sheets : ISheets, IDisposable
         var away = false;
         try { scan = task.GetAwaiter().GetResult(); } catch (IOException) { away = true; }
         var (w, h) = SizeOf(kit.Printed.X / kit.Printed.Y);
-        if ((int)side == Rest) return new(turn, false, 0, Rest, Pixels(PaintRest(g, kit, Cover(g), w, h), w, h), w, h);
+        if ((int)side == Rest) return kit.Kind != BoxKind.Carton ? null : new(turn, false, 0, Rest, Pixels(PaintRest(g, kit, Cover(g), w, h), w, h), w, h);
         BitmapSource? Try(Func<Game, Task<BitmapSource?>> from) { try { return from(g).GetAwaiter().GetResult(); } catch (IOException) { return null; } }
+        // Until a scan that did not come is here, the small one is as good.
+        if ((int)side == Label) return away ? null : new(turn, false, 0, Label, Pixels(Stickers.Large(scan, () => Try(_cover), g, kit, w, h), w, h), w, h);
         return Face(side, scan, away, g, kit, () => Try(_cover), () => Try(_scene), w, h) is { } v ? new(turn, false, 0, (int)side, Pixels(v, w, h), w, h) : null;
     }
 

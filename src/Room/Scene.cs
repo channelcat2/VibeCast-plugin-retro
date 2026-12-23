@@ -518,10 +518,11 @@ internal sealed class Scene : IDisposable
                 Direct(seconds);
                 _world.Life = Math.Clamp(_world.Life + (idle ? -seconds : seconds) / 1.5f, 0, 1);
                 _sheets.Give(r, seconds);
-                var (h0, m0) = (_world.H, _world.M);
+                var (h0, m0, c0) = (_world.H, _world.M, _world.C);
                 _world.Step(seconds);
                 _ears!.Step(seconds);
                 _ears.Held(h0, _world.H, m0, _world.M);
+                _ears.Loosened(c0, _world.C);
                 Released();
                 if (_lent?.Room == false) continue; // The game has the screen again.
             }
