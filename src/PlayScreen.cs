@@ -130,7 +130,7 @@ internal sealed class PlayScreen : Room.Running
         try
         {
             Sounds.Stop();
-            if (!await Fetched() || !await Unpacking()) return;
+            if (!await Fetched(_game) || !await Unpacking()) return;
             var newest = _retro.Saves.Begin(_game);
             // Mostly it is over before anybody could read about it.
             if (await Task.WhenAny(newest, Task.Delay(700)) != newest) { _doing = ($"Syncing saves from {_retro.Saves.Title}", null); Waiting?.Invoke(); }
@@ -154,7 +154,8 @@ internal sealed class PlayScreen : Room.Running
             if (_game.Inside is not null) _doing = ("Unpacking game", null);
             var (rom, saves) = await Task.Run(() => _saves.Prepare(_game, _retro.Host.Data, _discs, settings));
             var mac = IsMac ? await Task.Run(() => Mac.Plan(_retro, _game, settings, _discs)) : null;
-            if (IsMac && mac is null) { Fail(Mac.NoSystem); return; }
+            if (IsMac && mac is null) { _retro.Host.Log($"{_game.Title}: no disk with a system for the Mac among {_retro.Library.Games.Count(g => g.Console.Id == Mac.Id)}"); Fail(Mac.NoSystem); return; }
+            if (mac?.From is { } from && !await Fetched(from)) return;
             if (mac?.Packed is { } packed)
             {
                 var at = packed.Discs.Count > 1 ? packed.Discs.ToList().IndexOf(mac.Disks[0]) : 0;
@@ -204,21 +205,21 @@ internal sealed class PlayScreen : Room.Running
     }
 
     /// <summary>A game of the server comes here first, unless it did before. False when it did not, or nobody waits for it any more.</summary>
-    private async Task<bool> Fetched()
+    private async Task<bool> Fetched(Game game)
     {
-        if (!_retro.Shared.Owns(_game)) return true;
+        if (!_retro.Shared.Owns(game)) return true;
         var part = 0.0;
-        var task = _retro.Shared.Fetch(_game, p => part = p, _gone.Token);
+        var task = _retro.Shared.Fetch(game, p => part = p, _gone.Token);
         // Small ones are here before anybody could read about it.
         for (var wait = 500; await Task.WhenAny(task, Task.Delay(wait)) != task; wait = 250)
         {
             if (_closed) break;
-            (_doing, _brief) = (($"Downloading {_game.Title} from {_retro.Shared.Title}\n{part:P0}", part), $"Downloading from {_retro.Shared.Title}");
+            (_doing, _brief) = (($"Downloading {game.Title} from {_retro.Shared.Title}\n{part:P0}", part), $"Downloading from {_retro.Shared.Title}");
             Waiting?.Invoke();
         }
         try { await task; }
         catch (OperationCanceledException) when (_gone.IsCancellationRequested) { }
-        catch (Exception e) when (Shared.IsTrouble(e)) { _retro.Host.Log($"{_game.Title} can't be fetched: {e.Message}"); Fail(Shared.Why(e)); return false; }
+        catch (Exception e) when (Shared.IsTrouble(e)) { _retro.Host.Log($"{game.Title} can't be fetched: {e.Message}"); Fail(Shared.Why(e)); return false; }
         (_doing, _brief) = (("Preparing game", null), null);
         return !_closed && !_leaving;
     }
