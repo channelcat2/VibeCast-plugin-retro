@@ -548,7 +548,7 @@ internal static class Fit
             // In software: the other way draws with the graphics card, which only few games are worth.
             ["dosbox_pure_voodoo_perf"] = "1", ["dosbox_pure_aspect_correction"] = "doublescan", ["dosbox_pure_audiorate"] = "48000", ["dosbox_pure_perfstats"] = "none",
         },
-        "minivmac_ii" => Mac.Options(s),
+        "minivmac_ii" => Mac.Options(g, s),
         "mesen" => new()
         {
             ["mesen_aspect_ratio"] = "Auto", ["mesen_overscan_up"] = s.AllLines == true ? "None" : "8px", ["mesen_overscan_down"] = s.AllLines == true ? "None" : "8px", ["mesen_ntsc_filter"] = "Disabled",

@@ -194,6 +194,18 @@ public sealed class MacTests(ITestOutputHelper say) : IDisposable
         Assert.True(Plan("Whole", plus: false)!.Second);
     }
 
+    [Theory]
+    [InlineData("Quest", 800, null, "0")]
+    [InlineData("Quest", 1440, null, "1")]
+    [InlineData("Quest (1986)", 1440, null, "0")]
+    [InlineData("Quest (1991)", 1440, null, "1")]
+    [InlineData("Quest (1994)", 1440, null, "2")]
+    [InlineData("Quest (1995)", 1440, null, "3")]
+    [InlineData("Quest (1995)", 1440, "0", "0")]
+    [InlineData("Quest (1986)", 800, "4", "4")]
+    public void TheSpeedFitsTheYear(string name, int size, string? chosen, string speed) =>
+        Assert.Equal(speed, Mac.Options(new Game("1", name + ".dsk", null, 1, size << 10) { Title = Game.Split(name).Title, Tags = Game.Split(name).Tags }, new() { Speed = chosen })["mac_speed"]);
+
     // ---- With the emulators ----
 
     private int _wide;
@@ -222,7 +234,7 @@ public sealed class MacTests(ITestOutputHelper say) : IDisposable
         Directory.CreateDirectory(Path.Combine(Data, "console", "mac"));
         File.WriteAllBytes(Path.Combine(Data, "console", "mac", second ? "macii.rom" : "macplus.rom"), Rom(second, colour));
         Directory.CreateDirectory(saves);
-        var core = Core.Load(Path.Combine(AppContext.BaseDirectory, second ? "minivmac_ii_libretro.dll" : "minivmac_plus_libretro.dll"), Mac.List(saves, [disk]), saves, Data, Mac.Options(new(), Data, second), Device.Controller, Device.Controller);
+        var core = Core.Load(Path.Combine(AppContext.BaseDirectory, second ? "minivmac_ii_libretro.dll" : "minivmac_plus_libretro.dll"), Mac.List(saves, [disk]), saves, Data, Mac.Options(new Game("1", disk, null, 1, 1), new(), Data, second), Device.Controller, Device.Controller);
         Assert.NotNull(core);
         Core.OnTrouble = _log.Add;
         core.OnPicture = (data, w, h, pitch) =>

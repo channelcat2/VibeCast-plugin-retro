@@ -89,6 +89,7 @@ def picture(n):
 # With several, it can't be told which one it was for this computer.
 def only(e, k): return e[k][0] if len(e.get(k, [])) == 1 else None
 for t in titles:
+    if t == 'Bolo (Breakout clone)': continue  # The one with the tanks is the one for these computers.
     e = raw.get(t, {})
     name = re.sub(r'\s*\([^)]*\)$', '', t)
     if plain(name) in seen or not plain(name): continue
