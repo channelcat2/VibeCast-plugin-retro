@@ -94,3 +94,132 @@ index 80d02b0..5ed66fb 100644
  	}
  
  	static void WriteAutoBoot(EMode mode, int info, const std::string& str)
+diff --git a/src/cpu/callback.cpp b/src/cpu/callback.cpp
+index 238c7a8..a853571 100644
+--- a/src/cpu/callback.cpp
++++ b/src/cpu/callback.cpp
+@@ -510,9 +510,15 @@ Bitu CALLBACK_SetupExtra(Bitu callback, Bitu type, PhysPt physAddress, bool use_
+ 			phys_writew(physAddress+0x02,(Bit16u)callback);	//The immediate word
+ 			physAddress+=4;
+ 		}
++		if (use_cb) { // VibeCast: the callback says with the carry flag whether to wait
++			phys_writew(physAddress+0x00,(Bit16u)0x9090);	// nop, nop
++			phys_writeb(physAddress+0x02,(Bit8u)0x90);		// nop
++			phys_writew(physAddress+0x03,(Bit16u)0x1673);	// jnc $+22
++		} else {
+ 		phys_writew(physAddress+0x00,(Bit16u)0xC3F6);	// test bl,
+ 		phys_writeb(physAddress+0x02,(Bit8u)0x80);		// 0x80
+ 		phys_writew(physAddress+0x03,(Bit16u)0x1674);	// je $+22
++		}
+ 		phys_writew(physAddress+0x05,(Bit16u)0x5066);	// push ax
+ 		phys_writew(physAddress+0x07,(Bit16u)0x5266);	// push dx
+ 		phys_writew(physAddress+0x09,(Bit16u)0xBA66);	// mov dx,
+diff --git a/src/hardware/vga_draw.cpp b/src/hardware/vga_draw.cpp
+index 91350e2..9c8eeb6 100644
+--- a/src/hardware/vga_draw.cpp
++++ b/src/hardware/vga_draw.cpp
+@@ -966,6 +966,16 @@ static void VGA_VerticalTimer(Bitu /*val*/) {
+ 	}
+ }
+ 
++// VibeCast: a page that was flipped just after the retrace can still be the one of this frame, while no line of it is drawn
++bool VGA_FlipNow(void) {
++	if (vga.draw.mode != PART || vga.draw.lines_done || vga.draw.parts_left != vga.draw.parts_total) return false;
++	if (vga.mode != M_LIN8 && vga.mode != M_LIN15 && vga.mode != M_LIN16 && vga.mode != M_LIN32) return false;
++	const Bitu old_start = vga.config.real_start;
++	vga.config.real_start = vga.config.display_start & (vga.vmemwrap-1);
++	vga.draw.address += (vga.config.real_start - old_start) * vga.draw.byte_panning_shift;
++	return true;
++}
++
+ void VGA_CheckScanLength(void) {
+ 	switch (vga.mode) {
+ 	case M_EGA:
+diff --git a/src/hardware/vga_misc.cpp b/src/hardware/vga_misc.cpp
+index 243bdac..ce13ef6 100644
+--- a/src/hardware/vga_misc.cpp
++++ b/src/hardware/vga_misc.cpp
+@@ -43,6 +43,16 @@ Bitu vga_read_p3da(Bitu /*port*/,Bitu /*iolen*/) {
+ 	if (timeInFrame >= vga.draw.delay.vrstart &&
+ 		timeInFrame <= vga.draw.delay.vrend)
+ 		retval |= 8;
++	// VibeCast: tells whether a game waits for the retrace right after a page flip: it asks again and again from then on until it begins
++	extern Bitu vesa_retraces_seen;
++	extern double vesa_flipped;
++	static double asked, asked_first;
++	static bool was_on;
++	const double now = PIC_FullIndex();
++	if (now - asked > 0.1) asked_first = now;
++	else if ((retval & 8) && !was_on && asked_first - vesa_flipped < 0.5) vesa_retraces_seen++;
++	was_on = ((retval & 8) != 0);
++	asked = now;
+ 	if (timeInFrame >= vga.draw.delay.vdend) {
+ 		retval |= 1;
+ 	} else {
+diff --git a/src/ints/int10_vesa.cpp b/src/ints/int10_vesa.cpp
+index 5aed681..96b1b1c 100644
+--- a/src/ints/int10_vesa.cpp
++++ b/src/ints/int10_vesa.cpp
+@@ -27,6 +27,8 @@
+ #include "inout.h"
+ #include "int10.h"
+ #include "dos_inc.h"
++#include "vga.h"
++#include "pic.h"
+ 
+ #define VESA_SUCCESS          0x00
+ #define VESA_FAIL             0x01
+@@ -428,6 +430,34 @@ Bit8u VESA_ScanLineLength(Bit8u subcall,Bit16u val, Bit16u & bytes,Bit16u & pixe
+ 	return VESA_SUCCESS;
+ }
+ 
++// VibeCast: when a page was flipped last, and how many vertical retraces were waited for right after that, counted where port 0x3da is read
++double vesa_flipped = 0;
++Bitu vesa_retraces_seen = 0;
++
++// VibeCast: A game with only two pages which doesn't ask for the flip to wait goes on drawing in the page that is still on the screen,
++// and half of what it draws last (weapons, menus) flickers. On real cards the flip itself took that long. Games that wait for the retrace
++// on their own and games with three pages are left alone.
++bool VGA_FlipNow(void);
++static bool VESA_FlipMustWait(Bitu start) {
++	static Bitu last, before, on_its_own;
++	static bool waited;
++	const Bitu seen = vesa_retraces_seen;
++	vesa_retraces_seen = 0;
++	vesa_flipped = PIC_FullIndex();
++	const bool two_pages = (start == before && start != last);
++	if (start != last) { before = last; last = start; }
++	const double in_frame = PIC_FullIndex() - vga.draw.delay.framestart;
++	const bool in_retrace = (in_frame >= vga.draw.delay.vrstart && in_frame <= vga.draw.delay.vrend);
++	// A single time can also be a change of the colors, which waits as well.
++	if (seen > (Bitu)(waited ? 1 : 0)) on_its_own++; else on_its_own = 0;
++	const bool leaves_it = (two_pages && on_its_own < 2);
++	if (leaves_it && in_retrace) {
++		// Just missed: nothing is drawn yet, so the page can still be the next one.
++		vga.config.real_start = vga.config.display_start & (vga.vmemwrap-1);
++	}
++	return (waited = (leaves_it && !in_retrace && !VGA_FlipNow()));
++}
++
+ Bit8u VESA_SetDisplayStart(Bit16u x,Bit16u y,bool wait) {
+ 	Bitu pixels_per_offset;
+ 	Bitu panning_factor = 1;
+@@ -463,6 +493,7 @@ Bit8u VESA_SetDisplayStart(Bit16u x,Bit16u y,bool wait) {
+ 	new_panning *= panning_factor;
+ 
+ 	vga.config.display_start = new_crtc_start;
++	if (VESA_FlipMustWait(new_crtc_start)) wait = true;
+ 	
+ 	// Setting the panning register is nice as it allows for super smooth
+ 	// scrolling, but if we hit the retrace pulse there may be flicker as
+@@ -546,6 +577,10 @@ static Bitu VESA_PMSetPalette(void) {
+ static Bitu VESA_PMSetStart(void) {
+ 	Bit32u start = (reg_dx << 16) | reg_cx;
+ 	vga.config.display_start = start;
++	// VibeCast: The code behind the callback waits if the carry flag is set. In saved states of earlier versions it still looks at BL itself.
++	const PhysPt code = Real2Phys(int10.rom.pmode_interface) + int10.rom.pmode_interface_start + 4;
++	if (phys_readb(code) == 0xF6) { phys_writew(code, 0x9090); phys_writew(code + 2, 0x7390); }
++	SETFLAGBIT(CF, VESA_FlipMustWait(start) || (reg_bl & 0x80));
+ 	return CBRET_NONE;
+ }
+ 
