@@ -23,7 +23,7 @@ internal static class ShareMenu
 
     /// <summary>Whether the people are beside the picture. Each decides that for the own screen.</summary>
     public static MenuItem Beside(Retro r, Action changed) => new("Show players", () => { r.Settings.Beside = !r.Settings.Beside; r.Settings.Save(); changed(); }, Then.Stay)
-        { Icon = MenuIcons.Person, On = () => r.Settings.Beside, Help = "Shows each player beside the picture, with a controller that lights up when they press buttons." };
+        { Icon = MenuIcons.Person, On = () => r.Settings.Beside, Help = "Shows each player in the lower corners, with a controller that lights up when they press buttons." };
 
     /// <summary>How a game gets to the others: for whoever hosts a party, wherever that is chosen.</summary>
     public static MenuItem Way(Retro r, GameSystem? console = null) => new("Retro games", () => { })
