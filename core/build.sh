@@ -102,6 +102,18 @@ open('libretro/bridge.c', 'w').write(open(sys.argv[1]).read().replace('\r', ''))
 BRIDGE
   sed -i 's/exit(1);/game_gave_up();/; 1i __attribute__((noreturn)) void game_gave_up(void);' mupen64plus-core/src/device/r4300/new_dynarec/new_dynarec.c
   sed -i 's/exit(1);/game_gave_up();/' mupen64plus-core/src/device/r4300/new_dynarec/x64/assem_x64.c
+  # Code that GoldenEye 007 runs straight from its cartridge does not lie in the memory of the console, so there is no page of it to watch. Without this the
+  # emulator wrote to an address that depended on where Windows had put both, and the game mostly ended at once.
+  python3 - << 'CARTRIDGE'
+path = 'mupen64plus-core/src/device/r4300/new_dynarec/new_dynarec.c'
+text = open(path).read()
+for old, new in (('      g_dev.r4300.cached_interp.invalid_code[j]=0;\n      g_dev.r4300.new_dynarec_hot_state.memory_map[j]|=WRITE_PROTECT;\n',
+                  '      if((u_int)j>=0x80000&&(u_int)j<0x80800) {\n        g_dev.r4300.cached_interp.invalid_code[j]=0;\n        g_dev.r4300.new_dynarec_hot_state.memory_map[j]|=WRITE_PROTECT;\n      }\n'),
+                 ('              inv|=g_dev.r4300.cached_interp.invalid_code[j];\n', '              if(j>=0x80000&&j<0x80800) inv|=g_dev.r4300.cached_interp.invalid_code[j];\n')):
+    assert text.count(old) == 1, old
+    text = text.replace(old, new)
+open(path, 'w').write(text)
+CARTRIDGE
   # The console only looks at the lower bits of where sound lies and how much there is. Without that, some games reach for memory that isn't there.
   sed -i 's|dram\[ai->fifo\[0\].address/4\]|dram[(ai->fifo[0].address \& 0xfffff8)/4]|; s/ai->regs\[AI_LEN_REG\] & ~UINT32_C(7)/ai->regs[AI_LEN_REG] \& 0x3fff8/' mupen64plus-core/src/device/rcp/ai/ai_controller.c
   grep -c '0xfffff8\|0x3fff8' mupen64plus-core/src/device/rcp/ai/ai_controller.c | grep -qx 4
