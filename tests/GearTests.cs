@@ -185,19 +185,11 @@ public class GearTests
     }
 
     [Fact]
-    public void NobodySitsWhereTheConsoleStands()
+    public void EverybodyKeepsTheirPlaceAndHasRoomForTheConsole()
     {
-        Assert.Equal([(false, 0, 0), (true, 0, 0), (false, 1, 0), (true, 1, 0), (false, 0, 1)], Crowd.Places(5, -1));
-        Assert.Equal([(false, 0, 0), (true, 0, 0), (true, 1, 0)], Crowd.Places(3, 0));
-        Assert.Equal([(false, 0, 0), (true, 0, 0), (false, 1, 0)], Crowd.Places(3, 1));
-        Assert.Equal([(false, 0, 0), (false, 1, 0), (true, 0, 0)], Crowd.Places(3, 2));
-        for (var count = 1; count <= 9; count++)
-            for (var host = 0; host < count; host++)
-            {
-                var all = Crowd.Places(count, host);
-                Assert.Equal(count, all.Distinct().Count());
-                Assert.Equal((0, 0), (all[host].Column, all[host].Row));
-                Assert.DoesNotContain((all[host].Right, 1, 0), all);
-            }
+        Assert.Equal([(false, 0, 0), (true, 0, 0), (false, 1, 0), (true, 1, 0), (false, 0, 1)], Crowd.Places(5, false));
+        Assert.Equal([(false, 0, 0), (true, 0, 0), (false, 0, 1), (true, 0, 1), (false, 0, 2)], Crowd.Places(5, true));
+        // Whoever comes later doesn't move the others either.
+        for (var count = 1; count <= 9; count++) Assert.Equal(Crowd.Places(9, true)[..count], Crowd.Places(count, true));
     }
 }

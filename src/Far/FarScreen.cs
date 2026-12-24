@@ -84,6 +84,7 @@ internal sealed class FarScreen : Room.Running
         side.Changed += () => _retro.Host.Later(OnSide);
         side.Refused += why => _retro.Host.Later(() => Refused(why));
         side.Offered += () => _retro.Host.Later(() => { _offers = true; TakeOver(); });
+        side.Stays += why => _retro.Host.Later(() => { if (!_closed && !_gone && !_leaving) _retro.Host.Tell($"The game stays on {Host}'s PC", $"{char.ToUpper(why[0])}{why[1..]}.", MenuIcons.About); });
         Refresh();
         far.Started += () => _retro.Host.Later(Begin);
         far.Changed += () => _retro.Host.Later(OnFar);
@@ -167,7 +168,9 @@ internal sealed class FarScreen : Room.Running
     private async void TakeOver()
     {
         if (_taking || _closed || _gone || _leaving || _side is not { Runs: false, Coming: false } side || _far?.Info is not { Takes: { } net } info || GameSystem.Of(info.Console) is not { } console) return;
+        var offered = _offers;
         (_taking, _offers) = (true, false);
+        void Cannot(string why) { Refused(why); if (offered) side.Decline(why); }
         try
         {
             if (_own is null)
@@ -192,7 +195,7 @@ internal sealed class FarScreen : Room.Running
                 _part = -1;
                 _far?.Say(false, null);
                 if (_closed || _gone || _leaving || _net is not null) return;
-                if (session is null) { if (!trying.IsCancellationRequested) Refused(why ?? "something went wrong"); return; }
+                if (session is null) { if (!trying.IsCancellationRequested) Cannot(why ?? "something went wrong"); return; }
                 _getting = "Getting ready to take over";
                 Say();
                 var warm = new TaskCompletionSource<bool>();
@@ -202,12 +205,14 @@ internal sealed class FarScreen : Room.Running
                 own.Failed += why => { warm.TrySetResult(false); _retro.Host.Later(() => { if (_own != own) return; _retro.Host.Log($"{_item.Title} stopped here: {why}"); _side?.Broken(); DropOwn(); }); };
                 Refresh();
                 Beside();
-                if (!await warm.Task || _own != own || _closed || _gone || _leaving) return;
+                var ready = await warm.Task;
+                if (_closed || _gone || _leaving) return;
+                if (!ready || _own != own) { Cannot("the game didn't start on this PC"); return; }
                 side.Runner = own;
             }
             side.Ask(net);
         }
-        catch (Exception e) { _retro.Host.Log($"take over: {e}"); Refused("something went wrong"); }
+        catch (Exception e) { _retro.Host.Log($"take over: {e}"); Cannot("something went wrong"); }
         finally { (_taking, _getting) = (false, null); if (!_closed) Say(); }
     }
     internal static string Left(double seconds) => seconds < 55 ? $"{Math.Max(5, Math.Ceiling(seconds / 5) * 5):0} seconds" : Math.Round(seconds / 60) is var m && m <= 1 ? "1 minute" : $"{m:0} minutes";
@@ -421,7 +426,7 @@ internal sealed class FarScreen : Room.Running
             : _getting ?? (_side is { Coming: true } ? "Taking over" : info?.Pass is { Now: false } to && to.To != me ? $"{NameOf(to.To)} is taking over" : null);
         if (_far is { } line && !_leaving && _lent is null | _arrived)
         {
-            var passing = _passes.See(this, info?.Pass, _game.Console);
+            var passing = _passes.See(this, info?.Pass, _game.Console, _crowd.Right);
             line.Passing = passing;
             if (_own is { } o) o.Passing = passing;
         }

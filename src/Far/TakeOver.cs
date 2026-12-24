@@ -16,10 +16,10 @@ internal static class Over
     public const byte Kind = 26;
     /// <summary>What the host's buttons are answered by in the pictures of somebody else.</summary>
     public const byte Host = 254;
-    /// <summary>From a guest: it is ready and would like to; it runs the game now; a message for everybody; it paused, or not, once a second; the last moment has this number; it can't; it would like to give it back.</summary>
-    public const byte Wish = 1, Runs = 2, Stream = 3, Rests = 4, Gone = 5, Fails = 6, Returns = 7;
-    /// <summary>From the host: it begins; not now, and why; go on from the moment with this number; give it back; it is over; what the others hold; a picture that stands on its own; please take over; a moment is wanted now.</summary>
-    public const byte Comes = 11, No = 12, Go = 13, Back = 14, Stop = 15, Holds = 16, Whole = 17, Please = 18, Now = 19;
+    /// <summary>From a guest: it is ready and would like to; it runs the game now; a message for everybody; it paused, or not, once a second; the last moment has this number; it can't; it would like to give it back; it was asked to take over and can't, and why.</summary>
+    public const byte Wish = 1, Runs = 2, Stream = 3, Rests = 4, Gone = 5, Fails = 6, Returns = 7, Declines = 8;
+    /// <summary>From the host: it begins; not now, and why; go on from the moment with this number; give it back; it is over; what the others hold; a picture that stands on its own; please take over; a moment is wanted now; it is the party's host now, but the game stays, and why.</summary>
+    public const byte Comes = 11, No = 12, Go = 13, Back = 14, Stop = 15, Holds = 16, Whole = 17, Please = 18, Now = 19, Stays = 21;
     /// <summary>A piece of a moment, either way.</summary>
     public const byte Carry = 20;
 
@@ -84,6 +84,8 @@ internal sealed class HostSide : IDisposable
     public event Action? Changed;
     /// <summary>It is back because the other side was lost, in a sentence of its own.</summary>
     public event Action<string>? Lost;
+    /// <summary>Somebody was asked to take over and can't, and why, in the middle of a sentence as it is said there.</summary>
+    public event Action<string, string>? Declined;
     /// <summary>About every ten seconds where the game stands, while somebody else runs it.</summary>
     public event Action<byte[]>? Moments;
     /// <summary>For tests: how long the other side may be silent, in milliseconds.</summary>
@@ -181,6 +183,7 @@ internal sealed class HostSide : IDisposable
     {
         if (m.Length < 3) return;
         var (what, turn, more) = (m[1], m[2], m.AsMemory(3));
+        if (what == Over.Declines) { if (_sharing.WhoIs(number) is { } who) Declined?.Invoke(who.Person, ServerText.Clean(System.Text.Encoding.UTF8.GetString(more.Span), 120) ?? "something went wrong"); return; }
         if (what == Over.Wish) { Wish(number, Msg.Read<NetGame>([0, .. more.Span])); return; }
         Carrier? carrier = null;
         lock (_gate)
@@ -408,6 +411,10 @@ internal sealed class GuestSide : IShares, IDisposable
     public event Action<string>? Refused;
     /// <summary>The host asks whether one would.</summary>
     public event Action? Offered;
+    /// <summary>One is the party's host now, but the game stays where it is, and why, in the middle of a sentence.</summary>
+    public event Action<string>? Stays;
+    /// <summary>Tells the host that one was asked and can't.</summary>
+    public void Decline(string why) => _far.Send(Over.ToHost(Over.Declines, 0, System.Text.Encoding.UTF8.GetBytes(why)));
 
     public GuestSide(Joining far, Action<string> log)
     {
@@ -462,6 +469,7 @@ internal sealed class GuestSide : IShares, IDisposable
         var (what, turn) = (m[5], m[6]);
         var more = m.AsSpan(7);
         if (what == Over.Please) { Offered?.Invoke(); return; }
+        if (what == Over.Stays) { Stays?.Invoke(System.Text.Encoding.UTF8.GetString(more)); return; }
         if (what == Over.No) { lock (_gate) _asked = false; Refused?.Invoke(System.Text.Encoding.UTF8.GetString(more)); Changed?.Invoke(); return; }
         if (what == Over.Comes)
         {

@@ -116,10 +116,11 @@ internal sealed class Sharing : IShares, IDisposable
         Changed?.Invoke();
     }
     public Pass? Pass { get { lock (_gate) return _pass; } }
-    /// <summary>The person on whose PC the game runs now.</summary>
+    /// <summary>The person on whose PC the game runs now. In netplay that is everybody's, so it is the party's host.</summary>
     public string? RunsAt { get { lock (_gate) return At(); } }
-    private string? At() => _runs is { } r && _guests.TryGetValue(r, out var g) ? g.Person : _server.Me?.Id;
+    private string? At() => _lead is not null && _leader is { } host && _guests.Values.Any(g => g.Net && g.Person == host) ? host : _runs is { } r && _guests.TryGetValue(r, out var g) ? g.Person : _server.Me?.Id;
     private Pass? _pass;
+    private string? _leader;
     /// <summary>Everybody else who is there, with what stands for their VibeCast.</summary>
     public List<(byte Number, string Person)> Others { get { lock (_gate) return [.. _guests.Values.Where(g => g.Who is not null).Select(g => (g.Number, g.Person))]; } }
     /// <summary>Whoever runs the game has the menu open.</summary>
@@ -263,6 +264,7 @@ internal sealed class Sharing : IShares, IDisposable
                     if (player == p.Player) continue;
                     (p.Player, p.Held, changed) = (player, default, true);
                 }
+            if (party is not null && party.Host != _leader) (_leader, changed) = (party.Host, true);
             if (_order is not null && party?.Host == me) asks = Report(me, here);
         }
         foreach (var a in asks) Ask(a);

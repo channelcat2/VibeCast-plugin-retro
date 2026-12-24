@@ -60,7 +60,7 @@ internal sealed class Crowd(Retro retro)
 {
     // Two beside each other fit into the black at the side of a 4:3 picture.
     private const double Wide = 106, Tall = 108, High = 134, Edge = 12, Low = 6;
-    /// <summary>From one to the next. A console takes a place of its own.</summary>
+    /// <summary>From one to the next, where no console stands between them.</summary>
     private const double Apart = 120;
     private const int Beside = 2;
     private const int MostLooking = 4;
@@ -205,24 +205,17 @@ internal sealed class Crowd(Retro retro)
     }
 
     /// <summary>
-    /// Who sits where: the first at the left, the second at the right, and so on, from the corners inwards and then upwards. Whoever has the console sits
-    /// in a corner, and the place beside them is that of the console.
+    /// Who sits where: the first at the left, the second at the right, and so on, from the corners inwards and then upwards. With a console everybody sits
+    /// at the edge and has room for it beside them, so nobody moves when somebody else gets it.
     /// </summary>
-    /// <param name="host">Which of them has it, or -1.</param>
-    internal static (bool Right, int Column, int Row)[] Places(int count, int host)
+    internal static (bool Right, int Column, int Row)[] Places(int count, bool console)
     {
-        var all = new (bool Right, int Column, int Row)[count];
-        if (host >= 0) all[host] = (host > 0, 0, 0);
-        var next = 0;
-        for (var i = 0; i < count; i++)
-        {
-            if (i == host) continue;
-            (bool Right, int Column, int Row) at;
-            do { at = (next % 2 == 1, next / 2 % Beside, next / 2 / Beside); next++; } while (host >= 0 && at.Row == 0 && at.Right == host > 0);
-            all[i] = at;
-        }
-        return all;
+        var beside = console ? 1 : Beside;
+        return [.. Enumerable.Range(0, count).Select(i => (i % 2 == 1, i / 2 % beside, i / 2 / beside))];
     }
+
+    /// <summary>Somebody's place is at the right. Null when they have none here.</summary>
+    public bool? Right(string person) => _seats.Find(s => s.Person == person) is { Person: not null } seat ? seat.At.Right : null;
 
     private SideView Make(GameSystem console, double scale, List<(Guest Guest, Side Side, Person? Person)> who, string? runs)
     {
@@ -236,7 +229,7 @@ internal sealed class Crowd(Retro retro)
         var sheet = new Canvas();
         var (panels, places) = (new List<SidePanel>(), new Dictionary<string, Point>());
         _seats.Clear();
-        var chairs = Places(seats.Count, runs is null || Stage.Faceless || !Room.Kit.All.ContainsKey(console.Id) ? -1 : seats.FindIndex(s => s?.Side.Person == runs));
+        var chairs = Places(seats.Count, !Stage.Faceless && Room.Kit.All.ContainsKey(console.Id));
         for (var i = 0; i < seats.Count; i++)
         {
             var ((right, column, row), from) = (chairs[i], i * (Px(Wide) + 2));

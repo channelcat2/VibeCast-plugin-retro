@@ -657,9 +657,10 @@ internal sealed class PlayScreen : Room.Running
             var hands = _hands = new(sharing, _game.Console, () => _runner, _retro.Host.Log);
             sharing.Shaken = m => { if (m.Length == 4 && sharing.Mine(0) == m[1]) _retro.Pads.Shake(0, m[2] / 255f, m[3] / 255f); };
             hands.Lost += why => _retro.Host.Later(() => { if (!_closed && _hands == hands) Say($"{why} The game continues on your PC"); });
+            hands.Declined += (person, why) => _retro.Host.Later(() => { if (!_closed && _hands == hands) Say($"{NameOf(person)} couldn't take over: {why.Replace("this PC", "their PC")}. The game stays where it is"); });
             hands.Moments += all => _retro.Host.Later(() => Moment(hands, all));
         }
-        _known = false;
+        (_known, _leader, _owed, _weighed) = (false, server.Me?.Id, null, false);
         server.Changed += OnParty;
         OnParty();
         if (_runner is { } r) r.Shares = sharing;
@@ -686,6 +687,8 @@ internal sealed class PlayScreen : Room.Running
         // It may have been chosen anew meanwhile.
         if (_closed || _sharing != s) return;
         s.Takes = _retro.Settings is { TakeOver: true, Netplay: false } ? net : null;
+        _weighed = true;
+        Lead();
         if (s.Takes is null) _hands?.Back();
         if (!_retro.Settings.Netplay) net = null;
         if (s.Net == net) return;
@@ -695,9 +698,39 @@ internal sealed class PlayScreen : Room.Running
 
     private int _playing;
     /// <summary>Somebody came, went or changed places. A third player plugs the adapter in.</summary>
-    private void OnShared() { foreach (var p in _sharing?.Sides ?? []) if (p.Player >= 0 && p.Person != _retro.Host.Server.Me?.Id) _with.Add(p.Person); if (Playing is var now && now != _playing) { _playing = now; Apply(); } Beside(); Passes(); }
+    private void OnShared() { foreach (var p in _sharing?.Sides ?? []) if (p.Player >= 0 && p.Person != _retro.Host.Server.Me?.Id) _with.Add(p.Person); if (Playing is var now && now != _playing) { _playing = now; Apply(); } Lead(); Beside(); Passes(); }
 
     // ---- When somebody else goes on with it ----
+
+    /// <summary>The party's host as it was last, and one who became it and doesn't have the game yet.</summary>
+    private string? _leader, _owed;
+    /// <summary>It is known whether others may run the game.</summary>
+    private bool _weighed;
+
+    /// <summary>The game goes to whoever becomes the party's host, once they have it on screen. When it can't, both hear why.</summary>
+    private void Lead()
+    {
+        if (_closed || _leaving || _sharing is not { } s || _retro.Host.Server is not { Online: true, Party: { } party, Me: { } me }) return;
+        if (party.Host != _leader) (_leader, _owed) = (party.Host, party.Host);
+        if (_owed is not { } to) return;
+        if (to == me.Id) { _owed = null; _hands?.Back(); return; }
+        // In netplay it runs on their PC already.
+        if (!_weighed || s.Others.Find(o => o.Person == to) is not { Person: not null } other) return;
+        if (s.Net is not null) { _owed = null; return; }
+        if (_hands is not { } hands) { Stays($"{_game.Console.Name} games can't move to another PC"); return; }
+        if (s.Takes is null) { Stays(_retro.Settings.TakeOver ? "this game can't move to another PC" : "letting players take over is turned off"); return; }
+        if (hands.Stand is not (Far.Stand.Here or Far.Stand.Away)) return; // It is on its way somewhere, and then there is news again.
+        _owed = null;
+        if (hands.Number != other.Number) hands.Offer(other.Number);
+
+        void Stays(string why)
+        {
+            _owed = null;
+            _retro.Host.Log($"{_game.Title} stays here with another host: {why}");
+            s.ToOne(other.Number, Far.Over.Stays, 0, System.Text.Encoding.UTF8.GetBytes(why));
+            Say($"{NameOf(to)} is the host now, but the game stays on your PC: {why}");
+        }
+    }
 
     private Far.HostSide? _hands;
     private readonly Far.PassingOver _passes;
@@ -709,7 +742,7 @@ internal sealed class PlayScreen : Room.Running
     private void Passes()
     {
         if (_runner is not { } r) return;
-        r.Passing = _passes.See(this, _sharing?.Pass, _game.Console);
+        r.Passing = _passes.See(this, _sharing?.Pass, _game.Console, _crowd.Right);
         var there = _hands is { Stand: Far.Stand.Away or Far.Stand.Returning };
         if (_elsewhere && !there) Apply(); // It came back with the options that it had there.
         _elsewhere = there;
@@ -752,7 +785,7 @@ internal sealed class PlayScreen : Room.Running
     {
         if (_sharing is not { } s || !_retro.Host.Server.Online) return;
         // What the server tells may still be from before.
-        if (_retro.Host.Server.Party?.Now?.Item.Key == s.Key) _known = true;
+        if (_retro.Host.Server.Party?.Now?.Item.Key == s.Key) { _known = true; Lead(); }
         else if (_known) Unshare(false);
     }
     private bool _known;
