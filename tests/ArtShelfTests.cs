@@ -146,7 +146,7 @@ public sealed class ArtShelfTests : IDisposable
         {
             var asked = 0;
             one.Pause = 0;
-            one.Manual = (_, _) => ++asked == 1 ? throw new IOException("Later") : Task.FromResult<(byte[], bool)?>((manual, true));
+            one.Manual = (_, _) => ++asked == 1 ? throw new IOException("Later") : Task.FromResult<(Stream, bool)?>((new MemoryStream(manual), true));
             await one.Fill();
             Assert.DoesNotContain(key, wall.Art.Keys);
             Assert.Equal((7, 8), one.Count());
@@ -168,7 +168,8 @@ public sealed class ArtShelfTests : IDisposable
             Assert.Equal(manual, File.ReadAllBytes(file));
             Assert.Equal(file, await papers.Manual(Zelda, null, default));
             Assert.Equal(read + 1, wall.Read_); // It lies here now.
-            Assert.Equal((manual.Length, false), await papers.ForServer(Zelda, default) is { } own ? (own.All.Length, own.Far) : default);
+            var own = await papers.ForServer(Zelda, default);
+            using (own!.Value.All) Assert.Equal((manual.Length, false), (own.Value.All.Length, own.Value.Far));
             // What lies here goes to a server that has lost it, although it is of no game there.
             wall.Art.Clear();
             wall.Online_ = false; wall.Tell(); wall.Online_ = true; wall.Tell();
@@ -201,7 +202,7 @@ public sealed class ArtShelfTests : IDisposable
             return away && a.StartsWith(Archive.Host) ? throw new IOException("Later") : Task.FromResult<byte[]?>(Picture(2));
         }, Zelda);
         one.Pause = 0;
-        one.Manual = (_, _) => { order.Add("manual"); return Task.FromResult<(byte[], bool)?>((manual, true)); };
+        one.Manual = (_, _) => { order.Add("manual"); return Task.FromResult<(Stream, bool)?>((new MemoryStream(manual), true)); };
         var (quick, slow) = (ArtShelf.Of(Zelda).Count, ArtShelf.Slow(Zelda).Count);
         Assert.Equal(2, slow);
         await one.Fill();
@@ -266,6 +267,28 @@ public sealed class ArtShelfTests : IDisposable
         asked = 0;
         using (var pc = Shelf(full, "full", Web, Zelda)) await pc.Fill();
         Assert.Equal(1, asked); // It stops at the first one.
+    }
+
+    /// <summary>Pictures of a size that is no whole number of strips, and what is none.</summary>
+    [Fact]
+    public async Task OnlyWhatCanBeShownIsKept()
+    {
+        var noise = new byte[500 * 700 * 3];
+        new Random(1).NextBytes(noise);
+        foreach (var png in (bool[])[true, false])
+        {
+            BitmapEncoder e = png ? new PngBitmapEncoder() : new JpegBitmapEncoder();
+            e.Frames.Add(BitmapFrame.Create(BitmapSource.Create(500, 700, 96, 96, PixelFormats.Bgr24, null, noise, 1500)));
+            var to = new MemoryStream();
+            e.Save(to);
+            var whole = to.ToArray();
+            using var pc = Shelf(new Wall { Old = true }, png ? "png" : "jpeg", a => Task.FromResult<byte[]?>(a.EndsWith("whole") ? whole : a.EndsWith("page") ? "<html>Not found</html>"u8.ToArray() : whole[..20]));
+            await pc.Get("https://a/whole");
+            await pc.Get("https://a/torn");
+            await pc.Get("https://a/page");
+            Assert.True(pc.Here("https://a/whole"));
+            Assert.False(pc.Here("https://a/torn") || pc.Here("https://a/page"));
+        }
     }
 
     [Fact]

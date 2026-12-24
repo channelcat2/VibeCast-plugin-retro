@@ -174,7 +174,15 @@ internal sealed class Papers(string data, RetroSettings settings, ArtShelf shelf
                 try { Tidy(file, MostManuals); } catch (IOException) { }
                 return file;
             }
-            Keep(file, await Download(g, at, part, stop).ConfigureAwait(false), MostManuals);
+            await using (var all = await Download(g, at, part, stop).ConfigureAwait(false))
+                try
+                {
+                    var made = $"{file}.{Environment.CurrentManagedThreadId}.part";
+                    await using (var to = File.Create(made)) await all.CopyToAsync(to, stop).ConfigureAwait(false);
+                    File.Move(made, file, true);
+                    Tidy(file, MostManuals);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
             if (!File.Exists(file)) throw new IOException("Couldn't save the manual. Check that the drive isn't full.");
             shelf.Have(address, file);
             return file;
@@ -190,10 +198,10 @@ internal sealed class Papers(string data, RetroSettings settings, ArtShelf shelf
     /// it can't be had at all.
     /// </summary>
     /// <exception cref="IOException">It can't be had now.</exception>
-    public async Task<(byte[] All, bool Far)?> ForServer(Game g, CancellationToken stop)
+    public async Task<(Stream All, bool Far)?> ForServer(Game g, CancellationToken stop)
     {
         if (Scanned(g) is not { } at) return null;
-        if (FileOf(at) is var file && File.Exists(file)) return (await File.ReadAllBytesAsync(file, stop).ConfigureAwait(false), false);
+        if (FileOf(at) is var file && File.Exists(file)) return (File.OpenRead(file), false);
         if (_archive.Rests) throw new IOException("The archive is left alone for a while.");
         using var aside = CancellationTokenSource.CreateLinkedTokenSource(stop);
         await _archive.Turn(stop).ConfigureAwait(false);
@@ -207,8 +215,13 @@ internal sealed class Papers(string data, RetroSettings settings, ArtShelf shelf
         finally { _archive.Aside = null; _archive.Done(); }
     }
 
-    private async Task<byte[]> Download(Game g, (string Item, string? File) at, Action<double>? part, CancellationToken stop)
+    /// <summary>
+    /// In a file that is gone once it is closed. In memory it would be there several times over while it grows, and .NET gives that back late: with one manual
+    /// after another for the server, hundreds of megabytes piled up.
+    /// </summary>
+    private async Task<Stream> Download(Game g, (string Item, string? File) at, Action<double>? part, CancellationToken stop)
     {
+        FileStream? all = null;
         try
         {
             if (_archive.Rests) throw new IOException("The Internet Archive isn't responding. Try again in a few minutes.");
@@ -221,7 +234,8 @@ internal sealed class Papers(string data, RetroSettings settings, ArtShelf shelf
             var size = answer.Content.Headers.ContentLength;
             if (size > MostOne) throw new IOException($"The manual of {g.Title} is too large.");
             using var from = await answer.Content.ReadAsStreamAsync(stop).ConfigureAwait(false);
-            using var all = new MemoryStream();
+            var folder = Directory.CreateDirectory(Path.Combine(data, "manuals")).FullName;
+            all = new FileStream(Path.Combine(folder, $"{Guid.NewGuid():N}.part"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1 << 16, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
             var some = new byte[1 << 16];
             while (true)
             {
@@ -230,16 +244,20 @@ internal sealed class Papers(string data, RetroSettings settings, ArtShelf shelf
                 patience.CancelAfter(TimeSpan.FromSeconds(30));
                 var n = await from.ReadAsync(some, patience.Token).ConfigureAwait(false);
                 if (n == 0) break;
-                all.Write(some, 0, n);
+                await all.WriteAsync(some.AsMemory(0, n), stop).ConfigureAwait(false);
                 if (all.Length > MostOne) throw new IOException($"The manual of {g.Title} is too large.");
                 if (size > 0) part?.Invoke(Math.Min(1, all.Length / (double)size));
             }
             if (size is { } whole && all.Length != whole) throw new HttpRequestException("it ended too soon");
-            var bytes = all.ToArray();
-            if (!IsManual(bytes)) throw new IOException($"Couldn't open the manual of {g.Title}.");
+            all.Position = 0;
+            var many = await all.ReadAtLeastAsync(some.AsMemory(0, 1024), 1024, false, stop).ConfigureAwait(false);
+            all.Position = 0;
+            if (!IsManual(some.AsSpan(0, many))) throw new IOException($"Couldn't open the manual of {g.Title}.");
             _archive.Answered();
-            log($"the manual of {g.Title} is here: {bytes.Length >> 10} KB in {clock.Elapsed.TotalSeconds:0.0} s");
-            return bytes;
+            log($"the manual of {g.Title} is here: {all.Length >> 10} KB in {clock.Elapsed.TotalSeconds:0.0} s");
+            var done = all;
+            all = null;
+            return done;
         }
         catch (HttpRequestException e) when (e.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone or HttpStatusCode.Forbidden)
         {
@@ -252,6 +270,7 @@ internal sealed class Papers(string data, RetroSettings settings, ArtShelf shelf
             log($"the manual of {g.Title} did not come: {e.Message}. Asking again in {_archive.Refused()} s at the earliest");
             throw new IOException("The Internet Archive isn't responding. Try again in a few minutes.", e);
         }
+        finally { all?.Dispose(); }
     }
 
     private async Task<string?> Which(string item, CancellationToken stop)

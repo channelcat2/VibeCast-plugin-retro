@@ -269,7 +269,29 @@ internal sealed class Booklet
     public byte[]? Packed(int number) { lock (_lock) return _kept.TryGetValue(number, out var t) && t.IsCompletedSuccessfully ? t.Result : null; }
 
     /// <summary>Nobody reads it any more.</summary>
-    public void Close() { lock (_lock) { _closed = true; _kept.Clear(); } }
+    public void Close()
+    {
+        lock (_lock)
+        {
+            if (_closed) return;
+            _closed = true;
+            _kept.Clear();
+            _files.Clear();
+        }
+        Tidy();
+    }
+
+    private static int _turn;
+    /// <summary>
+    /// What Windows has opened of a manual goes when .NET has found out that nobody needs it. That can take long, because .NET doesn't know how large it is,
+    /// and one manual after another would pile up. Nothing stands still for this.
+    /// </summary>
+    private static async void Tidy()
+    {
+        var turn = Interlocked.Increment(ref _turn);
+        await Task.Delay(3000).ConfigureAwait(false);
+        if (turn == Volatile.Read(ref _turn)) GC.Collect(2, GCCollectionMode.Forced, blocking: false, compacting: false);
+    }
 
     /// <summary>A page, painted to fill this many points. One of another shape has paper around it.</summary>
     /// <exception cref="IOException">It can't be read.</exception>
@@ -334,7 +356,7 @@ internal sealed class Booklet
             return all;
         }
         catch (Exception e) when (e is not IOException) { throw new IOException("Couldn't open a page of this manual.", e); }
-        finally { if (file is not null) _files.Add(file); _free.Release(); }
+        finally { lock (_lock) if (file is not null && !_closed) _files.Add(file); _free.Release(); }
     }
 
     /// <summary>Windows draws a page larger than it was asked to, by the scaling of the display. How much is only seen on what it drew.</summary>

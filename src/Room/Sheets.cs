@@ -31,7 +31,9 @@ internal sealed class Sheets : ISheets, IDisposable
 
     private sealed record Job(int Turn, bool IsPage, int Number, int Place, byte[] Pixels, int Width, int Height, bool Small = false) { public int Done; }
     private readonly Queue<Job> _ready = new();
+    /// <summary>Room for the next pictures, by its size. Only for what is open now: every manual has a size of its own, and what the last ones left would pile up.</summary>
     private readonly Dictionary<int, Stack<byte[]>> _spare = [];
+    internal long Spare { get { lock (_lock) return _spare.Sum(s => (long)s.Key * s.Value.Count); } }
 
     // What is wanted. The turn says whether what was painted is still meant.
     private int _box, _book, _leaf;
@@ -71,6 +73,7 @@ internal sealed class Sheets : ISheets, IDisposable
         lock (_lock)
         {
             _box++;
+            _spare.Clear();
             _held = game is not null && kit is not null ? (game, kit) : null;
             // Both narrow sides share a picture, and so do its top and its bottom.
             _sides = game is null ? [] : [All(() => _scan(game, BoxSide.Front)), All(() => _scan(game, BoxSide.Back)), All(() => _scan(game, BoxSide.Spine), () => _scan(game, BoxSide.Other)),
@@ -98,6 +101,7 @@ internal sealed class Sheets : ISheets, IDisposable
         if (book is not null) { var (w, h) = SizeOf(book.Shape); book.Drawn = Wake; book.Ahead(w, h); }
         (_pages, _leaf, _smallDone) = (book, 0, new bool[book?.Count ?? 0]);
         _book++;
+        _spare.Clear();
         Array.Fill(_painted, -1);
         _busy = true;
         Monitor.PulseAll(_lock);
@@ -169,9 +173,10 @@ internal sealed class Sheets : ISheets, IDisposable
                 }
                 else if (j.IsPage && j.Turn == _book && _painted[j.Place] == j.Number) _painted[j.Place] = -1; // Somebody turned on faster.
                 _ready.Dequeue();
+                Monitor.PulseAll(_lock);
+                if (j.Turn != (j.IsPage ? _book : _box)) continue;
                 if (!_spare.TryGetValue(j.Pixels.Length, out var s)) _spare[j.Pixels.Length] = s = new();
                 if (s.Count < 3) s.Push(j.Pixels);
-                Monitor.PulseAll(_lock);
             }
         }
     }

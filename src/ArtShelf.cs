@@ -51,7 +51,7 @@ internal sealed class ArtShelf : IDisposable
     /// <summary>The same between two scans of the Internet Archive.</summary>
     internal int Space { get; set; } = 10_000;
     /// <summary>Gets the manual of a game for the server: null when there is none, and an <see cref="IOException"/> when it can't be had now.</summary>
-    public Func<Game, CancellationToken, Task<(byte[] All, bool Far)?>>? Manual { get; set; }
+    public Func<Game, CancellationToken, Task<(Stream All, bool Far)?>>? Manual { get; set; }
 
     /// <param name="on">Pictures are wanted at all.</param>
     /// <param name="busy">Something plays that must not be disturbed. Asked on any thread.</param>
@@ -188,7 +188,18 @@ internal sealed class ArtShelf : IDisposable
     /// <summary>It is one from its first point to its last.</summary>
     private static bool IsPicture(byte[] bytes)
     {
-        try { return bytes.Length <= Largest && BitmapFrame.Create(new MemoryStream(bytes, false), BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnLoad).PixelWidth > 0; }
+        try
+        {
+            if (bytes.Length > Largest) return false;
+            var b = BitmapFrame.Create(new MemoryStream(bytes, false), BitmapCreateOptions.IgnoreColorProfile | BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
+            // A strip at a time. All of a large scan would be a hundred megabytes that .NET doesn't know of, and gives back late.
+            var line = (b.PixelWidth * b.Format.BitsPerPixel + 7) / 8;
+            const int lines = 64;
+            var some = System.Buffers.ArrayPool<byte>.Shared.Rent(line * lines);
+            try { for (var y = 0; y < b.PixelHeight; y += lines) b.CopyPixels(new System.Windows.Int32Rect(0, y, b.PixelWidth, Math.Min(lines, b.PixelHeight - y)), some, line, 0); }
+            finally { System.Buffers.ArrayPool<byte>.Shared.Return(some); }
+            return b.PixelWidth > 0;
+        }
         catch (Exception e) when (e is NotSupportedException or FileFormatException or ArgumentException or IOException or OverflowException or System.Runtime.InteropServices.COMException) { return false; }
     }
 
@@ -320,11 +331,15 @@ internal sealed class ArtShelf : IDisposable
             if (!_first.IsEmpty) await FillPictures().ConfigureAwait(false);
             if (!_on() || !_server.Online) break;
             if (!Lacks(address)) continue;
-            (byte[] All, bool Far)? got = null;
-            try { got = _papers.TryGetValue(address, out var file) && File.Exists(file) ? (await File.ReadAllBytesAsync(file, _end.Token).ConfigureAwait(false), false) : game is null || Manual is null ? null : await Manual(game, _end.Token).ConfigureAwait(false); }
+            (Stream All, bool Far)? got = null;
+            try { got = _papers.TryGetValue(address, out var file) && File.Exists(file) ? (File.OpenRead(file), false) : game is null || Manual is null ? null : await Manual(game, _end.Token).ConfigureAwait(false); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { if (game is null) continue; break; } // The archive wants to be left alone for now.
-            if (got is not { } manual || manual.All.Length > LargestManual) { lock (_lock) _skip.Add(Key(address)); continue; }
-            if (!await Send(Key(address), manual.All).ConfigureAwait(false)) break;
+            if (got is not { } manual) { lock (_lock) _skip.Add(Key(address)); continue; }
+            await using (manual.All)
+            {
+                if (manual.All.Length > LargestManual) { lock (_lock) _skip.Add(Key(address)); continue; }
+                if (!await Send(Key(address), manual.All).ConfigureAwait(false)) break;
+            }
             sent++;
             if (manual.Far) await Task.Delay(Pause, _end.Token).ConfigureAwait(false);
         }
@@ -333,13 +348,14 @@ internal sealed class ArtShelf : IDisposable
 
     private bool _full;
     /// <summary>Brings one there. False when there is no use in going on.</summary>
-    private async Task<bool> Send(string key, byte[] bytes)
+    private Task<bool> Send(string key, byte[] bytes) => Send(key, new MemoryStream(bytes, false));
+    private async Task<bool> Send(string key, Stream all)
     {
         try
         {
             using var wait = CancellationTokenSource.CreateLinkedTokenSource(_end.Token);
-            wait.CancelAfter(TimeSpan.FromMinutes(3) + TimeSpan.FromSeconds(bytes.Length / 100_000));
-            await _server.Write("v1/art/" + key, new MemoryStream(bytes, false), wait.Token).ConfigureAwait(false);
+            wait.CancelAfter(TimeSpan.FromMinutes(3) + TimeSpan.FromSeconds(all.Length / 100_000));
+            await _server.Write("v1/art/" + key, all, wait.Token).ConfigureAwait(false);
             lock (_lock) _there.Add(key);
         }
         catch (ServerRefused e) when (e.Status is HttpStatusCode.InsufficientStorage or HttpStatusCode.Forbidden or HttpStatusCode.NotFound) { _log($"the server takes no more: {e.Message}"); _full = true; return false; }
