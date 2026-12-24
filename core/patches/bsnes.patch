@@ -1,12 +1,81 @@
+diff --git a/bsnes/sfc/sfc.hpp b/bsnes/sfc/sfc.hpp
+index 60ef0543..ed4d25b6 100644
+--- a/bsnes/sfc/sfc.hpp
++++ b/bsnes/sfc/sfc.hpp
+@@ -39,8 +39,30 @@ namespace SuperFamicom {
+ 
+     auto enter() -> void {
+       host = co_active();
++      inside = true;
+       co_switch(active);
++      while(errand) {
++        auto what = errand;
++        errand = nullptr;
++        what(errandWith);
++        co_switch(errandFrom);
++      }
++      inside = false;
++    }
++
++    //whoever shows the game may only be called on the stack its thread began with: .NET reads that stack while it
++    //cleans up memory, and damages the memory or ends the program when it finds itself on another one.
++    auto atHome(void (*what)(void*), void* with) -> void {
++      if(!inside) return what(with);
++      errand = what;
++      errandWith = with;
++      errandFrom = co_active();
++      co_switch(host);
+     }
++    bool inside = false;
++    void (*errand)(void*) = nullptr;
++    void* errandWith = nullptr;
++    cothread_t errandFrom = nullptr;
+ 
+     auto leave(Event event_) -> void {
+       event = event_;
+diff --git a/bsnes/sfc/system/system.cpp b/bsnes/sfc/system/system.cpp
+index f07a244e..334057c5 100644
+--- a/bsnes/sfc/system/system.cpp
++++ b/bsnes/sfc/system/system.cpp
+@@ -252,3 +252,5 @@ auto System::power(bool reset) -> void {
+ }
+ 
+ }
++
++void at_home(void (*what)(void*), void *with) { SuperFamicom::scheduler.atHome(what, with); }
 diff --git a/bsnes/target-libretro/libretro.cpp b/bsnes/target-libretro/libretro.cpp
-index 614c314..9ac416a 100644
+index 614c3146..7fb6e7c1 100644
 --- a/bsnes/target-libretro/libretro.cpp
 +++ b/bsnes/target-libretro/libretro.cpp
-@@ -38,6 +38,14 @@ void audio_queue(int16_t left, int16_t right)
+@@ -26,6 +26,8 @@ static uint16_t audio_buffer_max = AUDIOBUFSIZE;
+ 
+ static int run_ahead_frames = 0;
+ 
++extern void at_home(void (*what)(void*), void *with);
++
+ void audio_queue(int16_t left, int16_t right)
+ {
+ 	audio_buffer[audio_buffer_index++] = left;
+@@ -33,11 +35,28 @@ void audio_queue(int16_t left, int16_t right)
+ 
+ 	if (audio_buffer_index == audio_buffer_max)
+ 	{
+-		audio_batch_cb(audio_buffer, audio_buffer_max/2);
++		at_home([](void*) { audio_batch_cb(audio_buffer, audio_buffer_max/2); }, nullptr);
+ 		audio_buffer_index = 0;
  	}
  }
  
 +extern "C" void co_plain(int);
++
++static retro_input_state_t input_real;
++struct Asked { unsigned port, device, index, id; int16_t answer; };
++static int16_t input_at_home(unsigned port, unsigned device, unsigned index, unsigned id)
++{
++	Asked asked = { port, device, index, id, 0 };
++	at_home([](void *with) { auto a = (Asked*)with; a->answer = input_real(a->port, a->device, a->index, a->id); }, &asked);
++	return asked.answer;
++}
 +
 +static void audio_rest()
 +{
@@ -17,7 +86,17 @@ index 614c314..9ac416a 100644
  static unique_pointer<Emulator::Interface> emulator;
  
  static string sgb_bios;
-@@ -833,6 +841,7 @@ void retro_run()
+@@ -726,7 +745,8 @@ void retro_set_input_poll(retro_input_poll_t cb)
+ 
+ void retro_set_input_state(retro_input_state_t cb)
+ {
+-	input_state = cb;
++	input_real = cb;
++	input_state = input_at_home;
+ }
+ 
+ void retro_init()
+@@ -833,6 +853,7 @@ void retro_run()
  		emulator->run();
  	else
  		run_with_runahead(run_ahead_frames);
@@ -25,7 +104,7 @@ index 614c314..9ac416a 100644
  }
  
  size_t retro_serialize_size()
-@@ -937,6 +946,7 @@ bool retro_load_game(const retro_game_info *game)
+@@ -937,6 +958,7 @@ bool retro_load_game(const retro_game_info *game)
  	program->filterSize = &Filter::None::size;
  
  	update_variables();
@@ -34,7 +113,7 @@ index 614c314..9ac416a 100644
  
  	if (string(game->path).endsWith(".gb") || string(game->path).endsWith(".gbc"))
 diff --git a/libco/libco.c b/libco/libco.c
-index 21fe4ca..1078489 100644
+index 21fe4cab..1078489d 100644
 --- a/libco/libco.c
 +++ b/libco/libco.c
 @@ -9,6 +9,8 @@
@@ -48,7 +127,7 @@ index 21fe4ca..1078489 100644
    #elif defined(__arm__)
 diff --git a/libco/windows.c b/libco/windows.c
 new file mode 100755
-index 0000000..15bde6c
+index 00000000..15bde6c4
 --- /dev/null
 +++ b/libco/windows.c
 @@ -0,0 +1,83 @@

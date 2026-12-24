@@ -131,12 +131,28 @@ internal unsafe class Core
     /// <summary>The libraries that stay loaded and unused since they failed, and how many copies of them were made.</summary>
     private static readonly Dictionary<string, int> Spoiled = [];
 
+    /// <summary>
+    /// For tests: which calls came on another stack than the one the thread began with. An emulator that switches between stacks has to go back first,
+    /// see core/bridge.c and core/patches/bsnes.patch. .NET reads the stack when it cleans up memory, and otherwise it damages the memory or ends the program.
+    /// </summary>
+    internal static HashSet<string>? Strays;
+    [ThreadStatic] private static nint _home;
+    private static nint Stack(void* at) { nint* about = stackalloc nint[6]; return VirtualQuery(at, about, 48) == 0 ? 0 : about[1]; }
+    [DllImport("kernel32")] private static extern nuint VirtualQuery(void* at, void* about, nuint size);
+    private static void Came(string call)
+    {
+        if (Strays is not { } all || _home == 0) return; // Or on a thread of the emulator's own, which is fine.
+        var here = 0;
+        if (Stack(&here) != _home) lock (all) all.Add(call);
+    }
+
     /// <summary>Calls the emulator. When it fails, <see cref="Ended"/> is true from then on, and nothing is called any more: a damaged game must not take VibeCast along.</summary>
     private nint Do(nint function, nint a = 0, nint b = 0, nint c = 0, nint d = 0)
     {
         if (_broken) return 0;
         nint result = 0;
         nuint where = 0;
+        if (Strays is not null) _home = Stack(&result);
         var why = _guarded(function, a, b, c, d, &result, &where);
         if (why == 0) return result;
         (_broken, Ended) = (true, true);
@@ -425,6 +441,7 @@ internal unsafe class Core
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
     private static byte Environment(uint what, nint data)
     {
+        Came("asked");
         if (_now is not { } c) return 0;
         switch (what)
         {
@@ -475,6 +492,7 @@ internal unsafe class Core
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
     private static void Video(nint data, uint width, uint height, nuint pitch)
     {
+        Came("picture");
         if (data == 0 || _now is not { OnPicture: { } show } c) return;
         var (w, h) = ((int)width, (int)height);
         if (data == -1)
@@ -505,29 +523,31 @@ internal unsafe class Core
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
-    private static nuint Audio(short* data, nuint frames) { _now?.OnSound?.Invoke(data, (int)frames); return frames; }
+    private static nuint Audio(short* data, nuint frames) { Came("sound"); _now?.OnSound?.Invoke(data, (int)frames); return frames; }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
     private static void AudioOne(short left, short right)
     {
+        Came("sound");
         var both = stackalloc short[] { left, right };
         _now?.OnSound?.Invoke(both, 1);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
-    private static void Poll() { }
+    private static void Poll() => Came("poll");
 
     private static short Far(float v) => (short)(Math.Clamp(v, -1, 1) * 32767);
 
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
-    private static nuint FrameNow() => _now?._gl?.Frame ?? 0;
+    private static nuint FrameNow() { Came("frame"); return _now?._gl?.Frame ?? 0; }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
-    private static nint Find(nint name) => _now?._gl?.Find(Marshal.PtrToStringUTF8(name)!) ?? 0;
+    private static nint Find(nint name) { Came("find"); return _now?._gl?.Find(Marshal.PtrToStringUTF8(name)!) ?? 0; }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
     private static byte Shake(uint port, int which, ushort strength)
     {
+        Came("shake");
         if (_now is not { } c || port >= c._shakes.Length) return 0;
         ref var s = ref c._shakes[port];
         var before = s;
@@ -548,6 +568,7 @@ internal unsafe class Core
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
     private static void Say(int level, nint text, nint a, nint b, nint c, nint d)
     {
+        Came("log");
         if (OnTrouble is not { } tell || level < Least || text == 0) return;
         var said = Marshal.PtrToStringUTF8(text)!;
         var holes = System.Text.RegularExpressions.Regex.Matches(said, "%[^%a-zA-Z]*([a-zA-Z]+)");
@@ -564,6 +585,7 @@ internal unsafe class Core
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
     private static short Input(uint port, uint device, uint index, uint id)
     {
+        Came("buttons");
         if (_now is not { } c) return 0;
         switch (device & 0xFF)
         {

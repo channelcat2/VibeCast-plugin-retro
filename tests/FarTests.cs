@@ -435,6 +435,50 @@ public sealed class FarTests(ITestOutputHelper output)
         finally { core.Close(); Directory.Delete(folder, true); }
     }
 
+    /// <summary>
+    /// On another stack than its own, .NET must not clean up memory: that ended the whole program now and then. So the emulators that switch between stacks
+    /// go back before they call, also when a saved place is loaded first, and while the game runs ahead.
+    /// </summary>
+    [Theory, InlineData("snes", 0), InlineData("snes", 1), InlineData("n64", 0)]
+    public unsafe void An_emulator_calls_on_the_stack_of_its_thread(string id, int ahead)
+    {
+        var console = GameSystem.Of(id)!;
+        var folder = Directory.CreateTempSubdirectory("stack ").FullName;
+        var rom = Path.Combine(folder, id == "n64" ? "pads.z64" : "pads.sfc");
+        File.WriteAllBytes(rom, id == "n64" ? PadRom64() : PadRom());
+        var before = Core.Strays;
+        var calls = Core.Strays = [];
+        try
+        {
+            byte[] state = [];
+            for (var round = 0; round < 2; round++)
+            {
+                var core = Core.Load(Path.Combine(AppContext.BaseDirectory, console.Library), rom, folder, folder, Fit.Options(Game.Of(rom, null, 0, 0), new() { Ahead = ahead }), Device.Controller, Device.Controller)!;
+                try
+                {
+                    var (sound, pictures, heard) = (0, 0, new List<short>());
+                    core.OnPicture = (_, _, _, _) => pictures++;
+                    core.OnSound = (data, frames) =>
+                    {
+                        sound += frames;
+                        for (var i = 0; i < frames * 2; i++) heard.Add(data[i]);
+                        GC.Collect(0);
+                    };
+                    if (round == 1) for (var i = 0; i < 60 && !core.Restore(state); i++) core.Run();
+                    for (var i = 0; i < 120; i++) core.Run();
+                    Assert.False(core.Ended);
+                    Assert.True(pictures > 60);
+                    if (id == "snes") Assert.True(sound > 60 * 700);
+                    if (round == 0) state = core.Save();
+                    Assert.NotEmpty(state);
+                }
+                finally { core.Close(); }
+            }
+            Assert.Empty(calls);
+        }
+        finally { Core.Strays = before; Directory.Delete(folder, true); }
+    }
+
     [Theory, InlineData(false), InlineData(true)]
     public void Every_button_of_every_player_reaches_a_Super_Nintendo(bool five)
     {

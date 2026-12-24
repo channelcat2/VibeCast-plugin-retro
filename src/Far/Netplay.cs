@@ -50,7 +50,11 @@ internal static class Netplay
     public static string Mark(string library) => Marks.GetOrAdd(library, f => { using var from = File.OpenRead(f); return Convert.ToHexString(SHA256.HashData(from))[..16]; });
 
     /// <summary>Versions of an emulator that read each other's saved places, tried with many games. Netplay needs the very same one all the same.</summary>
-    private static readonly string[][] Alike = [["2E4999AD2B1064B4", "04D1D11455305F59"]]; // Nintendo 64, of 1.74.0 and 1.75.0.
+    private static readonly string[][] Alike =
+    [
+        ["2E4999AD2B1064B4", "04D1D11455305F59"], // Nintendo 64, of 1.74.0 and 1.75.0.
+        ["BDF7561FBA7F0AE7", "A4F8333C695C7C29"], // Super Nintendo, until 1.77.0 and after it. What is saved did not change.
+    ];
     /// <summary>Whether a place that one version saved is known to load in another.</summary>
     public static bool Reads(string mark, string of) => mark.Equals(of, StringComparison.OrdinalIgnoreCase) || Alike.Any(a => a.Contains(mark, StringComparer.OrdinalIgnoreCase) && a.Contains(of, StringComparer.OrdinalIgnoreCase));
 

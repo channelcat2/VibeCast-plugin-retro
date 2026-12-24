@@ -15,7 +15,13 @@ namespace VibeCast.Retro.Tests;
 public unsafe class CoreTests(ITestOutputHelper say) : IDisposable
 {
     private readonly string _folder = Directory.CreateTempSubdirectory("retro ü ").FullName;
-    public void Dispose() => Directory.Delete(_folder, true);
+    private readonly HashSet<string> _strays = Core.Strays = []; // See FarTests.An_emulator_calls_on_the_stack_of_its_thread.
+    public void Dispose()
+    {
+        Core.Strays = null;
+        Directory.Delete(_folder, true);
+        Assert.Empty(_strays);
+    }
 
     public static TheoryData<string> Roms()
     {
