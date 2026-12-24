@@ -41,11 +41,12 @@ internal static class GameMenu
         var saves = r.Saves.Of(g);
         yield return new("Favourite", () => { var rec = r.Settings.Of(g); rec.Favourite = !rec.Favourite; r.Settings.Save(); changed(); }, Then.Stay) { Icon = Star, On = () => r.Settings.Of(g).Favourite };
         // OK plays it, and goes on where they left off. Only the way back to the beginning needs a line.
-        if (saves.When("auto") is not null) yield return new("Start over", () => play(null), then) { Icon = MenuIcons.Restart, Help = "Starts from the title screen. In-game saves are kept." };
+        if (saves.When("auto") is not null || saves.Shared) yield return new("Start over", () => { Anew(r, g); play(null); }, then) { Icon = MenuIcons.Restart, Help = "Starts from the title screen. In-game saves are kept." };
         foreach (var i in Papers()) yield return i;
         if (swap is not null) yield return swap;
         if (r.Theirs.Turn is { } theirs) yield return theirs;
-        if (Slots(saves).Any()) yield return new("Load save", () => r.Host.Open(new SavesScreen(r, g, saves, play)), Then.Leave) { Icon = MenuIcons.Update };
+        if (HasSaves(r, g)) yield return new("Saves", () => r.Host.Open(SavesScreen.Before(r, g, play)), Then.Leave)
+            { Icon = MenuIcons.Save, Value = () => r.Saves.Shares.Line(g) is { } id ? r.Saves.Shares.NameOf(g, id) ?? "" : "", Help = r.Saves.Shareable(g) ? "Play, share and manage saves." : "Play and manage saves." };
         if (Whose(r, g, changed) is { } whose) yield return whose;
         if (FromServer(r, g, changed) is { } server) yield return server;
         yield return new("Game settings", () => { }) { Icon = MenuIcons.Settings, Help = "Picture, sound and console settings for this game.", Sub = () => [Filter(r, g, null), Sound(r, g, null, card: g.Console.Id == Dos.Id && !Myst.Is(g) ? Card(r, g) : null), .. Settings(r, g, null)] };
@@ -56,10 +57,22 @@ internal static class GameMenu
         : r.Shared.Here(g) ? new("Remove from this PC", () => { r.Shared.Keep(g, false); changed(); }) { Icon = MenuIcons.Trash, Value = () => SharedScreen.Bytes(r.Shared.Size(g)), Help = $"The game stays on {r.Shared.Title} and downloads again when you play it. Your saves are kept." }
         : new("Download", () => { r.Shared.Keep(g, true); changed(); }) { Icon = MenuIcons.Update, Value = () => SharedScreen.Bytes(r.Shared.Size(g)), Help = "Keeps the game on this PC. Otherwise it downloads when you play it." };
 
-    /// <summary>The choice between one's own saves and those of everybody on the VibeCast server. Null without one.</summary>
+    /// <summary>The page of the saves has something to show: saves, or those that others share.</summary>
+    public static bool HasSaves(Retro r, Game g) => r.Saves.Own(g) is var own && (Slots(own).Any() || own.When("auto") is not null) || r.Saves.Shares.Supported && r.Saves.Offers(g);
+
+    /// <summary>Starting over belongs to one's own saves. A shared one stays as it is, and so does where somebody was in their own.</summary>
+    public static void Anew(Retro r, Game g)
+    {
+        if (r.Saves.Shares.Line(g) is null) return;
+        var own = r.Saves.Own(g);
+        if (own.When("auto") is not null && own.Free() is { } free) own.Copy("auto", own, free);
+        r.Saves.Shares.Use(g, null);
+    }
+
+    /// <summary>The choice between one's own saves and those of everybody, on an older VibeCast server. Null without one.</summary>
     public static MenuItem? Whose(Retro r, Game g, Action changed)
     {
-        if (!r.Saves.Offers(g)) return null;
+        if (!r.Saves.Offers(g) || r.Saves.Shares.Supported) return null;
         void Set(bool together) { r.Saves.Choose(g, together); changed(); }
         return new("Saves", () => { })
         {

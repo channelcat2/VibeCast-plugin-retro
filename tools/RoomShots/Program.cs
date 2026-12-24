@@ -1,6 +1,5 @@
 // Draws the game room into pictures, without a window: for looking at a model or a moment while working on it.
 //   dotnet run --project tools/RoomShots -- <a folder for the pictures> <1920x1080> <shot> <shot> ...
-// "row=F5" is the row of consoles at the top.
 // "bar=low,seconds" as a part of a shot is the bar above the shelves with its console chosen, 1 for its letters, that long after it was opened.
 // "stickers <folder>" shows what is cut out of the scans in it.
 // "instead" shows what stands in for the labels of games without a scan, for each console.
@@ -256,7 +255,7 @@ internal static class Shots
             var taped = shot.Split(':').FirstOrDefault(q => q.StartsWith("tape="))?[5..].Split(',').Select(float.Parse).ToArray();
             var bar = shot.Split(':').FirstOrDefault(q => q.StartsWith("bar="))?[4..].Split(',').Select(float.Parse).ToArray();
             var next = shot.Split(':').FirstOrDefault(q => q.StartsWith("next="))?[5..].Split(',');
-            var p = shot.Split(':').Where(q => !q.StartsWith("bar=") && !q.StartsWith("row=") && q != hand && q != skin && q != time && !q.StartsWith("film=") && !q.StartsWith("tape=") && !q.StartsWith("next=") && !q.StartsWith("title=")).ToArray();
+            var p = shot.Split(':').Where(q => !q.StartsWith("bar=") && q != hand && q != skin && q != time && !q.StartsWith("film=") && !q.StartsWith("tape=") && !q.StartsWith("next=") && !q.StartsWith("title=")).ToArray();
             var kit = p[0];
             var place = shelf.Places.Where(q => kit is "lately" ? q.Section == Section.Lately : kit is "favourites" ? q.Section == Section.Favourites : !q.Prized && q.Kit.Id == kit).Take(1 + int.Parse(p.ElementAtOrDefault(4) ?? "33")).Last();
             // ROOM_TITLE or "title=" names the game, ROOM_REGION is a part of the names of all, "(USA" unless it is given.
@@ -382,17 +381,6 @@ internal static class Shots
                 var page = Math.Min(w, h * 16f / 9);
                 for (var t = 0f; t < bar[1]; t += 1 / 120f) { panels.Clear(); moves.Step(1 / 120f, Bar.Light(world.Room.To)); moves.Draw(panels, icons, tabs, letters, (w - page) / 2, unit, 1, w, h); }
                 if (bar[1] > 3 && !moves.Rests) Console.WriteLine("  the bar never rests");
-            }
-            // "row=F5" is the row of consoles at the top, with that name for its button. "row=pad" shows the button of a controller.
-            if (shot.Split(':').FirstOrDefault(q => q.StartsWith("row="))?[4..] is { } button)
-            {
-                var unit = h / 1080f;
-                var line = Browse.Consoles(shelf, place);
-                var row = new Dock(line, button == "pad" ? VibeCast.Core.PadStyle.Xbox : null, button is "pad" or "" ? null : button);
-                DockMotion.Sheet Paint(Size size, Visual v) { var (sw, sh) = ((int)Math.Ceiling(size.Width * unit), (int)Math.Ceiling(size.Height * unit)); return new(r.Words(Ink.Pixels(v, sw, sh), sw, sh), 1); }
-                var moves = new DockMotion();
-                moves.Show(row, line.At);
-                moves.Draw(panels, Paint(row.Size, row.Paint(unit)), Paint(row.IconsSize, row.Icons(unit)), Paint(new(Dock.NameWide, Dock.NameHigh), Dock.Name(line.Now.Name, unit)), Bar.Light(world.Room.To), 1, w / 2f, unit, w, h);
             }
             r.Draw(target.Target, w, h, 1, eye, world.Screen(), world.Dark, things, motes, panels, glass, false, 80, world.Time, world.Room, 1, world.Dim);
             var (every, none) = (new List<Thing>(), new List<Mote>());

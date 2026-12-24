@@ -11,6 +11,15 @@ namespace VibeCast.Retro.Tests;
 [Collection("One emulator at a time")]
 public unsafe class NetplayTests(ITestOutputHelper say)
 {
+    [Fact]
+    public void Saves_of_the_Nintendo_64_from_before_its_last_change_are_known_to_load()
+    {
+        var now = Netplay.Mark(Path.Combine(AppContext.BaseDirectory, GameSystem.Of("n64")!.Library));
+        Assert.True(Netplay.Reads(now, now.ToLowerInvariant()));
+        Assert.True(Netplay.Reads(now, "2e4999ad2b1064b4"), $"The emulator was built anew. Try whether it reads older saved places, and then add {now} to Netplay.Alike.");
+        Assert.False(Netplay.Reads(now, "0000000000000000"));
+    }
+
     [Theory, MemberData(nameof(CoreTests.Roms), MemberType = typeof(CoreTests))]
     public void Whoever_joins_has_the_same_game(string rom)
     {

@@ -65,6 +65,8 @@ internal sealed class GameRecord
     public float[]? Edges { get; set; }
     /// <summary>It goes on with the saves of everybody on the VibeCast server. Null for what counts for all games.</summary>
     public bool? Together { get; set; }
+    /// <summary>The shared save it goes on with: the id of the server, a slash and its own. Null for one's own saves.</summary>
+    public string? Shared { get; set; }
 }
 
 /// <summary>
@@ -93,6 +95,8 @@ internal sealed class RetroSettings
     [Personal] public bool SavesTogether { get; set; }
     /// <summary>Whoever used this VibeCast last on the server, for when that is away.</summary>
     [Personal] public string? Person { get; set; }
+    /// <summary>The server that was seen to know <see cref="Shares"/>, for when it is away. Until then games go on with the one set of everybody.</summary>
+    [Personal] public string? ShareServer { get; set; }
     /// <summary>The folder below "people" with the saves of a profile that isn't the first one, once it is decided.</summary>
     [Personal] public string? SavesIn { get; set; }
     /// <summary>The person who has the saves in the folder "games", and the server that knows them.</summary>

@@ -7,7 +7,7 @@
 // "rooms" writes the background of each room.
 // "headphones" writes the same visit as it is heard on headphones, with "less" or "more" of the room on request.
 // "head" writes what the head model does to a sound from many directions, for measuring.
-// "device" plays some of them on the real sound output, so quietly that nobody hears it, to see that this works. With "worn" as on headphones, while memory is used up as fast as it can be.
+// "device" plays some of them on the real sound output, so quietly that nobody hears it, to see that this works. With "worn" as on headphones, while memory is used up as fast as it can be, and with "switch" they are put on and taken off all the time.
 using System.IO;
 using System.Numerics;
 using VibeCast.Retro;
@@ -25,7 +25,7 @@ internal static class Program
         if (args.Contains("head")) Heads(folder);
         if (args.Contains("tunes")) foreach (var k in kits) Sung(folder, k);
         if (args.Contains("drives")) foreach (var k in kits) if (Ears.Turns(k) is { } d) { var s = Foley.Going(d); Write(Path.Combine(folder, $"drive_{k.Id}.wav"), s, 2, Making.Rate); Console.WriteLine($"{d}: {Making.Loudness([.. s.Where((_, i) => i % 2 == 0)]):0.0} dB, seam {Math.Abs(s[0] - s[^2]):0.00000}, usual step {Enumerable.Range(1, s.Length / 2 - 1).Average(i => Math.Abs(s[i * 2] - s[i * 2 - 2])):0.00000}"); }
-        if (args.Contains("device")) Device(kits[0], args.Contains("worn"));
+        if (args.Contains("device")) Device(kits[0], args.Contains("worn"), args.Contains("switch"));
         if (args.Contains("rooms")) foreach (var e in Era.All) { var s = Quiet.Of(e.Id); Write(Path.Combine(folder, $"room_{e.Id}.wav"), [.. s.Select(v => v / 32768f)], 2, Quiet.Rate); }
     }
 
@@ -46,9 +46,9 @@ internal static class Program
         }
     }
 
-    private static void Device(Kit k, bool worn)
+    private static void Device(Kit k, bool worn, bool change)
     {
-        using var f = new Foley(Console.WriteLine, () => Foley.All, _ => worn ? Output.On : Output.Off);
+        using var f = new Foley(Console.WriteLine, () => Foley.All, _ => worn && !(change && Environment.TickCount64 / 2000 % 2 == 1) ? Output.On : Output.Off);
         Console.WriteLine($"{Output.Last}");
         var w = In(k, false);
         var names = Ears.Needed(k, In(k, false)).ToList();

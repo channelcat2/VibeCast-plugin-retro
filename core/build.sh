@@ -182,6 +182,40 @@ static void update_variables(bool startup)
     struct retro_variable even = { "vibecast_even", NULL };
     even_pictures = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &even) && even.value ? atoi(even.value) : 1;"""))
 EVEN
+  # Gauntlet Legends hands over lists of drawing that aren't complete yet, and the chip waits for the rest. When the game wants sound mixed meanwhile, it
+  # asks for a pause. Without an answer the sound had to wait for the whole picture, came too late and out of order, and crackled.
+  python3 - << 'PAUSE'
+path = 'mupen64plus-core/src/device/rcp/rsp/rsp_core.c'
+text = open(path).read()
+old = """    if ((sp->regs[SP_STATUS_REG] & (SP_STATUS_HALT | SP_STATUS_BROKE)) == 0)
+    {"""
+assert text.count(old) == 1
+open(path, 'w').write(text.replace(old, """    if ((sp->regs[SP_STATUS_REG] & (SP_STATUS_HALT | SP_STATUS_BROKE)) == 0 && sp->mem[0xfc0/4] == 1 && (sp->regs[SP_STATUS_REG] & SP_STATUS_YIELD))
+    {
+        /* it stops here, and goes on where it was when the game starts it again */
+        sp->regs[SP_STATUS_REG] |= SP_STATUS_YIELDED;
+        sp->mi->regs[MI_INTR_REG] |= MI_INTR_SP;
+    }
+    else if ((sp->regs[SP_STATUS_REG] & (SP_STATUS_HALT | SP_STATUS_BROKE)) == 0)
+    {"""))
+PAUSE
+  # At each interrupt the made code throws away an address to return to. Processors with a shadow stack keep a second list of those, where it stayed. After a
+  # million of them the game ended: Gauntlet Legends within a minute, others after half an hour or more. So it goes from there as well.
+  python3 - << 'SHADOW'
+path = 'mupen64plus-core/src/device/r4300/new_dynarec/x64/linkage_x64.asm'
+text = open(path).read()
+forget = """    db      0f3h, 48h, 0fh, 1eh, 0c8h   ;rdsspq rax
+    test    rax,    rax
+    je      %s
+    mov     eax,    1
+    db      0f3h, 48h, 0fh, 0aeh, 0e8h  ;incsspq rax
+%s:
+"""
+for old, name in (('_D1:\n    mov     ARG1_REG,    eax\n', '_S1'), ('_E1:\n    add     rsp,    -8\n', '_S2'), ('_E2:\n    add     rsp,    8    ;pop return address\n', '_S3')):
+    assert text.count(old) == 1, old
+    text = text.replace(old, old + '    xor     eax,    eax\n' + forget % (name, name))
+open(path, 'w').write(text)
+SHADOW
   # GLideN64 draws. Angrylion says nothing about its licence, and paraLLEl needs Vulkan from whoever shows the picture.
   MSYSTEM=MINGW64 make $jobs platform=win $tools CC_AS=$cross-gcc STRINGS=$cross-strings HAVE_THR_AL=0 HAVE_PARALLEL_RDP=0 HAVE_PARALLEL_RSP=0 LLE=0
   keep mupen64plus_next_libretro.dll

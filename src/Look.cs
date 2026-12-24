@@ -17,6 +17,9 @@ internal sealed record Retro(IPluginHost Host, RetroSettings Settings, Library L
     /// <summary>What can be chosen for a game. The one above is there already, as Plain.</summary>
     public IReadOnlyList<VideoFilter> Filters => [.. Host.Filters.Where(f => f.Id != Plain)];
 
+    /// <summary>The server refused, or the connection broke. Nothing that a program did wrong.</summary>
+    public static bool Trouble(Exception e) => VibeCast.Retro.Shared.IsTrouble(e);
+
     /// <summary>The games of the VibeCast server.</summary>
     public Shared Shared { get; } = new(Host.Server, Settings, Library, Host.Data, Host.Log);
     /// <summary>Discs from archives.</summary>

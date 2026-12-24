@@ -44,7 +44,9 @@ internal sealed class Pictures : ICovers, IDisposable
     private readonly Func<bool> _wait;
     private readonly Action<string> _log;
     private readonly Dictionary<string, Entry> _entries = [];
-    private readonly ConcurrentQueue<Ready> _ready = new();
+    /// <summary>What is painted and not on the graphics card yet. The fronts on the shelf do not wait behind the rest: without them a box is bare.</summary>
+    private readonly ConcurrentQueue<Ready> _ready = new(), _fronts = new();
+    private bool Taken => _ready.IsEmpty && _fronts.IsEmpty;
     private readonly object _lock = new();
     private List<Task_> _wanted = [];
     /// <summary>What was painted, what is being painted, and what has only words so far because its cover is not here yet.</summary>
@@ -64,6 +66,7 @@ internal sealed class Pictures : ICovers, IDisposable
     private volatile bool _end;
     private long _clock;
     private Place? _around;
+    private long _moved;
 
     /// <param name="load">The box of a game, or null when it has none.</param>
     /// <param name="wait">Something runs that must not be disturbed.</param>
@@ -100,10 +103,21 @@ internal sealed class Pictures : ICovers, IDisposable
     {
         var e = Of(place.Game.Id, place.Game.Crc);
         e.Used = _clock;
-        thing.Tint = e.Colour;
+        thing.Tint = Bare(e.Colour, near ? Math.Max(e.In[(int)What.Front], e.In[(int)What.Cover]) : e.In[(int)What.Front]);
         (thing.Spine, thing.SpineIn) = (e.Slot[(int)What.Spine], e.In[(int)What.Spine]);
         (thing.Front, thing.FrontIn) = (e.Slot[(int)What.Front], e.In[(int)What.Front]);
         (thing.Cover, thing.CoverIn) = near ? (e.Slot[(int)What.Cover], e.In[(int)What.Cover]) : (-1, 0);
+    }
+
+    /// <summary>The colour of a box while its picture is not all there. A dark one would look like a hole in a dim shelf, so it is lighter until then.</summary>
+    internal static Vector3 Bare(Vector3 colour, float there)
+    {
+        var light = Vector3.Dot(colour, new(0.2126f, 0.7152f, 0.0722f));
+        const float least = 0.16f;
+        if (there >= 1 || light >= least) return colour;
+        // Very dark ones have hardly a colour of their own, and would become garish.
+        var lighter = light < 0.02f ? colour + new Vector3(least - light) : colour * (least / light);
+        return Vector3.Lerp(Vector3.Min(lighter, new(0.6f)), colour, there);
     }
 
     public void Label(ref Thing thing, Place place)
@@ -126,6 +140,9 @@ internal sealed class Pictures : ICovers, IDisposable
         if (focus is null || focus == _around) return;
         // Whoever leaps there sees the boxes first.
         var far = _around is { } was && Math.Abs(was.At.X - focus.At.X) > 1.5f;
+        // While somebody runs along the shelf, only the fronts are made. What is seen of a box from near by waits until the end, for on the way it would be made for nothing.
+        var runs = !far && Environment.TickCount64 - _moved < Run;
+        _moved = Environment.TickCount64;
         _around = focus;
         var tasks = new List<Task_>();
         var p = shelf.Places;
@@ -151,9 +168,20 @@ internal sealed class Pictures : ICovers, IDisposable
         if (far) tasks.InsertRange(1, near.Take(48).Select(q => Of(q, What.Front)).Prepend(Of(focus, What.Label)));
         tasks = [.. tasks.DistinctBy(t => (t.Key, t.What))];
         _keep = [.. tasks.Select(t => (t.Key, t.What))];
+        _rest = runs ? tasks : null;
+        if (runs) tasks = [Of(focus, What.Front), Of(focus, What.Label), Of(focus, What.Spine), .. tasks.Where(t => (t.What == What.Front || t.Game is null) && t.Key != focus.Game.Id)];
+        Want(tasks, p, focus.Index);
+    }
+    /// <summary>Steps that follow each other within so many milliseconds are a run.</summary>
+    private const int Run = 150;
+    /// <summary>All that is wanted once the run is over.</summary>
+    private List<Task_>? _rest;
+
+    private void Want(List<Task_> tasks, IReadOnlyList<Place> p, int at)
+    {
         lock (_lock)
         {
-            (_all, _at) = (p, focus.Index);
+            (_all, _at) = (p, at);
             // Those that had to make room are painted again when they come near.
             foreach (var t in tasks) if (_entries.TryGetValue(t.Key, out var e) && e.Slot[(int)t.What] < 0) { if (_gone.Remove((t.Key, t.What))) _done.Remove((t.Key, t.What)); }
             _wanted = tasks;
@@ -168,7 +196,10 @@ internal sealed class Pictures : ICovers, IDisposable
     public int Now = 96;
 
     /// <summary>Everything around the focus is there, as far as it can be.</summary>
-    public bool Settled { get { lock (_lock) return _ready.IsEmpty && _wanted.Take(Now).All(t => _done.Contains((t.Key, t.What))); } }
+    public bool Settled { get { lock (_lock) return Taken && _wanted.Take(Now).All(t => _done.Contains((t.Key, t.What))); } }
+
+    /// <summary>All that is wanted was painted, whether the graphics card has it or not.</summary>
+    internal bool Through { get { lock (_lock) return _wanted.Count > 0 && _wanted.All(t => _done.Contains((t.Key, t.What))); } }
 
     /// <summary>How much of what is in the middle of the picture is there, from 0 to 1.</summary>
     public double First { get { lock (_lock) return _wanted.Count == 0 ? 0 : _wanted.Take(32).Count(t => _done.Contains((t.Key, t.What))) / (double)Math.Min(32, _wanted.Count); } }
@@ -180,12 +211,29 @@ internal sealed class Pictures : ICovers, IDisposable
     public void Take(IPlaces r, float seconds, int most = 3)
     {
         _clock++;
-        for (var i = 0; i < most && _ready.TryDequeue(out var n); i++)
+        if (_rest is { } rest && Environment.TickCount64 - _moved >= Run) { _rest = null; Want(rest, _all!, _at); }
+        // A front is an eighth of the size of a large cover.
+        Some(r, _fronts, most * 4);
+        Some(r, _ready, most);
+        foreach (var e in _entries.Values)
+        {
+            for (var k = 0; k < e.In.Length; k++) if (e.Slot[k] >= 0 && e.In[k] < 1) e.In[k] = Math.Min(1, e.In[k] + seconds * (k == (int)What.Label ? 1.6f : 5));
+            if (e.Was >= 0 && e.In[(int)What.Label] >= 1) { _free[(int)What.Label].Enqueue(e.Was); e.Was = -1; }
+        }
+        if (_clock % 120 == 0) Check();
+    }
+
+    // A few of those that are ready.
+    private void Some(IPlaces r, ConcurrentQueue<Ready> from, int most)
+    {
+        for (var i = 0; i < most && from.TryDequeue(out var n); i++)
         {
             var e = Of(n.Key, 0);
             if (n.Colour != default) e.Colour = n.Colour;
             if (n.Sizes is null) continue;
             var k = (int)n.What;
+            // Whoever came by is far away by now. It is read again when somebody comes back.
+            if (e.Slot[k] < 0 && !_keep.Contains((n.Key, n.What))) { lock (_lock) _gone.Add((n.Key, n.What)); i--; continue; }
             if (n.What == What.Label && e.Slot[k] >= 0 && Free(What.Label) is >= 0 and var next)
             {
                 // The one before it stays until the new one is all there.
@@ -199,12 +247,6 @@ internal sealed class Pictures : ICovers, IDisposable
             if (e.Slot[k] < 0) { lock (_lock) _gone.Add((n.Key, n.What)); continue; }
             if (n.What == What.Cover) r.Cover(e.Slot[k], n.Sizes); else if (n.What is What.Front or What.Label) r.Front(e.Slot[k], n.Sizes); else r.Spine(e.Slot[k], n.Sizes);
         }
-        foreach (var e in _entries.Values)
-        {
-            for (var k = 0; k < e.In.Length; k++) if (e.Slot[k] >= 0 && e.In[k] < 1) e.In[k] = Math.Min(1, e.In[k] + seconds * (k == (int)What.Label ? 1.6f : 5));
-            if (e.Was >= 0 && e.In[(int)What.Label] >= 1) { _free[(int)What.Label].Enqueue(e.Was); e.Was = -1; }
-        }
-        if (_clock % 120 == 0) Check();
     }
 
     /// <summary>What is near and was painted has to be there. If it is not, whatever the reason, it is painted again.</summary>
@@ -212,7 +254,7 @@ internal sealed class Pictures : ICovers, IDisposable
     {
         lock (_lock)
         {
-            if (!_ready.IsEmpty) return;
+            if (!Taken) return;
             foreach (var t in _wanted.Take(Now))
             {
                 var which = (t.Key, t.What);
@@ -232,6 +274,7 @@ internal sealed class Pictures : ICovers, IDisposable
         {
             _entries.Clear();
             _ready.Clear();
+            _fronts.Clear();
             _done.Clear();
             _gone.Clear();
             _plain.Clear();
@@ -320,7 +363,7 @@ internal sealed class Pictures : ICovers, IDisposable
                     if (!failed) _dark = 0;
                     if (round == _round && (!failed || times >= Tries))
                     {
-                        if (made is not null) _ready.Enqueue(made);
+                        if (made is not null) (made.What == What.Front ? _fronts : _ready).Enqueue(made);
                         if (!failed) _failed.Remove(which);
                         _done.Add(which);
                     }
@@ -512,6 +555,7 @@ internal sealed class Pictures : ICovers, IDisposable
         var (fetched, told, boxes, away, began) = (0, false, 0, 0, Environment.TickCount64);
         // One that can't be had now does not hold up the others. When several in a row can't, the site is left alone for a while.
         void Trouble() => Rest(++away < 3 ? Gap : Math.Max(Gap, Pause));
+        Sweep();
         while (!_end)
         {
             Place? next = null;
@@ -614,6 +658,8 @@ internal sealed class Pictures : ICovers, IDisposable
 
     private static void Keep(string file, Vector3 colour, byte[][] sizes)
     {
+        // Whatever the reason is, one without any colour is never kept.
+        if (sizes.All(s => s.AsSpan().IndexOfAnyExcept((byte)0) < 0)) return;
         var to = $"{file}.{Environment.CurrentManagedThreadId}";
         try
         {
@@ -688,7 +734,48 @@ internal sealed class Pictures : ICovers, IDisposable
             at += n;
             if (w == 1 && h == 1) break;
         }
+        // Not a single point of it has a colour: it was kept while Windows painted nothing. It is made again.
+        if (Black(all)) { Drop(file); return null; }
         return ([.. sizes], new(BitConverter.ToSingle(all, 0), BitConverter.ToSingle(all, 4), BitConverter.ToSingle(all, 8)));
+    }
+
+    private static bool Black(byte[] kept) => kept.Length > 12 && kept.AsSpan(12).IndexOfAnyExcept((byte)0) < 0;
+    private static bool Drop(string file)
+    {
+        try { File.Delete(file); return true; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    /// <summary>
+    /// Before version 1.64.0, boxes were kept black when the PC was locked while they were painted. Those are thrown out once, all at a time, so that they are made again before anybody comes by.
+    /// </summary>
+    private void Sweep()
+    {
+        var done = Path.Combine(_folder, "swept");
+        if (File.Exists(done)) return;
+        try
+        {
+            var gone = 0;
+            var last = new byte[8];
+            foreach (var file in new[] { "*.front", "*.label", "*.spine" }.SelectMany(kind => Directory.EnumerateFiles(_folder, kind)))
+            {
+                if (_end) return;
+                try
+                {
+                    // The end of it is the whole picture as a single point, which tells most of them apart at once.
+                    using (var f = File.OpenRead(file))
+                    {
+                        if (f.Length < 20) continue; // Those that say that there is none.
+                        f.Seek(-8, SeekOrigin.End);
+                        f.ReadExactly(last);
+                    }
+                    if (last.AsSpan().IndexOfAnyExcept((byte)0) < 0 && Black(File.ReadAllBytes(file)) && Drop(file)) gone++;
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // It is looked at again when it is read.
+            }
+            if (gone > 0) _log($"{gone} pictures of boxes were black, they are made again");
+            File.WriteAllBytes(done, []);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     internal static Vector3 Plain(uint crc)
@@ -706,6 +793,7 @@ internal sealed class Pictures : ICovers, IDisposable
         RenderOptions.SetBitmapScalingMode(v, BitmapScalingMode.HighQuality);
         using (var d = v.RenderOpen()) d.DrawImage(cover, new Rect(0, 0, n, n));
         var p = Ink.Pixels(v, n, n);
+        if (p.AsSpan().IndexOfAnyExcept((byte)0) < 0) throw new NothingPainted(); // Its colour would be black.
         // The most common of a few kinds of colours, and the mean of those.
         var kinds = new (float Weight, Vector3 Sum)[13];
         for (var i = 0; i < p.Length; i += 4)

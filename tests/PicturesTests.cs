@@ -81,6 +81,107 @@ public class PicturesTests
         Assert.True(Go(_ => null).Count > first.Count);
     }
 
+    /// <summary>What an older version kept while Windows painted nothing is black. It is never shown, and made again, also for games nobody comes by.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ABoxThatWasKeptBlackIsMadeAgain(bool sweeps)
+    {
+        var games = Games(6);
+        var shelf = new Shelf(games);
+        var folder = Directory.CreateTempSubdirectory("boxes").FullName;
+        var room = Path.Combine(folder, "room");
+        FileInfo[] Kept() => [.. new DirectoryInfo(room).GetFiles().Where(f => f.Extension is ".front" or ".spine")];
+        bool Black(FileInfo f) => File.ReadAllBytes(f.FullName).Skip(12).All(b => b == 0);
+        void Go()
+        {
+            using var p = new Pictures(folder, _ => Task.FromResult<BitmapSource?>(Red()), () => false, _ => { }) { Gap = -1 };
+            var to = new Colours();
+            p.Around(shelf, shelf.Places[0]);
+            Assert.True(SpinWait.SpinUntil(() => { p.Take(to, 1, 40); Thread.Sleep(5); return p.Settled && to.Fronts >= 6 && File.Exists(Path.Combine(room, "swept")); }, 60000));
+            Assert.Equal(0, to.Black);
+        }
+        Go();
+        var (all, one) = (Kept().Length, Kept().First(f => f.Extension == ".front").FullName);
+        Assert.DoesNotContain(Kept(), Black);
+        foreach (var f in Kept()) File.WriteAllBytes(f.FullName, [.. BitConverter.GetBytes(0.000175f), .. BitConverter.GetBytes(0.000175f), .. BitConverter.GetBytes(0.000175f), .. new byte[f.Length - 12]]);
+        // One that nobody comes by, and one that says that a scan has nothing in it.
+        var (far, none) = (Path.Combine(room, "FAR.label"), Path.Combine(room, "NONE.label"));
+        File.WriteAllBytes(far, new byte[new FileInfo(one).Length]);
+        File.WriteAllBytes(none, []);
+        if (sweeps) File.Delete(Path.Combine(room, "swept"));
+        Go();
+        Assert.Equal(all, Kept().Length);
+        Assert.DoesNotContain(Kept(), Black);
+        Assert.Equal(!sweeps, File.Exists(far));
+        Assert.True(File.Exists(none));
+    }
+
+    /// <summary>While Windows paints nothing, all that is painted comes out without any colour, some of it perhaps opaque. Neither is kept, and the boxes get their pictures as soon as it paints again.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(255)]
+    public void NothingBlackIsKept(byte alpha)
+    {
+        var nothing = BitmapSource.Create(8, 6, 96, 96, PixelFormats.Bgra32, null, Enumerable.Repeat(new byte[] { 0, 0, 0, alpha }, 48).SelectMany(x => x).ToArray(), 32);
+        nothing.Freeze();
+        var shelf = new Shelf(Games(6));
+        var folder = Directory.CreateTempSubdirectory("boxes").FullName;
+        FileInfo[] Fronts() => new DirectoryInfo(Path.Combine(folder, "room")).GetFiles("*.front");
+        var asked = 0;
+        using (var p = new Pictures(folder, _ => { Interlocked.Increment(ref asked); return Task.FromResult<BitmapSource?>(nothing); }, () => false, _ => { }) { Gap = -1 })
+        {
+            p.Around(shelf, shelf.Places[0]);
+            Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref asked) > 24 || p.Through, 60000));
+        }
+        Assert.Empty(Fronts());
+        using var again = new Pictures(folder, _ => Task.FromResult<BitmapSource?>(Red()), () => false, _ => { }) { Gap = -1 };
+        var to = new Colours();
+        again.Around(shelf, shelf.Places[0]);
+        Assert.True(SpinWait.SpinUntil(() => { again.Take(to, 1, 40); Thread.Sleep(5); return again.Settled && to.Fronts >= 6; }, 60000));
+        Assert.Equal(0, to.Black);
+        Assert.NotEmpty(Fronts());
+    }
+
+    [Fact]
+    public void ABoxWithoutItsPictureIsNeverDark()
+    {
+        static float Light(System.Numerics.Vector3 c) => System.Numerics.Vector3.Dot(c, new(0.2126f, 0.7152f, 0.0722f));
+        foreach (var c in Enumerable.Range(0, 360).Select(i => Pictures.Plain((uint)i)).Append(default).Append(new(0.000175f)).Append(new(0.4f, 0, 0)))
+        {
+            Assert.InRange(Light(Pictures.Bare(c, 0)), 0.12f, 1);
+            Assert.Equal(c, Pictures.Bare(c, 1));
+        }
+    }
+
+    /// <summary>Somebody runs along the shelf, and the graphics card takes only a few pictures at a time: the fronts do not wait behind what is seen from near by.</summary>
+    [Fact]
+    public void TheFrontsComeFirst()
+    {
+        var shelf = new Shelf(Games(300));
+        using var p = new Pictures(Directory.CreateTempSubdirectory("boxes").FullName, _ => Task.FromResult<BitmapSource?>(Red()), () => false, _ => { }) { Gap = -1 };
+        var to = new Colours();
+        foreach (var at in shelf.Places.Take(12)) p.Around(shelf, at);
+        // Nothing is taken until all is painted, as when the card falls behind.
+        Assert.True(SpinWait.SpinUntil(() => p.Through, 120000));
+        while (to.Fronts < 200) { p.Take(to, 1 / 60f, 1); Assert.True(to.Others * 4 <= to.Fronts, $"{to.Others} others before {to.Fronts} fronts"); }
+        // All the rest comes when the run is over.
+        Assert.True(SpinWait.SpinUntil(() => { p.Take(to, 1, 40); Thread.Sleep(5); return p.Through && p.Settled && to.Others > 150; }, 120000));
+        var t = new Thing(0, default);
+        p.Dress(ref t, shelf.Places[11], true);
+        Assert.True(t.Front >= 0 && t.Cover >= 0 && t.Spine >= 0);
+    }
+
+    /// <summary>Instead of a graphics card: it counts what is black.</summary>
+    private sealed class Colours : IPlaces
+    {
+        public int Fronts, Others, Black;
+        private void See(byte[][] sizes) { if (sizes.All(s => s.All(b => b == 0))) Black++; }
+        public void Cover(int slot, byte[][] sizes) { Others++; See(sizes); }
+        public void Front(int slot, byte[][] sizes) { if (slot < Renderer.FrontSlots) Fronts++; else Others++; See(sizes); }
+        public void Spine(int slot, byte[][] sizes) { Others++; See(sizes); }
+    }
+
     [Fact]
     public void ABoxWhoseCoverCanNeverBeReadHasItsNameOnIt()
         => Assert.Equal("", Missing(g => g.Id == "g0" ? Task.FromException<BitmapSource?>(new IOException("no")) : Task.FromResult<BitmapSource?>(Red()), -1, false));

@@ -508,25 +508,6 @@ public sealed class RoomTests(Xunit.Abstractions.ITestOutputHelper say)
     }
 
     [Theory]
-    [InlineData(null, "F5")]
-    [InlineData(PadStyle.Xbox, null)]
-    [InlineData(null, null)]
-    public void TheRowAtTheTopHasRoomForEveryConsole(PadStyle? pad, string? key)
-    {
-        var games = Games(80);
-        var line = Browse.Consoles(new Shelf(games, games.Take(3), games.Skip(5).Take(4)), new Shelf(games).Places[0]);
-        Assert.Equal(Kit.All.Count + 2, line.All.Count);
-        var row = new Dock(line, pad, key);
-        Assert.InRange(row.Left, Browse.Edge - 1, Browse.Page / 2);
-        Assert.InRange(row.Cell, 34, Dock.Widest);
-        Assert.InRange(row.IconsSize.Width * 2, 1, 16384);
-        for (var i = 0; i < line.All.Count; i++) Assert.Equal(i, row.At(row.Left + row.Head + (i + 0.5) * row.Cell, Dock.Top + 20));
-        Assert.Equal(-1, row.At(row.Left + 20, Dock.Top + 20));
-        Assert.Null(row.At(row.Left - 1, Dock.Top + 20));
-        Assert.Null(row.At(Browse.Page / 2, Dock.Top + Dock.High + 1));
-    }
-
-    [Theory]
     [InlineData("ABCDEFGHIJKLMNOPQRSTUVWXYZ", 'M')]
     [InlineData("1ABCDEFGHIJKLMNOPQRSTUVWXYZ", 'M')]
     [InlineData("ABCS", 'B')]

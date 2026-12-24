@@ -72,6 +72,7 @@ internal sealed unsafe class Stage : IDisposable
         _chain.MaximumFrameLatency = (uint)(_ahead = room ? 2 : 1);
         _free = _chain.FrameLatencyWaitableObject;
         _turns = new(ms => WaitForSingleObjectEx(_free, ms, false) == 0);
+        _done = Done.On(_device, _context);
         if (!hdr) return;
         _chain.SetColorSpace1(ColorSpaceType.RgbFullG2084NoneP2020);
         try
@@ -237,8 +238,13 @@ internal sealed unsafe class Stage : IDisposable
         _hint?.Draw(_context, _target!, _size.W, _size.H, Say.Strength * (1 - back), _hdr, how.White);
         if (Sides.View?.Sheet != _sides?.Of) { _sides?.Dispose(); _sides = Sides.View is { } v ? new Hint(_device, v.Sheet) : null; }
         if (_sides is not null) Beside(Sides.View!, how.White, people, back);
+        _done?.Mark();
         return Present(refreshes);
     }
+
+    private readonly Done? _done;
+    /// <summary>How long the graphics card went on with the last picture after the processor was through with it, in seconds. Null when there is nothing new.</summary>
+    public double? Carded() => _done?.Took();
 
     /// <summary>Draws how the game goes over to somebody else, and how far back its picture is meanwhile. 0 when it is as always.</summary>
     private float Over(Showing how, float aspect, double time)
@@ -439,6 +445,7 @@ internal sealed unsafe class Stage : IDisposable
 
     public void Dispose()
     {
+        _done?.Dispose();
         _hint?.Dispose();
         _sides?.Dispose();
         _passing?.Dispose();
