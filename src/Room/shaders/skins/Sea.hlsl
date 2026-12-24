@@ -121,6 +121,31 @@ float4 Sea(V v) : SV_Target
         if (k > 0.86) { s.Colour = Hue(k * 37); s.Metal = 0; }
         c = Shade(v.At, s, n, 1, 0, 0) + s.Colour * 0.65 + 2.2 * Pow(0.5 + 0.5 * sin(t * 1.7 + k * 90), 40);
     }
+    else if (part == 7)
+    {
+        // The side of a ship that sank: planks with tar between them, moss from below, and barnacles.
+        float2 p = float2(x, v.At.y);
+        float row = floor(p.y / 0.092), f = frac(p.y / 0.092), end = frac(p.x / 1.7 + Any(row, 2)), k = Any(row, floor(p.x / 1.7 + Any(row, 2)));
+        float grain = Noise(float3(p.x * 6, p.y * 130, row));
+        float moss = saturate(Noise(float3(p * 5.5, 3)) * 1.6 - 0.45 - p.y * 0.42);
+        float3 of = lerp(float3(0.300, 0.165, 0.075), float3(0.420, 0.255, 0.125), k) * (0.62 + 0.62 * grain);
+        of = lerp(of, float3(0.050, 0.150, 0.070), moss * 0.75);
+        float px = max(fwidth(p.y) / 0.092, 1e-4), gap = smoothstep(0.045 + px, 0.045 - px, min(f, 1 - f)), cut = smoothstep(0.0022 + px * 0.05, 0.0022 - px * 0.05, min(end, 1 - end));
+        of *= 1 - 0.80 * max(gap, cut);
+        // Nails beside the ends of each plank.
+        float2 q = float2((min(end, 1 - end) * 1.7 - 0.022), (abs(f - 0.5) - 0.27) * 0.092);
+        of = lerp(of, float3(0.10, 0.075, 0.05) * 0.5, smoothstep(0.0065, 0.0045, length(q)));
+        float3 b = float3(0, (f - 0.5) * 0.30, 1);
+        c = Walled(v, of, normalize(b), float3(0.95, 1.25, 1.15));
+        c += of * float3(0.5, 1.0, 0.9) * Waves(float2(p.x, p.y * 0.8) * 1.2, t) * 0.55;
+    }
+    else if (part == 8)
+    {
+        // Light from inside of the ship behind each game: pale water that moves a little.
+        float r = length(v.Own.xy), up = v.Own.y * 0.5 + 0.5;
+        c = lerp(float3(0.050, 0.300, 0.330), float3(0.36, 0.92, 0.80), up) * (1.02 - 0.55 * r * r) * lerp(0.6, 1, Corner(v));
+        c *= 0.86 + 0.30 * Waves(float2(x, v.At.y) * 2.2, t * 0.8);
+    }
     else if (part == 9)
     {
         // A jellyfish glows from inside.

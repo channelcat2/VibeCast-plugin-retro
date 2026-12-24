@@ -39,7 +39,7 @@ internal static partial class Skins
         Showcase = SeaPlaces(),
         Build = ink =>
         {
-            var f = new Fittings { Shell = Dome().Put(Ground()), Table = SeaTable(), Tv = SeaTv(ink), Bay = SeaBay, BayEnd = (_, _) => new() };
+            var f = new Fittings { Shell = Dome().Put(Ground()), Table = SeaTable(), Tv = SeaTv(ink), Bay = SeaBay, BayEnd = (_, _) => BackedEnd(Matter.DarkWood, Plan.ShelfHigh + 0.016f) };
             f.Props.Add(new(SeaSeat(), At(-0.42f, 0, 1.50f), NoShadow: true));
             var chance = new Random(5);
             float Any(float a, float b) => a + (b - a) * (float)chance.NextDouble();

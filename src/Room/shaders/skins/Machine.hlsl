@@ -123,6 +123,25 @@ float4 Machine(V v) : SV_Target
         c += Hue(0.42 + 0.12 * sin(t * 0.5 + v.At.y)) * saturate(length(v.Own.xy) * 1.1 - 0.35) * 0.16;
     }
     else if (part == 7) c = Hue(0.47 + 0.16 * sin(atan2(v.Own.y, v.Own.x) + t * 0.8)) * 2.1; // A ring of light around it.
+    else if (part == 8)
+    {
+        if (o.Tint.y > 0.5)
+        {
+            // A window of light behind each game.
+            float2 q = v.Uv; float up = 1 - q.y, side = abs(q.x - 0.5) * 2;
+            c = lerp(float3(0.030, 0.190, 0.175), float3(0.100, 0.520, 0.400), smoothstep(0, 1, up)) * (1.05 - 0.45 * side * side) * lerp(0.55, 1, Corner(v));
+            c += float3(0.02, 0.16, 0.13) * Strokes(v.At.y * 60 - t * 0.12, 0.05) * Seen(v.At, 0.01);
+        }
+        else
+        {
+            // The board that stands behind them: dark, so that its lines are seen but do not get in the way.
+            float2 p = float2(x, v.At.y + 20.13);
+            float4 l = Copper(p, t);
+            float3 of = float3(0.012, 0.075, 0.052) * (0.9 + 0.25 * sin(p.x * 420) * sin(p.y * 420) * Seen(v.At, 0.012));
+            of = lerp(of, float3(0.026, 0.165, 0.105), l.x); of = lerp(of, float3(0.62, 0.46, 0.18), l.w * 0.8);
+            c = Walled(v, of, n, float3(0.85, 1.0, 1.0)) + Current(l.z) * l.y * 0.55;
+        }
+    }
     else
     {
         // Light that shoots up out of a chip.

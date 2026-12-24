@@ -47,42 +47,64 @@ internal static partial class Skins
         return m.Cord([.. edge.Append(edge[0]).Select(p => new Vector3(p, front + 0.001f))], thick, rim, 6);
     }
 
+    /// <summary>How far behind the middle of the boxes a wall is. The widest cartridge still fits between them.</summary>
+    private const float Behind = 0.078f;
+    /// <summary>
+    /// The wall behind a part of the shelf. It has only the sides that can be seen: what lies behind the picture of it would be drawn for nothing.
+    /// </summary>
+    private static Mesh Backed(Matter face, Matter body, float low, float up)
+    {
+        const float w = Plan.BayStep, z = Stood - Behind, thick = 0.058f;
+        return new Mesh().Quad(new(w / 2, (low + up) / 2, z), X * w, Y * (up - low), face)
+            .Quad(new(w / 2, up / 2, z - thick), -X * w, Y * up, body).Quad(new(w / 2, up, z - thick / 2), X * w, -Z * thick, body).Quad(new(0, up / 2, z - thick / 2), Z * thick, Y * up, body);
+    }
+    /// <summary>The other end of the wall.</summary>
+    private static Mesh BackedEnd(Matter body, float up) => new Mesh().Quad(new(0, up / 2, Stood - Behind - 0.029f), -Z * 0.058f, Y * up, body);
+
     private static Mesh Candle(float high) => Pole(Matter.OwnG, 0, 0, 12, (0.0085f, 0), (0.0078f, 0.004f), (0.0068f, 0.006f), (0.0064f, high), (0.002f, high + 0.001f));
 
-    // ---- Under the sea: a bubble for each ----
+    // ---- Under the sea: portholes in the side of a sunken ship ----
 
-    private static float BubbleOf(Vector3 b) => MathF.Sqrt(b.X * b.X + b.Y * b.Y) / 2 * 1.07f;
+    private static float PortOf(Vector3 b) => MathF.Sqrt(b.X * b.X + b.Y * b.Y) / 2 * 1.05f + 0.004f;
     private static Showcase SeaPlaces()
     {
-        // One bubble for all sizes, and the edge that keeps the light.
-        var ball = Ball(Matter.Clear, 1, 40, 1);
-        var rim = new Mesh();
-        void Arc(float from, float to, float at, float thick, Matter of) => rim.Cord([.. Enumerable.Range(0, 17).Select(i => { var (s, c) = MathF.SinCos((from + (to - from) * i / 16) * Deg); return new Vector3(c * at, s * at, 0.22f); })], thick, of, 8);
-        rim.Put(Ring(Matter.White, new(0, 0, 0.09f), 1, 0.013f, false, 56));
-        Arc(112, 158, 0.92f, 0.034f, Matter.Glass); Arc(97, 106, 0.92f, 0.030f, Matter.Glass); Arc(298, 334, 0.94f, 0.016f, Matter.Glass);
+        // One of them for all sizes: light from inside the ship, and a ring of brass with its bolts.
+        const int n = 48;
+        var pane = new Mesh();
+        for (var i = 0; i < n; i++)
+        {
+            var ((s, c), (s2, c2)) = (MathF.SinCos(MathF.Tau * i / n), MathF.SinCos(MathF.Tau * (i + 1) / n));
+            Flat(pane, Vector3.Zero, new(c, s, 0), new(c2, s2, 0), new(c2 * 0.5f, s2 * 0.5f, 0), Matter.OwnI);
+        }
+        var ring = new Mesh().Cord([.. Enumerable.Range(0, n + 1).Select(i => { var (s, c) = MathF.SinCos(MathF.Tau * i / n); return new Vector3(c * 1.015f, s * 1.015f, 0); })], 0.052f, Matter.Gold, 10);
+        for (var i = 0; i < 12; i++) { var (s, c) = MathF.SinCos(MathF.Tau * (i + 0.5f) / 12); ring.Put(Ball(Matter.LampFoot, 0.024f, 8, 0.8f), c * 1.02f, s * 1.02f, 0.050f); }
+        // Bubbles that stay at some of them.
         var small = new Mesh();
-        foreach (var (x, y, r) in new[] { (0.80f, 0.86f, 0.085f), (0.94f, 0.70f, 0.045f), (0.70f, 1.02f, 0.040f) }) small.Put(Ring(Matter.White, new(x, y, 0.09f), r, 0.008f, false, 24)).Put(Ball(Matter.Glass, r * 0.22f, 8), x - r * 0.45f, y + r * 0.45f, 0.12f);
-        var few = new Mesh();
-        foreach (var (x, y, r) in new[] { (-0.86f, -0.80f, 0.070f), (-0.98f, -0.64f, 0.036f) }) few.Put(Ring(Matter.White, new(x, y, 0.09f), r, 0.008f, false, 24)).Put(Ball(Matter.Glass, r * 0.22f, 8), x - r * 0.45f, y + r * 0.45f, 0.12f);
+        foreach (var (x, y, r) in new[] { (0.76f, 0.88f, 0.080f), (0.92f, 0.72f, 0.045f), (0.68f, 1.02f, 0.036f) }) small.Put(Ring(Matter.White, new(x, y, 0.12f), r, 0.008f, false, 24)).Put(Ball(Matter.Glass, r * 0.22f, 8), x - r * 0.45f, y + r * 0.45f, 0.14f);
         return new()
         {
-            Takes = b => new Vector2(2 * BubbleOf(b) + 0.018f),
+            Takes = b => new Vector2(2 * PortOf(b) + 0.024f),
             Around = (b, _) =>
             {
-                var at = Matrix4x4.CreateScale(BubbleOf(b)) * Matrix4x4.CreateTranslation(0, b.Y / 2, 0);
-                return [new(rim, at), new(small, at, Only: 0), new(few, at, Only: 1), new(ball, Matrix4x4.CreateScale(0.995f, 0.995f, 0.55f) * at * Matrix4x4.CreateTranslation(0, 0, -0.015f))];
+                var at = Matrix4x4.CreateScale(PortOf(b)) * Matrix4x4.CreateTranslation(0, b.Y / 2, 0.004f - Behind);
+                // It stands on a ledge that is held by the ring.
+                var ledge = Box(Matter.Gold, 0, -0.0055f, (0.034f - Behind) / 2 + 0.001f, b.X * 0.94f, 0.010f, Behind + 0.030f, 0.003f);
+                foreach (var s in new[] { -1, 1 }) ledge.Cord([new(s * b.X * 0.30f, -0.034f, 0.006f - Behind), new(s * b.X * 0.30f, -0.012f, 0.004f)], 0.0036f, Matter.Gold, 6);
+                return [new(pane, at), new(ring, at), new(small, at, Only: 0), new(ledge, AsIs)];
             },
-            Stands = (i, _, _, _) => new(0.004f * MathF.Sin(i * 2.3f), 0.007f * MathF.Sin(i * 1.7f), 0, 0, 0, 2.2f * MathF.Sin(i * 3.1f)),
-            Star = b => new(0, b.Y / 2 - BubbleOf(b) + 0.014f, 0.045f),
+            Star = _ => new(0, -0.0055f, 0.036f),
             Sign = new(0, 0.045f, 0),
         };
     }
-    /// <summary>Nothing but its sign: a plank that hangs from floats.</summary>
+    /// <summary>Planks of the ship with a rail on top, and its sign: a plank that hangs from floats.</summary>
     private static Mesh SeaBay(int rows, float pitch)
     {
         const float mid = Plan.BayStep / 2, z = Plan.ShelfFront + 0.010f;
         var y = Plan.ShelfHigh + 0.077f;
+        const float up = Plan.ShelfHigh + 0.016f, wall = Stood - Behind;
         var m = Box(Matter.DarkWood, mid, y, z, 0.250f, 0.078f, 0.012f, 0.004f);
+        m.Put(Backed(Matter.OwnH, Matter.DarkWood, 0, up)).Put(Box(Matter.Wood, mid, up + 0.008f, wall - 0.022f, Plan.BayStep, 0.026f, 0.096f, 0.005f));
+        m.Cord([new(0, 0.066f, wall + 0.004f), new(Plan.BayStep, 0.066f, wall + 0.004f)], 0.016f, Matter.Wood, 8);
         foreach (var s in new[] { -1, 1 })
         {
             m.Cord([new(mid + s * 0.105f, y + 0.030f, z + 0.008f), new(mid + s * 0.108f, y + 0.075f, z), new(mid + s * 0.104f, y + 0.120f, z)], 0.0032f, Matter.Cardboard, 6);
@@ -167,8 +189,8 @@ internal static partial class Skins
                 var n = (int)MathF.Ceiling(step.X / tall);
                 return
                 [
-                    new(Bricks(n), Matrix4x4.CreateScale(step.X / (n * s), tall / s, 0.105f / s) * Matrix4x4.CreateTranslation(-step.X / 2, 0, -0.008f), new(1 / 8f, 0, 0)),
-                    new(gold, Matrix4x4.CreateScale(0.074f / s) * Matrix4x4.CreateTranslation(-0.037f, 0.002f, -0.018f), new(2 / 8f, 0, 0)),
+                    new(Bricks(n), Matrix4x4.CreateScale(step.X / (n * s), tall / s, 0.122f / s) * Matrix4x4.CreateTranslation(-step.X / 2, -0.0025f, -0.0165f), new(1 / 8f, 0, 0)),
+                    new(gold, Matrix4x4.CreateScale(0.074f / s) * Matrix4x4.CreateTranslation(-0.037f, -0.0003f, -0.018f), new(2 / 8f, 0, 0)),
                     new(coin, Matrix4x4.CreateTranslation(b.X / 2 + 0.024f, 0.012f, 0.020f), Only: 1),
                 ];
             },
@@ -177,10 +199,13 @@ internal static partial class Skins
             Sign = new(0, 0.036f, 0),
         };
     }
+    private const float PixelTop = Plan.BayStep / 10 * 15;
     private static Mesh PixelBay(int rows, float pitch)
     {
         const float mid = Plan.BayStep / 2, c = 0.042f, z = Stood + 0.010f;
-        var (m, y) = (new Mesh(), Plan.ShelfHigh + 0.068f);
+        var (m, y) = (Backed(Matter.OwnF, Matter.DarkWood, 0, PixelTop), Plan.ShelfHigh + 0.068f);
+        // Grass hangs over the edge of the wall, in steps.
+        for (var i = 0; i < 20; i++) m.Put(Box(i % 3 == 1 ? Matter.PadGreen : Matter.Lime, (i + 0.5f) * Plan.BayStep / 20, PixelTop - 0.002f - 0.004f * (i * 7 % 3), Stood - Behind - 0.025f, Plan.BayStep / 20, 0.028f + 0.008f * (i * 7 % 3), 0.070f));
         // An island in the air that carries the sign, with a flag on it.
         for (var i = 0; i < 6; i++)
         {
@@ -260,12 +285,17 @@ internal static partial class Skins
         Takes = b => new(b.X + 0.095f, b.Y + 0.105f),
         Around = (b, _) =>
         {
-            var half = b.X / 2 + 0.013f;
-            var m = Box(Matter.Piano, 0, -0.018f, 0, b.X * 0.8f, 0.016f, 0.075f, 0.003f);
-            for (var i = 0; i < 10; i++) m.Put(Box(Matter.OwnD, (i - 4.5f) * b.X * 0.075f, -0.021f, 0.041f, 0.006f, 0.008f, 0.010f, 0.001f));
+            var half = b.X / 2 + 0.020f;
+            // A socket of black plastic with pins of gold, before a window of light in the board.
+            var m = new Mesh().Quad(new(0, b.Y / 2 + 0.008f, 0.003f - Behind), X * 2 * half, Y * (b.Y + 0.040f), Matter.OwnI);
+            m.Put(Box(Matter.Piano, 0, -0.018f, (0.0385f - Behind) / 2, b.X * 0.86f, 0.016f, Behind + 0.036f, 0.003f));
+            for (var i = 0; i < 10; i++) m.Put(Box(Matter.OwnD, (i - 4.5f) * b.X * 0.080f, -0.021f, 0.041f, 0.006f, 0.008f, 0.010f, 0.001f));
             m.Put(Box(Matter.OwnH, 0, -0.009f, 0, b.X * 0.66f, 0.002f, 0.016f));
-            m.Put(Straight(Matter.OwnH, 0.0024f, new(-half, 0, -0.012f), new(half, 0, -0.012f), new(half, b.Y + 0.018f, -0.012f), new(-half, b.Y + 0.018f, -0.012f), new(-half, 0, -0.012f)));
-            return [new(m, AsIs), new(new Mesh().Quad(new(0, b.Y / 2 + 0.03f, -0.036f), X * (b.X + 0.10f), Y * (b.Y + 0.12f), Matter.OwnSeen), AsIs, new(0.5f, 0, 0))];
+            Vector3 On(float x, float y) => new(x, y, 0.006f - Behind);
+            m.Put(Straight(Matter.OwnH, 0.0028f, On(-half, -0.012f), On(half, -0.012f), On(half, b.Y + 0.028f), On(-half, b.Y + 0.028f), On(-half, -0.012f)));
+            // Lines of gold lead away from it to both sides.
+            foreach (var s in new[] { -1, 1 }) for (var i = 0; i < 4; i++) m.Put(Box(Matter.LampFoot, s * (half + 0.0085f), b.Y * (0.30f + 0.13f * i), 0.0015f - Behind, 0.012f, 0.0034f, 0.003f));
+            return [new(m, AsIs, new(0, 1, 0))];
         },
         Stands = (_, _, _, _) => new(0, 0.008f, 0, 0, 0),
         Star = _ => new(0, -0.018f, 0.0475f),
@@ -273,24 +303,28 @@ internal static partial class Skins
     private static Mesh MachineBay(int rows, float pitch)
     {
         const float w = Plan.BayStep;
-        var m = MachineEnd(rows, pitch);
-        // A board under each line, with its lines of gold.
-        for (var i = 0; i < rows; i++)
-        {
-            var y = Plan.ShelfHigh - (i + 1) * pitch - 0.024f;
-            m.Put(Box(Matter.DarkWood, w / 2, y, Stood - 0.008f, w, 0.008f, 0.130f)).Put(Box(Matter.LampFoot, w / 2, y, Stood + 0.057f, w, 0.0034f, 0.003f));
-            for (var k = 0; k < 14; k++) m.Put(Box(Matter.LampFoot, w * (k + 0.5f) / 14, y + 0.0043f, Stood + 0.048f, 0.022f, 0.0008f, 0.012f));
-        }
-        m.Put(Box(Matter.DarkWood, w / 2, Plan.ShelfHigh + 0.032f, Plan.ShelfFront + 0.012f, 0.30f, 0.084f, 0.008f, 0.003f)).Put(Box(Matter.LampFoot, w / 2, Plan.ShelfHigh + 0.032f, Stood - 0.008f, w, 0.006f, 0.006f));
+        const float top = Plan.ShelfHigh + 0.010f, wall = Stood - Behind;
+        // The board stands upright, with a slot along its foot and a heat sink along its head.
+        var m = Backed(Matter.OwnI, Matter.DarkWood, 0, top);
+        m.Put(Box(Matter.Piano, w / 2, 0.030f, wall + 0.030f, w - 0.10f, 0.060f, 0.062f, 0.005f));
+        for (var i = 0; i < 30; i++) m.Put(Box(Matter.LampFoot, 0.075f + (w - 0.15f) * i / 29, 0.034f, wall + 0.062f, 0.010f, 0.034f, 0.004f));
+        for (var i = 0; i < 24; i++) m.Put(Box(Matter.Silver, (i + 0.5f) * w / 24, top + 0.030f, wall - 0.022f, 0.0075f, 0.060f, 0.080f));
+        m.Put(Box(Matter.Silver, w / 2, top + 0.005f, wall - 0.018f, w, 0.012f, 0.092f));
+        m.Put(Box(Matter.DarkWood, w / 2, Plan.ShelfHigh + 0.032f, Plan.ShelfFront + 0.012f, 0.30f, 0.084f, 0.008f, 0.003f)).Put(Box(Matter.LampFoot, w / 2, Plan.ShelfHigh + 0.032f, (wall + Plan.ShelfFront) / 2 + 0.006f, 0.20f, 0.012f, Plan.ShelfFront - wall));
         for (var i = 0; i < 12; i++) m.Put(Box(Matter.LampFoot, w / 2 + (i - 5.5f) * 0.022f, Plan.ShelfHigh + 0.077f, Plan.ShelfFront + 0.012f, 0.010f, 0.010f, 0.005f));
+        return m.Put(MachineEnd(rows, pitch));
+    }
+    /// <summary>A narrow card that stands between two parts, with its contacts to the front.</summary>
+    private static Mesh MachineEnd(int rows, float pitch)
+    {
+        const float back = Stood - Behind - 0.058f, lip = Stood + 0.014f, up = Plan.ShelfHigh + 0.010f;
+        var m = Box(Matter.DarkWood, 0, up / 2, (back + lip) / 2, 0.010f, up, lip - back);
+        for (var i = 0; i < 44; i++) m.Put(Box(Matter.LampFoot, 0, 0.09f + i * 0.0286f, lip, 0.0104f, 0.018f, 0.004f));
         return m;
     }
-    private static Mesh MachineEnd(int rows, float pitch) => new Mesh().Cord([new(0, 0, Stood - 0.008f), new(0, Plan.ShelfHigh + 0.045f, Stood - 0.008f)], 0.0065f, Matter.LampFoot, 10).Put(Box(Matter.DarkWood, 0, 0.012f, Stood - 0.008f, 0.09f, 0.024f, 0.14f, 0.004f));
 
     // ---- Sunset drive: a wall of light boxes beside the road ----
 
-    /// <summary>How far behind the middle of the boxes the wall is. The widest cartridge still fits between them.</summary>
-    private const float DriveWall = 0.078f;
     private static Showcase DrivePlaces() => new()
     {
         Takes = b => new(b.X + 0.100f, b.Y + 0.112f),
@@ -298,9 +332,9 @@ internal static partial class Skins
         {
             var half = b.X / 2 + 0.022f;
             // A window full of light in the wall, a thin ledge of glass that the box stands on, and a frame of neon.
-            var m = new Mesh().Quad(new(0, b.Y / 2, 0.003f - DriveWall), X * 2 * half, Y * (b.Y + 0.042f), Matter.OwnI);
-            m.Put(Box(Matter.Wood, 0, -0.0055f, (0.030f - DriveWall) / 2, 2 * half - 0.010f, 0.010f, DriveWall + 0.026f, 0.002f)).Put(Box(Matter.OwnD, 0, -0.0055f, 0.0300f, 2 * half - 0.016f, 0.0036f, 0.0024f));
-            Vector3 On(float x, float y) => new(x, y, 0.006f - DriveWall);
+            var m = new Mesh().Quad(new(0, b.Y / 2, 0.003f - Behind), X * 2 * half, Y * (b.Y + 0.042f), Matter.OwnI);
+            m.Put(Box(Matter.Wood, 0, -0.0055f, (0.030f - Behind) / 2, 2 * half - 0.010f, 0.010f, Behind + 0.026f, 0.002f)).Put(Box(Matter.OwnD, 0, -0.0055f, 0.0300f, 2 * half - 0.016f, 0.0036f, 0.0024f));
+            Vector3 On(float x, float y) => new(x, y, 0.006f - Behind);
             m.Put(Straight(Matter.OwnD, 0.0030f, On(-half, -0.021f), On(half, -0.021f), On(half, b.Y + 0.021f), On(-half, b.Y + 0.021f), On(-half, -0.021f)));
             // The other colour goes around two of its corners.
             foreach (var s in new[] { -1, 1 })
@@ -308,7 +342,7 @@ internal static partial class Skins
                 var y = s < 0 ? -0.030f : b.Y + 0.030f;
                 m.Put(Straight(Matter.OwnE, 0.0022f, On(s * (half + 0.009f), y - s * b.Y * 0.55f), On(s * (half + 0.009f), y), On(s * (half + 0.009f - b.X * 0.55f), y)));
             }
-            foreach (var x in new[] { -0.3f, 0.3f }) m.Cord([new(x * b.X, b.Y + 0.034f, -DriveWall), new(x * b.X, b.Y + 0.050f, 0.004f), new(x * b.X, b.Y + 0.045f, 0.026f)], 0.0024f, Matter.Chrome, 6).Put(Ball(Matter.Chrome, 0.0075f, 10, 0.7f), x * b.X, b.Y + 0.044f, 0.028f);
+            foreach (var x in new[] { -0.3f, 0.3f }) m.Cord([new(x * b.X, b.Y + 0.034f, -Behind), new(x * b.X, b.Y + 0.050f, 0.004f), new(x * b.X, b.Y + 0.045f, 0.026f)], 0.0024f, Matter.Chrome, 6).Put(Ball(Matter.Chrome, 0.0075f, 10, 0.7f), x * b.X, b.Y + 0.044f, 0.028f);
             return [new(m, AsIs)];
         },
         Star = _ => new(0, -0.0065f, 0.0330f),
@@ -316,11 +350,10 @@ internal static partial class Skins
     };
     private static Mesh DriveBay(int rows, float pitch)
     {
-        const float w = Plan.BayStep, wall = Stood - DriveWall, low = 0.070f, high = Plan.ShelfHigh + 0.008f, up = high + 0.116f, lip = Stood + 0.030f;
+        const float w = Plan.BayStep, wall = Stood - Behind, low = 0.070f, high = Plan.ShelfHigh + 0.008f, up = high + 0.116f, lip = Stood + 0.030f;
         var m = new Mesh();
         // The wall itself, a foot that light runs along, and a head that sticks out a little.
-        // It has only the sides that can be seen: what lies behind the picture of it would be drawn for nothing.
-        m.Quad(new(w / 2, (low + high) / 2, wall), X * w, Y * (high - low), Matter.OwnH).Quad(new(w / 2, up / 2, wall - 0.058f), -X * w, Y * up, Matter.DarkWood).Quad(new(w / 2, up, wall - 0.029f), X * w, -Z * 0.058f, Matter.DarkWood);
+        m.Put(Backed(Matter.OwnH, Matter.DarkWood, low, up));
         m.Put(Box(Matter.Wood, w / 2, low / 2 + 0.006f, (wall + lip) / 2, w, low - 0.012f, lip - wall)).Put(Box(Matter.Wood, w / 2, (high + up) / 2, (wall + lip) / 2, w, up - high, lip - wall));
         void Line(Matter of, float y, float r, float z) => m.Cord([new(0, y, z), new(w, y, z)], r, of, 8);
         Line(Matter.OwnE, 0.010f, 0.0050f, lip + 0.002f); Line(Matter.OwnD, low - 0.004f, 0.0036f, lip); Line(Matter.OwnE, high + 0.003f, 0.0036f, lip); Line(Matter.OwnD, up, 0.0062f, lip - 0.002f);
@@ -335,7 +368,7 @@ internal static partial class Skins
     /// <summary>What stands between two parts, with light along its edge. It is thinner than the room that the places leave between them.</summary>
     private static Mesh DriveEnd(int rows, float pitch)
     {
-        const float back = Stood - DriveWall - 0.058f, lip = Stood + 0.016f, up = Plan.ShelfHigh + 0.124f;
+        const float back = Stood - Behind - 0.058f, lip = Stood + 0.016f, up = Plan.ShelfHigh + 0.124f;
         return Box(Matter.Wood, 0, up / 2, (back + lip) / 2, 0.012f, up, lip - back).Cord([new(0, 0.072f, lip), new(0, Plan.ShelfHigh + 0.004f, lip)], 0.0050f, Matter.OwnD, 8);
     }
 
