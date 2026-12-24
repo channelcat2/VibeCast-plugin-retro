@@ -59,6 +59,8 @@ internal sealed class Crowd(Retro retro)
 {
     // Two beside each other fit into the black at the side of a 4:3 picture.
     private const double Wide = 106, Tall = 108, High = 134, Edge = 12, Low = 6;
+    /// <summary>From one to the next. A console of the one ends where the next one sits.</summary>
+    private const double Apart = 120;
     private const int Beside = 2;
     private const int MostLooking = 4;
     // The console stands before its owner, a little to the middle of the screen, and on top of their name.
@@ -215,7 +217,7 @@ internal sealed class Crowd(Retro retro)
         for (var i = 0; i < seats.Count; i++)
         {
             var (right, column, row, from) = (i % 2 == 1, i / 2 % Beside, i / 2 / Beside, i * (Px(Wide) + 2));
-            var (x, up) = (Edge + column * Wide, Low + row * High);
+            var (x, up) = (Edge + column * Apart, Low + row * High);
             if (seats[i] is not var (guest, side, person)) { Put(sheet, Name($"+{looking.Count - MostLooking + 1}"), from / scale, 0); panels.Add(new(-1, right, Px(x), Px(up), new(from, 0, Px(Wide), Px(High)), null, default)); continue; }
             Put(sheet, Label(side, person), from / scale, 0);
             panels.Add(new(side.Player, right, Px(x), Px(up), new(from, 0, Px(Wide), Px(High)), Stage.Faceless ? null : Act(console, guest, person, right), new(0, 0, Px(Wide), Px(Tall)), guest.Moves));
