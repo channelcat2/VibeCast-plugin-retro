@@ -312,7 +312,7 @@ internal static class GameMenu
                 [((string?)null, "Automatic"), ("315", "1981: 8088"), ("1320", "1984: 286"), ("4720", "1987: 386"), ("7800", "1989: fast 386"), ("13400", "1990: 486"), ("26800", "1992: fast 486"), ("77000", "1995: Pentium"), ("200000", "1997: Pentium II"), ("max", "Maximum")], () => s.Speed, v => s.Speed = v);
             yield return Choice("Controller", MenuIcons.Pad, "Choose what the controller acts as. Press the left stick to open the on-screen keyboard.",
                 [((string?)null, "Automatic"), ("keys", "Keyboard"), ("mouse", "Mouse"), ("gravis", "Gravis GamePad"), ("joystick", "Joystick")], () => s.Port1, v => s.Port1 = v);
-            yield return Choice("Right stick", MenuIcons.Pad, "As the mouse, the right trigger clicks and the left trigger right-clicks. Automatic uses the mouse unless the game needs the right stick, and the shoulder buttons click if it needs the triggers.",
+            yield return Choice("Right stick", MenuIcons.Pad, "The right trigger clicks, the left one right-clicks. If the game uses them, the shoulder buttons do.",
                 [((string?)null, "Automatic"), (DosMouse.Mouse, "Mouse"), (DosMouse.Keys, "Keyboard")], () => s.Aim, v => s.Aim = v);
         }
         if (of.Id == Mac.Id)

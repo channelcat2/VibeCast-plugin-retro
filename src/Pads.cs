@@ -426,6 +426,8 @@ internal sealed unsafe class Pads : IDisposable
             }
             return Down1.Contains(input);
         }
+        /// <summary>A stick is pushed all the way when one of its ends is held.</summary>
+        public override float Axis(int axis) => (Holds(StickRight + axis * 2) ? 1 : 0) - (Holds(StickLeft + axis * 2) ? 1 : 0);
         public override IEnumerable<int> Inputs => Enumerable.Range(0, 15);
     }
 }
