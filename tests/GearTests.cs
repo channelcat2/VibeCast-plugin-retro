@@ -192,4 +192,18 @@ public class GearTests
         // Whoever comes later doesn't move the others either.
         for (var count = 1; count <= 9; count++) Assert.Equal(Crowd.Places(9, true)[..count], Crowd.Places(count, true));
     }
+
+    [Fact]
+    public void BothStayAtTheirSideWhenTheGameGoesOver()
+    {
+        Passing Of((bool, bool) one, (bool, bool)? two = null) => new(new("fox", 0), new("cat", 1), Colors.Orange, Colors.Purple, new([], 0, 0), "n64", one, two);
+        Assert.Equal((true, false), Of(default).Taker);
+        Assert.Equal((false, false), Of((true, false)).Taker);
+        Assert.Equal((false, true), Of(default, (false, true)).Taker);
+        // From one to somebody right above them it goes up.
+        Spot low = new(300, 100, 200), above = low with { Up = 460 };
+        var p = Of(default, (false, true));
+        p.Land();
+        Smooth(t => Gear.Over(p, low, above, 150, t), p.Since, p.Landing + 2.5, above, 60);
+    }
 }

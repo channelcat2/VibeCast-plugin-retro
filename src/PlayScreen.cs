@@ -742,7 +742,7 @@ internal sealed class PlayScreen : Room.Running
     private void Passes()
     {
         if (_runner is not { } r) return;
-        r.Passing = _passes.See(this, _sharing?.Pass, _game.Console, _crowd.Right);
+        r.Passing = _passes.See(this, _sharing?.Pass, _game.Console, _crowd.Seat);
         var there = _hands is { Stand: Far.Stand.Away or Far.Stand.Returning };
         if (_elsewhere && !there) Apply(); // It came back with the options that it had there.
         _elsewhere = there;

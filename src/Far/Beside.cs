@@ -214,8 +214,8 @@ internal sealed class Crowd(Retro retro)
         return [.. Enumerable.Range(0, count).Select(i => (i % 2 == 1, i / 2 % beside, i / 2 / beside))];
     }
 
-    /// <summary>Somebody's place is at the right. Null when they have none here.</summary>
-    public bool? Right(string person) => _seats.Find(s => s.Person == person) is { Person: not null } seat ? seat.At.Right : null;
+    /// <summary>At which side somebody sits, and how far up. Null when they have no place here.</summary>
+    public (bool Right, int Up)? Seat(string person) => _seats.Find(s => s.Person == person) is { Person: not null } seat ? (seat.At.Right, seat.At.Up) : null;
 
     private SideView Make(GameSystem console, double scale, List<(Guest Guest, Side Side, Person? Person)> who, string? runs)
     {

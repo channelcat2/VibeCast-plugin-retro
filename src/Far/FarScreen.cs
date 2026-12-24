@@ -426,7 +426,7 @@ internal sealed class FarScreen : Room.Running
             : _getting ?? (_side is { Coming: true } ? "Taking over" : info?.Pass is { Now: false } to && to.To != me ? $"{NameOf(to.To)} is taking over" : null);
         if (_far is { } line && !_leaving && _lent is null | _arrived)
         {
-            var passing = _passes.See(this, info?.Pass, _game.Console, _crowd.Right);
+            var passing = _passes.See(this, info?.Pass, _game.Console, _crowd.Seat);
             line.Passing = passing;
             if (_own is { } o) o.Passing = passing;
         }
