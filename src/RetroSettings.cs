@@ -20,7 +20,7 @@ internal sealed class GameSettings
     /// <summary>"pad", "mouse", and for the second port also "multitap" or "scope".</summary>
     public string? Port1 { get; set; }
     public string? Port2 { get; set; }
-    /// <summary>For the Wii, what the right stick does: one of <see cref="VibeCast.Retro.Remote.Uses"/>.</summary>
+    /// <summary>For the Wii, what the right stick does: one of <see cref="VibeCast.Retro.Remote.Uses"/>. For DOS see <see cref="DosMouse"/>.</summary>
     public string? Aim { get; set; }
     public int? Ahead { get; set; }
     public int? Sharper { get; set; }
@@ -48,7 +48,7 @@ internal sealed class GameSettings
     /// <summary>For the Wii U, which of its two screens are shown: one of <see cref="WiiU.Screens"/>.</summary>
     public string? Screens { get; set; }
 
-    [JsonIgnore] public bool Empty => Filter is null && Sound is null && Mode is null && Shape is null && AllLines is null && Port1 is null && Port2 is null && Ahead is null && Sharper is null && Faster is null && NoFlicker is null && Blend is null && Shades is null && Vivid is null && Pak is null && Volume is null && Intro is null && Program is null && Card is null && Speed is null && Machine is null && System is null && Remote is null && Screens is null;
+    [JsonIgnore] public bool Empty => Filter is null && Sound is null && Mode is null && Shape is null && AllLines is null && Port1 is null && Port2 is null && Ahead is null && Sharper is null && Faster is null && NoFlicker is null && Blend is null && Shades is null && Vivid is null && Pak is null && Volume is null && Intro is null && Program is null && Card is null && Speed is null && Machine is null && System is null && Remote is null && Screens is null && Aim is null;
 }
 
 /// <summary>How far a picture filter reaches.</summary>

@@ -58,6 +58,9 @@ internal sealed unsafe class Runner : IDisposable
     /// <summary>VibeCast itself asks for something with the controllers just now, and the game goes on without them.</summary>
     public Func<bool>? Taken { get; init; }
     private bool _taken;
+    /// <summary>For DOS, what the right stick does: see <see cref="DosMouse"/>.</summary>
+    public volatile string? Aim;
+    private readonly DosMouse _dosMouse = new();
     /// <summary>How far a mouse went since the last picture, and its buttons.</summary>
     public (int X, int Y, bool Left, bool Right) Mouse { get { lock (_wake) return _mouse; } }
     private (int X, int Y, bool Left, bool Right) _mouse;
@@ -817,8 +820,9 @@ internal sealed unsafe class Runner : IDisposable
 
         if (_session.Console.Computer)
         {
-            // What a controller does there is up to the emulator.
-            lock (_wake) { core.MouseMove = (core.MouseMove.X + _mouse.X, core.MouseMove.Y + _mouse.Y, _mouse.Left, _mouse.Right); _mouse = (0, 0, _mouse.Left, _mouse.Right); }
+            // What a controller does there is up to the emulator, but for the mouse of a DOS game.
+            var by = _session.Console.Id == Dos.Id && Path.GetFileName(_session.Library) != Myst.Library ? _dosMouse.Look(ref core.Held[0], ref core.Sticks[0], Aim, core.Named, core.Fps) : default;
+            lock (_wake) { core.MouseMove = (core.MouseMove.X + _mouse.X + by.X, core.MouseMove.Y + _mouse.Y + by.Y, _mouse.Left || by.Left, _mouse.Right || by.Right); _mouse = (0, 0, _mouse.Left, _mouse.Right); }
             return;
         }
         var mouse = _port1 == Device.Mouse || _port2 == Device.Mouse;

@@ -289,6 +289,40 @@ public sealed class DosTests(ITestOutputHelper say) : IDisposable
     private void Put(string name, byte[] what) { Directory.CreateDirectory(Games); File.WriteAllBytes(Path.Combine(Games, name), what); }
 
     /// <summary>Two discs with the same folder are one game. Both are in drives of their own at once, and what the folder holds is on drive C.</summary>
+    private static readonly Dictionary<(uint, uint, uint), string> Unknown = new() { [(5, 1, 0)] = "Keyboard Home/End", [(5, 1, 1)] = "Keyboard Page-Up/Page-Down", [(1, 0, 12)] = "Keyboard 3", [(1, 0, 13)] = "Keyboard 4", [(1, 0, 10)] = "Keyboard 1", [(1, 0, 11)] = "Keyboard 2" };
+
+    [Fact]
+    public void TheRightStickIsTheMouseUnlessTheGameNeedsIt()
+    {
+        Assert.Equal((true, Button.R2, Button.L2), DosMouse.Of(null, Unknown));
+        Assert.Equal((true, Button.R2, Button.L2), DosMouse.Of(null, new Dictionary<(uint, uint, uint), string>()));
+        Assert.Equal((true, Button.R, Button.L2), DosMouse.Of(null, new Dictionary<(uint, uint, uint), string>(Unknown) { [(1, 0, 13)] = "Fire (Keyboard Left-Ctrl)" }));
+        var turns = new Dictionary<(uint, uint, uint), string>(Unknown) { [(5, 1, 0)] = "Turn (Keyboard Left/Right)" };
+        Assert.Equal((false, null, null), DosMouse.Of(null, turns));
+        Assert.True(DosMouse.Of(DosMouse.Mouse, turns).Moves);
+        Assert.False(DosMouse.Of(DosMouse.Keys, Unknown).Moves);
+        Assert.False(new GameSettings { Aim = DosMouse.Mouse }.Empty);
+    }
+
+    [Fact]
+    public void TheMouseGoesAsFarAsTheStickIsPushed()
+    {
+        int Second(float push, double fps)
+        {
+            var (mouse, all) = (new DosMouse(), 0);
+            for (var i = 0; i < fps; i++) { var (held, stick) = (0, (0f, 0f, push, 0f)); all += mouse.Look(ref held, ref stick, null, Unknown, fps).X; Assert.Equal((0f, 0f, 0f, 0f), stick); }
+            return all;
+        }
+        Assert.InRange(Second(1, 60), 790, 800);
+        Assert.InRange(Second(1, 70), 790, 800);
+        Assert.InRange(Second(0.5f, 70), 195, 200);
+        Assert.InRange(Second(-0.2f, 70), -32, -30);
+
+        var (buttons, none) = (1 << (int)Button.R2 | 1 << (int)Button.B, (0f, 0f, 0f, 0f));
+        Assert.Equal((0, 0, true, false), new DosMouse().Look(ref buttons, ref none, null, Unknown, 70));
+        Assert.Equal(1 << (int)Button.B, buttons);
+    }
+
     [Theory, InlineData("INSTALL"), InlineData("")]
     public async Task DiscsAreOneGameWithoutChangingThem(string folder)
     {

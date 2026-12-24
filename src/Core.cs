@@ -57,6 +57,15 @@ internal unsafe class Core
     private readonly (float Strong, float Weak)[] _shakes = new (float, float)[5];
     /// <summary>The emulator ran into something it can't go on from. Nothing but <see cref="Close"/> makes sense then.</summary>
     public bool Ended { get; protected set; }
+    /// <summary>What each button and stick of the first controller does, in the words of the emulator, where it tells. The key is what is asked for in <see cref="Input"/>.</summary>
+    public volatile IReadOnlyDictionary<(uint Device, uint Index, uint Id), string> Named = new Dictionary<(uint, uint, uint), string>();
+    private record struct Descriptor(uint Port, uint Device, uint Index, uint Id, nint Text);
+    private static Dictionary<(uint, uint, uint), string> Described(Descriptor* d)
+    {
+        var all = new Dictionary<(uint, uint, uint), string>();
+        for (; d->Text != 0; d++) if (d->Port == 0) all[(d->Device, d->Index, d->Id)] = Marshal.PtrToStringUTF8(d->Text) ?? "";
+        return all;
+    }
     /// <summary>For a mouse: how far it went since the last picture, and its buttons. Taken away once the game has read it.</summary>
     public (int X, int Y, bool Left, bool Right) MouseMove;
     /// <summary>Where a touch screen is touched, seen from the whole picture. Null for consoles without one.</summary>
@@ -422,6 +431,7 @@ internal unsafe class Core
             case 3: *(byte*)data = 1; return 1; // It may say that a picture is the same as the last.
             case 9: *(nint*)data = c._system; return 1;
             case 10: c._format = *(int*)data; return (byte)(c._format is 1 or 2 ? 1 : 0);
+            case 11: c.Named = Described((Descriptor*)data); return 1;
             case 12: c._typed = *(delegate* unmanaged[Cdecl]<byte, uint, uint, ushort, void>*)data; return 1;
             case 13: c._change = Marshal.PtrToStructure<Changer>(data); return 1;
             case 58: c._change = Marshal.PtrToStructure<Changer>(data); return 1; // The same with more after it.

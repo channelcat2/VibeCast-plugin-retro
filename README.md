@@ -62,6 +62,7 @@ A game on CDs can also be the copies of its discs, as `.iso` or `.cue` files. Al
 
 - **Keyboard and mouse** go to the game, as on a PC. Because games use Esc themselves, hold Esc for the menu of VibeCast.
 - **Controller**: for many known games the emulator chooses fitting keys itself. In others the cross is the arrow keys, Start is Enter, Back is Esc, and the four buttons are Ctrl, Alt, Shift and Space. **Controller**, in the settings of a game, makes the left stick the mouse instead, or a gamepad or joystick of that time.
+- **Mouse with a controller**: the right stick moves the mouse, slowly with a small push. The right trigger clicks, and the left trigger right-clicks. If a known game uses the triggers for something else, the shoulder buttons click instead, and if it uses the right stick, that stays as it is. **Right stick**, in the settings of a game, always makes it the mouse, or gives it back to the keyboard.
 - **Remote**: the arrows and OK are the arrow keys and Enter, Play/Pause is Space, Page up is Esc and Page down is Ctrl. That is enough for calm games and menus.
 - **On-screen keyboard**, in the menu, types with a controller, a remote or the mouse. The left stick pressed in brings it too. **Start other program**, also there, shows all programs of the game, such as its SETUP.
 - Quit the game in the game itself, and you are back in VibeCast. Leave it by the menu, and you continue from the same moment next time.

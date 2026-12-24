@@ -69,7 +69,7 @@ internal sealed record GameSystem(string Id, string Name, string Emulator, strin
         new("dos", "DOS PC", "dosbox_pure", "DOS", ".dosz")
         {
             Sticks = true, Hands = false, Computer = true, Largest = 4L << 30, Colour = Look.Rgb(0xB8AE94),
-            Buttons = Cross((Button.B, "Ctrl"), (Button.A, "Alt"), (Button.Y, "Shift"), (Button.X, "Space"), (Button.L, "1"), (Button.R, "2"), (Button.L2, "3"), (Button.R2, "4"), (Button.L3, "Keys"), (Button.R3, "F2"), (Button.Start, "Enter"), (Button.Select, "Esc")),
+            Buttons = Cross((Button.B, "Ctrl"), (Button.A, "Alt"), (Button.Y, "Shift"), (Button.X, "Space"), (Button.L, "1"), (Button.R, "2"), (Button.L2, "Right click"), (Button.R2, "Click"), (Button.L3, "Keys"), (Button.R3, "F2"), (Button.Start, "Enter"), (Button.Select, "Esc")),
         },
         // Its games are .zip files with names that the emulator knows, see Arcade. The ending is only for those that are looked at without a file.
         new(Arcade.Id, "Arcade", "mame", "MAME", ".mame")

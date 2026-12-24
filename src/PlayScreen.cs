@@ -220,7 +220,7 @@ internal sealed class PlayScreen : Room.Running
             runner.OtherScreen += () => _retro.Host.Later(() => { if (!_closed && _runner == runner) SwapScreens(); });
             runner.TooFast += () => _retro.Host.Later(() => { if (!_closed && _runner == runner) Say("Fast forward isn't available during netplay"); });
             runner.Minute += (s, picture) => Task.Run(() => Keep("auto", s, picture));
-            runner.Sticks = Fit.Sticks(_game, settings);
+            (runner.Sticks, runner.Aim) = (Fit.Sticks(_game, settings), settings.Aim);
             runner.MenuWith = _retro.Settings.MenuWith;
             _tell = () => _retro.Host.Later(() => { if (!_closed && _runner == runner && _retro.Settings.Hints()) runner.Say(Drawn(MenuButton.Say(_retro.Settings.MenuWith, _game.Console, _retro.Pads.Used))); });
             runner.Started += () => _retro.Host.Later(() => { if (_runner == runner) Begin(); });
@@ -836,7 +836,7 @@ internal sealed class PlayScreen : Room.Running
         if (_lent is null || _arrived && !_leaving) _view.TakeMouse(_mouse);
         _retro.Pads.Sticks = r.Sticks = Fit.Sticks(_game, s);
         if (_game.Console.Id is "gc" or "wii") r.Finer = Fit.Finer(_game, s); // The others go on as they began.
-        r.Screens = s.Screens;
+        (r.Screens, r.Aim) = (s.Screens, s.Aim);
         if (_sharing is { } far) far.Sticks = r.Sticks;
         _ = r.Change(options, one, two, s.Volume ?? 100, _sharing?.Net is not null ? 0 : Fit.Ahead(_game, s));
         Refresh();
