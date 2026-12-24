@@ -38,7 +38,10 @@ internal sealed unsafe class Foley : IDisposable
         SDL_SetHint(SDL_HINT_AUDIO_DEVICE_STREAM_NAME, "VibeCast");
         _there = SDL_InitSubSystem(SDL_InitFlags.SDL_INIT_AUDIO);
         if (!_there) { log($"no sound in the room: {SDL_GetError()}"); return; }
-        Ask(false);
+        new Thread(Ask) { IsBackground = true, Name = "Room output" }.Start();
+        _asked.WaitOne(1000);
+        Decide();
+        if (_wants) { _placer = new(); Decide(); }
         // When Windows places sounds around the head too, it would be done twice. This one goes past that.
         var past = _wears && Output.Last is { Placed: true };
         if (past) SDL_SetHint(SDL_HINT_AUDIO_DEVICE_RAW_STREAM, "1");
@@ -69,7 +72,6 @@ internal sealed unsafe class Foley : IDisposable
             _giver = new Thread(Give) { IsBackground = true, Name = "Room sound", Priority = ThreadPriority.Highest };
             _giver.Start();
         }
-        _asks = new Timer(_ => Ask(true), null, 1500, 1500);
         SDL_ResumeAudioDevice(_device);
         _maker = new Thread(Work) { IsBackground = true, Name = "Room sounds", Priority = ThreadPriority.BelowNormal };
         _maker.Start();
@@ -112,11 +114,13 @@ internal sealed unsafe class Foley : IDisposable
         {
             while (true)
             {
+                if (_wants && _placer is null) _placer = new();
                 (string Name, int Take)? job = null;
                 string? room = null, drive = null;
                 lock (_work)
                 {
                     if (_end) return;
+                    if (_wants && _placer is null) continue;
                     if (_how() != None)
                     {
                         // One of each, and then the others.
@@ -163,22 +167,32 @@ internal sealed unsafe class Foley : IDisposable
     // ---- On headphones ----
 
     private volatile bool _wears;
-    private readonly Timer? _asks;
+    private volatile bool _wants;
+    private readonly ManualResetEvent _asked = new(false), _leaves = new(false);
     private readonly AutoResetEvent _knock = new(false);
     private readonly Thread? _giver;
     private volatile Placer? _placer;
     /// <summary>How often a piece came too late.</summary>
     private int _late;
 
-    /// <summary>Whether somebody has headphones on. They may put them on at any time.</summary>
-    private void Ask(bool tell)
+    /// <summary>
+    /// Whether somebody has headphones on, by what was chosen and what Windows said last. They may put them on at any time.
+    /// What was chosen counts at once, also when Windows takes long to answer.
+    /// </summary>
+    private void Decide()
     {
-        var now = Output.Ask();
-        var wears = Check && Environment.GetEnvironmentVariable("VIBECAST_RETRO_PHONES") is { Length: > 0 } said ? said == "1" : now?.For(_choice(now.Id)) == true;
+        var wants = Check && Environment.GetEnvironmentVariable("VIBECAST_RETRO_PHONES") is { Length: > 0 } said ? said == "1" : Output.Last is { } o && o.For(_choice(o.Id));
         // It takes a moment to make, and nobody waits here.
-        if (wears && _placer is null) _placer = new();
-        if (tell && wears != _wears) _log(wears ? "the sounds of the room are placed for headphones" : "the sounds of the room are for loudspeakers");
-        _wears = wears;
+        if (wants && _placer is null) { if (!_wants) { _wants = true; lock (_work) Monitor.PulseAll(_work); } return; }
+        if (wants == _wears) return;
+        _wears = wants;
+        _log(wants ? "the sounds of the room are placed for headphones" : "the sounds of the room are for loudspeakers");
+    }
+
+    /// <summary>Asks Windows again and again, on a thread of its own: an answer may take long, and then nothing else should wait for it.</summary>
+    private void Ask()
+    {
+        do { Output.Ask(); _asked.Set(); } while (!_leaves.WaitOne(1500));
     }
 
     /// <summary>Works out what is heard on headphones, a little ahead: one piece is played while there is still another one.</summary>
@@ -211,8 +225,9 @@ internal sealed unsafe class Foley : IDisposable
     /// <summary>Whoever looks is there now, and so are the things that are still heard. For each picture.</summary>
     public void Follow(double seconds, World w, string room)
     {
-        if (!_there || !_wears || _placer is not { } p) return;
-        p.Follow((float)seconds, w, room);
+        if (!_there || _device == 0) return;
+        Decide();
+        if (_wears && _placer is { } p) p.Follow((float)seconds, w, room);
     }
 
     // ---- Playing them ----
@@ -330,7 +345,7 @@ internal sealed unsafe class Foley : IDisposable
     {
         lock (_work) { _end = true; Monitor.PulseAll(_work); }
         _maker?.Join(3000);
-        _asks?.Dispose();
+        _leaves.Set();
         _knock.Set();
         _giver?.Join(3000);
         if (_late > 0) _log($"the sound of the room came too late {_late} times");
