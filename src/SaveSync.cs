@@ -171,8 +171,8 @@ internal sealed class SaveSync : IDisposable
     {
         if (Shares.Supported || !_server.Online || _playing is not null || _server.Id is null || !await Shares.Knows() || _playing is not null) return;
         var ct = _same.Token;
-        var all = Shares.Closed ? [] : _library.Games.Where(g => Together(g) && Directory.Exists(Of(g, true).Folder)).ToList();
-        foreach (var g in all) await Sync(g, true);
+        var all = Shares.Closed ? [] : _library.Games.Where(g => Together(g) && (_settings.Games.ContainsKey(g.Id) || Directory.Exists(Of(g, true).Folder))).ToList();
+        foreach (var g in all) if (Directory.Exists(Of(g, true).Folder)) await Sync(g, true);
         if (ct.IsCancellationRequested || !_server.Online) return;
         Shares.Remember();
         foreach (var g in all) if (await Shares.Look(g) && Shares.Known(g).Find(s => s.Id == "set-auto") is { } now) Shares.Use(g, now.Id);

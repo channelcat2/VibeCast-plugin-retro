@@ -456,7 +456,7 @@ internal sealed class Shares(IServer server, RetroSettings settings, string data
         later(() =>
         {
             if (Line(g) == id) Use(g, null);
-            Tells?.Invoke($"“{name}” was deleted from the server", to is null ? "" : int.TryParse(to, out _) ? $"Your copy is in slot {to} of your saves." : "Your copy is in your saves.");
+            Tells?.Invoke("Shared save deleted", to is null ? $"“{name}” is no longer on the server." : int.TryParse(to, out _) ? $"Your copy of “{name}” is in slot {to}." : $"Your copy of “{name}” is under Backups.");
         });
     }
 }
