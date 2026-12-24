@@ -329,12 +329,12 @@ internal sealed unsafe class Runner : IDisposable
     private volatile int _disc, _discs;
     public int Discs => _discs;
 
-    private double _carded, _filtered, _slowest;
+    private double _carded, _filtered, _slowest, _rested;
     private int _filters;
     private (int W, int H) _drawnAt;
     private int _caught;
     /// <summary>For checks and the log.</summary>
-    public string Describe() => $"{_frameSize.W}x{_frameSize.H}, {_pictures} pictures, {_ran} of the console, {_late} late, {_worked / Math.Max(1.0, _pictures) / 1000:0.00} ms each{(_carded > 0 ? $" with {1000 * _carded / Math.Max(1, _pictures):0.00} ms for the graphics card" : "")}, {_caught} caught up, {(_filters > 0 ? $"drawn with {_showing.Filter.Id} at {_drawnAt.W}x{_drawnAt.H} in {1000 * _filtered / _filters:0.00} ms and {1000 * _slowest:0.0} at most, " : "")}{(_answers > 0 ? $"shown {1000 * _answered / _answers:0.0} ms after the controllers were read, {_missed} a refresh late{(_lines > 0 ? $", {_lines} times a line was ended" : "")}, " : "")}{_way}, sound {_audio?.State.Waiting * 1000:0} ms waiting at {_audio?.State.Ratio:0.0000} from {_rate} Hz, {_audio?.Trouble.Dry} times late, {_audio?.Trouble.Left} times too much, {_mode.Name} for {Speakers} speakers";
+    public string Describe() => $"{_frameSize.W}x{_frameSize.H}, {_pictures} pictures, {_ran} of the console, {_late} late, {_worked / Math.Max(1.0, _pictures) / 1000:0.00} ms each{(_carded > 0 ? $" with {1000 * _carded / Math.Max(1, _pictures):0.00} ms for the graphics card" : "")}, {_caught} caught up, {(_filters > 0 ? $"drawn with {_showing.Filter.Id} at {_drawnAt.W}x{_drawnAt.H} in {1000 * _filtered / _filters:0.00} ms and {1000 * _slowest:0.0} at most, " : "")}{(_answers > 0 ? $"shown {1000 * _answered / _answers:0.0} ms after the controllers were read, {_missed} a refresh late, begun {1000 * _rested / Math.Max(1, _pictures):0.0} ms later than it could{(_lines > 0 ? $", {_lines} times a line was ended" : "")}, " : "")}{_way}, sound {_audio?.State.Waiting * 1000:0} ms waiting at {_audio?.State.Ratio:0.0000} from {_rate} Hz, {_audio?.Trouble.Dry} times late, {_audio?.Trouble.Left} times too much, {_mode.Name} for {Speakers} speakers";
 
     /// <summary>
     /// Only keeps the sound until the emulator is done with the picture. Some call this from a stack of their own of a few KB (bsnes does),
@@ -542,7 +542,7 @@ internal sealed unsafe class Runner : IDisposable
             else if (late) due = now;
             else if (locked) due += behind * 0.02; // Nobody knows exactly how often the screen is drawn.
             due += period;
-            if (locked && _rest.Before(period) is > 0.0005 and var rest) { Sleep(timer, rest); now = Now(); }
+            if (locked && _rest.Before(period) is > 0.0005 and var rest) { Sleep(timer, rest); now = Now(); _rested += rest; }
             var began = Stopwatch.GetTimestamp();
             Far.Leading? lead = null;
             if (_follow is { } follow)
