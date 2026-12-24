@@ -982,7 +982,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
             Surround(things, was, _was, i, bay, false, _change >= 1 ? 0 : going);
             Surround(things, now, _is, i, bay, false, coming);
             var hangs = Vector3.Lerp(_was.Showcase?.Sign ?? Vector3.Zero, _is.Showcase?.Sign ?? Vector3.Zero, _change >= 1 ? 1 : Ease.Soft(_change));
-            var sign = new Thing(models.Sign, Stand(new(new Vector3(Here(bay.X) + Plan.BayStep / 2, Plan.ShelfHigh + 0.032f, Plan.ShelfFront + 0.0215f) + hangs, Quaternion.Identity), i).Matrix) { Tint = Renderer.Linear(0xB08A48) };
+            var sign = new Thing(models.Sign, Stand(new(new Vector3(Here(bay.X) + Plan.BayStep / 2, Plan.ShelfHigh + 0.032f, Plan.ShelfFront + 0.0215f) + hangs, Quaternion.Identity), i).Matrix) { Tint = Renderer.Linear(0xB08A48), Picked = 0.7f }; // It can be read in the darkest corner.
             covers.Dress(ref sign, bay);
             things.Add(sign);
             // Boards without games have some other things on them, always the same ones at the same place.

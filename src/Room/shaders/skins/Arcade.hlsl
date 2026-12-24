@@ -194,6 +194,15 @@ float4 Arcade(V v) : SV_Target
         float back = max(v.At.z + 1.75, 0);
         c += Cabinet(cell) * flick * 0.16 * exp(-back * 1.5) * (0.5 + 0.5 * cos((x / 0.98 - cell) * 6.28)) * step(-1.9, v.At.z);
     }
+    else if (part == 2 && v.Uv.x > 50)
+    {
+        // The back of the shelves: light behind dark glass, brighter in the middle of each line, with small shapes as on the carpet.
+        float pitch = max(o.Front.z, 0.1), up = frac((v.At.y - ShelfLow) / pitch), side = abs(v.Uv.x - 100.5) * 2;
+        float3 of = lerp(float3(0.10, 0.20, 0.52), float3(0.40, 0.085, 0.50), saturate(v.Uv.y * -1 + 1));
+        float2 q = float2(v.Uv.x * 9, v.At.y * 10), g = floor(q); q = frac(q) - 0.5; float k = Any(g.x, g.y);
+        float shape_ = k < 0.33 ? Stroke(length(q) - 0.18, 0.02) : k < 0.66 ? Stroke(max(abs(q.x), abs(q.y)) - 0.15, 0.02) : Stroke(max(abs(q.x) * 0.866 + q.y * 0.5, -q.y) - 0.13, 0.02);
+        c = of * (0.62 + 0.55 * smoothstep(0.1, 0.95, up)) * (1.05 - 0.35 * side * side) * lerp(0.35, 1, Corner(v)) + Hue(k * 7) * shape_ * 0.10;
+    }
     else if (part == 2)
     {
         // The body: black, with stripes at its sides, and edges in a bright colour.

@@ -169,6 +169,13 @@ float4 City(V v) : SV_Target
         Surface s = Plain(v, float3(0.028, 0.027, 0.034), 0.35); s.Metal = 0.4; s.Coat = 0.3;
         c = Shade(v.At, s, n, Corner(v), 0, 0);
     }
+    else if (part == 6)
+    {
+        // The back of the machine that sells games: panels full of light, a little brighter at the top of each line.
+        float pitch = max(o.Front.z, 0.1), up = frac((v.At.y - ShelfLow) / pitch), side = abs(v.Uv.x - 0.5) * 2;
+        c = lerp(float3(0.13, 0.26, 0.50), float3(0.46, 0.14, 0.50), v.Uv.y) * (0.60 + 0.65 * smoothstep(0.1, 1, up)) * (1.05 - 0.30 * side * side) * lerp(0.35, 1, Corner(v));
+        c *= 1 - 0.30 * Strokes(v.Uv.x * 4, 0.006);
+    }
     else if (part == 5)
     {
         // Leaves of light on a small tree.

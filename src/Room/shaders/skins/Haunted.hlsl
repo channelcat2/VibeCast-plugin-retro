@@ -86,6 +86,14 @@ float4 Haunted(V v) : SV_Target
         Surface s = Plain(v, float3(0.028, 0.030, 0.034), 0.5); s.Metal = 0.7;
         c = Shade(v.At, s, n, 1, 0, 0) + float3(0.24, 0.28, 0.16) * Pow(1 - abs(dot(n, d)), 3) * 0.6;
     }
+    else if (part == 7)
+    {
+        // The stones behind the games are paler and smoother than the wall, and something green glows at their feet.
+        float k = Noise(v.Own * 22 + o.More.z) * 0.6 + Noise(v.Own * 60) * 0.4;
+        Surface s = Plain(v, lerp(float3(0.42, 0.45, 0.43) * (0.70 + 0.5 * k), float3(0.10, 0.17, 0.07), saturate(k * 2.2 - 1.15 + 0.5 * n.y)), 0.85);
+        c = Shade(v.At, s, n, Corner(v), 0, 0);
+        c += s.Colour * float3(0.30, 0.95, 0.50) * exp(-max(v.Own.y, 0) * 11) * (0.75 + 0.25 * sin(t * 0.9 + o.More.z * 5)) * step(0.5, n.z);
+    }
     else if (part == 9)
     {
         // Ghosts. Light goes through them, and they are never quite there.

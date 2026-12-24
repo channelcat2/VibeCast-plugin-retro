@@ -122,30 +122,31 @@ internal static partial class Skins
         {
             const float front = 0.050f, sill = 0.030f, arch = 0.075f;
             var (half, up) = (b.X / 2 + 0.024f, b.Y / 2 - 0.012f);
-            var wall = Opening(Matter.OwnC, Matter.OwnC, Matter.OwnC, new(-step.X / 2, -sill), new(step.X / 2, step.Y - sill), new(0, b.Y / 2),
+            var wall = Opening(Matter.OwnC, Matter.OwnC, Matter.OwnH, new(-step.X / 2, -sill), new(step.X / 2, step.Y - sill), new(0, b.Y / 2),
                 p => MathF.Abs(p.X) < half && p.Y > -b.Y / 2 && (p.Y < up || p.X * p.X / (half * half) + (p.Y - up) * (p.Y - up) / (arch * arch) < 1), front, 0.180f, Matter.Gold, 0.0030f);
             wall.Put(Box(Matter.OwnC, 0, -0.012f, front + 0.002f, b.X + 0.076f, 0.022f, 0.026f, 0.004f));
-            // Coins along the edge, and another treasure in each: candles, a goblet, or precious stones.
+            // Coins along the edge, and another treasure in each: candles, a goblet, or precious stones. All of it lies left of where the game comes out.
+            var lies = MathF.Min(b.Z / 2 + b.Y / 2 * MathF.Sin(Place.Lean * Deg) + 0.0115f, 0.056f);
             var coin = new Mesh().Turned(Matter.Gold, true, true, 12, (0.0085f, -0.0012f), (0.0085f, 0.0012f));
             Mesh Coins(int seed, int many)
             {
                 var m = new Mesh();
                 for (var i = 0; i < many; i++)
                     m.Put(coin, Matrix4x4.CreateRotationX(MathF.PI / 2 + 0.6f * (Floating.Chance(i, seed) - 0.5f)) * Matrix4x4.CreateRotationZ(0.6f * (Floating.Chance(i, seed + 1) - 0.5f))
-                        * Matrix4x4.CreateTranslation((Floating.Chance(i, seed + 2) - 0.5f) * (b.X + 0.030f), 0.003f + 0.004f * Floating.Chance(i, seed + 3), 0.032f + 0.022f * Floating.Chance(i, seed + 4)));
+                        * Matrix4x4.CreateTranslation(-b.X / 2 - 0.012f + Floating.Chance(i, seed + 2) * b.X * 0.62f, 0.0035f + 0.003f * Floating.Chance(i, seed + 3), lies + (0.060f - lies) * Floating.Chance(i, seed + 4)));
                 return m;
             }
             Mesh Lit(float x, float high) => new Mesh().Put(Candle(high), x, 0, 0.036f).Put(Ball(Matter.LampBulb, 0.0052f, 10, 1.9f), x, high + 0.011f, 0.036f);
-            var side = b.X / 2 + 0.012f;
+            var side = b.X / 2 + 0.0135f;
             var goblet = new Mesh().Turned(Matter.Gold, true, true, 16, (0.009f, 0), (0.008f, 0.002f), (0.0022f, 0.005f), (0.0020f, 0.016f), (0.0085f, 0.021f), (0.0105f, 0.030f), (0.0098f, 0.038f), (0.0085f, 0.037f), (0.0070f, 0.026f));
             var gems = Coins(60, 6);
-            foreach (var (x, z, of, r) in new[] { (0f, 0.036f, Matter.GlowRed, 0.0075f), (-0.014f, 0.042f, Matter.GlowBlue, 0.0062f), (-0.006f, 0.048f, Matter.GlowGreen, 0.0055f) }) gems.Put(Ball(of, r, 6, 0.8f), side + x - 0.002f, r * 0.8f, z);
+            foreach (var (x, z, of, r) in new[] { (0f, 0.030f, Matter.GlowRed, 0.0075f), (-0.002f, 0.044f, Matter.GlowBlue, 0.0062f), (0.001f, 0.054f, Matter.GlowGreen, 0.0055f) }) gems.Put(Ball(of, r, 6, 0.8f), -side + x, r * 0.8f, z);
             return
             [
                 new(wall, AsIs, Always: true),
-                new(Coins(10, 12).Put(Lit(side, 0.046f)).Put(Lit(-side, 0.030f)), AsIs, Only: 0),
-                new(Coins(30, 15).Put(Lit(-side, 0.042f)).Put(goblet, Upright * Matrix4x4.CreateTranslation(side - 0.002f, 0, 0.040f)), AsIs, Only: 1),
-                new(gems.Put(Lit(-side, 0.036f)), AsIs, Only: 2),
+                new(Coins(10, 12).Put(Lit(-side, 0.046f)), AsIs, Only: 0),
+                new(Coins(30, 15).Put(goblet, Upright * Matrix4x4.CreateTranslation(-side, 0, 0.040f)), AsIs, Only: 1),
+                new(gems, AsIs, Only: 2),
             ];
         },
         Star = _ => new(0, -0.012f, 0.0665f),
@@ -221,14 +222,14 @@ internal static partial class Skins
     // ---- Haunted night: a stone for each, on a hill of old walls ----
 
     /// <summary>How far one line of stones is behind the one below it.</summary>
-    private const float Terrace = 0.105f;
+    private const float Terrace = 0.130f;
     private static Showcase HauntedPlaces() => new()
     {
         Takes = b => new(b.X + 0.095f, b.Y + 0.110f),
         Around = (b, _) =>
         {
             var (half, high) = (b.X / 2 + 0.024f, b.Y + 0.018f);
-            Mesh Stone(Vector2[] top) => new Mesh().Put(Slab(Matter.OwnC, 0.034f, [new(-half, -0.03f), new(half, -0.03f), .. top]), 0, 0, -0.040f).Put(Box(Matter.OwnC, 0, -0.004f, -0.012f, 2 * half + 0.030f, 0.020f, 0.095f, 0.004f));
+            Mesh Stone(Vector2[] top) => new Mesh().Put(Slab(Matter.OwnH, 0.022f, [new(-half, -0.03f), new(half, -0.03f), .. top]), 0, 0, -0.090f).Put(Box(Matter.OwnC, 0, -0.0115f, -0.022f, 2 * half + 0.030f, 0.020f, 0.130f, 0.004f));
             Vector2 On(float x, float y) => new(x * half, high + y);
             // Round, with shoulders, and one that is pointed.
             Vector2[] round = [.. Enumerable.Range(0, 17).Select(i => { var (s, c) = MathF.SinCos(MathF.PI * i / 16); return On(c, s * 0.044f); })];
@@ -238,15 +239,15 @@ internal static partial class Skins
             var face = Pumpkin(Matter.OwnE, 33);
             return
             [
-                new(Lit(Stone(round), half + 0.004f, 0.036f), AsIs, Only: 0),
-                new(Lit(Lit(Stone(shoulders), -half - 0.002f, 0.030f), -half + 0.012f, 0.018f), AsIs, Only: 1),
-                new(Lit(Stone(pointed), -half - 0.002f, 0.040f), AsIs, Only: 2),
-                new(face, Matrix4x4.CreateScale(0.11f) * Matrix4x4.CreateTranslation(half + 0.008f, 0.006f, 0.030f), Only: 2),
+                new(Lit(Stone(round), -half - 0.002f, 0.036f), AsIs, Only: 0),
+                new(Lit(Lit(Stone(shoulders), -half - 0.002f, 0.030f), -half - 0.020f, 0.018f), AsIs, Only: 1),
+                new(Lit(Stone(pointed), -half - 0.012f, 0.040f), AsIs, Only: 2),
+                new(face, Matrix4x4.CreateScale(0.09f) * Matrix4x4.CreateTranslation(-half + 0.004f, 0.006f, 0.046f), Only: 2),
             ];
         },
         Stands = (i, row, _, rows) => new(0, 0, -Terrace * (rows - 1 - row), 0, 0, 1.6f * MathF.Sin(i * 2.7f)),
-        Star = b => new(0, b.Y + 0.036f, -0.0215f),
-        Sign = new(0, 0.075f, -0.55f),
+        Star = b => new(0, b.Y + 0.036f, -0.077f),
+        Sign = new(0, 0.075f, -0.74f),
     };
     private static Mesh HauntedBay(int rows, float pitch)
     {
@@ -262,16 +263,19 @@ internal static partial class Skins
             for (var c = 0; c < courses; c++) for (var k = 0; k < 7; k++)
             {
                 var n = i * 31 + c * 7 + k;
-                m.Put(rocks[n % 3], Matrix4x4.CreateScale(0.168f, 0.115f, 0.085f + 0.03f * Floating.Chance(n, 3)) * Matrix4x4.CreateTranslation((k + 0.5f * (c % 2) + 0.25f) * w / 7, y - 0.036f - 0.066f * c, z + 0.020f));
+                // None of them reaches into the part beside this one, whose lines are at other heights.
+                var (mid, wide) = ((k + 0.5f * (c % 2) + 0.25f) * w / 7, 0.168f);
+                var (left, right) = (MathF.Max(0.004f, mid - wide / 2), MathF.Min(w - 0.004f, mid + wide / 2));
+                m.Put(rocks[n % 3], Matrix4x4.CreateScale(right - left, 0.108f, 0.058f + 0.02f * Floating.Chance(n, 3)) * Matrix4x4.CreateTranslation((left + right) / 2, y - 0.052f - 0.066f * c, z + 0.012f));
             }
             for (var k = 0; k < 40; k++)
             {
                 var x = w * (k + Floating.Chance(k, i)) / 40;
-                m.Cord([new(x, y - 0.004f, z + 0.060f), new(x + 0.012f * (Floating.Chance(k, 40 + i) - 0.5f), y + 0.012f + 0.020f * Floating.Chance(k, 41 + i), z + 0.066f)], 0.0011f, Matter.PadGreen, 3);
+                m.Cord([new(x, y - 0.020f, z + 0.044f), new(x + 0.012f * (Floating.Chance(k, 40 + i) - 0.5f), y - 0.004f + 0.012f * Floating.Chance(k, 41 + i), z + 0.054f)], 0.0011f, Matter.PadGreen, 3);
             }
         }
         // The sign hangs in an arch of iron behind the last line.
-        var (back, foot, up) = (Plan.ShelfFront - 0.55f, Plan.ShelfHigh - pitch - 0.02f, Plan.ShelfHigh + 0.107f);
+        var (back, foot, up) = (Plan.ShelfFront - 0.74f, Plan.ShelfHigh - pitch - 0.02f, Plan.ShelfHigh + 0.107f);
         foreach (var s in new[] { -1, 1 })
             m.Cord([new(w / 2 + s * 0.140f, foot, back), new(w / 2 + s * 0.140f, up + 0.040f, back)], 0.0060f, Matter.OwnG, 8).Put(Ball(Matter.OwnG, 0.012f, 12), w / 2 + s * 0.140f, up + 0.048f, back)
                 .Cord([new(w / 2 + s * 0.080f, up + 0.030f, back + 0.018f), new(w / 2 + s * 0.080f, up + 0.075f, back)], 0.0020f, Matter.OwnG, 5);
@@ -380,10 +384,11 @@ internal static partial class Skins
         Around = (b, step) =>
         {
             const float front = 0.040f, corner = 0.032f;
-            var (half, high) = (b.X / 2 + 0.018f, b.Y / 2 + 0.015f);
-            var m = Opening(Matter.Wood, Matter.DarkWood, Matter.TvTrim, new(-step.X / 2, -0.034f), new(step.X / 2, step.Y - 0.034f), new(0, b.Y / 2),
+            // A box is lifted a little on its way out, so there is more room above it.
+            var (half, high) = (b.X / 2 + 0.018f, b.Y / 2 + 0.0195f);
+            var m = Opening(Matter.Wood, Matter.DarkWood, Matter.OwnH, new(-step.X / 2, -0.034f), new(step.X / 2, step.Y - 0.034f), new(0, b.Y / 2 + 0.0045f),
                 p => new Vector2(MathF.Max(0, MathF.Abs(p.X) - half + corner), MathF.Max(0, MathF.Abs(p.Y) - high + corner)).Length() < corner, front, 0.090f, Matter.OwnD, 0.0040f);
-            m.Put(Box(Matter.OwnD, 0, b.Y + 0.004f, -0.044f, b.X * 0.8f, 0.004f, 0.004f));
+            m.Put(Box(Matter.OwnD, 0, b.Y + 0.019f, -0.044f, b.X * 0.8f, 0.004f, 0.004f));
             // What it says about itself, and its handle.
             m.Put(Box(Matter.GlowGold, half - 0.016f, -0.0255f, front, 0.010f, 0.0036f, 0.003f)).Put(Box(Matter.OwnD, half - 0.031f, -0.0255f, front, 0.010f, 0.0036f, 0.003f)).Put(Box(Matter.TvTrim, -half + 0.036f, -0.0255f, front, 0.052f, 0.0046f, 0.003f));
             foreach (var s in new[] { -1, 1 }) m.Put(Box(Matter.TvTrim, s * (step.X / 2 - 0.0012f), step.Y / 2 - 0.034f, front, 0.0016f, step.Y, 0.0012f)).Put(Ball(Matter.LampFoot, 0.0030f, 8, 0.5f), s * (step.X / 2 - 0.010f), b.Y + 0.030f, front);

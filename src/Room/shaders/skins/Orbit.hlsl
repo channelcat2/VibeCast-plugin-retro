@@ -129,6 +129,13 @@ float4 Orbit(V v) : SV_Target
         c = s.Colour * (float3(1.7, 1.5, 1.3) * saturate(dot(n, Sol)) + 0.05) + fire * float3(0.6, 2.4, 5.0);
         if (v.Own.y > 0.045 && v.Own.x > 0.02 && abs(v.Own.z) < 0.05) c = float3(0.02, 0.10, 0.16) + 1.2 * Pow(saturate(dot(reflect(d, n), Sol)), 12);
     }
+    else if (part == 7)
+    {
+        // The back of each pod: a lit panel with a grid of cells.
+        float2 q = v.Uv; float up = 1 - q.y, side = abs(q.x - 0.5) * 2;
+        c = lerp(float3(0.035, 0.150, 0.270), float3(0.130, 0.480, 0.680), smoothstep(0, 1, up)) * (1.02 - 0.35 * side * side) * lerp(0.45, 1, Corner(v));
+        c += float3(0.05, 0.20, 0.28) * max(Strokes(v.Own.x / 0.022, 0.03), Strokes(v.Own.y / 0.022, 0.03)) * Seen(v.At, 0.02) * 0.6;
+    }
     else if (part == 9)
     {
         // A picture of the planet in light, that stands over a lens.

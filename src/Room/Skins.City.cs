@@ -35,10 +35,9 @@ internal static partial class Skins
             [Matter.Wood] = Shiny(0x4A4260, 0.24f, 0.5f), [Matter.DarkWood] = Shiny(0x332D44, 0.30f, 0.4f), [Matter.LampFoot] = new(0x37333F, 0.4f, 0.3f, 0), [Matter.Sign] = Lit(0xFF4FA8, 1.4f), [Matter.Strip] = new(0xFF8AD6, 0.9f, Kind: 8),
             [Matter.TvShell] = Shiny(0x3A3546, 0.34f, 0.3f), [Matter.TvFront] = Shiny(0x4A4458, 0.28f, 0.4f), [Matter.Pot] = Shiny(0x2C5A66, 0.22f, 0.6f),
         },
-        Rack = new() { Curl = -1 / 1.06f, Sided = true },
         Build = ink =>
         {
-            var f = new Fittings { Table = CityTable(ink), Tv = CityTv(ink), Bay = (r, p) => CityBay(ink, r, p), BayEnd = (_, _) => new() };
+            var f = new Fittings { Table = CityTable(ink), Tv = CityTv(ink), Bay = (r, p) => CityBay(ink, r, p), BayEnd = (r, p) => CitySide(TopOf(r, p)) };
             const float glass = -1.32f, high = 2.55f, front = 3.9f, every = 1.844f;
             f.Shell = new Mesh().Quad(new(0, high / 2, glass), X * 120, Y * high, Matter.Own).Quad(new(0, 0, (glass + front) / 2), X * 120, -Z * (front - glass), Matter.OwnB)
                 .Quad(new(0, high, (glass + front) / 2), X * 120, Z * (front - glass), Matter.OwnC).Quad(new(0, high / 2, front), -X * 120, Y * high, Matter.OwnC);

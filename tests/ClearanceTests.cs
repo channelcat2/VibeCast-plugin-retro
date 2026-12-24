@@ -9,7 +9,7 @@ namespace VibeCast.Retro.Tests;
 public sealed class ClearanceTests
 {
     /// <summary>Looks whose furniture is still to be made over. A new look never belongs here.</summary>
-    private static readonly string[] Later = ["city", "keep", "orbit", "haunted"];
+    private static readonly string[] Later = [];
     public static TheoryData<string> Looks => [.. Skin.All.Select(s => s.Id).Except(Later)];
 
     private sealed class Bare : ICovers
