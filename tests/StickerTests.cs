@@ -4,15 +4,16 @@ using System.Windows.Media.Imaging;
 using VibeCast.Retro;
 using VibeCast.Retro.Room;
 using Xunit;
+using static VibeCast.Retro.Tests.StickerTests;
 
 namespace VibeCast.Retro.Tests;
 
 public class StickerTests
 {
-    private static Game Known(string system, string name) => Facts.Of(GameSystem.Of(system)!).Games.First(f => f.Value.Name == name) is var f ? Game.Example(GameSystem.Of(system)!, f.Key) : null!;
+    internal static Game Known(string system, string name) => Facts.Of(GameSystem.Of(system)!).Games.First(f => f.Value.Name == name) is var f ? Game.Example(GameSystem.Of(system)!, f.Key) : null!;
 
     /// <summary>A grey cartridge on nothing, with a red sticker at this place.</summary>
-    private static BitmapSource Scan(int w, int h, double left, double top, double right, double bottom, int empty = 0)
+    internal static BitmapSource Scan(int w, int h, double left, double top, double right, double bottom, int empty = 0)
     {
         var p = new byte[w * h * 4];
         for (var y = empty; y < h - empty; y++)
@@ -28,12 +29,12 @@ public class StickerTests
     }
 
     /// <summary>Steps until it is so. The time is only for when it never comes: other work on the PC can hold up the threads that paint, which run last.</summary>
-    private static void Until(Func<bool> so, Action step)
+    internal static void Until(Func<bool> so, Action step)
     {
-        for (var clock = System.Diagnostics.Stopwatch.StartNew(); clock.Elapsed.TotalSeconds < 120 && !so(); Thread.Sleep(5)) step();
+        for (var clock = System.Diagnostics.Stopwatch.StartNew(); !so(); Thread.Sleep(5)) { Assert.True(clock.Elapsed.TotalSeconds < 120, "It never came."); step(); }
     }
 
-    private static double Red(byte[] p) => Enumerable.Range(0, p.Length / 4).Count(i => p[i * 4 + 2] > 180 && p[i * 4] < 80) / (p.Length / 4.0);
+    internal static double Red(byte[] p) => Enumerable.Range(0, p.Length / 4).Count(i => p[i * 4 + 2] > 180 && p[i * 4] < 80) / (p.Length / 4.0);
 
     [Fact]
     public void WellKnownGamesHaveAScan()
@@ -74,7 +75,7 @@ public class StickerTests
         Assert.NotNull(Stickers.Cut(Scan(500, 500, 0, 0, 1, 1, 10), Kit.All["psx"], true));
     }
 
-    private sealed class Places : IPlaces
+    internal sealed class Places : IPlaces
     {
         public readonly Dictionary<int, byte[]> Fronts = [], Spines = [];
         public void Cover(int slot, byte[][] sizes) { }
@@ -83,7 +84,7 @@ public class StickerTests
     }
 
     /// <summary>Whether the sticker of the game in focus is the red one of the scan in the end. The cover is blue.</summary>
-    private static bool Real(string folder, Func<Game, Task<BitmapSource?>> scan)
+    internal static bool Real(string folder, Func<Game, Task<BitmapSource?>> scan)
     {
         var shelf = new Shelf([Known("n64", "Super Mario 64 (USA)")], [], []);
         var blue = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgr32, null, new byte[] { 230, 20, 20, 0 }, 4);
@@ -103,7 +104,7 @@ public class StickerTests
         return c >> 11 > 20 && (c & 31) < 10;
     }
 
-    private static BitmapSource Plain(int w, int h, byte red, byte blue)
+    internal static BitmapSource Plain(int w, int h, byte red, byte blue)
     {
         var b = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, Enumerable.Repeat(new byte[] { blue, 20, red, 0 }, w * h).SelectMany(x => x).ToArray(), w * 4);
         b.Freeze();
@@ -111,7 +112,7 @@ public class StickerTests
     }
 
     /// <summary>Whether the front and the spine of the box in focus are those of the red scans in the end. The cover is blue.</summary>
-    private static (bool Front, bool Spine) Box(string folder, Game game, Func<BoxSide, Task<BitmapSource?>> side)
+    internal static (bool Front, bool Spine) Box(string folder, Game game, Func<BoxSide, Task<BitmapSource?>> side)
     {
         var shelf = new Shelf([game], [], []);
         var blue = Plain(1, 1, 20, 230);
@@ -155,42 +156,6 @@ public class StickerTests
         var own = Path.Combine(Folder(), "Mario.z64");
         File.WriteAllBytes(Path.ChangeExtension(own, ".png"), [1]);
         Assert.Equal((false, true), Box(Folder(), game with { Path = own }, s => Task.FromResult<BitmapSource?>(Of(s))));
-    }
-
-    [Fact]
-    public void TheLabelsOfTheOthersAreFetchedAhead()
-    {
-        var shelf = new Shelf([.. Facts.Of(GameSystem.Of("n64")!).Games.Keys.Select(k => Game.Example(GameSystem.Of("n64")!, k)).Where(g => Stickers.Address(g) is not null).DistinctBy(Stickers.Address).Take(130)], [], []);
-        var folder = Directory.CreateTempSubdirectory("stickers").FullName;
-        var scan = Scan(950, 636, 0.254, 0.086, 0.746, 0.912);
-        var asked = new System.Collections.Concurrent.ConcurrentBag<string>();
-        using (var p = new Pictures(folder, _ => Task.FromResult<BitmapSource?>(null), () => false, _ => { }, g => { asked.Add(g.Id); return Task.FromResult<BitmapSource?>(scan); }) { Gap = 1, Pause = 50, Reach = 5 })
-        {
-            p.Around(shelf, shelf.Places[0]);
-            var to = new Places();
-            Until(() => Directory.GetFiles(Path.Combine(folder, "room"), "*.label").Length >= 130, () => p.Take(to, 1, 40));
-        }
-        Assert.Equal(130, Directory.GetFiles(Path.Combine(folder, "room"), "*.label").Length);
-        // Nothing is asked for twice.
-        Assert.Equal(asked.Distinct().Count(), asked.Count);
-    }
-
-    [Fact]
-    public void ABoxThatDidNotComeIsAskedForAgain()
-    {
-        var blue = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgr32, null, new byte[] { 230, 20, 20, 0 }, 4);
-        blue.Freeze();
-        var asked = 0;
-        var shelf = new Shelf([Known("n64", "Super Mario 64 (USA)")], [], []);
-        using var p = new Pictures(Directory.CreateTempSubdirectory("stickers").FullName, async _ => { await Task.Delay(1); return Interlocked.Increment(ref asked) < 12 ? throw new IOException("away") : blue; }, () => false, _ => { }) { Gap = -1, Pause = 50 };
-        var to = new Places();
-        p.Around(shelf, shelf.Places[0]);
-        Until(() => p.Real && asked >= 12, () => p.Take(to, 1, 40));
-        Assert.True(p.Real);
-        // From then on it is left alone.
-        var then = asked;
-        Thread.Sleep(600);
-        Assert.InRange(asked, then, then + 4);
     }
 
     [Fact]
@@ -279,5 +244,45 @@ public class StickerTests
         // Without one, or with one that shows something else, the cover stands in for it.
         Assert.False(Real(Folder(), _ => Task.FromResult<BitmapSource?>(null)));
         Assert.False(Real(Folder(), _ => Task.FromResult<BitmapSource?>(Scan(500, 500, 0, 0, 1, 1))));
+    }
+}
+
+/// <summary>More of the same, in a class of its own so that it runs beside the others.</summary>
+public class StickersAheadTests
+{
+    [Fact]
+    public void TheLabelsOfTheOthersAreFetchedAhead()
+    {
+        var shelf = new Shelf([.. Facts.Of(GameSystem.Of("n64")!).Games.Keys.Select(k => Game.Example(GameSystem.Of("n64")!, k)).Where(g => Stickers.Address(g) is not null).DistinctBy(Stickers.Address).Take(130)], [], []);
+        var folder = Directory.CreateTempSubdirectory("stickers").FullName;
+        var scan = Scan(950, 636, 0.254, 0.086, 0.746, 0.912);
+        var asked = new System.Collections.Concurrent.ConcurrentBag<string>();
+        using (var p = new Pictures(folder, _ => Task.FromResult<BitmapSource?>(null), () => false, _ => { }, g => { asked.Add(g.Id); return Task.FromResult<BitmapSource?>(scan); }) { Gap = 1, Pause = 50, Reach = 5 })
+        {
+            p.Around(shelf, shelf.Places[0]);
+            var to = new Places();
+            Until(() => Directory.GetFiles(Path.Combine(folder, "room"), "*.label").Length >= 130, () => p.Take(to, 1, 40));
+        }
+        Assert.Equal(130, Directory.GetFiles(Path.Combine(folder, "room"), "*.label").Length);
+        // Nothing is asked for twice.
+        Assert.Equal(asked.Distinct().Count(), asked.Count);
+    }
+
+    [Fact]
+    public void ABoxThatDidNotComeIsAskedForAgain()
+    {
+        var blue = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgr32, null, new byte[] { 230, 20, 20, 0 }, 4);
+        blue.Freeze();
+        var asked = 0;
+        var shelf = new Shelf([Known("n64", "Super Mario 64 (USA)")], [], []);
+        using var p = new Pictures(Directory.CreateTempSubdirectory("stickers").FullName, async _ => { await Task.Delay(1); return Interlocked.Increment(ref asked) < 12 ? throw new IOException("away") : blue; }, () => false, _ => { }) { Gap = -1, Pause = 50 };
+        var to = new Places();
+        p.Around(shelf, shelf.Places[0]);
+        Until(() => p.Real && asked >= 12, () => p.Take(to, 1, 40));
+        Assert.True(p.Real);
+        // From then on it is left alone.
+        var then = asked;
+        Thread.Sleep(600);
+        Assert.InRange(asked, then, then + 4);
     }
 }

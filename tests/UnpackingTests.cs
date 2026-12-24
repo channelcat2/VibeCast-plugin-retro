@@ -22,11 +22,22 @@ public sealed class UnpackingTests(Xunit.Abstractions.ITestOutputHelper say)
         foreach (var e in new[] { b - a, c - b, a - c }) if (Apart(Vector3.Cross(e, Vector3.UnitX)) || Apart(Vector3.Cross(e, Vector3.UnitY)) || Apart(Vector3.Cross(e, Vector3.UnitZ))) return false;
         return true;
     }
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Mesh, Vector3[]> Around = new();
+    /// <summary>The corners of the block that a shape just fits into.</summary>
+    private static Vector3[] Corners(Mesh m) => Around.GetValue(m, m =>
+    {
+        var (min, max) = m.Vertices.Count == 0 ? default : (m.Vertices.Select(v => v.At).Aggregate(Vector3.Min), m.Vertices.Select(v => v.At).Aggregate(Vector3.Max));
+        return [.. Enumerable.Range(0, 8).Select(i => new Vector3((i & 1) == 0 ? min.X : max.X, (i & 2) == 0 ? min.Y : max.Y, (i & 4) == 0 ? min.Z : max.Z))];
+    });
     /// <summary>Whether a shape at its place reaches into a block at another.</summary>
     private static bool Meets(Mesh m, Matrix4x4 at, Pose block, Vector3 half)
     {
         Matrix4x4.Invert(block.Matrix, out var back);
         var way = at * back;
+        // Mostly they are far from each other. Then its corners say so, without every point of it.
+        var (min, max) = (new Vector3(float.MaxValue), new Vector3(float.MinValue));
+        foreach (var c in Corners(m)) { var p = Vector3.Transform(c, way); (min, max) = (Vector3.Min(min, p), Vector3.Max(max, p)); }
+        if (min.X > half.X || max.X < -half.X || min.Y > half.Y || max.Y < -half.Y || min.Z > half.Z || max.Z < -half.Z) return false;
         var all = m.Vertices.Select(v => Vector3.Transform(v.At, way)).ToArray();
         for (var i = 0; i < m.Indices.Count; i += 3) if (Cuts(all[m.Indices[i]], all[m.Indices[i + 1]], all[m.Indices[i + 2]], half)) return true;
         return false;
@@ -49,7 +60,7 @@ public sealed class UnpackingTests(Xunit.Abstractions.ITestOutputHelper say)
         var bad = new System.Collections.Concurrent.ConcurrentBag<string>();
         var ink = new Ink();
         var kits = Kit.All.Values.ToDictionary(k => k, k => (Box: Boxmaker.Open(k, ink), Console: k.Console(ink).ToArray()));
-        Parallel.ForEach(Some(), new() { MaxDegreeOfParallelism = 4 }, place =>
+        Parallel.ForEach(Some(), new() { MaxDegreeOfParallelism = 8 }, place =>
         {
             var k = place.Kit;
             var ((body, doors), console) = kits[k];
@@ -73,7 +84,8 @@ public sealed class UnpackingTests(Xunit.Abstractions.ITestOutputHelper say)
                     if (t > World.TakeOut) foreach (var part in console) if (Meets(part.Shape, (part.Moves?.Invoke(world.Moves(k, t)) ?? Matrix4x4.Identity) * k.At.Matrix, game, half)) { Bad("the game in the console"); break; }
                     foreach (var part in console) if (Meets(part.Shape, (part.Moves?.Invoke(default) ?? Matrix4x4.Identity) * k.At.Matrix, box, k.Box / 2)) { Bad("the box in the console"); break; }
                     if (k.Stands) continue;
-                    var low = body.Vertices.Select(v => Vector3.Transform(v.At, box.Matrix)).Concat(doors.SelectMany(d => { var m = d.Moves(World.Lid(k, t)) * box.Matrix; return d.Shape.Vertices.Select(v => Vector3.Transform(v.At, m)); }))
+                    // Only a box whose corners are that low can be in the table.
+                    var low = Corners(body).Select(c => Vector3.Transform(c, box.Matrix)).Concat(doors.SelectMany(d => { var m = d.Moves(World.Lid(k, t)) * box.Matrix; return Corners(d.Shape).Select(c => Vector3.Transform(c, m)); })).Min(v => v.Y) >= Plan.TableY ? 9 : body.Vertices.Select(v => Vector3.Transform(v.At, box.Matrix)).Concat(doors.SelectMany(d => { var m = d.Moves(World.Lid(k, t)) * box.Matrix; return d.Shape.Vertices.Select(v => Vector3.Transform(v.At, m)); }))
                         .Where(v => v.X < Plan.TableRight && v.Z < Plan.TableFront).Select(v => v.Y).DefaultIfEmpty(9).Min();
                     if (low < Plan.TableY - 0.0008f) Bad($"the box {(Plan.TableY - low) * 1000:0.0} mm in the table");
                     if (Enumerable.Range(0, 8).Select(i => Vector3.Transform(half * new Vector3((i & 1) * 2 - 1, (i & 2) - 1, (i & 4) / 2 - 1), game.Matrix)).Any(v => v.Y < Plan.TableY && v.X < Plan.TableRight && v.Z < Plan.TableFront)) Bad("the game in the table");
@@ -88,8 +100,7 @@ public sealed class UnpackingTests(Xunit.Abstractions.ITestOutputHelper say)
     [Fact]
     public async Task TheBoxHasRoomOnTheTable()
     {
-        var models = await Models.Ready(Skin.All[0]);
-        models.Merge(true);
+        var models = await AllModels.Ready();
         var bad = new List<string>();
         var (ink, kits) = (new Ink(), Kit.All.Values.Where(k => !k.Stands).DistinctBy(k => (k.Style, k.Box)).ToList());
         var boxes = kits.Select(k => (Kit: k, Doors: Boxmaker.Open(k, ink).Doors, At: World.Laid(k))).ToList();

@@ -3,6 +3,8 @@
     <UseWPF>true</UseWPF>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <IsPackable>false</IsPackable>
+    <!-- Everything runs once and for a few seconds. Compiled in earnest at once, that takes half the time of the processor. -->
+    <TieredCompilation>false</TieredCompilation>
     <GenerateProgramFile>false</GenerateProgramFile>
   </PropertyGroup>
   <ItemGroup>

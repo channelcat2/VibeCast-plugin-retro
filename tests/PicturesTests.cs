@@ -4,13 +4,14 @@ using System.Windows.Media.Imaging;
 using VibeCast.Retro;
 using VibeCast.Retro.Room;
 using Xunit;
+using static VibeCast.Retro.Tests.PicturesTests;
 
 namespace VibeCast.Retro.Tests;
 
 public class PicturesTests
 {
     /// <summary>Instead of a graphics card: it knows which places have a picture.</summary>
-    private sealed class Places : IPlaces
+    internal sealed class Places : IPlaces
     {
         public readonly HashSet<int> Covers = [], Fronts = [], Spines = [];
         public void Cover(int slot, byte[][] sizes) => Covers.Add(slot);
@@ -18,18 +19,18 @@ public class PicturesTests
         public void Spine(int slot, byte[][] sizes) => Spines.Add(slot);
     }
 
-    private static BitmapSource Red()
+    internal static BitmapSource Red()
     {
         var b = BitmapSource.Create(8, 6, 96, 96, PixelFormats.Bgra32, null, Enumerable.Repeat(new byte[] { 20, 20, 230, 255 }, 48).SelectMany(x => x).ToArray(), 32);
         b.Freeze();
         return b;
     }
 
-    private static List<Game> Games(int n) => [.. Enumerable.Range(0, n).Select(i => new Game($"g{i}", $"g{i}.sfc", null, (uint)(i * 7919), 1) { Title = $"Game {i}", Sort = $"GAME {i:000}" })];
+    internal static List<Game> Games(int n) => [.. Enumerable.Range(0, n).Select(i => new Game($"g{i}", $"g{i}.sfc", null, (uint)(i * 7919), 1) { Title = $"Game {i}", Sort = $"GAME {i:000}" })];
 
     /// <summary>The boxes that stay without their picture when all is said to be there.</summary>
     /// <param name="real">All get their real covers in the end. Otherwise it is enough when each has something.</param>
-    private static string Missing(Func<Game, Task<BitmapSource?>> load, int forget, bool real = true)
+    internal static string Missing(Func<Game, Task<BitmapSource?>> load, int forget, bool real = true)
     {
         var games = Games(20);
         var shelf = new Shelf(games, games[..3], []);
@@ -48,16 +49,6 @@ public class PicturesTests
         }
         var gone = shelf.Places.DistinctBy(q => q.Game.Id).Where(q => { var t = new Thing(0, default); p.Dress(ref t, q, false); return t.Front < 0 || !to.Fronts.Contains(t.Front) || t.FrontIn < 1; }).Select(q => q.Game.Id).ToList();
         return string.Join(' ', gone);
-    }
-
-    [Fact]
-    public async Task NoBoxStaysPlainWhenTheGraphicsCardStartsAnew()
-    {
-        var chance = new Random(4);
-        // All at once, because they mostly wait.
-        var bad = (await Task.WhenAll(Enumerable.Range(0, 10).Select(_ => (At: chance.Next(0, 260), Slow: chance.Next(0, 2) * 170)).ToList().Select(c => Task.Factory.StartNew(
-            () => Missing(async g => { await Task.Delay(c.Slow); return Red(); }, c.At) is { Length: > 0 } m ? $"{c.At} ms: {m}" : null, TaskCreationOptions.LongRunning)))).OfType<string>().ToList();
-        Assert.True(bad.Count == 0, string.Join("\n", bad));
     }
 
     /// <summary>A leap needs many boxes at once, so what was made of a cover or of words is only read the next time. Another cover is another picture.</summary>
@@ -173,7 +164,7 @@ public class PicturesTests
     }
 
     /// <summary>Instead of a graphics card: it counts what is black.</summary>
-    private sealed class Colours : IPlaces
+    internal sealed class Colours : IPlaces
     {
         public int Fronts, Others, Black;
         private void See(byte[][] sizes) { if (sizes.All(s => s.All(b => b == 0))) Black++; }
@@ -200,5 +191,19 @@ public class PicturesTests
     {
         var first = 0;
         Assert.Equal("", Missing(g => g.Id == "g0" && Interlocked.Increment(ref first) <= 2 ? Task.FromException<BitmapSource?>(new IOException("no")) : Task.FromResult<BitmapSource?>(Red()), -1));
+    }
+}
+
+/// <summary>More of the same, in a class of its own so that it runs beside the others.</summary>
+public class PicturesAnewTests
+{
+    [Fact]
+    public async Task NoBoxStaysPlainWhenTheGraphicsCardStartsAnew()
+    {
+        var chance = new Random(4);
+        // All at once, because they mostly wait.
+        var bad = (await Task.WhenAll(Enumerable.Range(0, 10).Select(_ => (At: chance.Next(0, 260), Slow: chance.Next(0, 2) * 170)).ToList().Select(c => Task.Factory.StartNew(
+            () => Missing(async g => { await Task.Delay(c.Slow); return Red(); }, c.At) is { Length: > 0 } m ? $"{c.At} ms: {m}" : null, TaskCreationOptions.LongRunning)))).OfType<string>().ToList();
+        Assert.True(bad.Count == 0, string.Join("\n", bad));
     }
 }

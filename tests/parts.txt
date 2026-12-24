@@ -1,0 +1,12 @@
+# tools/test.ps1 of VibeCast runs each line in a process of its own, all of them at once, and everything that no line names in one more.
+# There can be only one emulator in a process, so tests that wait for one do not have to wait for each other this way.
+# A line holds parts of test names. A test belongs to the first line that fits it, so none is left out and none runs twice.
+TakeOverTests.A_guest_takes
+TakeOverTests.The_host_goes_on_when_the_other_side_is_silent TakeOverTests.A_game TakeOverTests.Nobody
+TakeOverTests.
+DosTests.AGame DosTests.Discs
+DosTests.
+DirectTests.Everything
+MystTests. DirectTests.
+CoreTests.
+SharedTests. FarTests. NetplayTests. DreamcastTests. ArcadeTests.

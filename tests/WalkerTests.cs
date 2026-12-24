@@ -59,7 +59,8 @@ public class WalkerTests
     [Fact]
     public void EverybodySitsInTime()
     {
-        foreach (var skin in Skin.All)
+        Parallel.ForEach(Skin.All, skin =>
+        {
             foreach (var kit in Kit.All.Keys)
             {
                 var shelf = new Shelf(Games(30), showcase: skin.Showcase);
@@ -77,13 +78,15 @@ public class WalkerTests
                 Assert.Equal(0, world.Seats[0].Sits);
                 Assert.InRange(world.Seats[0].At.X, world.LooksAt + 0.25f, world.LooksAt + 0.5f);
             }
+        });
     }
 
     /// <summary>Nobody stands before the game that is chosen, wherever the others look.</summary>
     [Fact]
     public void TheChosenGameIsSeen()
     {
-        foreach (var skin in Skin.All)
+        Parallel.ForEach(Skin.All, skin =>
+        {
             foreach (var (kit, chosen) in new[] { ("snes", 8), ("snes", 0), ("nes", 0), ("gb", 8), ("ps2", 3), ("dos", 8) })
             {
                 var shelf = new Shelf(Games(30), showcase: skin.Showcase);
@@ -101,6 +104,7 @@ public class WalkerTests
                 Assert.All(world.Seats, s => Assert.True(s.At.X > 0.98f, $"{skin.Id} {kit} {chosen}: at {s.At}"));
                 foreach (var (a, i) in world.Seats.Select((s, i) => (s.At, i))) foreach (var b in world.Seats.Skip(i + 1)) Assert.True(Vector2.Distance(a, b.At) > 0.15f, $"{skin.Id} {kit} {chosen}: {Vector2.Distance(a, b.At)}");
             }
+        });
     }
 
     /// <summary>Nobody walks through the table, however far one jumps along the shelf.</summary>
@@ -150,7 +154,7 @@ public class WalkerTests
     [Fact]
     public void CharactersAndGamesCanBeClicked()
     {
-        foreach (var skin in Skin.All)
+        Parallel.ForEach(Skin.All, skin =>
         {
             var shelf = new Shelf(Games(30), showcase: skin.Showcase);
             var world = Of(shelf, skin, "snes", [Party[0] with { Key = "me" }, Party[1] with { Game = shelf.Places.Where(p => !p.Prized && p.Kit.Id == "snes").ElementAt(8).Game.Id }]);
@@ -168,7 +172,7 @@ public class WalkerTests
             Assert.True(games.Count >= 8 && games.Contains(world.Focus!), $"{skin.Id}: {games.Count} games");
             world.T = 0.5f;
             Assert.Null(world.Who(0.72f, -0.3f));
-        }
+        });
     }
 
     [Fact]

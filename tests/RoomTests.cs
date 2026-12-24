@@ -3,10 +3,11 @@ using System.Numerics;
 using VibeCast.Core;
 using VibeCast.Retro.Room;
 using Xunit;
+using static VibeCast.Retro.Tests.RoomTests;
 
 namespace VibeCast.Retro.Tests;
 
-public sealed class RoomTests(Xunit.Abstractions.ITestOutputHelper say)
+public sealed class RoomTests
 {
     internal static List<Game> Games(int each) =>
         [.. GameSystem.All.Where(s => Kit.All.ContainsKey(s.Id)).SelectMany(s => Facts.Of(s).Games.Keys.Take(each).Select(crc => Game.Example(s, crc)))];
@@ -73,7 +74,7 @@ public sealed class RoomTests(Xunit.Abstractions.ITestOutputHelper say)
     /// the others, also when somebody leaps on or back before the end, and at the end the wall is whole and in its order.
     /// </summary>
     [Theory]
-    [MemberData(nameof(Looks))]
+    [MemberData(nameof(RoomShelfTests.Looks), MemberType = typeof(RoomShelfTests))]
     public void EveryLeapIsAsShort(string look)
     {
         var skin = Skin.Of(look);
@@ -132,9 +133,7 @@ public sealed class RoomTests(Xunit.Abstractions.ITestOutputHelper say)
         {
             try
             {
-                var models = Models.Ready(Skin.Of("sea")).GetAwaiter().GetResult();
-                Assert.True(models.Has(Skin.Of("sea")) && models.Kits.Count == Kit.All.Count);
-                models.Merge(true);
+                var models = AllModels.Ready(m => Assert.True(m.Has(Skin.Of("sea")) && m.Kits.Count == Kit.All.Count)).GetAwaiter().GetResult();
                 Assert.All(Skin.All, s => Assert.True(models.Has(s)));
                 Assert.All(models.Rooms.Values, r => Assert.True(r.Table >= 0 && r.Tv >= 0 && r.Bays.Count > 0));
                 Assert.False(models.More);
@@ -370,14 +369,18 @@ public sealed class RoomTests(Xunit.Abstractions.ITestOutputHelper say)
                 Assert.True(eye.At.X - reach > Plan.ShelfX && eye.At.X + reach < end, $"it moved from {slid} to {world.Slid} while looking at {eye.At.X}");
             }
         }
-        foreach (var e in Era.All) await Baker.For(e, world.Room.End); // A room is only changed for one whose light is known.
+        await Baker.For(world.Skin.For(at.Kit), world.Room.End); // A room is only changed for one whose light is known. The others would take a minute of a processor core.
         for (var i = 0; i < 400; i++) world.Step(1 / 60f);
         var box = world.Box(at).At;
         Assert.InRange(box.X, Plan.ShelfX, end);
         Assert.True(Math.Abs(box.X - world.Camera().At.X) < 0.55f);
         Assert.True(world.Still);
     }
+}
 
+/// <summary>More of the room, in a class of its own so that it runs beside the others.</summary>
+public sealed class RoomShelfTests
+{
     [Fact]
     public void TheLightIsKeptAndADamagedFileIsNotUsed()
     {
@@ -808,7 +811,11 @@ public sealed class RoomTests(Xunit.Abstractions.ITestOutputHelper say)
     }
 
     // ---- What is heard ----
+}
 
+/// <summary>What is heard in the room, and how its things move. Beside the others too.</summary>
+public sealed class RoomSoundTests(Xunit.Abstractions.ITestOutputHelper say)
+{
     /// <summary>A console that nobody gave sounds to would sound like any other.</summary>
     [Fact]
     public void EveryConsoleHasSoundsOfItsOwn() => Assert.All(Kit.All.Keys, id => Assert.Contains(id, Voice.All.Keys));
@@ -1180,7 +1187,7 @@ public sealed class RoomTests(Xunit.Abstractions.ITestOutputHelper say)
     public async Task ManualAndGameSwapInOneMove()
     {
         var shelf = new Shelf(Games(3));
-        var models = await Models.Ready(Skin.Of("sea"));
+        var models = await AllModels.Ready();
         var chance = new Random(5);
         var bad = new List<string>();
         foreach (var place in shelf.Places.GroupBy(p => p.Kit).Select(g => g.First()))

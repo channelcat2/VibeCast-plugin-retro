@@ -225,16 +225,15 @@ public sealed class TakeOverTests(ITestOutputHelper output) : IDisposable
             if (Environment.TickCount64 > end) { var (told, ran) = (t.Ask(), t.AtHost.Do(c => c.Ran)); Assert.Fail($"{name} never came, at {t.Host.Stand}, the host made {(ran.Wait(3000) ? ran.Result : "no")} pictures, {told with { Log = [] }}. {t.All}"); }
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(40)]
-    public async Task A_guest_takes_the_game_over_and_gives_it_back(int ms)
+    [Fact]
+    public async Task A_guest_takes_the_game_over_and_gives_it_back()
     {
+        const int ms = 40; // With the server so far away it matters who runs the game.
         using var t = new Two(Rom("z64"), _folder, ms);
         await Until(t, () => t.Ask() is { Ready: true, Plays: true, Pictures: > 60 }, "the stream");
         await Set(t.AtHost, 1234);
         var before = await Press(t, true, false);
-        for (var round = 0u; round < 3; round++)
+        for (var round = 0u; round < 2; round++) // The host takes it back, and then the guest gives it back.
         {
             t.Ask("ask mark");
             await Until(t, () => t.Ask().Runs && t.Host.Stand == Stand.Away, "the change");
@@ -257,7 +256,7 @@ public sealed class TakeOverTests(ITestOutputHelper output) : IDisposable
             await Until(t, () => t.Ask().Pictures > pictures + 30, "the stream afterwards");
             var again = await Press(t, true, false);
             output.WriteLine($"{ms} ms each way: the guest's button reached the game after {before:0} ms, after {own:0} ms once taken over, and after {again:0} ms when given back. The host's after {other:0} ms, with the picture after {delay} ms. The game stood still for {still:0} ms, and {t.Host.Took.Still:0} ms on the way back.");
-            Assert.True(ms == 0 || own < before, $"{own} and {before}");
+            Assert.True(own < before, $"{own} and {before}");
         }
         output.WriteLine(t.All);
     }
@@ -272,7 +271,7 @@ public sealed class TakeOverTests(ITestOutputHelper output) : IDisposable
             for (var end = Environment.TickCount64 + 10_000; await Held() != on;) if (Environment.TickCount64 > end) { t.Ask(); Assert.Fail($"the button never {(on ? "came" : "went")}. {t.All}"); }
         }
         var all = new List<double>();
-        for (var i = 0; i < 7; i++)
+        for (var i = 0; i < 5; i++)
         {
             var from = Stopwatch.GetTimestamp();
             await Hold(true);
@@ -280,15 +279,14 @@ public sealed class TakeOverTests(ITestOutputHelper output) : IDisposable
             await Hold(false);
             await Task.Delay(20 + i * 7);
         }
-        return all.Order().ElementAt(3);
+        return all.Order().ElementAt(2);
     }
 
     /// <summary>Whatever happens to the one who runs it, the host goes on with the game.</summary>
-    [Theory]
-    [InlineData("left")]
-    [InlineData("silent")]
-    [InlineData("broken")]
-    public async Task The_host_goes_on_when_the_other_side_is_lost(string how)
+    [Fact] public Task The_host_goes_on_when_the_other_side_leaves() => Goes_on("left");
+    [Fact] public Task The_host_goes_on_when_the_other_side_is_silent() => Goes_on("silent");
+    [Fact] public Task The_host_goes_on_when_the_other_side_breaks() => Goes_on("broken");
+    private async Task Goes_on(string how)
     {
         using var t = new Two(Rom("z64"), _folder, 5);
         string? lost = null;

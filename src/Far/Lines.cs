@@ -327,6 +327,9 @@ internal sealed class GuestLine : IDisposable
         _log($"the shared game: over the server again, {why}");
     }
 
+    /// <summary>How long after one was lost, in milliseconds. Only tests change it.</summary>
+    internal static int Pause { get; set; } = 8000;
+
     /// <summary>Looks for a direct way, and once more some time after one was lost.</summary>
     private async Task Look(int line)
     {
@@ -334,7 +337,7 @@ internal sealed class GuestLine : IDisposable
         {
             for (var tries = 0; tries < 4; tries++)
             {
-                if (tries > 0) await Task.Delay(8000 * tries, _end.Token).ConfigureAwait(false);
+                if (tries > 0) await Task.Delay(Pause * tries, _end.Token).ConfigureAwait(false);
                 Attempt a;
                 Link link;
                 lock (_comes)

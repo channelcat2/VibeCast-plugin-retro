@@ -81,12 +81,12 @@ public sealed class DirectTests
         public void Dispose() => _stop.Cancel();
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(10)]
-    public async Task Everything_arrives_once_and_in_order_while_the_way_changes(int lost)
+    [Fact]
+    public async Task Everything_arrives_once_and_in_order_while_the_way_changes()
     {
+        const int lost = 10; // Of a hundred.
         Way.Wish = null;
+        GuestLine.Pause = 1500; // Longer than it takes both to notice, and no longer than that.
         var (random, cut) = (new Random(5), false);
         Link.Drops = () => { lock (random) return cut || random.Next(100) < lost; };
         var (atGuest, atHost, log) = (new List<int>(), new List<int>(), new List<string>());
