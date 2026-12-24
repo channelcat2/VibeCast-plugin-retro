@@ -8,9 +8,7 @@ namespace VibeCast.Retro.Tests;
 /// <summary>Measures in every look that games, shelves and desk leave each other room.</summary>
 public sealed class ClearanceTests
 {
-    /// <summary>Looks whose furniture is still to be made over. A new look never belongs here.</summary>
-    private static readonly string[] Later = ["city", "sea", "machine", "keep", "pixels", "orbit", "haunted"];
-    public static TheoryData<string> Looks => [.. Skin.All.Select(s => s.Id).Except(Later)];
+    public static TheoryData<string> Looks => [.. Skin.All.Select(s => s.Id)];
 
     private sealed class Bare : ICovers
     {
@@ -86,6 +84,14 @@ public sealed class ClearanceTests
         // The full lines of a part: its first game, one in the middle and its last.
         var at = shelf.Bays.GroupBy(b => (b.Section, b.Lines.First(l => l.Count > 0)[0].Kit.Id)).SelectMany(g => g.Key.Section == Section.Console ? g.Take(1) : g)
             .SelectMany(b => { var l = b.Lines.OrderByDescending(l => l.Count).First(); return b.Section == Section.Console ? [l[0], l[l.Count / 2], l[^1]] : b.Lines.SelectMany(q => q); }).ToList();
+        // All that is seen after a leap to other shelves, while they turn or go by. It happens between the others, for it takes long to look at all.
+        for (var leap = 0; leap < 3; leap++)
+        {
+            world.Look(shelf.Places[0]);
+            for (var i = 0; i < 90; i++) world.Step(1 / 30f);
+            world.Look(shelf.Places[^(1 + leap * (shelf.Places.Count / 3))]);
+            for (var moment = 1; moment < 5; moment++) { for (var i = 0; i < 5; i++) world.Step(1 / 60f); Measure(true); }
+        }
         foreach (var place in at)
         {
             world.Look(place);
@@ -95,12 +101,18 @@ public sealed class ClearanceTests
             {
                 if (moment == 1) world.Look(shelf.Next(place, Nav.Right) is var n && n != place ? n : shelf.Next(place, Nav.Left));
                 if (moment > 0) for (var i = 0; i < 2; i++) world.Step(1 / 60f);
+                Measure(moment == 0);
+            }
+        }
+        void Measure(bool all)
+        {
+            {
                 world.Show(things, motes);
-                var room = models.Rooms[skin.For(place.Kit)];
+                var room = models.Rooms[skin.Rooms.Length == 1 ? skin.Rooms[0] : skin.For(world.Focus!.Kit)];
                 var hard = room.Bays.Values.SelectMany(b => new[] { b.Bay, b.End }).Concat(room.Around.Values.SelectMany(a => a.Where(h => !h.Holder.Soft).Select(h => h.Shape))).Append(room.Table).ToHashSet();
                 var around = things.Where(t => hard.Contains(t.Shape) && t.Seen is > 0.5f and < 1.5f).ToList();
                 var out_ = things.Where(t => boxes.ContainsKey(t.Shape) && t.Picked > 0).ToList();
-                foreach (var t in moment == 0 ? things.Where(t => boxes.ContainsKey(t.Shape) || medias.ContainsKey(t.Shape)) : things.Where(t => (boxes.ContainsKey(t.Shape) || medias.ContainsKey(t.Shape)) && t.Picked > 0))
+                foreach (var t in all ? things.Where(t => boxes.ContainsKey(t.Shape) || medias.ContainsKey(t.Shape)) : things.Where(t => (boxes.ContainsKey(t.Shape) || medias.ContainsKey(t.Shape)) && t.Picked > 0))
                 {
                     var box = boxes.TryGetValue(t.Shape, out var kit);
                     kit ??= medias[t.Shape];
@@ -122,5 +134,25 @@ public sealed class ClearanceTests
         var said = new StringBuilder();
         foreach (var (what, many) in bad.Take(60)) said.Append($"\n{what} ({many})");
         Assert.True(bad.Count == 0, said.ToString());
+    }
+
+    /// <summary>A column may stand before the line between two parts, as in the castle.</summary>
+    private const float Post = 0.040f;
+    /// <summary>The parts of a bookcase stand beside each other, and none of them goes into the next one: there its sides would be cut off.</summary>
+    [Theory, MemberData(nameof(Looks))]
+    public async Task NoShelfCutsIntoTheNext(string look)
+    {
+        var models = await AllModels.Ready();
+        foreach (var era in Skin.Of(look).Rooms)
+        {
+            var curl = era.Rack.Curl;
+            foreach (var (bay, _) in models.Rooms[era].Bays.Values)
+                foreach (var v in models[bay].Vertices)
+                {
+                    // How far along the bookcase it is, on a tower as an angle.
+                    var x = curl == 0 ? v.At.X : MathF.Atan2(v.At.X, v.At.Z - Plan.ShelfFront - 1 / curl) / -curl;
+                    Assert.InRange(x, -Post, Plan.BayStep + Post);
+                }
+        }
     }
 }

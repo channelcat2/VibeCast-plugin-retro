@@ -125,10 +125,9 @@ float4 Drive(V v) : SV_Target
         float up = saturate((v.At.y - 0.07) / 1.3);
         float3 of = lerp(float3(0.050, 0.014, 0.110), float3(0.170, 0.026, 0.170), up), n = normalize(v.Normal);
         float ao = Corner(v), high = v.At.y - 0.72;
-        // It fills most of the picture, so it has a light of its own: the evening, its shadows, and a shine of the sky that goes along with whoever looks.
-        float lit = Lit(v.At, n) * saturate(dot(n, Sun.xyz) * 6 + 0.1) * saturate(dot(n, Sun.xyz));
+        // A shine of the sky goes along with whoever looks.
         float sheen = Bell((d.x / max(-d.z, 0.2) + 0.45 * high - 0.12) / 0.20);
-        c = of * (0.80 * ao + SunColour.rgb * lit) + float3(0.10, 0.020, 0.085) * sheen * ao * (0.35 + 0.65 * up);
+        c = Walled(v, of, n, 0.95) + float3(0.10, 0.020, 0.085) * sheen * ao * (0.35 + 0.65 * up);
         float net = max(Strokes(v.Uv.x * 16, 0.012), Strokes(v.At.y * 17.35, 0.012));
         c += lerp(float3(0.05, 0.45, 0.80), float3(0.95, 0.08, 0.60), up) * net * 0.16;
     }

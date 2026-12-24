@@ -1031,8 +1031,14 @@ internal sealed class RoomScreen : Screen
         // The game first, for it may be drawing on what belongs to the room.
         _play?.Close();
         Over();
-        _scene?.Dispose();
-        _window.Dispose();
+        // It ends by itself, and its window goes after it. Home does not wait for that.
+        _window.Visibility = Visibility.Hidden;
+        if (_scene is { } scene)
+        {
+            scene.Dispose();
+            _ = scene.Gone.ContinueWith(_ => _retro.Host.Later(_window.Dispose), TaskScheduler.Default);
+        }
+        else _window.Dispose();
         if (_hdr) _ = _retro.Host.UseHdr(false);
     }
 }

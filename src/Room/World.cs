@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Numerics;
 
 namespace VibeCast.Retro.Room;
@@ -40,17 +41,44 @@ internal sealed class Models
         {
             if (_made is not null) return _made;
             var done = new TaskCompletionSource<Models>(TaskCreationOptions.RunContinuationsAsynchronously);
+            // Its thread waits for as long as somebody uses them, and must not be what keeps them.
+            TaskCompletionSource<Models>?[] handed = [done];
             var t = new Thread(() =>
             {
-                Models m;
-                try { m = new Models(first); } catch (Exception e) { done.SetException(e); return; }
-                done.SetResult(m);
-                m._asked.Wait();
-                m.Others();
+                if (Begin(first, handed) is not { } its) return;
+                while (!its.Asked.Wait(5000)) if (!Used(its.Made)) return;
+                Finish(its.Made);
             }) { IsBackground = true, Name = "Room models" };
             t.SetApartmentState(ApartmentState.STA); // For painting the words on things.
             t.Start();
             return _made = done.Task;
+        }
+    }
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static (WeakReference<Models> Made, ManualResetEventSlim Asked)? Begin(Skin first, TaskCompletionSource<Models>?[] handed)
+    {
+        var done = handed[0]!;
+        handed[0] = null;
+        try
+        {
+            var m = new Models(first);
+            done.SetResult(m);
+            return (new(m), m._asked);
+        }
+        catch (Exception e) { done.SetException(e); return null; }
+    }
+    /// <summary>In a method of its own, like the other two: what a method has once held can count as held until it ends, and the thread's never does.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool Used(WeakReference<Models> made) => made.TryGetTarget(out _);
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Finish(WeakReference<Models> made) { if (made.TryGetTarget(out var m)) m.Others(); }
+    /// <summary>Windows is short of memory and nobody is in the room: its shapes go, and are made again for the next visit, which then takes two or three seconds longer.</summary>
+    /// <param name="used">Somebody is in the room after all. Whoever comes in says so before asking for the shapes.</param>
+    public static void Let(Func<bool> used)
+    {
+        lock (Door)
+        {
+            if (!used() && _made is { IsCompleted: true }) _made = null;
         }
     }
     private static readonly Lock Door = new();
@@ -591,10 +619,9 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
     /// <summary>Where something of a part of the bookcase really is. It comes as if all of it was straight.</summary>
     private Pose Stand(Pose q, int bay)
     {
-        var mid = Left(bay) + Plan.BayStep / 2;
         if (Curl is not 0 and var curl)
         {
-            var x = Rack.Sided ? mid : q.At.X;
+            var x = q.At.X;
             q = (q with { At = q.At - new Vector3(x, 0, Plan.ShelfFront) }).In(Rack.Bent(x, Hub, curl));
         }
         return q;
@@ -602,8 +629,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
     /// <summary>The same for a shape that is a whole part of the bookcase, or lies along it. It is bent already.</summary>
     private Matrix4x4 Along(int bay)
     {
-        var mid = Rack.Sided ? Plan.BayStep / 2 : 0;
-        return Matrix4x4.CreateTranslation(-mid, 0, -Plan.ShelfFront) * Rack.Bent(Left(bay) + mid, Hub, Curl).Matrix;
+        return Matrix4x4.CreateTranslation(0, 0, -Plan.ShelfFront) * Rack.Bent(Left(bay), Hub, Curl).Matrix;
     }
     /// <summary>The middle of the foot of a place, and how one stands there where they don't all stand straight. While the look changes it is in between.</summary>
     private Vector3 Foot(Bay bay, int row, float x) => new(Here(x), bay.Floor(row), Plan.ShelfFront - 0.046f);
@@ -656,7 +682,8 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
         var sway = turn * Life;
         var home = p.At + Moved(p);
         var before = new Pose(new(Here(home.X), home.Y + 0.0022f * sway * MathF.Sin(Clock * 1.1f), Plan.ShelfFront + 0.215f), Pose.Turned(-2 + 0.8f * sway * MathF.Sin(Clock * 0.83f), 9 + 2.4f * sway * MathF.Sin(Clock * 0.61f)));
-        var at = Pose.Between(Kept(p), before, turn);
+        // From a tower it comes straight out of its own place, also while that is turning away.
+        var at = Pose.Between(Kept(p), Stand(before, p.Bay), turn);
         return at with { At = at.At + new Vector3(0, 0.016f * lift, 0) };
     }
 
@@ -978,11 +1005,11 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
             else if (Here(bay.X) + Plan.BayStep < left || Here(bay.X) > right || !sliding && (slot < first || slot >= first + Parts)) continue;
             var part = Along(i);
             Both(was.Bays[bay.Rows].Bay, now.Bays[bay.Rows].Bay, new(0, part) { Slide = Slid, Pitch = bay.Pitch, Lit = 1, Bulb = Now.Strip });
-            if (bends ? i == Shelf.Bays.Count - 1 : slot == first + Parts - 1) Both(was.Bays[bay.Rows].End, now.Bays[bay.Rows].End, new(0, bends && !Rack.Sided ? At(0, 0, -Plan.ShelfFront) * Rack.Bent(Here(bay.X) + Plan.BayStep, Hub, Curl).Matrix : At(Plan.BayStep, 0, 0) * part) { Slide = Slid });
+            if (bends ? i == Shelf.Bays.Count - 1 : slot == first + Parts - 1) Both(was.Bays[bay.Rows].End, now.Bays[bay.Rows].End, new(0, bends ? At(0, 0, -Plan.ShelfFront) * Rack.Bent(Here(bay.X) + Plan.BayStep, Hub, Curl).Matrix : At(Plan.BayStep, 0, 0) * part) { Slide = Slid });
             Surround(things, was, _was, i, bay, false, _change >= 1 ? 0 : going);
             Surround(things, now, _is, i, bay, false, coming);
             var hangs = Vector3.Lerp(_was.Showcase?.Sign ?? Vector3.Zero, _is.Showcase?.Sign ?? Vector3.Zero, _change >= 1 ? 1 : Ease.Soft(_change));
-            var sign = new Thing(models.Sign, Stand(new(new Vector3(Here(bay.X) + Plan.BayStep / 2, Plan.ShelfHigh + 0.032f, Plan.ShelfFront + 0.0215f) + hangs, Quaternion.Identity), i).Matrix) { Tint = Renderer.Linear(0xB08A48) };
+            var sign = new Thing(models.Sign, Stand(new(new Vector3(Here(bay.X) + Plan.BayStep / 2, Plan.ShelfHigh + 0.032f, Plan.ShelfFront + 0.0215f) + hangs, Quaternion.Identity), i).Matrix) { Tint = Renderer.Linear(0xB08A48), Picked = 0.7f }; // It can be read in the darkest corner.
             covers.Dress(ref sign, bay);
             things.Add(sign);
             // Boards without games have some other things on them, always the same ones at the same place.

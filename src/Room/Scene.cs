@@ -26,6 +26,11 @@ internal sealed class Scene : IDisposable
     private readonly ConcurrentQueue<Action> _orders = new();
     private readonly AutoResetEvent _wake = new(false);
     private readonly Thread _thread;
+    private readonly TaskCompletionSource _ceased = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    /// <summary>Nothing of it is left on the graphics card.</summary>
+    public Task Gone => _ceased.Task;
+    /// <summary>How many rooms somebody is in: none or one.</summary>
+    private static int _open, _visits;
     private volatile bool _end, _visible, _hdr, _again;
     private volatile Showing? _showing;
     private volatile Lent? _lent;
@@ -61,6 +66,8 @@ internal sealed class Scene : IDisposable
         _thread = new Thread(Run) { IsBackground = true, Name = "Room", Priority = ThreadPriority.Highest };
         // For painting the words on things.
         _thread.SetApartmentState(ApartmentState.STA);
+        Interlocked.Increment(ref _open);
+        Interlocked.Increment(ref _visits);
         _thread.Start();
     }
 
@@ -455,8 +462,12 @@ internal sealed class Scene : IDisposable
             _renderer?.Dispose();
             _stage?.Dispose();
             Tidy.Soon();
-            Tidy.Soon(3000, () => true); // The home page has come to rest by then.
+            // Whoever comes back within two minutes finds the shapes still there. Making them again takes seconds.
+            var visit = Volatile.Read(ref _visits);
+            Tidy.Soon(Tidy.Later, () => Volatile.Read(ref _open) == 0 && Volatile.Read(ref _visits) == visit, () => Models.Let(() => Volatile.Read(ref _open) != 0));
+            Tidy.Soon(3000, () => Volatile.Read(ref _open) == 0); // The home page has come to rest by then, unless somebody is in the room again.
             _ = _sounds?.ContinueWith(s => s.Result.Dispose(), TaskContinuationOptions.OnlyOnRanToCompletion);
+            _ceased.TrySetResult();
         }
     }
     /// <summary>It can't go on.</summary>
@@ -803,11 +814,12 @@ internal sealed class Scene : IDisposable
         if (from < _world!.Switch && to >= _world.Switch) Switched?.Invoke();
     }
 
+    /// <summary>Ends in the background: nobody waits for the graphics card, and the room can be opened again meanwhile. Its window has to be there until <see cref="Gone"/>.</summary>
     public void Dispose()
     {
+        if (!_end) Interlocked.Decrement(ref _open);
         _end = true;
         _wake.Set();
         lock (_painting) Monitor.PulseAll(_painting);
-        _thread.Join(4000);
     }
 }

@@ -128,7 +128,10 @@ internal static partial class Skins
         // A cabinet with a window: posts that shine, a painted back, thin boards of glass, and a rail for the claw above.
         m.Put(Box(Matter.Chrome, Plan.BayPost / 2, top / 2 + 0.16f, z + 0.10f, 0.018f, top + 0.32f, 0.018f, 0.004f)).Put(Box(Matter.DarkWood, Plan.BayPost / 2, top / 2, z - 0.02f, Plan.BayPost * 0.6f, top, deep - 0.05f));
         m.Put(Straight(Matter.OwnG, 0.0045f, new(Plan.BayPost / 2, 0.02f, ShelfLip + 0.004f), new(Plan.BayPost / 2, top + 0.30f, ShelfLip + 0.004f)));
-        m.Quad(new(mid, top / 2 + 0.15f, ShelfBack + 0.01f), X * Plan.BayWide, Y * (top + 0.28f), Matter.OwnC);
+        // The back has the look of a cabinet's body, but with light in it. Its place in the picture says so, see Arcade.hlsl.
+        var back = new Mesh().Quad(new(mid, top / 2 + 0.15f, ShelfBack + 0.01f), X * Plan.BayWide, Y * (top + 0.28f), Matter.OwnC);
+        for (var i = 0; i < back.Vertices.Count; i++) back.Vertices[i] = back.Vertices[i] with { Uv = back.Vertices[i].Uv + new Vector2(100, 0) };
+        m.Put(back);
         m.Put(Boards(rows, pitch, (i, y) => i == rows ? new() : Box(i == 0 ? Matter.DarkWood : Matter.DmgGlass, mid, y - 0.004f, z, Plan.BayWide, 0.008f, deep - 0.004f, 0.002f).Put(Box(Matter.OwnH, mid, y - 0.004f, ShelfLip - 0.001f, Plan.BayWide, 0.005f, 0.004f)))).Put(Lights(rows, pitch));
         m.Put(Box(Matter.DarkWood, mid, 0.045f, z + 0.004f, Plan.BayWide, 0.09f, deep, 0.006f));
         // Its head, with the name between bulbs.
@@ -263,19 +266,22 @@ internal static partial class Skins
         m.Put(Cushion(Matter.ClothB, -0.58f, 0.50f, 0.13f, 0.34f, 0.32f, 0.12f, 14)).Put(new Mesh().Put(Cushion(Matter.Pink, 0, 0, 0, 0.30f, 0.29f, 0.11f), Matrix4x4.CreateRotationZ(0.35f) * Matrix4x4.CreateTranslation(0.52f, 0.52f, 0.14f)));
         return m.Put(Straight(Matter.OwnD, 0.004f, new(-0.78f, 0.36f, 0.383f), new(0.78f, 0.36f, 0.383f)));
     }
+    private static Mesh CitySide(float top) => Box(Matter.Wood, 0.010f, (top + 0.12f) / 2, (ShelfLip + ShelfBack) / 2 + 0.006f, 0.020f, top + 0.12f, ShelfLip - ShelfBack + 0.05f, 0.008f);
+
     private static Mesh CityBay(Ink ink, int rows, float pitch)
     {
         var top = TopOf(rows, pitch);
         const float w = Plan.BayStep, mid = w / 2, deep = ShelfLip - ShelfBack, z = (ShelfLip + ShelfBack) / 2;
         var m = new Mesh();
         // One machine that sells them: a body with round edges, a lit window, buttons under each line, a slot below.
-        foreach (var x in new[] { 0.012f, w - 0.012f }) m.Put(Box(Matter.Wood, x, (top + 0.12f) / 2, z + 0.006f, 0.024f, top + 0.12f, deep + 0.05f, 0.008f));
-        m.Quad(new(mid, top / 2 + 0.03f, ShelfBack + 0.012f), X * (w - 0.04f), Y * top, Matter.Panel);
+        // The games begin 28 mm from the left and end 6 mm from the right, so each has only its left side. The last one gets an end.
+        m.Put(CitySide(top));
+        m.Quad(new(mid + 0.008f, top / 2 + 0.03f, ShelfBack + 0.012f), X * (w - 0.020f), Y * top, Matter.OwnG);
         m.Put(Box(Matter.Wood, mid, 0.042f, z + 0.010f, w - 0.02f, 0.084f, deep + 0.03f, 0.006f)).Put(Box(Matter.Hole, mid - 0.13f, 0.044f, ShelfLip + 0.016f, 0.42f, 0.046f, 0.006f)).Put(Box(Matter.Chrome, mid + 0.27f, 0.046f, ShelfLip + 0.017f, 0.12f, 0.050f, 0.006f, 0.002f)).Put(Box(Matter.OwnE, mid + 0.27f, 0.055f, ShelfLip + 0.021f, 0.050f, 0.005f, 0.003f));
         m.Put(Boards(rows, pitch, (i, y) =>
         {
             if (i == rows) return new();
-            var b = Box(Matter.Chrome, mid, y - 0.008f, z, w - 0.05f, 0.016f, deep - 0.004f, 0.002f);
+            var b = Box(Matter.Chrome, mid + 0.008f, y - 0.008f, z, w - 0.022f, 0.016f, deep - 0.004f, 0.002f);
             for (var k = 0; k < 6; k++) b.Put(Box((k + i * 2) % 5 == 0 ? Matter.OwnD : Matter.OwnE, w * (k + 0.5f) / 6, y - 0.008f, ShelfLip + 0.0005f, 0.030f, 0.007f, 0.004f, 0.001f));
             return b;
         })).Put(Lights(rows, pitch, 0.014f));

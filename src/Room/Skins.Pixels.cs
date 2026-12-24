@@ -34,7 +34,7 @@ internal static partial class Skins
         Build = ink =>
         {
             const float b = 0.40f;
-            var f = new Fittings { Shell = Dome().Put(Ground()), Table = PixelTable(), Tv = PixelTv(ink), Bay = PixelBay, BayEnd = (_, _) => new() };
+            var f = new Fittings { Shell = Dome().Put(Ground()), Table = PixelTable(), Tv = PixelTv(ink), Bay = PixelBay, BayEnd = (_, _) => BackedEnd(Matter.DarkWood, PixelTop) };
             Mesh Cubes(params (int X, int Y, int Z)[] at) { var m = new Mesh(); foreach (var (x, y, z) in at) m.Put(Box(Matter.OwnC, (x + 0.5f) * b, (y + 0.5f) * b, (z + 0.5f) * b, b, b, b)); return m; }
             void Many(Mesh m, float x, float y, float z, float every, float kind, Func<float, Matrix4x4>? moves = null) => f.Props.Add(new(m, At(x, y, z), NoShadow: true) { Every = every, Tint = new(kind / 8, 0, 0), Moves = moves });
             f.Props.Add(new(PixelSeat(), At(-0.42f, 0, 1.50f), NoShadow: true));

@@ -114,6 +114,15 @@ float4 Keep(V v) : SV_Target
         Surface s = Plain(v, float3(0.80, 0.68, 0.48), 0.5);
         c = Shade(v.At, s, n, 1, 0, 0) + float3(1.6, 0.62, 0.16) * exp(-max(v.Uv.y, 0) * 4.5) * 0.9;
     }
+    else if (part == 7)
+    {
+        // The back of each niche: red velvet with a pattern of gold, in the light of its candles.
+        float2 p = float2(x, v.At.y) / 0.034; p.x += 0.5 * (floor(p.y) % 2); float2 q = frac(p) - 0.5;
+        float weave = 0.86 + 0.28 * Noise(float3(x * 260, v.At.y * 90, 1)), lily = smoothstep(0.17, 0.13, abs(q.x) + abs(q.y)) * Seen(v.At, 0.012);
+        float3 of = lerp(float3(0.40, 0.050, 0.060) * weave, float3(0.62, 0.36, 0.10), lily * 0.55);
+        float up = v.Uv.y > 1 ? 0 : saturate(v.Uv.y);
+        c = of * (float3(1.25, 0.86, 0.55) * (0.62 + 0.80 * up) * lerp(0.45, 1, Corner(v)) * (0.94 + 0.06 * sin(t * 7 + x * 3)) + fire * 0.25);
+    }
     else if (part == 9)
     {
         // Fire. It always turns to whoever looks, see Skins.Keep.cs.

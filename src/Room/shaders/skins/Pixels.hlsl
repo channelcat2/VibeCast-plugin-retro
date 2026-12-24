@@ -121,5 +121,23 @@ float4 Pixels(V v) : SV_Target
         Surface s = Plain(v, l, 0.22); s.Metal = 0.6;
         c = Shade(v.At, s, n, 1, 0, 0) + l * (0.35 + 0.9 * Pow(saturate(dot(reflect(d, n), normalize(float3(-0.4, 0.6, 0.7)))), 8));
     }
+    else if (part == 5)
+    {
+        // The wall behind the games: earth under the grass, and below it the blue stones of a cave. Far away its points melt into one colour.
+        const float block = 0.0922;
+        float2 p = float2(x, v.At.y) / block, g = floor(p), f = frac(p); float2 q = floor(f * 16);
+        float r = Hash(float3(q, g.x * 3 + g.y * 17)), k = Any(g.x, g.y), down = 14 - g.y, edge_ = 1 + step(0.72, Any(g.x, 3));
+        float2 e = min(q, 15 - q);
+        float3 stone = lerp(float3(0.10, 0.24, 0.46), float3(0.14, 0.32, 0.56), k) * (r > 0.86 ? 1.16 : r < 0.14 ? 0.84 : 1), flat_ = lerp(float3(0.10, 0.24, 0.46), float3(0.14, 0.32, 0.56), k);
+        if (min(e.x, e.y) < 1) stone *= q.x < 1 || q.y > 14 ? 1.34 : 0.58;
+        float3 earth = float3(0.46, 0.26, 0.12) * (r > 0.85 ? 1.30 : r < 0.18 ? 0.72 : 1);
+        bool above = down < edge_ || down < edge_ + 1 && q.y > 12 - 2 * floor(3 * Hash(float3(q.x, g.x, 4)));
+        // Here and there something glitters in it.
+        float2 m = abs(q - 7.5); bool gem = !above && k > 0.93 && m.x + m.y < 5 && fmod(q.x + q.y, 5) > 0;
+        float seen = saturate(1.6 - 16 * 0.7 * max(fwidth(p.x), fwidth(p.y)));
+        float3 l = lerp(above ? float3(0.46, 0.26, 0.12) : flat_ * 0.96, gem ? float3(0.35, 0.95, 0.90) : above ? earth : stone, seen);
+        c = Walled(v, Rich(l), n, lerp(float3(2.1, 2.2, 2.4), float3(1.35, 1.0, 1.2), late)) * lerp(0.78, 1, saturate(v.At.y / 0.5));
+        c += gem ? float3(0.10, 0.60, 0.55) * Pow(0.5 + 0.5 * sin(t * 1.4 + k * 300 + q.x * 0.4), 6) * seen : 0;
+    }
     return Behind(o, float4(c + edge, 0));
 }
