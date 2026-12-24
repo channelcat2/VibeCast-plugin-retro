@@ -268,6 +268,57 @@ public class HoldingTests
         Assert.Equal(tight.Far * Sight.Air, held.Far, 4);
     }
 
+    /// <summary>Whoever follows holds the same after any press, also when some of what was told never came, and the manual here is shorter or came later.</summary>
+    [Theory, InlineData(0), InlineData(1), InlineData(2)]
+    public void WhoeverFollowsHoldsTheSame(int what)
+    {
+        var kind = new Medium(false, true, true);
+        Holding Made(int pages) { var h = new Holding((Wish)what, kind) { Opens = true, Manual = true }; h.Bring(pages, 0.7); return h; }
+        var (host, guest, random) = (Made(40), Made(40), new Random(what));
+        Nav[] keys = [Nav.Left, Nav.Right, Nav.Up, Nav.Down, Nav.Select, Nav.Back, Nav.Menu, Nav.PlayPause, Nav.Forward, Nav.PageDown];
+        for (var i = 0; i < 3000; i++)
+        {
+            if (host.Press(keys[random.Next(keys.Length)]) == Holding.Did.Away) host.Follow(HeldThere.Of(Made(40)));
+            if (random.Next(3) == 0) continue;
+            guest.Follow(HeldThere.Read(HeldThere.Place("snes", HeldThere.Of(host), "years"))!);
+            Assert.Equal(host.Now, guest.Now);
+            Assert.Equal(Holding.Did.Nothing, guest.Follow(HeldThere.Of(host)));
+        }
+        var short_ = Made(0);
+        var far = new HeldThere((Wish)what, true, false, false, false, true, 0, 0, 0, 1, -1, 15);
+        short_.Follow(far);
+        Assert.True(short_.Now is { Reading: true, Leaf: 0, Near: false });
+        short_.Bring(20, 0.7);
+        short_.Follow(far);
+        Assert.True(short_.Now is { Leaf: 10, Near: true });
+    }
+
+    [Fact]
+    public void WhatIsHeldIsReadWithCare()
+    {
+        var held = new HeldThere(Wish.Box, false, false, false, false, true, -5, 0, 0, 1, 0, 0);
+        var place = HeldThere.Place("snes", held, "arcade");
+        Assert.Equal((held, "snes", "arcade"), (HeldThere.Read(place), HeldThere.Console(place), HeldThere.LookOf(place)));
+        Assert.Equal(("snes", null, null), (HeldThere.Place("snes", null), HeldThere.Read("snes"), HeldThere.LookOf("snes")));
+        foreach (var bad in new[] { "snes held=", "snes held=1,2", "snes held=9,0,0,0,0,0,0,0,0,0,0,0", "snes held=0,0,0,0,0,0,999999,0,0,0,0,0", "snes held=0,0,0,0,0,0,0,0,0,0,0,-1", "snes held=0,x,0,0,0,0,0,0,0,0,0,0", "" }) Assert.Null(HeldThere.Read(bad));
+        Assert.Null(HeldThere.Read(null));
+    }
+
+    /// <summary>However fast one turns the pages, few messages go out, and the last one always does.</summary>
+    [Fact]
+    public async Task TheLastWordAlwaysGoesOut()
+    {
+        var said = new List<string?>();
+        var last = new TaskCompletionSource();
+        var teller = new Teller(b => { lock (said) said.Add(b?.Item); if (b?.Item == "29") last.TrySetResult(); });
+        for (var i = 0; i < 30; i++) teller.Say(new("retro") { Item = i.ToString() });
+        await last.Task.WaitAsync(TimeSpan.FromMinutes(2));
+        Assert.Equal(["0", "29"], said);
+        teller.End(null);
+        teller.Say(new("retro") { Item = "late" });
+        Assert.Equal(["0", "29", null], said);
+    }
+
     /// <summary>One button opens and closes the box, and what is in it can be taken out of the open one.</summary>
     [Fact]
     public void TheBoxOpensAndCloses()

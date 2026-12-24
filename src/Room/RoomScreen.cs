@@ -35,6 +35,7 @@ internal sealed class RoomScreen : Screen
     public RoomScreen(Retro retro, GamesScreen around, bool swapped, Action broken, Action ready)
     {
         (_retro, _around, _short, _broken, _ready) = (retro, around, swapped, broken, ready);
+        _teller = new(retro.Host.Server.Browses);
         _page = new(retro, () => _closed ? null : _scene, () => _retro.Host.UiScale * VisualTreeHelper.GetDpi(this).DpiScaleX);
         _grasp = new(() => _retro.Pads.Holds(Nav.Forward), () => _held is { Slid: true }, () => { if (_held is { } h) Handle(h.Let()); });
         InHand.Changed += Tell;
@@ -52,6 +53,7 @@ internal sealed class RoomScreen : Screen
         _retro.Library.Changed += OnLibrary;
         _retro.Theirs.Changed += OnLibrary;
         _retro.Host.Server.Changed += Invite;
+        _retro.Host.Server.Changed += Unfollow;
         _retro.Host.Server.BrowsingChanged += Looks;
         Loaded += (_, _) => Start();
         SizeChanged += (_, _) => Spread();
@@ -129,7 +131,7 @@ internal sealed class RoomScreen : Screen
         Guest Of(Person p)
         {
             var at = p.Id != me.Id && looks(p.Id) is { App: PartyItem.Game } b ? b : null;
-            return new(p.Id, Avatar.IdOf(p.Avatar, p.Face), p.Colour, p.Id == me.Id, at?.Item, at?.Place);
+            return new(p.Id, Avatar.IdOf(p.Avatar, p.Face), p.Colour, p.Id == me.Id, at?.Item, HeldThere.Console(at?.Place));
         }
         var others = people.Where(p => p.Online && p.Id != me.Id && party.Members.Contains(p.Id)).OrderBy(p => party.PlayerOf(p.Id) is >= 0 and var n ? n : 99).Take(7).ToList();
         return others.Count == 0 ? [] : [Of(me), .. others.Select(Of)];
@@ -141,14 +143,58 @@ internal sealed class RoomScreen : Screen
     private void Looks(string person) { if (_guests.Any(g => !g.Me && g.Key == person)) Invite(); }
 
     /// <summary>The others of the party are told which game is in focus, or that none is.</summary>
-    private void Say(Game? g) => _retro.Host.Server.Browses(g is null ? null : new(PartyItem.Game) { Place = g.Console.Id, Item = g.Id, Title = g.Title, Detail = g.Console.Name, Picture = Papers.Cover(g) });
-
-    /// <summary>Goes to a game on the shelf as a press would. False, and nothing is done, while something else is going on or it is not there.</summary>
-    internal bool Follow(string gameId)
+    private void Say(Game? g)
     {
-        if (_closed || !_revealed || _play is not null || _held is not null || _letting || _asks || _themes is not null || _bar is not null || _want is not null || _retro.Host.MenuOpen || _shelf?.Find(gameId) is not { } at) return false;
-        if (at != _focus) To(at);
+        _sayed = g;
+        _teller.Say(g is null ? null : new(PartyItem.Game) { Place = HeldThere.Place(g.Console.Id, _held is { } h ? HeldThere.Of(h) : null, _scene?.Skin.Id), Item = g.Id, Title = g.Title, Detail = g.Console.Name, Picture = Papers.Cover(g) });
+    }
+    private Game? _sayed;
+    private readonly Teller _teller;
+
+    /// <summary>
+    /// Goes to a game on the shelf as a press would, and holds its box or manual as the one does who is followed. False, and nothing is done, while something
+    /// else is going on or it is not there.
+    /// </summary>
+    internal bool Follow(Browsing sees)
+    {
+        if (_closed || !_revealed || _play is not null || _asks || _themes is not null || _bar is not null || _want is not null || _retro.Host.MenuOpen || _shelf?.Find(sees.Item ?? "") is not { } at) return false;
+        // In a locked party the room looks as the host's does. Whoever follows by choice keeps their own.
+        if (_retro.Host.Server.Party?.Locked == true && HeldThere.LookOf(sees.Place) is { } look && Skin.All.FirstOrDefault(s => s.Id == look) is { } skin && _scene is { } scene && scene.Skin != skin && !Holds) { _lentLook = true; Wear(skin); }
+        _sees = sees;
+        if (_letting) return true; // It goes on when that is back.
+        var shown = HeldThere.Read(sees.Place);
+        if (_held is { } h)
+        {
+            if (shown is { } s && _focus?.Game.Id == at.Game.Id && s.What == h.What) Lead(h, s); else LetGo();
+            return true;
+        }
+        if (at.Game.Id != _focus?.Game.Id) To(at);
+        if (shown is { } first) { Take(first.What); if (_held is { } now) Lead(now, first); }
         return true;
+    }
+
+    private Browsing? _sees;
+    /// <summary>The room has the look of the host, and gets its own back.</summary>
+    private bool _lentLook;
+    /// <summary>What has no manual here, so that it is said once.</summary>
+    private Holding? _lacks;
+
+    private void Lead(Holding h, HeldThere to)
+    {
+        if (_lacks == h && to.Reading) to = to with { Reading = false, Near = false, X = 0, Y = 0 };
+        var did = h.Follow(to);
+        if (did != Holding.Did.Nothing) Handle(did);
+    }
+
+    private bool Follows => _retro.Host.Server is { Party: { } p, Me.Id: var me } && p.Host != me && (p.Locked || p.Follows?.Contains(me) == true);
+
+    /// <summary>Nobody is followed any more, or not with the look of their room.</summary>
+    private void Unfollow()
+    {
+        if (!Follows) _sees = null;
+        if (!_lentLook || _closed || Holds || Follows && _retro.Host.Server.Party?.Locked == true) return;
+        _lentLook = false;
+        Wear(Skin.Of(_retro.Settings.RoomSkin));
     }
 
     /// <summary>What it is doing until it can be seen.</summary>
@@ -664,6 +710,7 @@ internal sealed class RoomScreen : Screen
         if (_scene is not { } scene || scene.Skin == s) return;
         scene.Skin = s;
         Fill();
+        if (_sayed is { } g) Say(g);
     }
 
     private void Take(Themes.Choice c)
@@ -714,6 +761,7 @@ internal sealed class RoomScreen : Screen
         if (_window.ActualHeight > 0) h.Aspect = _window.ActualWidth / _window.ActualHeight;
         scene.Hold(h.Now);
         Say();
+        if (_play is null && _sayed is { } g) Say(g);
     }
 
     /// <summary>What it is, and which button does what.</summary>
@@ -767,6 +815,7 @@ internal sealed class RoomScreen : Screen
         _scene?.Say("note", null);
         _scene?.Say("held", null);
         _scene?.Hold(null);
+        if (_play is null && _sayed is { } g) Say(g);
     }
 
     /// <summary>It is back where it belongs.</summary>
@@ -777,6 +826,8 @@ internal sealed class RoomScreen : Screen
         if (_play is { } play) { if (_arrived && !_coming) play.OnShown(); return; }
         Fill();
         if (_want is not null) { _then = null; Wanted(); return; }
+        Unfollow();
+        if (_sees is { } sees && Follows) { _then = null; Follow(sees); return; }
         var then = _then;
         _then = null;
         if (then is { } key && IsVisible) OnNav(key);
@@ -790,6 +841,7 @@ internal sealed class RoomScreen : Screen
         {
             h.Without();
             if (_play is null) Show(); else LetGo();
+            if (_sees is not null && Follows) { _lacks = h; why = $"{_retro.Host.Server.People.FirstOrDefault(p => p.Id == _retro.Host.Server.Party?.Host)?.Name ?? "The host"} is reading the manual.\n{(_retro.Papers.HasManual(p.Game) ? why : "It isn't available on this PC.")}"; }
             SayNote(why);
         }
         if (!_retro.Papers.HasManual(p.Game)) { Without("No manual is available for this game.\nTo add one, put a PDF with the same name next to the game file."); return; }
@@ -805,6 +857,7 @@ internal sealed class RoomScreen : Screen
             if (_closed || _held != h || stop.IsCancellationRequested) return;
             _scene?.Read(book);
             h.Bring(book.Count, book.Shape);
+            if (_sees is { } sees && Follows && HeldThere.Read(sees.Place) is { Reading: true } at) h.Follow(at); // They are pages ahead by now.
             Show();
         }
         catch (OperationCanceledException) { }
@@ -1025,8 +1078,10 @@ internal sealed class RoomScreen : Screen
         InHand.Changed -= Say;
         _retro.Library.Changed -= OnLibrary;
         _retro.Host.Server.Changed -= Invite;
+        _retro.Host.Server.Changed -= Unfollow;
         _retro.Host.Server.BrowsingChanged -= Looks;
-        Say(null);
+        _sayed = null;
+        _teller.End(null);
         _retro.Theirs.Changed -= OnLibrary;
         // The game first, for it may be drawing on what belongs to the room.
         _play?.Close();

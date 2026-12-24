@@ -40,6 +40,7 @@ internal sealed class Holding(Wish what, Medium kind = default)
     /// <summary>What came of a press.</summary>
     internal enum Did { Nothing, Moved, Turned, Leafed, Manual, Shut, Taken, Lid, Slid, Away }
 
+    public readonly Wish What = what;
     /// <summary>The manual was asked for alone, so there is no box to go back to.</summary>
     public readonly bool Alone = what == Wish.Manual;
     public bool Reading { get; private set; } = what == Wish.Manual;
@@ -103,6 +104,23 @@ internal sealed class Holding(Wish what, Medium kind = default)
         if (key == Nav.Select) { Near = !Near; (X, Y) = Reading ? (Both ? -1 : 0, 1) : (0, 0); return Did.Moved; }
         if (key == Nav.Back && Near) { Near = false; return Did.Moved; }
         return Reading ? Read(key) : Loose ? Turn(key) : Turned(key);
+    }
+
+    /// <summary>
+    /// It is held as somebody else in the party holds theirs. Says what came of it, as a press does. The place in the manual counts once that is here, so
+    /// this is said again then.
+    /// </summary>
+    public Did Follow(HeldThere to)
+    {
+        var (was, manual, loose, open, slid, leaf, turns) = (HeldThere.Of(this), Reading, Loose, Open, Slid, Leaf, (Quarter, Spin));
+        (Reading, Loose, Quarter, Spin, Tilt) = (to.Reading, to.Loose && !to.Reading, to.Quarter, to.Spin, to.Tilt);
+        (Open, Slid) = (Opens && to.Open, Slides && to.Slid);
+        if (!Reading || Pages > 0) (Near, X, Y) = (to.Near, to.X, to.Y);
+        else (Near, X, Y) = (false, 0, 0);
+        if (Pages > 0) Leaf = Math.Min(to.Leaf, Last);
+        if (!Reading && manual) (Got, Slow) = (0, false);
+        return HeldThere.Of(this) == was ? Did.Nothing : Reading && !manual ? Did.Manual : Loose && !loose ? Did.Taken : !Reading && manual || !Loose && loose ? Did.Shut
+            : Open != open ? Did.Lid : Slid != slid ? Did.Slid : Leaf != leaf ? Did.Leafed : (Quarter, Spin) != turns ? Did.Turned : Did.Moved;
     }
 
     /// <summary>The button is let go that holds the shutter open.</summary>

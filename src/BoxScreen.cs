@@ -42,8 +42,18 @@ internal sealed class BoxScreen : Screen
     private readonly TextBlock _note = Ui.Label("", 28, maxWidth: 900);
     private readonly Border _noted;
 
-    public BoxScreen(Retro retro, Game game, Wish what)
+    /// <summary>Puts it away. Null when this is a page of its own.</summary>
+    private readonly Action? _away;
+    private readonly Teller? _teller;
+    public Game Game => _game;
+    public Wish What => _held.What;
+
+    /// <param name="away">Given when it lies over the list, held as somebody else in the party holds it.</param>
+    /// <param name="tells">Those who follow along see it too. Not over a game that runs.</param>
+    public BoxScreen(Retro retro, Game game, Wish what, Action? away = null, bool tells = true)
     {
+        _away = away;
+        if (away is null && tells) _teller = new(retro.Host.Server.Browses);
         (_retro, _game, _kit, _held) = (retro, game, Kit.All.GetValueOrDefault(game.Console.Id), new Holding(what, Kit.All.GetValueOrDefault(game.Console.Id)?.Loose ?? default));
         _grasp = new(() => retro.Pads.Holds(Nav.Forward), () => !_closed && _held.Slid, () => Handle(_held.Let()));
         MouseDown += (_, e) => { if (e.ChangedButton == MouseButton.Middle && _held.Slides) { e.Handled = true; CaptureMouse(); Push(Nav.Forward, Hand.Keyboard); } };
@@ -280,9 +290,26 @@ internal sealed class BoxScreen : Screen
         else what.BeginAnimation(which, new DoubleAnimation(to, TimeSpan.FromMilliseconds(Turning)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
     }
 
+    /// <summary>Held as the one does who is followed.</summary>
+    public void Lead(HeldThere to)
+    {
+        _sees = to;
+        if (_lacks && to.Reading) to = to with { Reading = false, Near = false, X = 0, Y = 0 };
+        var did = _held.Follow(to);
+        if (did != Holding.Did.Nothing) Handle(did);
+    }
+    private HeldThere? _sees;
+    private bool _lacks;
+
+    private Browsing Told(HeldThere? held) => new(PartyItem.Game)
+    {
+        Place = HeldThere.Place(_game.Console.Id, held), Item = _game.Id, Title = _game.Title, Detail = _game.Console.Name, Picture = Papers.Cover(_game),
+    };
+
     private void Show(bool now = false)
     {
         Say();
+        _teller?.Say(Told(HeldThere.Of(_held)));
         if (ActualHeight <= 0) return;
         var (h, aspect) = (_held.Now, _held.Aspect = ActualWidth / ActualHeight);
         var reads = h is { Reading: true, Pages: > 0 };
@@ -403,6 +430,7 @@ internal sealed class BoxScreen : Screen
         void Without(string why)
         {
             _held.Without();
+            if (_away is not null) (_lacks, why) = (true, _retro.Papers.HasManual(_game) ? why : "The host is reading the manual.\nIt isn't available on this PC.");
             Note(why, true);
             Show();
         }
@@ -418,6 +446,7 @@ internal sealed class BoxScreen : Screen
             var (w, h) = Sheets.SizeOf(book.Shape);
             book.Ahead(w, h);
             _held.Bring(book.Count, book.Shape);
+            if (_away is not null && _sees is { Reading: true } at) _held.Follow(at);
             Note(null);
             Lay();
             Leaf();
@@ -460,7 +489,7 @@ internal sealed class BoxScreen : Screen
         if (_closed) return;
         switch (did)
         {
-            case Holding.Did.Away: _retro.Host.CloseScreen(); return;
+            case Holding.Did.Away: if (_away is { } away) away(); else _retro.Host.CloseScreen(); return;
             case Holding.Did.Taken: _fetch?.Cancel(); To(_spin, AxisAngleRotation3D.AngleProperty, 0, true); break;
             case Holding.Did.Shut: _fetch?.Cancel(); break;
             case Holding.Did.Manual when _held.Pages == 0: Fetch(); break;
@@ -489,5 +518,5 @@ internal sealed class BoxScreen : Screen
         if (!down) _grasp.Up(); else if (!repeat) OnNav(Nav.Forward);
         return true;
     }
-    public override void Close() { _closed = true; _gone.Cancel(); _pages?.Close(); }
+    public override void Close() { _closed = true; _teller?.End(Told(null)); _gone.Cancel(); _pages?.Close(); }
 }

@@ -44,6 +44,7 @@ internal sealed class GamesScreen : Screen
         if (none && (lib.Looking || !lib.Looked)) { if (_inner is null) Load(); return; }
         var view = _retro.Settings.View == Room && !_broken && !none ? Room : List;
         if (view == _view) return;
+        Away();
         if (_inner is Room.RoomScreen { Busy: true } or Room.RoomScreen { Holds: true }) return;
         Shut(true);
         var old = _inner;
@@ -73,7 +74,29 @@ internal sealed class GamesScreen : Screen
         return true;
     }
     /// <summary>Goes to the game that the host of the party has in focus, in the way they are shown here. False while that isn't possible.</summary>
-    public bool Follow(Browsing sees) => !_closed && _loader is null && sees.Item is { } id && _inner switch { Room.RoomScreen room => room.Follow(id), LibraryScreen list => list.Follow(id), _ => false };
+    public bool Follow(Browsing sees)
+    {
+        if (_closed || _loader is not null || sees.Item is not { } id) return false;
+        if (_inner is Room.RoomScreen room) { Away(); return room.Follow(sees); }
+        if (_inner is not LibraryScreen list) return false;
+        var shown = HeldThere.Read(sees.Place);
+        if (_box is { } old && (old.Game.Id != id || old.What != shown?.What)) Away();
+        if (!list.Follow(id)) return false;
+        if (shown is null || _retro.Games.FirstOrDefault(g => g.Id == id) is not { } game) return true;
+        if (_box is null) Children.Add(_box = new BoxScreen(_retro, game, shown.What, Away));
+        _box.Lead(shown);
+        return true;
+    }
+
+    /// <summary>Over the list: the box or manual that the one holds who is followed. When that ends, it is one's own to put back.</summary>
+    private BoxScreen? _box;
+    private void Away()
+    {
+        if (_box is not { } box) return;
+        _box = null;
+        Children.Remove(box);
+        box.Close();
+    }
     /// <summary>Other games are shown now, or none.</summary>
     public void Again() => _retro.Host.Later(Pick);
 
@@ -208,6 +231,7 @@ internal sealed class GamesScreen : Screen
     public override bool OnNav(Nav key)
     {
         if (_themes is { } t) { Choose(t, key); return true; }
+        if (_box is { } box) return box.OnNav(key);
         if (key == Nav.Forward && _inner is LibraryScreen && _retro.Games.Count > 0) { Themes(); return true; }
         return _inner?.OnNav(key) ?? key != Nav.Back;
     }
@@ -218,14 +242,15 @@ internal sealed class GamesScreen : Screen
         Pick(); // The settings may have been open over it.
         if (_inner == was) _inner?.OnShown();
     }
-    public override void OnLetter(char c) { if (_themes is null) _inner?.OnLetter(c); }
+    public override void OnLetter(char c) { if (_themes is null && _box is null) _inner?.OnLetter(c); }
     public override bool OnText(string text) => _inner?.OnText(text) ?? false;
     public override void OnHidden() => _inner?.OnHidden();
     public override void SetActive(bool active) => _inner?.SetActive(active);
     public override (Rect Area, ImageSource? Image)? Picture => _inner?.Picture;
     public override bool OnKey(Key key, bool down, bool repeat)
     {
-        if (_inner?.OnKey(key, down, repeat) == true) return true;
+        if (_box?.OnKey(key, down, repeat) == true) return true;
+        if (_box is null && _inner?.OnKey(key, down, repeat) == true) return true;
         if (Busy || !down) return false;
         if (key == Key.F4 && Keyboard.Modifiers == ModifierKeys.None) { if (!repeat) OnNav(Nav.PlayPause); return true; }
         if (_inner is Room.RoomScreen)
@@ -245,6 +270,7 @@ internal sealed class GamesScreen : Screen
         _closed = true;
         _retro.Library.Changed -= OnLibrary;
         _retro.Theirs.Changed -= Pick;
+        Away();
         _inner?.Close();
     }
 }
