@@ -37,7 +37,7 @@ public sealed class RetroPlugin : IPlugin
         host.AddMenu(() => CopyScreen.Lines(retro));
         host.AddApp(new PluginApp("retro", new Look("Retro games", "Nintendo, Sega and more", Look.Rgb(0x2B1B5A), Look.Rgb(0x7E62C9), Look.Rgb(0xB9A7EE),
             [("M7.5 6H16.5A6.5 6.5 0 1 1 13.2 16.8H10.8A6.5 6.5 0 1 1 7.5 6ZM6.6 9V11.1H4.5V12.9H6.6V15H8.4V12.9H10.5V11.1H8.4V9ZM17 8.6A1.2 1.2 0 1 0 17 11A1.2 1.2 0 1 0 17 8.6M17 13A1.2 1.2 0 1 0 17 15.4A1.2 1.2 0 1 0 17 13M14.8 10.8A1.2 1.2 0 1 0 14.8 13.2A1.2 1.2 0 1 0 14.8 10.8M19.2 10.8A1.2 1.2 0 1 0 19.2 13.2A1.2 1.2 0 1 0 19.2 10.8", 1)]),
-            () => new GamesScreen(retro)) { Join = item => Join(retro, item), Takes = (page, item) => page is GamesScreen games && games.Takes(item), With = () => retro.With is not null, Follow = (page, sees) => page is GamesScreen games && games.Follow(sees), Party = () => retro.PartyLines?.Invoke() ?? [Far.ShareMenu.Way(retro)] });
+            () => new GamesScreen(retro)) { Join = item => Join(retro, item), Takes = (page, item) => page is GamesScreen games && games.Takes(item), With = () => retro.With is not null, Follow = (page, sees) => page is GamesScreen games && games.Follow(sees), Games = () => Offered(retro), Party = () => retro.PartyLines?.Invoke() ?? [Far.ShareMenu.Way(retro)] });
         host.AddSettings(() => Options(retro));
         Room.Baker.Folder = System.IO.Path.Combine(host.Data, "light");
         _ = GetReady(retro);
@@ -49,6 +49,18 @@ public sealed class RetroPlugin : IPlugin
         };
         retro.Theirs.Changed += () => { if (settings.View == GamesScreen.Room && retro.Theirs.Shown) Room.RoomScreen.Prepare(retro); };
     }
+
+    /// <summary>The games, for those who look for something to play in the whole of VibeCast.</summary>
+    private static List<AppGame> Offered(Retro retro) =>
+        [.. retro.Games.Where(g => !g.Theirs).Select(g => new AppGame(g.Id, g.Title, () => new GamesScreen(retro, new("", PartyItem.Game, g.Id, g.Title, null, "")))
+        {
+            Detail = g.Console.Name, About = g.About.Text ?? "", Genre = g.Fact?.Genre ?? "", Year = g.Fact?.Year, Played = retro.Settings.Games.GetValueOrDefault(g.Id)?.Played,
+            Picture = async (width, ct) =>
+            {
+                try { return await retro.Boxes.Load(g, width, ct); }
+                catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException or NotSupportedException or System.IO.FileFormatException or ArgumentException) { return null; }
+            },
+        })];
 
     /// <summary>What somebody else runs, or a game that somebody asked the host for. In the room it is seen how the game is put into its console, unless it has run for a while.</summary>
     private static Screen Join(Retro retro, PartyItem item)

@@ -70,6 +70,25 @@ internal sealed class Boxes : IDisposable
             new Thread(Read) { IsBackground = true, Name = "Boxes", Priority = ThreadPriority.BelowNormal }.Start();
     }
 
+    /// <summary>One box for somebody outside of the shelves, such as the assistant. It is fetched if need be. Null when there is none, or not soon.</summary>
+    public async Task<BitmapSource?> Load(Game g, int width, CancellationToken ct)
+    {
+        if (Source(g) is not { } s) return null;
+        for (var i = 0; i < 40; i++)
+        {
+            if (s.Own is { } own && !File.Exists(s.File)) Keep(await File.ReadAllBytesAsync(own, ct).ConfigureAwait(false), s.File);
+            if (new FileInfo(s.File) is { Exists: true, Length: > 0 } file)
+            {
+                using var f = file.OpenRead();
+                return Open(f, Math.Clamp(width, 120, W), 0);
+            }
+            if (s.None.Length > 0 && File.Exists(s.None)) return null;
+            if (i == 0) Queue(g, true);
+            await Task.Delay(250, ct).ConfigureAwait(false);
+        }
+        return null;
+    }
+
     /// <summary>Fetches the boxes of all games that have none on the disk yet, a few at a time.</summary>
     public void All(List<Game> games) => _ = Task.Run(() => { foreach (var g in games) if (Source(g) is { } s && !File.Exists(s.File)) Queue(g, false); });
 

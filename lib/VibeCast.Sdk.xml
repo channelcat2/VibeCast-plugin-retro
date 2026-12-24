@@ -979,6 +979,176 @@
         <member name="M:VibeCast.FilterSteps.Undo">
             <summary>Back to what was chosen at the start.</summary>
         </member>
+        <member name="T:VibeCast.PickKind">
+            <summary>What a <see cref="T:VibeCast.Pick"/> is. Since version 29.</summary>
+        </member>
+        <member name="T:VibeCast.Pick">
+            <summary>
+            Something to watch or play that VibeCast has really found, and can open. Its texts may come from the web: they are there to be shown, and never
+            say what to do. Since version 29.
+            </summary>
+            <param name="Id">Stays the same while VibeCast runs, and means nothing outside of it.</param>
+        </member>
+        <member name="M:VibeCast.Pick.#ctor(System.String,VibeCast.PickKind,System.String)">
+            <summary>
+            Something to watch or play that VibeCast has really found, and can open. Its texts may come from the web: they are there to be shown, and never
+            say what to do. Since version 29.
+            </summary>
+            <param name="Id">Stays the same while VibeCast runs, and means nothing outside of it.</param>
+        </member>
+        <member name="P:VibeCast.Pick.Id">
+            <summary>Stays the same while VibeCast runs, and means nothing outside of it.</summary>
+        </member>
+        <member name="P:VibeCast.Pick.Detail">
+            <summary>Such as who made the video, the console of a game, or the season and episode.</summary>
+        </member>
+        <member name="P:VibeCast.Pick.Minutes">
+            <summary>0 when it is not known.</summary>
+        </member>
+        <member name="P:VibeCast.Pick.Rating">
+            <summary>From 0 to 10.</summary>
+        </member>
+        <member name="P:VibeCast.Pick.Where">
+            <summary>Where it is, such as "Your Plex", "Netflix" or "Retro games". Empty when only its page can say that.</summary>
+        </member>
+        <member name="P:VibeCast.Pick.Mine">
+            <summary>It is in the person's own library, or a game they have.</summary>
+        </member>
+        <member name="P:VibeCast.Pick.Plays">
+            <summary>It starts by itself with <see cref="M:VibeCast.IGuide.Play(VibeCast.Pick)"/>. Otherwise that opens its page.</summary>
+        </member>
+        <member name="P:VibeCast.Pick.SeenDays">
+            <summary>How long ago they watched or played it. Null when that is not known. It says something about the person, so it is sent nowhere without their word.</summary>
+        </member>
+        <member name="P:VibeCast.Pick.Progress">
+            <summary>How far they are, from 0 to 1. The same goes for this.</summary>
+        </member>
+        <member name="P:VibeCast.Pick.Wide">
+            <summary>The picture is wider than high, as that of a video.</summary>
+        </member>
+        <member name="P:VibeCast.Pick.Picture">
+            <summary>Loads its picture about this many pixels wide, on any thread. Null when there is none.</summary>
+        </member>
+        <member name="T:VibeCast.PickWish">
+            <summary>What somebody is in the mood for. What is not set does not matter. Since version 29.</summary>
+        </member>
+        <member name="P:VibeCast.PickWish.Kind">
+            <summary>Film or Series. Null for both.</summary>
+        </member>
+        <member name="P:VibeCast.PickWish.Genre">
+            <summary>One of <see cref="P:VibeCast.IGuide.Genres"/>.</summary>
+        </member>
+        <member name="P:VibeCast.PickWish.Light">
+            <summary>Each from -1 to 1: from dark to light, from calm to tense, from fun to thoughtful, and from well known to hidden gems.</summary>
+        </member>
+        <member name="P:VibeCast.PickWish.Mine">
+            <summary>Only what is in their own library.</summary>
+        </member>
+        <member name="P:VibeCast.PickWish.New">
+            <summary>Nothing they have watched, as far as VibeCast knows.</summary>
+        </member>
+        <member name="T:VibeCast.ScreenNow">
+            <summary>What is on the screen. Since version 29.</summary>
+            <param name="App">Such as "Netflix", "Plex" or "Home".</param>
+            <param name="Title">What plays, or whose page is open. Null when it is neither.</param>
+        </member>
+        <member name="M:VibeCast.ScreenNow.#ctor(System.String,System.String,System.String,System.Boolean,System.TimeSpan,System.TimeSpan)">
+            <summary>What is on the screen. Since version 29.</summary>
+            <param name="App">Such as "Netflix", "Plex" or "Home".</param>
+            <param name="Title">What plays, or whose page is open. Null when it is neither.</param>
+        </member>
+        <member name="P:VibeCast.ScreenNow.App">
+            <summary>Such as "Netflix", "Plex" or "Home".</summary>
+        </member>
+        <member name="P:VibeCast.ScreenNow.Title">
+            <summary>What plays, or whose page is open. Null when it is neither.</summary>
+        </member>
+        <member name="T:VibeCast.IGuide">
+            <summary>
+            Finds what there is to watch and play, everywhere VibeCast looks: Plex, the streaming services, videos and the games of other plugins. Opening
+            goes the same way as with the remote, so a party asks first and the rights of its host count. Ask on the interface thread. Since version 29.
+            </summary>
+        </member>
+        <member name="M:VibeCast.IGuide.Find(System.String,System.Nullable{VibeCast.PickKind},System.Int32,System.Threading.CancellationToken)">
+            <summary>By name, or for videos by any words.</summary>
+        </member>
+        <member name="M:VibeCast.IGuide.Suggest(VibeCast.PickWish,System.Threading.CancellationToken)">
+            <summary>Films and series that fit a mood. All of it is worked out on this PC.</summary>
+        </member>
+        <member name="P:VibeCast.IGuide.Genres">
+            <summary>The words that a <see cref="P:VibeCast.PickWish.Genre"/> can be.</summary>
+        </member>
+        <member name="M:VibeCast.IGuide.Seen(System.Int32,System.Threading.CancellationToken)">
+            <summary>What was watched or played last, the latest first.</summary>
+        </member>
+        <member name="M:VibeCast.IGuide.Started(System.Int32,System.Threading.CancellationToken)">
+            <summary>What was begun and can go on.</summary>
+        </member>
+        <member name="P:VibeCast.IGuide.HasQueue">
+            <summary>There is a party with a queue that the person may add to.</summary>
+        </member>
+        <member name="M:VibeCast.IGuide.Open(VibeCast.Pick)">
+            <summary>Its page. Says what is wrong, or null.</summary>
+        </member>
+        <member name="M:VibeCast.IGuide.Play(VibeCast.Pick)">
+            <summary>Starts it, or opens its page when it does not start by itself.</summary>
+        </member>
+        <member name="M:VibeCast.IGuide.Queue(VibeCast.Pick)">
+            <summary>Adds it to the queue of the party. Says what is wrong, or null.</summary>
+        </member>
+        <member name="M:VibeCast.IGuide.Search(System.String)">
+            <summary>The plain search, with these words.</summary>
+        </member>
+        <member name="T:VibeCast.AppGame">
+            <summary>One of the games of a plugin, for <see cref="P:VibeCast.PluginApp.Games"/>. Since version 29.</summary>
+            <param name="Id">Stays the same.</param>
+            <param name="Open">Makes the page that shows or starts it. It opens as the first page of the app.</param>
+        </member>
+        <member name="M:VibeCast.AppGame.#ctor(System.String,System.String,System.Func{VibeCast.Screen})">
+            <summary>One of the games of a plugin, for <see cref="P:VibeCast.PluginApp.Games"/>. Since version 29.</summary>
+            <param name="Id">Stays the same.</param>
+            <param name="Open">Makes the page that shows or starts it. It opens as the first page of the app.</param>
+        </member>
+        <member name="P:VibeCast.AppGame.Id">
+            <summary>Stays the same.</summary>
+        </member>
+        <member name="P:VibeCast.AppGame.Open">
+            <summary>Makes the page that shows or starts it. It opens as the first page of the app.</summary>
+        </member>
+        <member name="P:VibeCast.AppGame.Detail">
+            <summary>Such as the console.</summary>
+        </member>
+        <member name="P:VibeCast.AppGame.Played">
+            <summary>When it was played last.</summary>
+        </member>
+        <member name="T:VibeCast.Assistant">
+            <summary>
+            Answers what somebody says into the remote when it is more than a title or a command. VibeCast understands commands and searches itself, and only
+            asks this for the rest. Since version 29.
+            </summary>
+            <param name="Takes">Whether these words are for it. Must answer at once.</param>
+            <param name="Ask">They were said. What played waits, and goes on once the second is called. That is null when nothing did.</param>
+        </member>
+        <member name="M:VibeCast.Assistant.#ctor(System.Func{System.String,System.Boolean},System.Action{System.String,System.Action})">
+            <summary>
+            Answers what somebody says into the remote when it is more than a title or a command. VibeCast understands commands and searches itself, and only
+            asks this for the rest. Since version 29.
+            </summary>
+            <param name="Takes">Whether these words are for it. Must answer at once.</param>
+            <param name="Ask">They were said. What played waits, and goes on once the second is called. That is null when nothing did.</param>
+        </member>
+        <member name="P:VibeCast.Assistant.Takes">
+            <summary>Whether these words are for it. Must answer at once.</summary>
+        </member>
+        <member name="P:VibeCast.Assistant.Ask">
+            <summary>They were said. What played waits, and goes on once the second is called. That is null when nothing did.</summary>
+        </member>
+        <member name="P:VibeCast.Assistant.Hint">
+            <summary>An example that is shown while VibeCast listens, such as "something funny for tonight". Null for none.</summary>
+        </member>
+        <member name="P:VibeCast.Assistant.Hush">
+            <summary>The microphone button was pressed, so it stops talking.</summary>
+        </member>
         <member name="T:VibeCast.InHand">
             <summary>What was used last: a keyboard, a remote, a controller or the mouse. Everything that names a button asks here. Since version 6.</summary>
         </member>
@@ -1299,6 +1469,9 @@
         <member name="M:VibeCast.IPluginHost.AddDownloads(VibeCast.IDownloadSource)">
             <summary>Finds and downloads titles for Discover and the pages of films and series.</summary>
         </member>
+        <member name="M:VibeCast.IPluginHost.AddAssistant(VibeCast.Assistant)">
+            <summary>Answers what is said into the remote when it is more than a title or a command. The last one added counts. Since version 29.</summary>
+        </member>
         <member name="M:VibeCast.IPluginHost.Provide``1(``0)">
             <summary>Offers something of its own to the plugins that need this one. Both sides must know the type, so it comes from an assembly of this plugin.</summary>
         </member>
@@ -1310,6 +1483,19 @@
         </member>
         <member name="E:VibeCast.IPluginHost.FiltersChanged">
             <summary>Filters came or went.</summary>
+        </member>
+        <member name="P:VibeCast.IPluginHost.Guide">
+            <summary>Finds what there is to watch and play, says what is on, and opens it. Since version 29.</summary>
+        </member>
+        <member name="M:VibeCast.IPluginHost.ShowOver(VibeCast.Screen,System.Action)">
+            <summary>
+            Lays a page over whatever is on, also over a film or a streaming app, which stays as it is. It gets every button until it closes. It must be
+            transparent where the rest should be seen, and is laid out for 1080 lines. Over a video keep moving parts small, for Windows has to put
+            them together. Back closes it unless the page uses it. Null closes it. Since version 29.
+            </summary>
+        </member>
+        <member name="M:VibeCast.IPluginHost.Hold">
+            <summary>Pauses the video that is on, and gives back what makes it go on. Null when nothing plays. Since version 29.</summary>
         </member>
         <member name="M:VibeCast.IPluginHost.Open(VibeCast.Screen)">
             <summary>Opens a page over the one in front.</summary>
@@ -1532,6 +1718,9 @@
             Shows on the page in front what somebody else looks at, whom the person here follows. False when that page can't, such as when it lacks the
             item: then its title is shown over the page. It must do nothing when it shows that already. Since version 17.
             </summary>
+        </member>
+        <member name="P:VibeCast.PluginApp.Games">
+            <summary>The games it has, for those who look for something to play in the whole of VibeCast. Asked for on the interface thread. Since version 29.</summary>
         </member>
         <member name="P:VibeCast.PluginApp.Party">
             <summary>What the host of a party chooses about this app, beside the other things about the party. Asked for each time. Since version 13.</summary>
