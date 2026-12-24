@@ -117,6 +117,32 @@ public class PicturesTests
         Assert.True(File.Exists(none));
     }
 
+    /// <summary>While Windows paints nothing, all that is painted comes out without any colour, some of it perhaps opaque. Neither is kept, and the boxes get their pictures as soon as it paints again.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(255)]
+    public void NothingBlackIsKept(byte alpha)
+    {
+        var nothing = BitmapSource.Create(8, 6, 96, 96, PixelFormats.Bgra32, null, Enumerable.Repeat(new byte[] { 0, 0, 0, alpha }, 48).SelectMany(x => x).ToArray(), 32);
+        nothing.Freeze();
+        var shelf = new Shelf(Games(6));
+        var folder = Directory.CreateTempSubdirectory("boxes").FullName;
+        FileInfo[] Fronts() => new DirectoryInfo(Path.Combine(folder, "room")).GetFiles("*.front");
+        var asked = 0;
+        using (var p = new Pictures(folder, _ => { Interlocked.Increment(ref asked); return Task.FromResult<BitmapSource?>(nothing); }, () => false, _ => { }) { Gap = -1 })
+        {
+            p.Around(shelf, shelf.Places[0]);
+            Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref asked) > 24 || p.Through, 60000));
+        }
+        Assert.Empty(Fronts());
+        using var again = new Pictures(folder, _ => Task.FromResult<BitmapSource?>(Red()), () => false, _ => { }) { Gap = -1 };
+        var to = new Colours();
+        again.Around(shelf, shelf.Places[0]);
+        Assert.True(SpinWait.SpinUntil(() => { again.Take(to, 1, 40); Thread.Sleep(5); return again.Settled && to.Fronts >= 6; }, 60000));
+        Assert.Equal(0, to.Black);
+        Assert.NotEmpty(Fronts());
+    }
+
     [Fact]
     public void ABoxWithoutItsPictureIsNeverDark()
     {
@@ -139,6 +165,11 @@ public class PicturesTests
         // Nothing is taken until all is painted, as when the card falls behind.
         Assert.True(SpinWait.SpinUntil(() => p.Through, 120000));
         while (to.Fronts < 200) { p.Take(to, 1 / 60f, 1); Assert.True(to.Others * 4 <= to.Fronts, $"{to.Others} others before {to.Fronts} fronts"); }
+        // All the rest comes when the run is over.
+        Assert.True(SpinWait.SpinUntil(() => { p.Take(to, 1, 40); Thread.Sleep(5); return p.Through && p.Settled && to.Others > 150; }, 120000));
+        var t = new Thing(0, default);
+        p.Dress(ref t, shelf.Places[11], true);
+        Assert.True(t.Front >= 0 && t.Cover >= 0 && t.Spine >= 0);
     }
 
     /// <summary>Instead of a graphics card: it counts what is black.</summary>
