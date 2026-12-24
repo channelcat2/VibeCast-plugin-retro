@@ -591,10 +591,9 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
     /// <summary>Where something of a part of the bookcase really is. It comes as if all of it was straight.</summary>
     private Pose Stand(Pose q, int bay)
     {
-        var mid = Left(bay) + Plan.BayStep / 2;
         if (Curl is not 0 and var curl)
         {
-            var x = Rack.Sided ? mid : q.At.X;
+            var x = q.At.X;
             q = (q with { At = q.At - new Vector3(x, 0, Plan.ShelfFront) }).In(Rack.Bent(x, Hub, curl));
         }
         return q;
@@ -602,8 +601,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
     /// <summary>The same for a shape that is a whole part of the bookcase, or lies along it. It is bent already.</summary>
     private Matrix4x4 Along(int bay)
     {
-        var mid = Rack.Sided ? Plan.BayStep / 2 : 0;
-        return Matrix4x4.CreateTranslation(-mid, 0, -Plan.ShelfFront) * Rack.Bent(Left(bay) + mid, Hub, Curl).Matrix;
+        return Matrix4x4.CreateTranslation(0, 0, -Plan.ShelfFront) * Rack.Bent(Left(bay), Hub, Curl).Matrix;
     }
     /// <summary>The middle of the foot of a place, and how one stands there where they don't all stand straight. While the look changes it is in between.</summary>
     private Vector3 Foot(Bay bay, int row, float x) => new(Here(x), bay.Floor(row), Plan.ShelfFront - 0.046f);
@@ -656,7 +654,8 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
         var sway = turn * Life;
         var home = p.At + Moved(p);
         var before = new Pose(new(Here(home.X), home.Y + 0.0022f * sway * MathF.Sin(Clock * 1.1f), Plan.ShelfFront + 0.215f), Pose.Turned(-2 + 0.8f * sway * MathF.Sin(Clock * 0.83f), 9 + 2.4f * sway * MathF.Sin(Clock * 0.61f)));
-        var at = Pose.Between(Kept(p), before, turn);
+        // From a tower it comes straight out of its own place, also while that is turning away.
+        var at = Pose.Between(Kept(p), Stand(before, p.Bay), turn);
         return at with { At = at.At + new Vector3(0, 0.016f * lift, 0) };
     }
 
@@ -978,7 +977,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
             else if (Here(bay.X) + Plan.BayStep < left || Here(bay.X) > right || !sliding && (slot < first || slot >= first + Parts)) continue;
             var part = Along(i);
             Both(was.Bays[bay.Rows].Bay, now.Bays[bay.Rows].Bay, new(0, part) { Slide = Slid, Pitch = bay.Pitch, Lit = 1, Bulb = Now.Strip });
-            if (bends ? i == Shelf.Bays.Count - 1 : slot == first + Parts - 1) Both(was.Bays[bay.Rows].End, now.Bays[bay.Rows].End, new(0, bends && !Rack.Sided ? At(0, 0, -Plan.ShelfFront) * Rack.Bent(Here(bay.X) + Plan.BayStep, Hub, Curl).Matrix : At(Plan.BayStep, 0, 0) * part) { Slide = Slid });
+            if (bends ? i == Shelf.Bays.Count - 1 : slot == first + Parts - 1) Both(was.Bays[bay.Rows].End, now.Bays[bay.Rows].End, new(0, bends ? At(0, 0, -Plan.ShelfFront) * Rack.Bent(Here(bay.X) + Plan.BayStep, Hub, Curl).Matrix : At(Plan.BayStep, 0, 0) * part) { Slide = Slid });
             Surround(things, was, _was, i, bay, false, _change >= 1 ? 0 : going);
             Surround(things, now, _is, i, bay, false, coming);
             var hangs = Vector3.Lerp(_was.Showcase?.Sign ?? Vector3.Zero, _is.Showcase?.Sign ?? Vector3.Zero, _change >= 1 ? 1 : Ease.Soft(_change));

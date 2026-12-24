@@ -11,8 +11,6 @@ internal sealed record Rack
 {
     /// <summary>For a tower: minus one divided by its radius. 0 is a straight shelf.</summary>
     public float Curl { get; init; }
-    /// <summary>Each part of it is straight, and only the next one stands at an angle.</summary>
-    public bool Sided { get; init; }
     /// <summary>It turns on its place, and neither the room nor the camera goes along.</summary>
     public bool Turns => Curl != 0;
 
