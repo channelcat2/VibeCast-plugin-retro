@@ -95,8 +95,10 @@ public sealed class DirectTests
         static int Number(ReadOnlySpan<byte> m) => BitConverter.ToInt32(m[1..]);
         using var host = new HostLine(middle.Host, "show", m => { if (m[0] != Msg.Server && m[1] == Msg.Plays) lock (atHost) atHost.Add(Number(m.AsSpan(1))); }, _ => { }, () => { }, Log);
         using var guest = new GuestLine(middle.Guest, "watch", m => { if (m[0] is Msg.Turns or Msg.Lends) lock (atGuest) atGuest.Add(m[0] == Msg.Lends ? BitConverter.ToInt32(m, 5) : Number(m)); }, _ => { }, Log);
-        using var stop = new CancellationTokenSource(180_000);
-        await middle.Run(15);
+        using var stop = new CancellationTokenSource(60_000);
+        // The way over the server is so much longer that the direct one is found to be better also while the PC has a lot to do.
+        const int ms = 60;
+        await middle.Run(ms);
         while (!host.Open) await Task.Delay(2, stop.Token);
         host.Send([Msg.About, 1]);
 
@@ -118,7 +120,7 @@ public sealed class DirectTests
             await Play(() => Environment.TickCount64 > end);
         }
         await Play(() => guest.Direct is not null && host.Direct(3));
-        Assert.InRange(guest.Direct!.Value, 0, 14);
+        Assert.InRange(guest.Direct!.Value, 0, ms - 1);
         await Same(1000);
         // Nothing goes over the server now.
         var (fromHost, fromGuest) = (middle.FromHost, middle.FromGuest);

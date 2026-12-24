@@ -225,6 +225,7 @@ internal sealed class Borrowed : IDisposable
     private readonly Action<string> _forget, _log;
     private readonly Dictionary<string, (Borrowing From, Game? Game)> _all = [];
     private (string? Party, string? Game) _party;
+    private readonly Task _swept;
     /// <summary>For tests: how long the last game has to close.</summary>
     internal TimeSpan Wait { get; init; } = TimeSpan.FromSeconds(2);
 
@@ -234,7 +235,7 @@ internal sealed class Borrowed : IDisposable
         (_server, _folder, _forget, _log) = (server, Path.Combine(data, "borrowed"), forget, log);
         _party = On;
         server.Changed += OnServer;
-        _ = Task.Run(() => Remove(_folder)); // From a party that ended while VibeCast was off.
+        _swept = Task.Run(() => Remove(_folder)); // From a party that ended while VibeCast was off.
     }
 
     /// <summary>The party and what it plays. A game that is opened again has another key.</summary>
@@ -290,6 +291,8 @@ internal sealed class Borrowed : IDisposable
             if (!_all.TryGetValue(key, out it) || !it.From.Files.SequenceEqual(files))
                 _all[key] = it = (new(files, Path.Combine(_folder, Guid.NewGuid().ToString("N"))), null);
         if (it.Game is { } here && File.Exists(here.Path)) return here;
+        // Otherwise that could take away what has just begun to come.
+        await _swept.ConfigureAwait(false);
         hears(it.From.Take);
         try
         {
