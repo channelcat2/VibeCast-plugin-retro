@@ -255,7 +255,7 @@ internal sealed class Wii : Kit
         yield return new(Grips.Wand(ink), _ => wand) { Pad = true };
         yield return new(Grips.Egg(ink), _ => egg) { Pad = true };
         Vector3 On(Matrix4x4 of, float z, float y = 0) => Vector3.Transform(new(0, y, z), of);
-        yield return new(new Mesh().Block(new(0, -0.0020f, 0.0780f), new(0.0160f, 0.0080f, 0.0090f), 0.0016f, Matter.SteelGrey, 2), _ => wand) { Pad = true };
+        yield return new(new Mesh().Block(new(0, -0.0020f, 0.0780f), new(0.0160f, 0.0080f, 0.0090f), 0.0016f, Matter.SteelGrey, 2), _ => wand) { Plug = true };
         yield return new(new Mesh().Cord(Mesh.Curve(10, [On(egg, 0.0560f, -0.004f), On(egg, 0.0660f, -0.0100f), On(egg, 0.0780f, -0.0132f), new(0.1560f, 0.0034f, 0.1460f), new(0.1850f, 0.0032f, 0.1560f), new(0.2080f, 0.0034f, 0.1620f), On(wand, 0.0930f, -0.0090f), On(wand, 0.0850f, -0.0040f), On(wand, 0.0815f, -0.0020f)]), 0.0020f, Matter.ButtonWhite, 10)) { Cable = true };
     }
 }

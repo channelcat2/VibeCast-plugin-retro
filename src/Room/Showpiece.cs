@@ -54,7 +54,7 @@ internal sealed record Showpiece(string Id, Corner[] Corners, int[] Order, int W
         if (all.FindIndex(p => p.Cable) is >= 0 and var cable) all = all[..cable];
         if (Kit.All[id] is Kits.Handheld) all = all[..^2];
         if (id == "arcade") all = all[..^2]; // The coin and the stool.
-        List<(Mesh, Matrix4x4, Shows)> parts = [.. all.Where(p => !p.Pad && !p.Shape.Vertices.Any(v => (Matter)(int)v.Matter == Matter.PadBlack))
+        List<(Mesh, Matrix4x4, Shows)> parts = [.. all.Where(p => !p.Pad && !p.Plug && !p.Shape.Vertices.Any(v => (Matter)(int)v.Matter == Matter.PadBlack))
             .Select(p => (p.Shape, p.Moves?.Invoke(new(1, 0, 0)) ?? Matrix4x4.Identity, p.Screen ? Shows.Screen : p.Named ? Shows.Sign : p.Led ? Shows.Led : Shows.Plain))];
         if (id != "ps2") return parts;
         // This one stands, on its blue foot.
