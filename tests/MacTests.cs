@@ -42,7 +42,7 @@ public sealed class MacTests(ITestOutputHelper say) : IDisposable
         public Code Skip(int how, Action inside) { W((ushort)(0x6000 | how << 8), 0); var from = _all.Count; inside(); _all[from - 1] = (ushort)((_all.Count - from + 1) * 2); return this; }
     }
 
-    /// <param name="colour">Fills the screen with one of 256 colours instead, which it sets to orange.</param>
+    /// <param name="colour">Fills the screen with one of 256 colours instead, which it sets to orange. The first and the last colour, white and black, change places.</param>
     private static byte[] Rom(bool second, bool colour = false, Action<Code>? also = null)
     {
         var rom = new byte[second ? 256 << 10 : 128 << 10];
@@ -70,9 +70,11 @@ public sealed class MacTests(ITestOutputHelper say) : IDisposable
             void Tell(ushort code) => c.SetL(0x5B170003, block).SetL(6u << 16, block + 4).SetL(about, block + 8).SetW(code, about + 0x1A).SetL(more, about + 0x1C).SetL(block, extension);
             c.SetL(129u << 16, more).SetL(0, more + 4); Tell(2);
             c.SetL(table, more).SetL(0x00070000, more + 4).SetL(0x0000FFFF, table).SetL(0x80000000, table + 4); Tell(3);
+            c.SetL(0, more + 4).SetL(0, table).SetL(0, table + 4); Tell(3);
+            c.SetL(0x00FF0000, more + 4).SetL(0x0000FFFF, table).SetL(0xFFFFFFFF, table + 4); Tell(3);
             c.W(0x207C).L(screen).W(0x203C).L(0x07070707).W(0x323C, 38399);
             fill = c.Here; c.W(0x20C0).W(0x51C9, (ushort)((fill - c.Here - 1) * 2));
-            fill = c.Here; c.SetL(0x07000000, screen).Branch(0, fill);
+            fill = c.Here; c.SetL(0x070000FF, screen).Branch(0, fill);
         }
         void Disk(ushort order, uint from, uint buffer)
         {
@@ -363,7 +365,8 @@ public sealed class MacTests(ITestOutputHelper say) : IDisposable
         try
         {
             Run(core, 60);
-            Assert.Equal((0xFF8000u, 0xFFFFFFu, 0xFF8000u), (_top[0], _top[1], _top[153599])); // That is how far it filled it.
+            Assert.Equal((0xFF8000u, 0xFF8000u), (_top[0], _top[153599])); // That is how far it filled it.
+            Assert.Equal((0u, 0xFFFFFFu), (_top[1], _top[3])); // Solarian II makes its black sky like that. Mini vMac left the two as they were.
         }
         finally { core.Close(); }
     }

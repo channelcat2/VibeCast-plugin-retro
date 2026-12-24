@@ -328,3 +328,33 @@ index 752776e..b985f94 100644
  			}
  			break;
  		case 4: /* Word integer */
+diff --git a/src/VIDEMDEV.c b/src/VIDEMDEV.c
+index efdc340..10fb9b3 100644
+--- a/src/VIDEMDEV.c
++++ b/src/VIDEMDEV.c
+@@ -642,12 +642,6 @@ GLOBALPROC ExtnVideo_Access(CPTR p)
+ 								result = mnvm_noErr;
+ 								for (i = 0; i < csCount; ++i) {
+ 									ui4r j = get_vm_word(csTable + 0);
+-									if (j == 0) {
+-										/* ignore input, leave white */
+-									} else
+-									if (j == CLUT_size - 1) {
+-										/* ignore input, leave black */
+-									} else
+ 									if (j >= CLUT_size) {
+ 										/* out of range */
+ 										result = mnvm_paramErr;
+@@ -680,12 +674,6 @@ GLOBALPROC ExtnVideo_Access(CPTR p)
+ 								for (i = 0; i < csCount; ++i) {
+ 									int j = i + csStart;
+ 
+-									if (j == 0) {
+-										/* ignore input, leave white */
+-									} else
+-									if (j == CLUT_size - 1) {
+-										/* ignore input, leave black */
+-									} else
+ 									{
+ 										ui4r r =
+ 											get_vm_word(csTable + 2);
