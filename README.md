@@ -63,7 +63,7 @@ A game on CDs can also be the copies of its discs, as `.iso` or `.cue` files. Al
 - **Keyboard and mouse** go to the game, as on a PC. Because games use Esc themselves, hold Esc for the menu of VibeCast.
 - **Controller**: for many known games the emulator chooses fitting keys itself. In others the cross is the arrow keys, Start is Enter, Back is Esc, and the four buttons are Ctrl, Alt, Shift and Space. **Controller**, in the settings of a game, makes the left stick the mouse instead, or a gamepad or joystick of that time.
 - **Mouse with a controller**: the right stick moves the mouse, slowly with a small push. The right trigger clicks, and the left trigger right-clicks. If a known game uses the triggers for something else, the shoulder buttons click instead, and if it uses the right stick, that stays as it is. **Right stick**, in the settings of a game, always makes it the mouse, or gives it back to the keyboard.
-- **Remote**: the arrows and OK are the arrow keys and Enter, Play/Pause is Space, Page up is Esc and Page down is Ctrl. That is enough for calm games and menus.
+- **Remote**: in games with a mouse, such as King's Quest V, the arrows move the pointer: a tap for a small step, held it gets faster. OK clicks, Back right-clicks, and Input opens the menu. Hold OK for a moment to drag, and press it again to drop. In other games the arrows and OK are the arrow keys and Enter, Play/Pause is Space, Page up is Esc and Page down is Ctrl. **Remote arrows**, in the settings of a game, changes which it is.
 - **On-screen keyboard**, in the menu, types with a controller, a remote or the mouse. The left stick pressed in brings it too. **Start other program**, also there, shows all programs of the game, such as its SETUP.
 - Quit the game in the game itself, and you are back in VibeCast. Leave it by the menu, and you continue from the same moment next time.
 
@@ -74,7 +74,7 @@ The programs in a folder tell which game it is, by the list of libretro. Else it
 Myst was made for Windows, but needs none: ScummVM plays it from the files of the game. Copy the folder of the installed game, or everything on its CD, into the folder with your games. The first edition for Windows, Myst: Masterpiece Edition and the 25th anniversary edition work, realMyst does not. It stands among the games for DOS.
 
 - **Controller**: the left stick or the cross moves the pointer, more slowly while the left shoulder button is held. The bottom button clicks, the right one skips a film, the left one drops a page, the top one shows the map of the Masterpiece Edition, and Start opens the options of the game.
-- **Remote**: the arrows move the pointer, OK clicks, Play/Pause holds and lets go, Page up skips a film and Page down opens the options.
+- **Remote**: the arrows move the pointer, OK clicks, held for a moment it drags until you press it again, Page up skips a film and Page down opens the options.
 - When you go on later, you begin at the book of the age you were in, as in the game itself.
 
 See `src/Myst.cs`.
@@ -95,7 +95,7 @@ When one of them is missing, the game says so. Otherwise the game opens by itsel
 - **CPU speed**, in the settings of a game, is chosen by the year of the game, which can stand in the name of its file, such as “Game (1995).dsk”. Music and 3D games of the nineties need the faster Macs of their time.
 - **Keyboard and mouse** go to the Mac. Alt is its Option key. Hold Esc for the menu of VibeCast.
 - **Controller**: the sticks move the mouse, the left one quickly and the right one slowly, and B, the lower button, or the right trigger clicks. Y holds the mouse button until you press it again, for the menus of the Mac. A is the space bar, X is Tab, Start is Return, Back is Esc, and the cross is the arrow keys.
-- **Remote**: the arrows move the mouse and OK clicks. Play/Pause holds the mouse button until you press it again. **Remote arrows**, in the settings of a game, makes them the arrow keys instead.
+- **Remote**: the arrows move the mouse, a small step with a tap and faster the longer you hold them. OK clicks. Hold OK for a moment, or press Play/Pause, to drag or to open a Mac menu, and press OK to let go. **Remote arrows**, in the settings of a game, makes them the arrow keys instead. **Pointer speed** makes it slower or faster.
 - **Type text**, in the menu, sends words to the Mac without a keyboard. When you leave a game, VibeCast quits it on the Mac too, so that it can write down what you reached.
 - **CPU speed**, in the settings of a game, makes it faster than it was.
 

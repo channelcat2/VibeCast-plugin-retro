@@ -61,6 +61,7 @@ internal sealed class PlayScreen : Room.Running
         _count = retro.Pads.All.Count;
         (_crowd, _passes) = (new(retro), new(retro));
         retro.Pads.Changed += OnPads;
+        if (_game.Console.Computer) TryFollow(true);
         retro.NetplayChanged += OnNetplay;
         Loaded += (_, _) => Start();
     }
@@ -220,9 +221,9 @@ internal sealed class PlayScreen : Room.Running
             runner.OtherScreen += () => _retro.Host.Later(() => { if (!_closed && _runner == runner) SwapScreens(); });
             runner.TooFast += () => _retro.Host.Later(() => { if (!_closed && _runner == runner) Say("Fast forward isn't available during netplay"); });
             runner.Minute += (s, picture) => Task.Run(() => Keep("auto", s, picture));
-            (runner.Sticks, runner.Aim) = (Fit.Sticks(_game, settings), settings.Aim);
+            (runner.Sticks, runner.Aim, runner.Pointer.Speed) = (Fit.Sticks(_game, settings), settings.Aim, settings.Pointer);
             runner.MenuWith = _retro.Settings.MenuWith;
-            _tell = () => _retro.Host.Later(() => { if (!_closed && _runner == runner && _retro.Settings.Hints()) runner.Say(Drawn(MenuButton.Say(_retro.Settings.MenuWith, _game.Console, _retro.Pads.Used))); });
+            _tell = () => _retro.Host.Later(() => { if (!_closed && _runner == runner && !(InHand.With == Hand.Remote && Introduce()) && _retro.Settings.Hints()) runner.Say(Drawn(MenuButton.Say(_retro.Settings.MenuWith, _game.Console, _retro.Pads.Used))); });
             runner.Started += () => _retro.Host.Later(() => { if (_runner == runner) Begin(); });
             if (_lent is null) runner.Started += _tell;
             else if (_powered) runner.Paused = false;
@@ -507,12 +508,17 @@ internal sealed class PlayScreen : Room.Running
 
     internal static Words Drawn(Visual at, string text, Pad? used)
     {
-        var scale = ScaleOf(at);
         var line = Pieces.OneLine(text, 27, bold: true);
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         if (used is { Known: true, Style: not PadStyle.Other } pad) row.Children.Add(new PadPicture(pad.Style) { Height = 58, Margin = new Thickness(0, -6, 20, -6) });
         line.VerticalAlignment = VerticalAlignment.Center;
         row.Children.Add(line);
+        return Drawn(at, row);
+    }
+
+    internal static Words Drawn(Visual at, FrameworkElement row)
+    {
+        var scale = ScaleOf(at);
         var box = new Border { Padding = new Thickness(30, 15, 30, 17), CornerRadius = new CornerRadius(33), Background = Pieces.Solid(Color.FromArgb(0xD8, 0x12, 0x13, 0x18)), Child = row };
         box.Measure(new Size(1600, 200));
         box.Arrange(new Rect(box.DesiredSize));
@@ -836,7 +842,7 @@ internal sealed class PlayScreen : Room.Running
         if (_lent is null || _arrived && !_leaving) _view.TakeMouse(_mouse);
         _retro.Pads.Sticks = r.Sticks = Fit.Sticks(_game, s);
         if (_game.Console.Id is "gc" or "wii") r.Finer = Fit.Finer(_game, s); // The others go on as they began.
-        (r.Screens, r.Aim) = (s.Screens, s.Aim);
+        (r.Screens, r.Aim, r.Pointer.Speed) = (s.Screens, s.Aim, s.Pointer);
         if (_sharing is { } far) far.Sticks = r.Sticks;
         _ = r.Change(options, one, two, s.Volume ?? 100, _sharing?.Net is not null ? 0 : Fit.Ahead(_game, s));
         Refresh();
@@ -942,6 +948,7 @@ internal sealed class PlayScreen : Room.Running
         _gone.Cancel();
         _watch.Stop();
         _retro.Pads.Changed -= OnPads;
+        if (_follows) TryFollow(false);
         _retro.NetplayChanged -= OnNetplay;
         if (_runner is { } r)
         {
@@ -1045,6 +1052,100 @@ internal sealed class PlayScreen : Room.Running
         }
     }
 
+    // ---- The mouse of a computer, with a remote ----
+
+    private bool Points => Program is null && RemotePointer.For(_game, _retro.Settings.Of(_game).Settings);
+    private bool Rights => RemotePointer.Rights(_game, _retro.Settings.Of(_game).Settings);
+    /// <summary>The remote is one such as Google's, which has no Menu button, and this VibeCast tells how long its buttons are held.</summary>
+    internal static bool Holds => InHand.Name(Nav.Menu) != "Menu" && typeof(IPluginHost).GetMethod("HoldRemote") is not null;
+    private bool _introduced;
+    private int _locks, _rights;
+
+    /// <summary>Asks for how long buttons are held. A VibeCast from before that only tells of presses, and then they do.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private void Follow(bool on) => _retro.Host.HoldRemote(on ? Held : null);
+    private bool _follows;
+    private static PlayScreen? _follower;
+    private void TryFollow(bool on)
+    {
+        if (!on && _follower != this) return; // Another game has them by now.
+        try { Follow(on); (_follows, _follower) = (on, on ? this : null); } catch (Exception e) when (e is MissingMethodException or TypeLoadException) { }
+    }
+
+    /// <summary>A button of a remote goes down or is let go. True for those the game has.</summary>
+    private bool Held(Nav key, bool down)
+    {
+        if (_runner is not { } r) return false;
+        var now = Environment.TickCount64;
+        if (!down) { if (r.Pointer.Hold(key, false, now)) Dragging(r); return true; }
+        if (_over || _wait || !_began || !OnTop || r.Paused || r.Deaf || _retro.Host.MenuOpen || !Points) return false;
+        if (key == Nav.Back && Rights) { RightClick(r, now); return true; }
+        if (key != Nav.Select && !RemotePointer.IsWay(key)) return false;
+        Introduce();
+        r.Pointer.Hold(key, true, now);
+        Dropped(r);
+        return true;
+    }
+
+    private Words? _drags;
+    private void Dragging(Runner r) { if (_locks++ < 3) r.Say(_drags = Drawn("Dragging. Press OK to drop")); }
+    private void Dropped(Runner r) { if (_drags is { } words && !r.Pointer.Locked) { _drags = null; r.Unsay(words); } }
+
+    private void RightClick(Runner r, long now)
+    {
+        r.Pointer.RightClick(now);
+        if (!Introduce() && _rights++ < 2) Say("Right-click. Press Input for the menu"); // Whoever wanted to leave finds out how.
+    }
+
+    /// <summary>The same from a remote that only tells of presses.</summary>
+    private bool Point(Nav key)
+    {
+        if (!Points || _runner is not { Paused: false } r) return false;
+        var now = Environment.TickCount64;
+        if (key is Nav.PlayPause or Nav.Play)
+        {
+            if (Rights) r.Pointer.RightClick(now);
+            else if (r.Pointer.Toggle()) Dragging(r);
+            else Dropped(r);
+        }
+        else if (key == Nav.Select || RemotePointer.IsWay(key)) { r.Pointer.Press(key, now); Dropped(r); }
+        else return false;
+        Introduce();
+        return true;
+    }
+
+    /// <summary>Shows what the buttons of the remote do, once in each game with a mouse. True when it does so now.</summary>
+    private bool Introduce()
+    {
+        if (_introduced || !_began || !Points || _runner is not { } r) return false;
+        _introduced = true;
+        var holds = Holds;
+        var play = InHand.Name(Nav.PlayPause) is not null;
+        List<(string Key, string Says)> all = [("\u2190 \u2191 \u2193 \u2192", "Move"), ("OK", "Click")];
+        if (holds) all.Add(("Hold OK", "Drag")); else if (!Rights && play) all.Add(("Play", "Drag"));
+        if (Rights && (holds || play)) all.Add((holds ? "Back" : "Play", "Right-click"));
+        all.Add((holds && Rights ? "Input" : "Back", "Menu"));
+        r.Say(Drawn(this, Roles(all)));
+        return true;
+    }
+
+    internal static FrameworkElement Roles(IEnumerable<(string Key, string Says)> all)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, -34, 0) };
+        foreach (var (key, says) in all)
+        {
+            row.Children.Add(new Border
+            {
+                Padding = new Thickness(16, 5, 16, 7), CornerRadius = new CornerRadius(14), Background = Pieces.Solid(Color.FromArgb(0x38, 255, 255, 255)), VerticalAlignment = VerticalAlignment.Center,
+                Child = Pieces.OneLine(key, 25, bold: true),
+            });
+            var words = Pieces.OneLine(says, 27);
+            (words.VerticalAlignment, words.Margin) = (VerticalAlignment.Center, new Thickness(13, 0, 34, 0));
+            row.Children.Add(words);
+        }
+        return row;
+    }
+
     public override bool OnEscape() { if (_over || _wait) return false; OpenMenu(); return _runner is not null; }
 
     /// <summary>A remote can only tell that a button was pressed, so the game sees a short press.</summary>
@@ -1054,6 +1155,7 @@ internal sealed class PlayScreen : Room.Running
         if (_over) return key != Nav.Back && key != Nav.Menu;
         if (_runner is null || _wait) return key != Nav.Back;
         if (key is Nav.Back or Nav.Menu or Nav.Pause or Nav.Stop) { OpenMenu(); return true; }
+        if (_game.Console.Computer && Point(key)) return true;
         if (IsDos) { if (DosKeys.Of(key) is { } typed) Tap(typed); }
         else if (IsMyst) { if (Myst.Of(key) is { } own) Push(own); }
         else if (IsMac) { if (Mac.Of(key, _retro.Settings.Of(_game).Settings) is { } own) Push(own); }

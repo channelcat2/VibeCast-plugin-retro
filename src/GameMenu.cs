@@ -292,6 +292,7 @@ internal static class GameMenu
             Icon = icon, Help = help, Value = () => all.FirstOrDefault(a => Equals(a.Value, get()), all[0]).Name,
             Adjust = way => { var at = Array.FindIndex(all, a => Equals(a.Value, get())); set(all[(Math.Max(0, at) + way + all.Length) % all.Length].Value); Now(); },
         };
+        MenuItem PointerSpeed() => Choice("Pointer speed", MenuIcons.Pad, "How fast the arrows of a remote move the mouse while you hold them. A short press is always a small step.", [((string?)null, "Standard"), ("slow", "Slow"), ("fast", "Fast")], () => s.Pointer, v => s.Pointer = v);
         var tap = Fit.Port2(g) == "multitap" ? "Automatic: multitap" : Fit.Port2(g) == "scope" ? "Automatic: Super Scope" : "Automatic: controller";
         var (of, super) = (g.Console, g.Console == GameSystem.Snes);
         if (of.Handheld || Myst.Is(g)) yield return Choice("Scaling", MenuIcons.Screen, "Integer scaling keeps every pixel the same size, for a sharper picture.", [((string?)null, "Fit to screen"), ("whole", "Integer")], () => s.Shape, v => s.Shape = v);
@@ -314,6 +315,9 @@ internal static class GameMenu
                 [((string?)null, "Automatic"), ("keys", "Keyboard"), ("mouse", "Mouse"), ("gravis", "Gravis GamePad"), ("joystick", "Joystick")], () => s.Port1, v => s.Port1 = v);
             yield return Choice("Right stick", MenuIcons.Pad, "The right trigger clicks, the left one right-clicks. If the game uses them, the shoulder buttons do.",
                 [((string?)null, "Automatic"), (DosMouse.Mouse, "Mouse"), (DosMouse.Keys, "Keyboard")], () => s.Aim, v => s.Aim = v);
+            yield return Choice("Remote arrows", MenuIcons.Pad, "As a mouse, OK clicks and Back right-clicks. Hold OK to drag, and press it again to drop. Input opens the menu.",
+                [((string?)null, RemotePointer.Clicks(g) ? "Automatic: mouse" : "Automatic: arrow keys"), (RemotePointer.Mouse, "Mouse"), (RemotePointer.MouseOnly, "Mouse, Back opens the menu"), (RemotePointer.Keys, "Arrow keys")], () => s.Remote, v => s.Remote = v);
+            yield return PointerSpeed();
         }
         if (of.Id == Mac.Id)
         {
@@ -326,7 +330,8 @@ internal static class GameMenu
             yield return Choice("CPU speed", MenuIcons.Clock, "Newer games run better at a higher speed. Older games may run too fast. Automatic uses the game's release year.",
                 [((string?)null, "Automatic"), ("0", "Original"), ("1", "2 times"), ("2", "4 times"), ("3", "8 times"), ("4", "16 times")], () => s.Speed, v => s.Speed = v);
             yield return Choice("D-pad", MenuIcons.Pad, "The left stick always moves the mouse, and the bottom button clicks.", [((string?)null, "Arrow keys"), ("pointer", "Mouse")], () => s.Port1, v => s.Port1 = v);
-            yield return Choice("Remote arrows", MenuIcons.Pad, "OK clicks. Play holds the mouse button until you press it again, which Mac menus need.", [((string?)null, "Mouse"), ("keys", "Arrow keys")], () => s.Remote, v => s.Remote = v);
+            yield return Choice("Remote arrows", MenuIcons.Pad, "OK clicks. Hold OK to drag or open a Mac menu, and press it again to let go.", [((string?)null, "Mouse"), ("keys", "Arrow keys")], () => s.Remote, v => s.Remote = v);
+            yield return PointerSpeed();
             if (Mac.Systems(r.Library.Games) is { Count: > 1 } all) yield return Choice("Startup disk", MenuIcons.Folder, "The system disk for games that don't include one. Applies the next time you start the game.",
                 [((string?)null, "Automatic"), .. all.DistinctBy(d => d.Game.Id).Select(d => ((string?)d.Game.Id, d.Game.Title))], () => s.System, v => s.System = v);
         }

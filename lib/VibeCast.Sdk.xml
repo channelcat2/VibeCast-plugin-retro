@@ -30,12 +30,17 @@
             A character that stands for somebody: how it moves and what it feels. It is told what happens, and works out by itself how it looks at any
             moment. An <see cref="T:VibeCast.AvatarPainter"/> draws it, and an AvatarView shows it on a page. Used by one thread at a time; a painter locks it meanwhile. Since version 16.
             </summary>
+            <summary>Emojis that a character acts out with a thing in its hands: it drinks the beer, drops the microphone, and pours one out.</summary>
+            <summary>A character with a toy gun that is far too strong for it. Fired into the air it hits nothing on purpose, and aimed it nearly does.</summary>
         </member>
         <member name="P:VibeCast.Avatar.All">
             <summary>Everybody there is to choose from: the id, and the name for people.</summary>
         </member>
         <member name="M:VibeCast.Avatar.IdOf(System.String,System.String)">
             <summary>The character of somebody who has these. One that this VibeCast does not know, such as from a newer one, is the icon's, and at last the first of all.</summary>
+        </member>
+        <member name="M:VibeCast.Avatar.LookOf(System.String,System.String)">
+            <summary>The same with all of its clothes that this VibeCast knows, such as "fox:wizard.robe". Since version 25.</summary>
         </member>
         <member name="P:VibeCast.Avatar.Colour">
             <summary>The colour of its clothes, as for <see cref="M:VibeCast.Faces.Tone(System.Int32)"/>.</summary>
@@ -48,6 +53,9 @@
         </member>
         <member name="P:VibeCast.Avatar.Seated">
             <summary>It sits in a chair.</summary>
+        </member>
+        <member name="M:VibeCast.Avatar.#ctor(System.String,System.Int32)">
+            <param name="id">Which one, and since version 25 also what it wears, such as "fox:wizard.robe".</param>
         </member>
         <member name="M:VibeCast.Avatar.StandFor(System.String)">
             <summary>It stands for this person of the server, so what they feel and write reaches it, wherever a plugin draws it.</summary>
@@ -97,6 +105,102 @@
         <member name="M:VibeCast.Avatar.Arm(System.Int32,System.Int32,System.Numerics.Matrix4x4)">
             <summary>Bends an arm so that its hand is where it should be. When that is too far, the arm gets a little longer, which nobody minds in somebody made of plush.</summary>
         </member>
+        <member name="P:VibeCast.Avatar.Thing">
+            <summary>The thing it holds, or null.</summary>
+        </member>
+        <member name="F:VibeCast.Avatar.Holds">
+            <summary>It can't be seen yet, so it doesn't begin with what it wants to show.</summary>
+        </member>
+        <member name="F:VibeCast.Avatar.Tells">
+            <summary>Somebody asks again and again what happened, see <see cref="M:VibeCast.Avatar.Happened"/>.</summary>
+        </member>
+        <member name="M:VibeCast.Avatar.Happened">
+            <summary>The next one gets to know what happened since the last time: the cues of an <see cref="T:VibeCast.Core.EmojiAct"/>.</summary>
+        </member>
+        <member name="P:VibeCast.Avatar.ThingEnd">
+            <summary>Something comes out of here, or flies from here.</summary>
+        </member>
+        <member name="F:VibeCast.Avatar._thing">
+            <summary>Where the thing and its loose pieces are.</summary>
+        </member>
+        <member name="M:VibeCast.Avatar.Over(System.Single,System.Single,System.Single)">
+            <summary>From one moment to another, from 0 to 1, softly.</summary>
+        </member>
+        <member name="M:VibeCast.Avatar.Front(System.Single)">
+            <summary>How far to the front its head goes in the middle at this height, with its snout.</summary>
+        </member>
+        <member name="P:VibeCast.Avatar.Clothes">
+            <summary>What it wears, or will once that is made, such as "wizard.robe". Empty for only its hoodie.</summary>
+        </member>
+        <member name="P:VibeCast.Avatar.Whole">
+            <summary>Who it is and what it wears, as others are told: "fox:wizard.robe", or only "fox". Since version 25.</summary>
+        </member>
+        <member name="P:VibeCast.Avatar.Whirls">
+            <summary>It is in the middle of its cloud, with nothing in its hands.</summary>
+        </member>
+        <member name="P:VibeCast.Avatar.Tall">
+            <summary>How far what it wears reaches over the middle of its head.</summary>
+        </member>
+        <member name="M:VibeCast.Avatar.Dress(System.String,System.String)">
+            <summary>Everybody who stands for this person wears this from now on, wherever they are drawn, and those who can be seen change their clothes.</summary>
+            <returns>Whether that is something else than before.</returns>
+        </member>
+        <member name="M:VibeCast.Avatar.LookOf(VibeCast.Core.Person)">
+            <summary>What somebody wears now, also while the server doesn't know it yet.</summary>
+        </member>
+        <member name="M:VibeCast.Avatar.Wear(System.String,System.Boolean)">
+            <summary>Puts on what this avatar wears, such as "fox:wizard.robe", and takes everything else off. It is seen to do so, as soon as that is made. Since version 25.</summary>
+            <param name="now">It has had it on all along.</param>
+        </member>
+        <member name="M:VibeCast.Avatar.Dressed(VibeCast.AvatarBody)">
+            <summary>The bones of what it wears, after all others.</summary>
+        </member>
+        <member name="M:VibeCast.Avatar.Pieces(VibeCast.AvatarBody,System.Boolean,System.Action{VibeCast.AvatarPart,System.Single})">
+            <summary>All that can be seen of it now, and how much of its own light each piece has.</summary>
+        </member>
+        <member name="P:VibeCast.Avatar.HasGun">
+            <summary>It has its gun out.</summary>
+        </member>
+        <member name="P:VibeCast.Avatar.Aims">
+            <summary>The gun is up, so what comes out of it can be shown.</summary>
+        </member>
+        <member name="P:VibeCast.Avatar.Loaded">
+            <summary>The shot has yet to leave. That is once arm and gun point where it goes.</summary>
+        </member>
+        <member name="P:VibeCast.Avatar.AimsAt">
+            <summary>It holds the gun at something, and not just anywhere into the air.</summary>
+        </member>
+        <member name="F:VibeCast.Avatar.Looked">
+            <summary>How far it is turned away from whoever looks at it, as in <see cref="T:VibeCast.AvatarShot"/>. What it points at is meant as they see it.</summary>
+        </member>
+        <member name="M:VibeCast.Avatar.Shoot(System.Nullable{System.Numerics.Vector2})">
+            <summary>Fires once. Since version 23.</summary>
+            <param name="at">Which way, as somebody sees it who looks at it: right and up are more than 0. Null for anywhere into the air.</param>
+        </member>
+        <member name="M:VibeCast.Avatar.Point(System.Numerics.Vector2)">
+            <summary>Holds the gun this way for a moment without firing. Has to be said again and again while somebody aims. Since version 23.</summary>
+        </member>
+        <member name="M:VibeCast.Avatar.Toward(System.Numerics.Vector2)">
+            <summary>The way it points from now on, if it has its gun out.</summary>
+        </member>
+        <member name="M:VibeCast.Avatar.IntoTheAir(System.Random)">
+            <summary>Some way up, past its own head.</summary>
+        </member>
+        <member name="M:VibeCast.Avatar.Seen">
+            <summary>To the right, up and out of the picture, for whoever looks at it.</summary>
+        </member>
+        <member name="P:VibeCast.Avatar.GunArm">
+            <summary>Its shoulder, from where the arm goes the same way as the gun.</summary>
+        </member>
+        <member name="F:VibeCast.Avatar.GunStart">
+            <summary>Where the barrel begins, right behind its end.</summary>
+        </member>
+        <member name="M:VibeCast.Avatar.GunHand(System.Numerics.Vector3)">
+            <summary>The hand with the gun: from the shoulder straight to where it points, and as far in front of the head as it takes to get past it.</summary>
+        </member>
+        <member name="P:VibeCast.Avatar.Screaming">
+            <summary>A mouth as wide open as it goes, which trembles.</summary>
+        </member>
         <member name="P:VibeCast.Avatar.Standing">
             <summary>It is on its feet, for <see cref="F:VibeCast.AvatarAct.Idle"/> and <see cref="F:VibeCast.AvatarAct.Browse"/>. It gets up and sits down softly. Since version 17.</summary>
         </member>
@@ -139,6 +243,24 @@
         <member name="P:VibeCast.AvatarPart.Glow">
             <summary>How much of its own light it has.</summary>
         </member>
+        <member name="F:VibeCast.AvatarPart.Tone">
+            <summary>Skin is the fur of whoever wears it, which <see cref="M:VibeCast.AvatarBody.Own(VibeCast.AvatarPart)"/> puts in.</summary>
+        </member>
+        <member name="F:VibeCast.AvatarPart.ToneDark">
+            <summary>Skin is the fur of whoever wears it, which <see cref="M:VibeCast.AvatarBody.Own(VibeCast.AvatarPart)"/> puts in.</summary>
+        </member>
+        <member name="F:VibeCast.AvatarPart.ToneLight">
+            <summary>Skin is the fur of whoever wears it, which <see cref="M:VibeCast.AvatarBody.Own(VibeCast.AvatarPart)"/> puts in.</summary>
+        </member>
+        <member name="F:VibeCast.AvatarPart.Skin">
+            <summary>Skin is the fur of whoever wears it, which <see cref="M:VibeCast.AvatarBody.Own(VibeCast.AvatarPart)"/> puts in.</summary>
+        </member>
+        <member name="P:VibeCast.AvatarPart.Cap">
+            <summary>Not there under a hat, such as a cap of its own.</summary>
+        </member>
+        <member name="P:VibeCast.AvatarPart.Blinks">
+            <summary>Lights up on and off, so often each second.</summary>
+        </member>
         <member name="T:VibeCast.AvatarFace">
             <summary>Where the face of a character is drawn on its head, and in which manner.</summary>
         </member>
@@ -150,6 +272,18 @@
         </member>
         <member name="M:VibeCast.AvatarBody.#ctor(VibeCast.AvatarPart[],VibeCast.AvatarFace,System.Numerics.Vector3,System.Single)">
             <summary>What one character is made of. Its shape is made when it is first shown, which takes a moment, and then kept.</summary>
+        </member>
+        <member name="P:VibeCast.AvatarBody.Hoodie">
+            <summary>What it has on without an outfit, and what an outfit can leave out: the hoodie with its strings and sleeves, the hands, and the legs of those who have some.</summary>
+        </member>
+        <member name="P:VibeCast.AvatarBody.Fit">
+            <summary>Where a hat sits on its head: up and to the front, how large, and how far it is tipped back and to the side.</summary>
+        </member>
+        <member name="P:VibeCast.AvatarBody.EyesAt">
+            <summary>Where glasses, a nose, and what hangs under that sit on its head.</summary>
+        </member>
+        <member name="M:VibeCast.AvatarBody.Own(VibeCast.AvatarPart)">
+            <summary>A piece of clothing for this character. Always the same one, for it is brought to the graphics card only once.</summary>
         </member>
         <member name="P:VibeCast.AvatarBody.Beak">
             <summary>It has a beak that opens, instead of a mouth that is drawn.</summary>
@@ -166,8 +300,26 @@
         <member name="M:VibeCast.AvatarCast.Patch(System.Single,System.Single,System.Single,System.Single,System.Single)">
             <summary>A patch on the front, as somebody sees it who looks straight at it.</summary>
         </member>
+        <member name="F:VibeCast.AvatarCast.Elbow">
+            <summary>Where an arm begins, its elbow and its wrist. The arms lie straight out to the sides, and are bent where they are drawn.</summary>
+        </member>
+        <member name="F:VibeCast.AvatarCast.Wrist">
+            <summary>Where an arm begins, its elbow and its wrist. The arms lie straight out to the sides, and are bent where they are drawn.</summary>
+        </member>
+        <member name="F:VibeCast.AvatarCast.HandForm">
+            <summary>Its palm looks down and its thumb to the front, before the arm is turned.</summary>
+        </member>
         <member name="F:VibeCast.AvatarCast.Props">
             <summary>The seat, the bucket of popcorn, a piece of it, and what flies from somebody who sleeps. The same for all.</summary>
+        </member>
+        <member name="F:VibeCast.AvatarCast.GunEnd">
+            <summary>The end of the barrel, as the gun lies in the hand: the barrel points along X, and Y is up.</summary>
+        </member>
+        <member name="F:VibeCast.AvatarCast.Gun">
+            <summary>A toy gun, much too large for whoever holds it. It takes the place of the controller.</summary>
+        </member>
+        <member name="M:VibeCast.AvatarCast.FitOf(System.String)">
+            <summary>Looked at with every hat: ears, horns and points stay in sight, and the hat sits between them.</summary>
         </member>
         <member name="T:VibeCast.Form">
             <summary>How far a place is from the surface of a shape. Less than 0 is inside.</summary>
@@ -206,6 +358,72 @@
             <summary>The skin of a shape within these bounds, from pieces of about this size.</summary>
             <param name="bones">Which bones a place follows, and how much the second one.</param>
             <param name="paint">How far each coat of paint is. Null for none.</param>
+        </member>
+        <member name="T:VibeCast.AvatarCloset">
+            <summary>How the things of the <see cref="T:VibeCast.Core.Wardrobe"/> look. Each is made when somebody first wears it, never on the interface thread, and then kept.</summary>
+        </member>
+        <member name="F:VibeCast.AvatarCloset.Two">
+            <summary>Only two at a time, for a film may be on and somebody may look through all of them.</summary>
+        </member>
+        <member name="M:VibeCast.AvatarCloset.Set(System.String,VibeCast.AvatarDress[])">
+            <summary>These, each in its place. All have to be ready.</summary>
+        </member>
+        <member name="M:VibeCast.AvatarCloset.Tube(System.Single,System.Single,System.Single,System.Single,System.Single)">
+            <summary>Upright, with a radius below and above.</summary>
+        </member>
+        <member name="M:VibeCast.AvatarCloset.Star(System.Single,System.Single,System.Single)">
+            <summary>A star, less than 0 inside.</summary>
+        </member>
+        <member name="M:VibeCast.AvatarCloset.Stars(System.Numerics.Vector3,System.Single,System.Single,System.Single)">
+            <summary>Stars all over something round.</summary>
+        </member>
+        <member name="M:VibeCast.AvatarCloset.Sides(System.Int32,System.Int32)">
+            <summary>The left one of two is on the first, the right one on the second.</summary>
+        </member>
+        <member name="F:VibeCast.AvatarCloset.Cloud">
+            <summary>Its puffs, and what flies out of it, each on a bone of its own.</summary>
+        </member>
+        <member name="M:VibeCast.AvatarCloset.Shirt(System.Single)">
+            <summary>The trunk without a hood, a little larger than who is inside.</summary>
+        </member>
+        <member name="M:VibeCast.AvatarCloset.Pants(System.UInt32[],System.Func{System.Numerics.Vector3,System.Numerics.Vector4},System.Single,System.Single,VibeCast.Form,System.Single)">
+            <summary>Trousers and shoes. The shoe begins where <paramref name="ankle"/> is.</summary>
+        </member>
+        <member name="M:VibeCast.AvatarCloset.Skirt(System.Numerics.Vector3)">
+            <summary>A skirt over the thighs that comes along when it walks.</summary>
+        </member>
+        <member name="T:VibeCast.AvatarTwirl">
+            <summary>How a part of something that is worn moves by itself.</summary>
+        </member>
+        <member name="F:VibeCast.AvatarTwirl.Spin">
+            <summary>Round and round, faster when it hops.</summary>
+        </member>
+        <member name="F:VibeCast.AvatarTwirl.Turn">
+            <summary>Slowly around.</summary>
+        </member>
+        <member name="F:VibeCast.AvatarTwirl.Sway">
+            <summary>To and fro, after the head.</summary>
+        </member>
+        <member name="F:VibeCast.AvatarTwirl.Float">
+            <summary>In the air, a little up and down.</summary>
+        </member>
+        <member name="T:VibeCast.AvatarDress">
+            <summary>One thing to wear. A hat is made around the middle of its opening, which is 0.5 wide to each side, and things for the face around the place they sit on.</summary>
+        </member>
+        <member name="M:VibeCast.AvatarDress.#ctor(VibeCast.AvatarPart[])">
+            <summary>One thing to wear. A hat is made around the middle of its opening, which is 0.5 wide to each side, and things for the face around the place they sit on.</summary>
+        </member>
+        <member name="P:VibeCast.AvatarDress.Hoodie">
+            <summary>What it has on without this stays there under it.</summary>
+        </member>
+        <member name="P:VibeCast.AvatarDress.Top">
+            <summary>How high a hat is.</summary>
+        </member>
+        <member name="P:VibeCast.AvatarDress.Back">
+            <summary>Where wings or a cape are fastened on the left, and how often they flap in a second.</summary>
+        </member>
+        <member name="P:VibeCast.AvatarDress.Place">
+            <summary>For the face: where it sits.</summary>
         </member>
         <member name="T:VibeCast.AvatarPiece">
             <summary>
@@ -336,6 +554,9 @@
         <member name="P:VibeCast.AvatarShot.Behind">
             <summary>In which row it is, from 0 to 3, where pieces lie over each other. Those with less are in front.</summary>
         </member>
+        <member name="P:VibeCast.AvatarShot.Around">
+            <summary>How far around its piece it may be seen, in pixels, such as with a gun in its hand. Without this as far as it needs. Since version 24.</summary>
+        </member>
         <member name="T:VibeCast.AvatarPainter">
             <summary>
             Draws characters into a picture of its own with somebody's Direct3D 11 device, clear where nobody is, and with colours already multiplied by
@@ -358,17 +579,56 @@
         <member name="M:VibeCast.AvatarPainter.Draw(System.Collections.Generic.IReadOnlyList{VibeCast.AvatarShot},System.Int32,System.Int32,System.Double)">
             <summary>Draws them all as they are at this moment, in seconds of any clock. False when some are not made yet, which comes by itself.</summary>
         </member>
+        <member name="F:VibeCast.AvatarPainter.Down">
+            <summary>How far from above they are looked at.</summary>
+        </member>
+        <member name="M:VibeCast.AvatarPainter.Camera(VibeCast.AvatarShot@)">
+            <summary>From where somebody is looked at.</summary>
+        </member>
+        <member name="M:VibeCast.AvatarPainter.Muzzle(VibeCast.AvatarShot@)">
+            <summary>Where the end of its gun is in the picture, in pixels. For whoever has the lock on it.</summary>
+        </member>
+        <member name="M:VibeCast.AvatarPainter.Points(VibeCast.AvatarShot@)">
+            <summary>Which way its gun points in the picture, as an angle of the screen: more than 0 is down.</summary>
+        </member>
+        <member name="M:VibeCast.AvatarPainter.Seen(VibeCast.AvatarShot@,System.Numerics.Vector3)">
+            <summary>Where something beside it is in the picture, in pixels.</summary>
+        </member>
         <member name="M:VibeCast.AvatarPainter.Read(System.Byte[])">
             <summary>The last picture as bytes, for a page. Waits for the graphics card, so it is meant for a thread of its own.</summary>
         </member>
+        <member name="M:VibeCast.AvatarPainter.Cut(System.Collections.Generic.IReadOnlyList{System.ValueTuple{System.Single,System.Single,System.Single,System.Single,System.Single}},System.Single,System.Single,System.Single)">
+            <summary>Takes away from the last picture what lies in front of it.</summary>
+            <param name="shapes">The place and size in pixels, and the radius of the corners.</param>
+            <param name="there">From 0 to 1, how far those are there already.</param>
+            <param name="light">How bright the rest is, and how solid.</param>
+        </member>
         <member name="M:VibeCast.AvatarPainter.OwnDevice">
             <summary>A device of one's own, for whoever has none. Null when the graphics card can't do it.</summary>
+        </member>
+        <member name="T:VibeCast.AvatarThings">
+            <summary>
+            What a character has in its hands while it acts something out. Each lies around the place where it is held, and Y is up, or towards the end that something
+            comes out of. The main piece follows the bone of the controller, and what moves by itself those of the first buttons, since nobody has both at once.
+            </summary>
+        </member>
+        <member name="M:VibeCast.AvatarThings.Of(System.String)">
+            <summary>Its pieces, or null while they are still made, which begins now.</summary>
+        </member>
+        <member name="M:VibeCast.AvatarThings.Tube(System.Single,System.Single,System.Single,System.Single,System.Single,System.Single)">
+            <summary>A can, a drum, a lid: round around Y.</summary>
+        </member>
+        <member name="M:VibeCast.AvatarThings.Cone(System.Single,System.Single,System.Single,System.Single,System.Single)">
+            <summary>Wider at one end than at the other.</summary>
         </member>
         <member name="T:VibeCast.AvatarView">
             <summary>
             A character on a page, which moves for as long as it can be seen. Without a graphics card that can draw it, it is the flat icon. Everything here
             is for the interface thread; the drawing itself is on another one. Since version 16.
             </summary>
+        </member>
+        <member name="P:VibeCast.AvatarView.Around">
+            <summary>So many pixels around it are drawn too, for a gun is longer than its place is wide.</summary>
         </member>
         <member name="F:VibeCast.AvatarView._who">
             <summary>What moves. Touched by the drawing thread too, so what it is told goes through <see cref="M:VibeCast.AvatarView.Tell(System.Action{VibeCast.Avatar})"/>.</summary>
@@ -378,6 +638,9 @@
         </member>
         <member name="M:VibeCast.AvatarView.TellAll(System.String,System.Action{VibeCast.Avatar})">
             <summary>Says it to all that can be seen of somebody.</summary>
+        </member>
+        <member name="M:VibeCast.AvatarView.Seen(System.String)">
+            <summary>All views that show somebody now.</summary>
         </member>
         <member name="P:VibeCast.AvatarView.Colour">
             <summary>The colour of its clothes.</summary>
@@ -390,6 +653,9 @@
         </member>
         <member name="M:VibeCast.AvatarView.Tell(System.Action{VibeCast.Avatar})">
             <summary>Says what it does, what it holds, or what it feels.</summary>
+        </member>
+        <member name="P:VibeCast.AvatarView.Still">
+            <summary>It holds still as it was drawn last, and costs nothing. One that was never drawn still is once.</summary>
         </member>
         <member name="M:VibeCast.AvatarView.Measure">
             <summary>How large it is on the screen right now. False when nothing of it is seen.</summary>
@@ -405,6 +671,15 @@
         </member>
         <member name="M:VibeCast.Emoji.Of(System.Int32)">
             <summary>The picture in a square of 1 by 1, or null when the font has none in colour.</summary>
+        </member>
+        <member name="M:VibeCast.Emoji.Toy">
+            <summary>The toy gun, as the characters hold it. Windows has a green water pistol for it, which is hard to make out when it is small.</summary>
+        </member>
+        <member name="M:VibeCast.Emoji.Can">
+            <summary>A can of beer. Windows has only one with food in it.</summary>
+        </member>
+        <member name="M:VibeCast.Emoji.Picture(System.String)">
+            <summary>Its shapes in a square of 1 by 1, for a picture of one's own. Null without a font that has it in colour.</summary>
         </member>
         <member name="M:VibeCast.Emoji.Draw(System.String,System.Double)">
             <summary>One emoji. Without a font that has it in colour it is drawn as text.</summary>
@@ -977,6 +1252,14 @@
             plugin that has called this has them for itself on its own pages, and on all others VibeCast takes them and ignores this.
             </summary>
         </member>
+        <member name="M:VibeCast.IPluginHost.HoldRemote(System.Func{VibeCast.Nav,System.Boolean,System.Boolean})">
+            <summary>
+            For a page of the plugin that follows how long a button of a remote is held, such as a game with a pointer. While it is in front with nothing over
+            it, <paramref name="takes"/> gets each button first: true when it goes down, and false when it is let go. What it answers when it goes down says
+            whether it has it. Then the page gets no Nav for it, and always hears that it was let go, also when something lies over it by then. Home, Menu and
+            the volume never come here, and neither do remotes that only tell of presses: their buttons come as Nav. Null ends it. Since version 26.
+            </summary>
+        </member>
         <member name="P:VibeCast.IPluginHost.ButtonsTaken">
             <summary>
             VibeCast asks for something with the controller for a moment, such as a reaction for the party, while a game goes on. A plugin that reads
@@ -1246,6 +1529,9 @@
         <member name="P:VibeCast.Screen.PictureBehind">
             <summary>That picture lies behind the page, so a film that ends fades into it instead of covering the words.</summary>
         </member>
+        <member name="P:VibeCast.Screen.Pressed">
+            <summary>The button in focus, in its own window. A small menu about it comes up there. Null when the picture is the place for that.</summary>
+        </member>
         <member name="M:VibeCast.Screen.OnKey(System.Windows.Input.Key,System.Boolean,System.Boolean)">
             <summary>Keys of a real keyboard, before they become a <see cref="T:VibeCast.Nav"/>. True when the page used it. For games.</summary>
         </member>
@@ -1293,6 +1579,12 @@
         </member>
         <member name="M:VibeCast.Chip.Only(System.String)">
             <summary>Only a line drawing. The label is what screen readers say.</summary>
+        </member>
+        <member name="M:VibeCast.Chip.Round(System.Windows.FrameworkElement)">
+            <summary>Only a round picture. The label is what screen readers say.</summary>
+        </member>
+        <member name="M:VibeCast.Chip.Badge(System.String)">
+            <summary>A small sign at the corner of a round button for what waits behind it.</summary>
         </member>
         <member name="P:VibeCast.Chip.Dot">
             <summary>Something new is behind this button.</summary>

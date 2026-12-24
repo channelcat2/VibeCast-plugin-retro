@@ -61,6 +61,8 @@ internal sealed unsafe class Runner : IDisposable
     /// <summary>For DOS, what the right stick does: see <see cref="DosMouse"/>.</summary>
     public volatile string? Aim;
     private readonly DosMouse _dosMouse = new();
+    /// <summary>For a computer, the mouse as a remote moves it.</summary>
+    public RemotePointer Pointer { get; } = new();
     /// <summary>How far a mouse went since the last picture, and its buttons.</summary>
     public (int X, int Y, bool Left, bool Right) Mouse { get { lock (_wake) return _mouse; } }
     private (int X, int Y, bool Left, bool Right) _mouse;
@@ -109,7 +111,7 @@ internal sealed unsafe class Runner : IDisposable
         {
             if (_paused == value) return;
             _paused = value;
-            if (!value) _ignored = 1;
+            if (!value) _ignored = 1; else Pointer.Clear();
             _wake.Set();
         }
     }
@@ -636,6 +638,9 @@ internal sealed unsafe class Runner : IDisposable
 
     /// <summary>Shows words over the picture for some seconds.</summary>
     public void Say(Words words) => _ = Do(_ => { _says = (words, 0); return true; });
+    /// <summary>Takes those words away early, when they are still there.</summary>
+    public void Unsay(Words words) => _ = Do(_ => { _unsaid = words; return true; });
+    private Words? _unsaid;
     private (Words Words, double From)? _says;
     /// <summary>Words over the picture, for as long as they are true.</summary>
     public Words? Stays { set { _stays = value; _redraw = true; _wake.Set(); } }
@@ -676,6 +681,7 @@ internal sealed unsafe class Runner : IDisposable
         {
             // It comes and goes softly, and not while the menu says it all.
             if (says.From == 0) _says = says = (says.Words, time);
+            if (says.Words == _unsaid && time - says.From < 5.3) _says = says = (says.Words, time - 5.3);
             var at = time - says.From;
             stage.Say = _paused || at > 6 ? (null, 0) : (says.Words, (float)Math.Clamp(Math.Min(at / 0.3, (6 - at) / 0.7), 0, 1));
             if (at > 6 || _paused) _says = null;
@@ -823,7 +829,8 @@ internal sealed unsafe class Runner : IDisposable
         {
             // What a controller does there is up to the emulator, but for the mouse of a DOS game.
             var by = _session.Console.Id == Dos.Id && Path.GetFileName(_session.Library) != Myst.Library ? _dosMouse.Look(ref core.Held[0], ref core.Sticks[0], Aim, core.Named, core.Fps) : default;
-            lock (_wake) { core.MouseMove = (core.MouseMove.X + _mouse.X + by.X, core.MouseMove.Y + _mouse.Y + by.Y, _mouse.Left || by.Left, _mouse.Right || by.Right); _mouse = (0, 0, _mouse.Left, _mouse.Right); }
+            var far = Pointer.Step(1 / Math.Clamp(core.Fps, 20, 240), tick);
+            lock (_wake) { core.MouseMove = (core.MouseMove.X + _mouse.X + by.X + far.X, core.MouseMove.Y + _mouse.Y + by.Y + far.Y, _mouse.Left || by.Left || far.Left, _mouse.Right || by.Right || far.Right); _mouse = (0, 0, _mouse.Left, _mouse.Right); }
             return;
         }
         var mouse = _port1 == Device.Mouse || _port2 == Device.Mouse;

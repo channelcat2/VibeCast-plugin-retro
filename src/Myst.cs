@@ -93,7 +93,7 @@ internal static class Myst
         yield return MenuItem.Heading("Remote");
         yield return Line("Move the pointer", "Arrows");
         yield return Line("Click", "OK");
-        yield return Line("Hold to drag", "Play. Press again to let go");
+        yield return Line("Drag", "Hold OK, or press Play. Press OK to drop");
         yield return Line("Skip video", "Page up");
         yield return Line("Myst options", "Page down");
     }

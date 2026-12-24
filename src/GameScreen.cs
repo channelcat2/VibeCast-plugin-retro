@@ -138,7 +138,8 @@ internal sealed class GameScreen : Screen
             said.Add($"Shared save: “{called}”" + (_retro.Saves.Shares.Known(_game).Find(s => s.Id == line) is { Last: { } play } ? $", last played by {(play.People.FirstOrDefault() == _retro.Host.Server.Me?.Id ? "you" : play.Names.FirstOrDefault() ?? "someone")} {Pieces.Ago(play.When)}" : ""));
         if (record?.Played is { } played) said.Add($"Last played {Pieces.Ago(played.ToLocalTime())}" + (Pieces.Played(record.Seconds) is { Length: > 0 } t ? $", {t} total" : ""));
         said.Add($"Filter: {GameMenu.FilterName(_retro.Filters, GameMenu.FilterOf(_retro, _game), "off")}" + (GameMenu.SoundNow(_retro, _game) is { } sound ? $"  ·  Sound: {sound.Name}" : ""));
-        said.Add($"{MenuButton.Say(_retro.Settings.MenuWith, _game.Console, _retro.Pads.Used)} while you play.");
+        var input = InHand.With == VibeCast.Core.Hand.Remote && PlayScreen.Holds && RemotePointer.Rights(_game, _retro.Settings.Of(_game).Settings); // There Back is a button of the mouse.
+        said.Add($"{(input ? "Press Input for the menu" : MenuButton.Say(_retro.Settings.MenuWith, _game.Console, _retro.Pads.Used))} while you play.");
         if (_retro.Shared.Owns(_game)) said.Add(_retro.Shared.Working is { } now ? now + "…" : $"From {_retro.Shared.Title}, " + (_retro.Shared.Here(_game) ? "and on this PC." : $"{SharedScreen.Bytes(_retro.Shared.Size(_game))}. Downloads when you play."));
         _note.Text = string.Join("\n", said);
         _note.LineHeight = 31;
