@@ -226,6 +226,7 @@ internal sealed class RoomScreen : Screen
             _focus = _focus is { } was ? _shelf.Again(was) ?? _shelf.Places[0] : (_short ? _shelf.Find(_retro.At) : null) ?? _shelf.Places[0];
             Baker.For(scene.Skin.For(_focus.Kit), World.EndOf(_shelf, WideOf(_retro)));
             if (_bar is not null) { _bar = null; scene.Bar(null); }
+            _consoles = Browse.Consoles(_shelf, _focus);
             scene.Fill(_shelf, _focus);
         }
         if (!playing) Tell();
@@ -241,6 +242,8 @@ internal sealed class RoomScreen : Screen
         if (_focus is not { } p || _scene is not { } scene) return;
         var g = p.Game;
         _retro.At = g.Id;
+        _retro.Spots[Part(p)] = g.Id;
+        Row(p);
         Say(g);
         scene.Faces = _retro.Host.Server.Party is { Members.Count: > 1 };
         var turn = ++_turn;
@@ -250,7 +253,7 @@ internal sealed class RoomScreen : Screen
         var (starred, resumes) = (record?.Favourite == true, HasPlace(g));
         var facts = string.Join("   ·   ", new[] { g.Theirs ? $"From {_retro.Theirs.Host}'s shelf" : null, g.Console.Name, g.Fact?.Year?.ToString(), g.Fact?.Genre, g.Fact?.Developer ?? g.Fact?.Publisher, Pieces.PlayersText(g), record?.Played is { } when ? "Played " + Pieces.Ago(when.ToLocalTime()) : null }.Where(s => !string.IsNullOrEmpty(s)));
         var (title, about) = (starred ? "★  " + g.Title : g.Title, g.About.Text);
-        var hint = _bar is null && (InHand.With == Hand.Mouse || _shelf?.Next(p, Nav.Up) == p);
+        var hint = _bar is null && _consoles is not { All.Count: > 1 } && (InHand.With == Hand.Mouse || _shelf?.Next(p, Nav.Up) == p);
         scene.Say("hint", hint ? "hint" : null, new Size(Browse.HintWide, Browse.HintHigh), Browse.Hint);
         var play = g.Theirs ? "Suggest" : resumes ? "Continue" : "Play";
         (Nav Does, string? Key, string Says)[] keys = _bar is not null ? InHand.With == Hand.Mouse ? [] : [(Nav.Select, InHand.Name(Nav.Select), "Select"), (Nav.Back, InHand.Name(Nav.Back), "Cancel")]
@@ -410,6 +413,8 @@ internal sealed class RoomScreen : Screen
             case Nav.Select or Nav.Play: if (at.Game.Theirs) _retro.Theirs.Suggest(at.Game); else Play(HasPlace(at.Game) ? "auto" : null); return true;
             case Nav.PlayPause: Take(Wish.Box); return true;
             case Nav.Forward: Looks(); return true;
+            case Nav.Rewind: Open(); return true;
+            case Nav.Next or Nav.Previous: Step(key == Nav.Next ? 1 : -1); return true;
             case Nav.Menu:
                 _scene.Under = true; // Before it is made, not when it is there.
                 _free = 0;
@@ -417,6 +422,38 @@ internal sealed class RoomScreen : Screen
                 return true;
             default: return false;
         }
+    }
+
+    // ---- From console to console ----
+
+    /// <summary>All parts of the wall, for the row at the top.</summary>
+    private Browse.Line? _consoles;
+    private Dock? _dock;
+
+    /// <summary>What a part of the wall is remembered by. The games of a host are others.</summary>
+    private static string Part(Place p) => $"{(p.Game.Theirs ? "theirs " : "")}{(p.Prized ? p.Section.ToString() : p.Kit.Id)}";
+    /// <summary>Where they last were in the part that begins with this place. What was played lately always begins with the newest.</summary>
+    private Place? Been(Place first) => first.Section != Section.Lately && _shelf?.Find(_retro.Spots.GetValueOrDefault(Part(first)), first.Section) is { } p && Browse.Together(p, first) ? p : null;
+    /// <summary>Where to go in that part: where they last were, or the middle letter when they have not been there.</summary>
+    private Place Into(Place first) => Been(first) ?? (_shelf?.Letters(first) is { Count: > 0 } l ? l[Shelf.Middle(l)].First() : first);
+
+    /// <summary>The row of consoles at the top, while nothing else is there.</summary>
+    private void Row(Place at)
+    {
+        if (_scene is not { } scene) return;
+        if (_bar is not null || _consoles is not { All.Count: > 1 } all) { _dock = null; scene.Row(null); return; }
+        var with = InHand.With;
+        // A remote that has no such button gets there with Up.
+        _dock = new(all, with == Hand.Controller ? InHand.Pad : null, with is Hand.Controller or Hand.Mouse ? null : GamesScreen.ConsolesKey ?? "Hold ↑");
+        scene.Row(_dock, Math.Max(0, all.All.ToList().FindIndex(c => Browse.Together(c.First, at))));
+    }
+
+    /// <summary>To the next console at once, or to the one before.</summary>
+    private void Step(int by)
+    {
+        if (_consoles is not { All.Count: > 1 and var n } all || _focus is not { } at) return;
+        Tick();
+        To(Into(all.All[(all.All.ToList().FindIndex(c => Browse.Together(c.First, at)) + by + n) % n].First));
     }
 
     // ---- Above the shelves ----
@@ -429,7 +466,7 @@ internal sealed class RoomScreen : Screen
     {
         if (_shelf is not { } shelf || _focus is not { } at || _bar is not null) return;
         Sounds.Play(Cue.Move);
-        _scene?.Bar(_bar = new Browse(shelf, at));
+        _scene?.Bar(_bar = new Browse(shelf, at, Been));
         Tell();
     }
 
@@ -456,6 +493,13 @@ internal sealed class RoomScreen : Screen
                 _scene?.Bar(bar);
                 if (moved) Glance(bar);
                 return true;
+            // The button that opened it goes on, as with the themes.
+            case Nav.Rewind or Nav.Next or Nav.Previous:
+                Sounds.Play(Cue.Move);
+                var other = bar.Step(key == Nav.Previous ? -1 : 1);
+                _scene?.Bar(bar);
+                if (other) Glance(bar);
+                return true;
             // Whatever else is pressed is meant for the game that was chosen.
             default: Shut(bar.Goal); return false;
         }
@@ -476,6 +520,18 @@ internal sealed class RoomScreen : Screen
         if (!_revealed || _focus is null || _window.ActualHeight <= 0) return false;
         var wide = 1080 * _window.ActualWidth / _window.ActualHeight;
         var (across, down) = ((x + 1) / 2 * wide - (wide - Math.Min(wide, Browse.Page)) / 2, (1 - y) / 2 * 1080);
+        if (_bar is null && _dock is { } dock)
+        {
+            // On a window that is less wide than usual, all of the row is smaller.
+            var fit = Math.Min(1, wide / Browse.Page);
+            if (dock.At(((x + 1) / 2 * wide - wide / 2) / fit + Browse.Page / 2, (1 - y) / 2 * 1080 / fit) is not { } on) return false;
+            _retro.Host.Later(() =>
+            {
+                if (!Free || _bar is not null || _focus is not { } at) return;
+                if (on < 0 || Browse.Together(dock.Line.All[on].First, at)) Open(); else { Tick(); To(Into(dock.Line.All[on].First)); }
+            });
+            return true;
+        }
         if (_bar is not { } bar)
         {
             if (Math.Abs(across - Browse.Page / 2) > Browse.HintWide / 2 || down is < Browse.HintTop or > Browse.HintTop + Browse.HintHigh) return false;
@@ -566,7 +622,7 @@ internal sealed class RoomScreen : Screen
         if (kinds.Count > 1) yield return MenuItem.Heading("Consoles");
         if (kinds.Count > 1)
             foreach (var k in kinds)
-                yield return new(k.First().Game.Console.Name, () => { var l = shelf.Letters(k.First()); To(l[Shelf.Middle(l)].First()); }, Current: !at.Prized && k.Key == at.Kit) { Value = () => k.Count().ToString() };
+                yield return new(k.First().Game.Console.Name, () => To(Into(k.First())), Current: !at.Prized && k.Key == at.Kit) { Value = () => k.Count().ToString() };
     }
 
     // ---- The look of the room ----

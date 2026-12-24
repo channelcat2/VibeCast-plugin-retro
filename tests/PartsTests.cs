@@ -307,7 +307,7 @@ public sealed class PartsTests : IDisposable
     }
 
     [Theory]
-    [InlineData(Pad.Start, Nav.Escape), InlineData(Pad.North, Nav.Menu), InlineData(Pad.RightTrigger, Nav.Forward)]
+    [InlineData(Pad.Start, Nav.Escape), InlineData(Pad.North, Nav.Menu), InlineData(Pad.RightTrigger, Nav.Forward), InlineData(Pad.LeftTrigger, Nav.Rewind), InlineData(Pad.OtherLeft, Nav.Previous), InlineData(Pad.OtherRight, Nav.Next)]
     public void OpensMenus(int button, Nav nav)
     {
         var pad = new Pads.Pretended(0);

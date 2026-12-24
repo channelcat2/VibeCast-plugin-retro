@@ -56,6 +56,8 @@ internal sealed record Retro(IPluginHost Host, RetroSettings Settings, Library L
     public Func<IEnumerable<MenuItem>>? PartyLines { get; set; }
     /// <summary>The game somebody looked at last, for the other ways to show the games.</summary>
     public string? At { get; set; }
+    /// <summary>The game somebody was at last in each part of the game room, for when they come back to it.</summary>
+    public Dictionary<string, string> Spots { get; } = [];
 }
 
 /// <summary>The boxes of games and pictures out of them. From a picture that lies beside the game, or from the collection of libretro.</summary>

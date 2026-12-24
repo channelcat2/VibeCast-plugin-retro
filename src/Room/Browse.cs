@@ -38,6 +38,7 @@ internal sealed class Browse
     private const float Gap = 6, Side = 22, Apart = 13;
 
     private readonly Shelf _shelf;
+    private readonly Func<Place, Place?>? _been;
     /// <summary>Where they came from. That is where Back returns to.</summary>
     public Place From { get; }
     public Line Tabs { get; }
@@ -46,28 +47,38 @@ internal sealed class Browse
     /// <summary>The letters are being chosen, not the consoles.</summary>
     public bool Low { get; private set; }
 
-    public Browse(Shelf shelf, Place from)
+    /// <summary>All parts of the wall, with the one that this place belongs to chosen.</summary>
+    public static Line Consoles(Shelf shelf, Place from)
     {
-        (_shelf, From) = (shelf, from);
         var groups = shelf.Places.GroupBy(p => (p.Section, Kit: p.Prized ? null : p.Kit)).ToList();
-        Tabs = Lay(groups.Select(g => (g.Key.Section switch { Section.Lately => "Recently played", Section.Favourites => "Favourites", _ => g.First().Game.Console.Name },
+        return Lay(groups.Select(g => (g.Key.Section switch { Section.Lately => "Recently played", Section.Favourites => "Favourites", _ => g.First().Game.Console.Name },
                 g.Key.Section switch { Section.Lately => Badge.Lately, Section.Favourites => Badge.Favourites, _ => Badge.Of(g.First().Kit.Id) }, g.First(), g.Count())), true,
             Math.Max(0, groups.FindIndex(g => g.Contains(from))));
+    }
+    /// <summary>Both are in the same part of the wall.</summary>
+    public static bool Together(Place a, Place b) => a.Section == b.Section && (a.Prized || a.Kit == b.Kit);
+
+    /// <param name="been">Where they last were in the part of the wall with this place, or null.</param>
+    public Browse(Shelf shelf, Place from, Func<Place, Place?>? been = null)
+    {
+        (_shelf, From, _been) = (shelf, from, been);
+        Tabs = Consoles(shelf, from);
         Spell();
-        Low = Letters is not null;
+        // It begins at the consoles. The letters are one press below, and have buttons of their own on the shelf.
+        Low = Tabs.All.Count < 2 && Letters is not null;
     }
 
-    /// <summary>The letters of the console that is chosen. Begins at the one they came from, and at another console in the middle, so that both ends are as near.</summary>
+    /// <summary>Where they were in the part that is chosen: now, or the last time.</summary>
+    private Place? Stay => Together(Tabs.Now.First, From) ? From : _been?.Invoke(Tabs.Now.First);
+
+    /// <summary>The letters of the console that is chosen. Begins at the one they were at, and at a console they have not been to in the middle, so that both ends are as near.</summary>
     private void Spell()
     {
         var first = Tabs.Now.First;
         var letters = _shelf.Letters(first);
-        var at = Home(first) ? letters.FindIndex(l => l.Key == From.Game.Letter) : Shelf.Middle(letters);
+        var at = Stay is { } stay ? letters.FindIndex(l => l.Key == stay.Game.Letter) : Shelf.Middle(letters);
         Letters = letters.Count < 2 ? null : Lay(letters.Select(l => (l.Key.ToString(), (Badge?)null, l.First(), l.Count())), false, Math.Max(0, at));
     }
-
-    /// <summary>It is in the part of the wall that they came from.</summary>
-    private bool Home(Place p) => p.Section == From.Section && (From.Prized || p.Kit == From.Kit);
 
     private static Line Lay(IEnumerable<(string Name, Badge? Badge, Place First, int Count)> all, bool counted, int at)
     {
@@ -81,13 +92,13 @@ internal sealed class Browse
         return new(line, at);
     }
 
-    /// <summary>The game that the choice leads to: the first one, or the one they came from when it is among those.</summary>
+    /// <summary>The game that the choice leads to: the first one, or the one they were at when it is among those.</summary>
     public Place Goal
     {
         get
         {
             var first = (Letters ?? Tabs).Now.First;
-            return Home(first) && (Letters is null || first.Game.Letter == From.Game.Letter) ? From : first;
+            return Stay is { } stay && (Letters is null || first.Game.Letter == stay.Game.Letter) ? stay : first;
         }
     }
 
@@ -109,6 +120,9 @@ internal sealed class Browse
             default: return true;
         }
     }
+
+    /// <summary>To the next console, or to the one before, and from the last one to the first.</summary>
+    public bool Step(int by) => Choose(false, (Tabs.At + by + Tabs.All.Count) % Tabs.All.Count);
 
     public bool Choose(bool low, int index)
     {
@@ -182,7 +196,7 @@ internal sealed class Browse
         d.DrawText(t, new Point(54, (HintHigh - t.Height) / 2));
     });
 
-    private static DrawingVisual Draw(double unit, Action<DrawingContext> draw)
+    internal static DrawingVisual Draw(double unit, Action<DrawingContext> draw)
     {
         var v = new DrawingVisual();
         using var d = v.RenderOpen();

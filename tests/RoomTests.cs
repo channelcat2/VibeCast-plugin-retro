@@ -1,5 +1,6 @@
 using System.IO;
 using System.Numerics;
+using VibeCast.Core;
 using VibeCast.Retro.Room;
 using Xunit;
 
@@ -441,7 +442,10 @@ public sealed class RoomTests(Xunit.Abstractions.ITestOutputHelper say)
         var shelf = new Shelf(games, games.Take(3), games.Skip(5).Take(4));
         var from = shelf.Places.Where(p => !p.Prized && p.Kit.Id is not ("dos" or "arcade")).ElementAt(130); // The first ones there all begin with a number.
         var bar = new Browse(shelf, from);
-        // Where they came from is chosen, and going down at once leads there.
+        // It begins at the consoles, with the letters one press below. Where they came from is chosen, and going down leads there.
+        Assert.False(bar.Low);
+        Assert.Same(from, bar.Goal);
+        Assert.True(bar.Go(Nav.Down, out _));
         Assert.True(bar.Low);
         Assert.Same(from, bar.Goal);
         Assert.False(bar.Go(Nav.Down, out _));
@@ -475,6 +479,51 @@ public sealed class RoomTests(Xunit.Abstractions.ITestOutputHelper say)
         Assert.InRange(bar.Tabs.Wide * 2, 1, 16384);
         Assert.InRange(Browse.IconsSize(bar.Tabs).Width * 2, 1, 16384);
         Assert.All(bar.Tabs.All, t => { Assert.True(t.Badge!.Wide <= Browse.CellWide && t.Badge.High * Browse.Grown < 2 * Browse.IconRow); Assert.InRange(t.IconAt - t.IconWide * Browse.Grown / 2, 5, t.Wide); });
+    }
+
+    [Fact]
+    public void AConsoleBeginsWhereTheyLastWereInIt()
+    {
+        var games = Games(80);
+        var shelf = new Shelf(games, games.Take(3), games.Skip(5).Take(4));
+        var kits = shelf.Places.Where(p => !p.Prized).GroupBy(p => p.Kit).ToList();
+        var (from, was) = (kits[0].First(), kits[1].Last());
+        var bar = new Browse(shelf, from, first => Browse.Together(first, was) ? was : null);
+        Assert.True(bar.Step(1));
+        Assert.Same(was, bar.Goal);
+        Assert.Equal(was.Game.Letter.ToString(), bar.Letters!.Now.Name);
+        // Another letter is still possible, and this one leads there again.
+        bar.Choose(true, 0);
+        Assert.Same(kits[1].First(), bar.Goal);
+        bar.Choose(true, bar.Letters.All.ToList().FindIndex(l => l.Name == was.Game.Letter.ToString()));
+        Assert.Same(was, bar.Goal);
+        // Once around leads back to where they came from.
+        for (var i = 1; i < bar.Tabs.All.Count; i++) bar.Step(1);
+        Assert.Same(from, bar.Goal);
+        Assert.False(bar.Low);
+        // From the first one back to the last.
+        for (var i = bar.Tabs.At; i > 0; i--) bar.Step(-1);
+        bar.Step(-1);
+        Assert.Equal(bar.Tabs.All.Count - 1, bar.Tabs.At);
+    }
+
+    [Theory]
+    [InlineData(null, "F5")]
+    [InlineData(PadStyle.Xbox, null)]
+    [InlineData(null, null)]
+    public void TheRowAtTheTopHasRoomForEveryConsole(PadStyle? pad, string? key)
+    {
+        var games = Games(80);
+        var line = Browse.Consoles(new Shelf(games, games.Take(3), games.Skip(5).Take(4)), new Shelf(games).Places[0]);
+        Assert.Equal(Kit.All.Count + 2, line.All.Count);
+        var row = new Dock(line, pad, key);
+        Assert.InRange(row.Left, Browse.Edge - 1, Browse.Page / 2);
+        Assert.InRange(row.Cell, 34, Dock.Widest);
+        Assert.InRange(row.IconsSize.Width * 2, 1, 16384);
+        for (var i = 0; i < line.All.Count; i++) Assert.Equal(i, row.At(row.Left + row.Head + (i + 0.5) * row.Cell, Dock.Top + 20));
+        Assert.Equal(-1, row.At(row.Left + 20, Dock.Top + 20));
+        Assert.Null(row.At(row.Left - 1, Dock.Top + 20));
+        Assert.Null(row.At(Browse.Page / 2, Dock.Top + Dock.High + 1));
     }
 
     [Theory]

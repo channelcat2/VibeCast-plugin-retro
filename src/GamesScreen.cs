@@ -125,6 +125,8 @@ internal sealed class GamesScreen : Screen
         // A remote without Play/Pause has no other keys for films either.
         Hand.Remote when InHand.Name(Nav.PlayPause) is not null => "▶▶", _ => null,
     };
+    /// <summary>The same for the bar with all consoles in the room. A controller shows a picture of its button instead.</summary>
+    public static string? ConsolesKey => InHand.With switch { Hand.Keyboard => "F5", Hand.Remote when InHand.Name(Nav.PlayPause) is not null => "◀◀", _ => null };
     /// <summary>The same for looking at the box of the game one is at.</summary>
     public static string? LookKey => InHand.With == Hand.Keyboard ? "F4" : InHand.Name(Nav.PlayPause);
 
@@ -223,6 +225,11 @@ internal sealed class GamesScreen : Screen
         if (_inner?.OnKey(key, down, repeat) == true) return true;
         if (Busy || !down) return false;
         if (key == Key.F4 && Keyboard.Modifiers == ModifierKeys.None) { if (!repeat) OnNav(Nav.PlayPause); return true; }
+        if (_inner is Room.RoomScreen)
+        {
+            if (key == Key.F5 && Keyboard.Modifiers == ModifierKeys.None) { if (!repeat) OnNav(Nav.Rewind); return true; }
+            if (key is Key.Left or Key.Right && Keyboard.Modifiers == ModifierKeys.Control) { if (!repeat) OnNav(key == Key.Left ? Nav.Previous : Nav.Next); return true; }
+        }
         if (key != Key.Tab || Keyboard.Modifiers != ModifierKeys.None) return false;
         if (!repeat) OnNav(Nav.Forward); // While a box is held, it opens and closes that.
         return true;

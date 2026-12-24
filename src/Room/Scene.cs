@@ -261,7 +261,7 @@ internal sealed class Scene : IDisposable
         public (int W, int H) Size;
         public Sign? Next;
     }
-    private readonly Dictionary<string, Slot> _slots = new() { ["info"] = new(), ["keys"] = new(), ["hint"] = new(), ["icons"] = new(), ["tabs"] = new(), ["letters"] = new(), ["held"] = new(), ["note"] = new(), ["tape"] = new(), ["themes"] = new(), ["list"] = new() };
+    private readonly Dictionary<string, Slot> _slots = new() { ["info"] = new(), ["keys"] = new(), ["hint"] = new(), ["icons"] = new(), ["tabs"] = new(), ["letters"] = new(), ["held"] = new(), ["note"] = new(), ["tape"] = new(), ["themes"] = new(), ["list"] = new(), ["dock"] = new(), ["small"] = new(), ["system"] = new() };
     /// <summary>Where the words at the right below are, from -1 to 1 over the window: their middle and half their size.</summary>
     /// <summary>How far words stay away from the sides, on a screen 1080 high.</summary>
     public const int Edge = 81;
@@ -306,7 +306,7 @@ internal sealed class Scene : IDisposable
     }
 
     /// <summary>All words are there, or gone.</summary>
-    private bool Said => _slots.All(p => p.Key == "tape" || p.Value is var s && s.Seen is 0 or 1 && s.Shown == s.Wanted) && _bar.Rests && _themes.Rests;
+    private bool Said => _slots.All(p => p.Key == "tape" || p.Value is var s && s.Seen is 0 or 1 && s.Shown == s.Wanted) && _bar.Rests && _themes.Rests && _dock.Rests;
 
     // ---- The bar above the shelves ----
 
@@ -328,6 +328,19 @@ internal sealed class Scene : IDisposable
         Do(() => { _bar.Show(tabs, tab, start, letters, letter, begins, low); _touched = Environment.TickCount64; });
     }
 
+    private readonly DockMotion _dock = new();
+    /// <summary>Shows the row of consoles at the top with this one lit, or takes it away with null.</summary>
+    public void Row(Dock? d, int at = 0)
+    {
+        if (d is null) { Say("dock", null); Say("system", null); return; }
+        var name = d.Line.All[at].Name;
+        // The pictures stay painted, so that they are there at once the next time.
+        Say("small", d.Line.Key, d.IconsSize, d.Icons);
+        Say("dock", d.Key, d.Size, d.Paint);
+        Say("system", name, new Size(Dock.NameWide, Dock.NameHigh), unit => Dock.Name(name, unit));
+        Do(() => _dock.Show(d, at));
+    }
+
     private IEnumerable<Era> Near(Kit k) => Enumerable.Range(0, Skin.All.Length).Select(i => _skin.Next(i % 2 == 0 ? -i / 2 : (i + 1) / 2).For(k));
     private readonly ThemesMotion _themes = new();
     /// <summary>Shows the strip of themes with this one chosen, or takes it away with null.</summary>
@@ -346,6 +359,7 @@ internal sealed class Scene : IDisposable
         var (left, edge) = ((width - page) / 2, height * Edge / 1080f);
         var unit = height / 1080f;
         _bar.Step(seconds, Room.Bar.Light(_world!.Room.To));
+        _dock.Step(seconds);
         if (_slots["themes"].View is not null) _themes.Step(seconds); // Not before there is something to see.
         if (_slots["list"] is { View: { } list, Seen: > 0 } l)
         {
@@ -362,7 +376,7 @@ internal sealed class Scene : IDisposable
             // Words can be painted before the order for them is seen here, so others than the wanted ones are kept, not thrown away.
             var next = s.Next is { } ready && ready.Key == s.Wanted ? s.Next : null;
             // A note that counts changes in its place.
-            var counts = name is "note" or "held" or "list" or "icons" or "tabs" or "letters" && s.Shown is not null && s.Wanted is not null;
+            var counts = name is "note" or "held" or "list" or "icons" or "tabs" or "letters" or "dock" or "small" or "system" && s.Shown is not null && s.Wanted is not null;
             var right = counts || s.Shown == s.Wanted && next is null && s.Shown is not null;
             s.Seen = Math.Clamp(s.Seen + seconds * (right ? 7 : -11), 0, 1);
             if (counts && next is not null || !right && s.Seen <= 0)
@@ -375,7 +389,7 @@ internal sealed class Scene : IDisposable
                     (s.Shown, s.Size, s.Next) = (n.Key, (n.Width, n.Height), null);
                 }
             }
-            if (s.View is null || s.Seen <= 0 || name is "icons" or "tabs" or "letters" or "themes" or "list") continue;
+            if (s.View is null || s.Seen <= 0 || name is "icons" or "tabs" or "letters" or "themes" or "list" or "dock" or "small" or "system") continue;
             float w = s.Size.W, h = s.Size.H;
             var (x, y) = name switch
             {
@@ -386,6 +400,8 @@ internal sealed class Scene : IDisposable
             (x, y) = (MathF.Round(x), MathF.Round(y));
             panels.Add(new(s.View, new((x + w / 2) / width * 2 - 1, 1 - (y + h / 2) / height * 2, w / width, h / height), Ease.Soft(s.Seen) * (name is "note" or "held" ? 1 : seen)));
         }
+        DockMotion.Sheet Part(string slot) => new(_slots[slot].View, _slots[slot].Seen);
+        _dock.Draw(panels, Part("dock"), Part("small"), Part("system"), Room.Bar.Light(_world.Room.To), seen, width / 2f, unit * Math.Min(1, width / unit / Browse.Page), width, height);
         Bar.Sheet Of(string slot) => new(_slots[slot].View, _slots[slot].Shown);
         _bar.Draw(panels, Of("icons"), Of("tabs"), Of("letters"), left, unit, seen, width, height);
     }
