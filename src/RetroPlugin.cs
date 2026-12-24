@@ -25,6 +25,7 @@ public sealed class RetroPlugin : IPlugin
         retro.Shelf.Games = () => retro.Shared.Theirs;
         retro.Shared.Changed += retro.Shelf.Wake;
         retro.Shelf.Manual = retro.Papers.ForServer;
+        (retro.Shelf.Quiet, retro.Shelf.Idle) = (() => host.Quiet, () => host.Idle);
         retro.Shelf.Start();
         retro.Saves.Shares.Tells += (title, text) => host.Tell(title, text, MenuIcons.People);
         _ = retro.Art; // Made here, since pages ask for it on several threads.

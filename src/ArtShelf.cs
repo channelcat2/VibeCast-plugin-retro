@@ -50,6 +50,14 @@ internal sealed class ArtShelf : IDisposable
     internal int Pause { get; set; } = 20_000;
     /// <summary>The same between two scans of the Internet Archive.</summary>
     internal int Space { get; set; } = 10_000;
+    /// <summary>Nothing runs that a large download could disturb. Asked on any thread.</summary>
+    public Func<bool> Quiet { get; set; } = () => true;
+    /// <summary>How long nobody has pressed anything. Asked on any thread.</summary>
+    public Func<TimeSpan> Idle { get; set; } = () => TimeSpan.MaxValue;
+    /// <summary>So long nobody presses anything before a large download begins.</summary>
+    private static readonly TimeSpan Settled = TimeSpan.FromSeconds(5);
+    /// <summary>How often it looks whether it may go on, in milliseconds.</summary>
+    internal int Look { get; set; } = 1000;
     /// <summary>Gets the manual of a game for the server: null when there is none, and an <see cref="IOException"/> when it can't be had now.</summary>
     public Func<Game, CancellationToken, Task<(Stream All, bool Far)?>>? Manual { get; set; }
 
@@ -300,7 +308,7 @@ internal sealed class ArtShelf : IDisposable
         var sent = 0;
         foreach (var address in all.Take(most))
         {
-            while (_busy()) await Task.Delay(1000, _end.Token).ConfigureAwait(false);
+            await Rested().ConfigureAwait(false);
             if (!_first.IsEmpty) return true;
             if (!_on() || !_server.Online) return false;
             if (!Lacks(address)) continue;
@@ -327,13 +335,17 @@ internal sealed class ArtShelf : IDisposable
         var sent = 0;
         foreach (var (address, game) in _papers.Keys.Where(Lacks).Select(a => (a, (Game?)null)).Concat(games.Select(g => (g.Address!, (Game?)g.Game))).ToList())
         {
-            while (_busy()) await Task.Delay(1000, _end.Token).ConfigureAwait(false);
+            await Rested().ConfigureAwait(false);
             if (!_first.IsEmpty) await FillPictures().ConfigureAwait(false);
             if (!_on() || !_server.Online) break;
             if (!Lacks(address)) continue;
             (Stream All, bool Far)? got = null;
-            try { got = _papers.TryGetValue(address, out var file) && File.Exists(file) ? (File.OpenRead(file), false) : game is null || Manual is null ? null : await Manual(game, _end.Token).ConfigureAwait(false); }
+            using var calm = CancellationTokenSource.CreateLinkedTokenSource(_end.Token);
+            var watch = Watch(calm);
+            try { got = _papers.TryGetValue(address, out var file) && File.Exists(file) ? (File.OpenRead(file), false) : game is null || Manual is null ? null : await Manual(game, calm.Token).ConfigureAwait(false); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { if (game is null) continue; break; } // The archive wants to be left alone for now.
+            catch (OperationCanceledException) when (!_end.IsCancellationRequested) { continue; } // Something began. It comes in a later round.
+            finally { await calm.CancelAsync().ConfigureAwait(false); await watch.ConfigureAwait(false); }
             if (got is not { } manual) { lock (_lock) _skip.Add(Key(address)); continue; }
             await using (manual.All)
             {
@@ -344,6 +356,23 @@ internal sealed class ArtShelf : IDisposable
             if (manual.Far) await Task.Delay(Pause, _end.Token).ConfigureAwait(false);
         }
         if (sent > 0) _log($"{sent} manuals were brought to the server");
+    }
+
+    /// <summary>Manuals and large scans wait for a moment when nothing runs that they could disturb, and nobody presses anything.</summary>
+    private async Task Rested()
+    {
+        while (_busy() || !Quiet() || Idle() < Settled) await Task.Delay(Look, _end.Token).ConfigureAwait(false);
+    }
+
+    /// <summary>Ends a download once something begins that it could disturb. Somebody who only moves around on the home page is no reason.</summary>
+    private async Task Watch(CancellationTokenSource calm)
+    {
+        try
+        {
+            while (!_busy() && Quiet()) await Task.Delay(Look, calm.Token).ConfigureAwait(false);
+            await calm.CancelAsync().ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) { }
     }
 
     private bool _full;

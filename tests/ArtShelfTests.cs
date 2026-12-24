@@ -190,6 +190,45 @@ public sealed class ArtShelfTests : IDisposable
         Assert.Equal((7, 7), four.Count());
     }
 
+    /// <summary>Manuals are large, so none is fetched beside a film, a game or a view in 3D, nor while somebody is pressing buttons. Covers don't wait for that.</summary>
+    [Fact]
+    public async Task ManualsWaitUntilNothingRuns()
+    {
+        var wall = new Wall { Manuals = true };
+        byte[] manual = [.. "%PDF-1.4 "u8, .. new byte[1000]];
+        var key = ArtShelf.Key(Papers.Address(Zelda)!);
+        using var one = Shelf(wall, "one", _ => Task.FromResult<byte[]?>(Picture(2)), Zelda);
+        var (quiet, idle, asked, stopped) = (false, TimeSpan.FromMinutes(1), 0, false);
+        var began = new TaskCompletionSource();
+        (one.Pause, one.Look, one.Quiet, one.Idle) = (0, 10, () => quiet, () => idle);
+        one.Manual = async (_, stop) =>
+        {
+            if (++asked > 1) return (new MemoryStream(manual), true);
+            began.SetResult();
+            try { await Task.Delay(20_000, stop); } catch (OperationCanceledException) { stopped = true; throw; }
+            return null;
+        };
+        var fill = one.Fill();
+        await Task.Delay(300);
+        Assert.Equal((0, ArtShelf.Of(Zelda).Count), (asked, wall.Art.Count)); // A film plays.
+        (quiet, idle) = (true, TimeSpan.FromSeconds(1));
+        await Task.Delay(200);
+        Assert.Equal(0, asked); // Somebody presses buttons on the home page.
+        idle = TimeSpan.FromMinutes(1);
+        await began.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        idle = TimeSpan.Zero;
+        await Task.Delay(200);
+        Assert.False(stopped); // They may do that while one comes.
+        quiet = false;
+        for (var i = 0; i < 500 && !stopped; i++) await Task.Delay(10);
+        Assert.True(stopped);
+        (quiet, idle) = (true, TimeSpan.FromMinutes(1));
+        await fill.WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.DoesNotContain(key, wall.Art.Keys);
+        await one.Fill(); // It was not given up.
+        Assert.Equal(manual, wall.Art[key]);
+    }
+
     /// <summary>The scans of unfolded boxes are large and many, so all pictures and manuals go before them, and one that does not come holds up nothing.</summary>
     [Fact]
     public async Task ManualsGoOutWhileUnfoldedBoxesAreMissing()

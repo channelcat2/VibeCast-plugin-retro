@@ -106,6 +106,15 @@
         <member name="M:VibeCast.Avatar.Arm(System.Int32,System.Int32,System.Numerics.Matrix4x4)">
             <summary>Bends an arm so that its hand is where it should be. When that is too far, the arm gets a little longer, which nobody minds in somebody made of plush.</summary>
         </member>
+        <member name="F:VibeCast.Avatar.Leftward">
+            <summary>
+            It stands at the right edge, so what it acts out goes to the left, into the picture. Everything is thought of as going to the right, and then
+            mirrored. Counts from the next one on.
+            </summary>
+        </member>
+        <member name="P:VibeCast.Avatar.ThingMirrored">
+            <summary>The thing in its hands is the mirrored one.</summary>
+        </member>
         <member name="P:VibeCast.Avatar.Thing">
             <summary>The thing it holds, or null.</summary>
         </member>
@@ -165,6 +174,9 @@
         <member name="P:VibeCast.Avatar.HasGun">
             <summary>It has its gun out.</summary>
         </member>
+        <member name="P:VibeCast.Avatar.HasLaser">
+            <summary>What it has out is a laser pointer and no gun. It is held and turned the same way.</summary>
+        </member>
         <member name="P:VibeCast.Avatar.Aims">
             <summary>The gun is up, so what comes out of it can be shown.</summary>
         </member>
@@ -184,11 +196,15 @@
         <member name="M:VibeCast.Avatar.Point(System.Numerics.Vector2)">
             <summary>Holds the gun this way for a moment without firing. Has to be said again and again while somebody aims. Since version 23.</summary>
         </member>
+        <member name="M:VibeCast.Avatar.Shine(System.Numerics.Vector2,System.Boolean)">
+            <summary>Holds a laser pointer this way for a moment, as <see cref="M:VibeCast.Avatar.Point(System.Numerics.Vector2)"/> does with the gun.</summary>
+            <param name="lit">It shines.</param>
+        </member>
         <member name="M:VibeCast.Avatar.Toward(System.Numerics.Vector2)">
             <summary>The way it points from now on, if it has its gun out.</summary>
         </member>
         <member name="M:VibeCast.Avatar.IntoTheAir(System.Random)">
-            <summary>Some way up, past its own head.</summary>
+            <summary>Anywhere but down, and now and then past its own head to the other side.</summary>
         </member>
         <member name="M:VibeCast.Avatar.Seen">
             <summary>To the right, up and out of the picture, for whoever looks at it.</summary>
@@ -196,7 +212,7 @@
         <member name="P:VibeCast.Avatar.GunArm">
             <summary>Its shoulder, from where the arm goes the same way as the gun.</summary>
         </member>
-        <member name="F:VibeCast.Avatar.GunStart">
+        <member name="P:VibeCast.Avatar.BarrelStart">
             <summary>Where the barrel begins, right behind its end.</summary>
         </member>
         <member name="M:VibeCast.Avatar.GunHand(System.Numerics.Vector3)">
@@ -204,6 +220,9 @@
         </member>
         <member name="P:VibeCast.Avatar.Screaming">
             <summary>A mouth as wide open as it goes, which trembles.</summary>
+        </member>
+        <member name="M:VibeCast.Avatar.Struggles(System.Single)">
+            <summary>What the gun does while its owner tries to keep hold of it.</summary>
         </member>
         <member name="F:VibeCast.Avatar.Hammer">
             <summary>The toy hammer among <see cref="T:VibeCast.AvatarThings"/>, which belongs to no emoji.</summary>
@@ -216,6 +235,9 @@
         </member>
         <member name="M:VibeCast.Avatar.Gets(VibeCast.Core.PokeKind,System.Int32)">
             <summary>Somebody at that side did this to it just now.</summary>
+        </member>
+        <member name="M:VibeCast.Avatar.Cower">
+            <summary>Somebody beside it shoots wildly about, so it takes cover for a moment. Unless it is busy.</summary>
         </member>
         <member name="P:VibeCast.Avatar.Standing">
             <summary>It is on its feet, for <see cref="F:VibeCast.AvatarAct.Idle"/> and <see cref="F:VibeCast.AvatarAct.Browse"/>. It gets up and sits down softly. Since version 17.</summary>
@@ -333,6 +355,12 @@
         </member>
         <member name="F:VibeCast.AvatarCast.Gun">
             <summary>A toy gun, much too large for whoever holds it. It takes the place of the controller.</summary>
+        </member>
+        <member name="F:VibeCast.AvatarCast.LaserEnd">
+            <summary>The end of the laser pointer, which lies in the hand as the gun does.</summary>
+        </member>
+        <member name="F:VibeCast.AvatarCast.Laser">
+            <summary>A laser pointer, as thick as a marker so that it can be seen from the sofa.</summary>
         </member>
         <member name="M:VibeCast.AvatarCast.FitOf(System.String)">
             <summary>Looked at with every hat: ears, horns and points stay in sight, and the hat sits between them.</summary>
@@ -611,7 +639,7 @@
             <summary>From where somebody is looked at.</summary>
         </member>
         <member name="M:VibeCast.AvatarPainter.Muzzle(VibeCast.AvatarShot@)">
-            <summary>Where the end of its gun is in the picture, in pixels. For whoever has the lock on it.</summary>
+            <summary>Where the end of its gun or laser pointer is in the picture, in pixels. For whoever has the lock on it.</summary>
         </member>
         <member name="M:VibeCast.AvatarPainter.Points(VibeCast.AvatarShot@)">
             <summary>Which way its gun points in the picture, as an angle of the screen: more than 0 is down.</summary>
@@ -646,7 +674,10 @@
             comes out of. The main piece follows the bone of the controller, and what moves by itself those of the first buttons, since nobody has both at once.
             </summary>
         </member>
-        <member name="M:VibeCast.AvatarThings.Of(System.String)">
+        <member name="F:VibeCast.AvatarThings.Turned">
+            <summary>For the other hand: a handle and a bell are then at the other side.</summary>
+        </member>
+        <member name="M:VibeCast.AvatarThings.Of(System.String,System.Boolean)">
             <summary>Its pieces, or null while they are still made, which begins now.</summary>
         </member>
         <member name="M:VibeCast.AvatarThings.Tube(System.Single,System.Single,System.Single,System.Single,System.Single,System.Single)">
@@ -699,24 +730,40 @@
         </member>
         <member name="T:VibeCast.Emoji">
             <summary>
-            Emojis in colour. WPF only draws them in one, but the font of Windows holds each as a pile of plain shapes with a colour for every one, which
-            are read from it here.
+            Emojis in colour. Those of the reactions come with VibeCast as pictures. For all others, which WPF only draws in one colour, the font of Windows
+            holds each as a pile of plain shapes with a colour for every one, which are read from it here.
             </summary>
         </member>
         <member name="M:VibeCast.Emoji.Of(System.Int32)">
-            <summary>The picture in a square of 1 by 1, or null when the font has none in colour.</summary>
+            <summary>What the font has for it in a square of 1 by 1, or null when that has none in colour.</summary>
         </member>
-        <member name="M:VibeCast.Emoji.Toy">
-            <summary>The toy gun, as the characters hold it. Windows has a green water pistol for it, which is hard to make out when it is small.</summary>
+        <member name="T:VibeCast.Emoji.Art">
+            <summary>One of the pictures in the folder emoji, which tools/emoji makes, and the colour that stands out in it.</summary>
         </member>
-        <member name="M:VibeCast.Emoji.Can">
-            <summary>A can of beer. Windows has only one with food in it.</summary>
+        <member name="M:VibeCast.Emoji.Art.#ctor(System.Windows.Media.Imaging.BitmapSource,System.Windows.Media.Color)">
+            <summary>One of the pictures in the folder emoji, which tools/emoji makes, and the colour that stands out in it.</summary>
+        </member>
+        <member name="M:VibeCast.Emoji.Name(System.String)">
+            <summary>What an emoji or something that is done to somebody is called there.</summary>
+        </member>
+        <member name="M:VibeCast.Emoji.Warm(System.Collections.Generic.IEnumerable{System.String})">
+            <summary>Has these ready before they are needed. From any thread.</summary>
+        </member>
+        <member name="M:VibeCast.Emoji.Forget">
+            <summary>Gives back the memory of all of them. They come back by themselves.</summary>
+        </member>
+        <member name="M:VibeCast.Emoji.Tone(System.String)">
+            <summary>The colour that stands out in it.</summary>
+        </member>
+        <member name="M:VibeCast.Emoji.Has(System.String)">
+            <summary>It is one of the pictures that come with VibeCast.</summary>
         </member>
         <member name="M:VibeCast.Emoji.Picture(System.String)">
-            <summary>Its shapes in a square of 1 by 1, for a picture of one's own. Null without a font that has it in colour.</summary>
+            <summary>It in a square of 1 by 1, for a picture of one's own. Null without one in colour.</summary>
         </member>
-        <member name="M:VibeCast.Emoji.Draw(System.String,System.Double)">
-            <summary>One emoji. Without a font that has it in colour it is drawn as text.</summary>
+        <member name="M:VibeCast.Emoji.Draw(System.String,System.Double,System.Double)">
+            <summary>One emoji, or the sign of something that is done to somebody. One that is only in a font without colours is drawn as text.</summary>
+            <param name="sharp">So many times larger it can get without becoming soft.</param>
         </member>
         <member name="M:VibeCast.Emoji.Words(System.String,System.Double,System.Windows.Media.Brush,System.Double)">
             <summary>Words as <see cref="M:VibeCast.Ui.Label(System.String,System.Double,System.Windows.Media.Brush,System.Boolean,System.Double)"/> writes them, with the emojis among them in colour.</summary>
@@ -1180,8 +1227,11 @@
         <member name="M:VibeCast.MenuCard.#ctor(System.String,System.String,System.Threading.Tasks.Task{System.Windows.Media.Imaging.BitmapSource},System.Double,System.Windows.Media.Brush,System.Func{System.Double,System.Windows.FrameworkElement})">
             <summary>What a menu is about, at its top: a film with its picture and how far it is, or the page that is open.</summary>
         </member>
+        <member name="P:VibeCast.MenuCard.Beside">
+            <summary>Makes what stands behind the title on its line, such as a rating. It is told how large the letters of the title are.</summary>
+        </member>
         <member name="P:VibeCast.MenuCard.Write">
-            <summary>Writes the line with the details itself, when there is more in it than words. It is told how wide the line may be.</summary>
+            <summary>Writes the line with the details itself, and is told how wide that may be. Still here for plugins that were built with it.</summary>
         </member>
         <member name="P:VibeCast.MessageScreen.Asks">
             <summary>There is something to choose, so nothing goes on by itself.</summary>
@@ -1288,6 +1338,15 @@
         </member>
         <member name="P:VibeCast.IPluginHost.Playing">
             <summary>A film, a streaming app or a game is on, which something in the background should not disturb. Since version 9.</summary>
+        </member>
+        <member name="P:VibeCast.IPluginHost.Quiet">
+            <summary>
+            Nothing runs that work in the background, such as large downloads, could disturb: the home page or a page of this plugin is on, or the screensaver. False
+            beside a video, a game, a streaming app, the pages of others and the full view of Airplanes. On any thread. Since version 28.
+            </summary>
+        </member>
+        <member name="P:VibeCast.IPluginHost.Idle">
+            <summary>How long nobody has pressed anything. With Quiet it tells when to begin something large. On any thread. Since version 28.</summary>
         </member>
         <member name="P:VibeCast.IPluginHost.MenuOpen">
             <summary>Whether a menu lies over the page.</summary>
