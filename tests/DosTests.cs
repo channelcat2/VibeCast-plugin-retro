@@ -181,6 +181,33 @@ public sealed class DosTests(ITestOutputHelper say) : IDisposable
         finally { core.Close(); }
     }
 
+    /// <summary>The 7th Guest draws each picture of its videos where it is seen. Only finished ones are shown then, but in no other game, which could count on it.</summary>
+    [Theory, InlineData("7th Guest, The (1993)", true), InlineData("Slow Painter (1993)", false)]
+    public async Task ThePicturesOfTheSeventhGuestAreShownWhenTheyAreDone(string name, bool whole)
+    {
+        byte[] code =
+        [
+            0xB8, 0x02, 0x4F, 0xBB, 0x01, 0x01, 0xCD, 0x10, 0x31, 0xC0, 0x8E, 0xD8, 0xB8, 0x00, 0xA0, 0x8E, 0xC0, 0xB2, 0x01, // 640 by 480 points in 256 colours
+            0x80, 0xF2, 0x05, 0x88, 0xD0, 0x31, 0xFF, 0xB9, 0x00, 0xFA, 0xAA, 0x90, 0x90, 0x90, 0x90, 0xE2, 0xF9,             // the upper 100 lines in another colour, slowly
+            0xA1, 0x6C, 0x04, 0x3B, 0x06, 0x6C, 0x04, 0x74, 0xFA, 0xEB, 0xE4,                                                 // and again with the next beat of the clock
+        ];
+        Zip(name + ".zip", ("PAINT.COM", code));
+        var core = Start(Assert.Single((await Look()).Games), out _);
+        Assert.Equal(whole, File.ReadAllText(Directory.GetFiles(Path.Combine(Data, "dos"), "*.m3u", SearchOption.AllDirectories).Single()).Contains("#EXT-VIBECAST-WHOLE"));
+        var (done, half, colours) = (0, 0, new HashSet<int>());
+        core.OnPicture = (data, w, h, pitch) =>
+        {
+            if ((w, h) != (640, 480)) return;
+            var points = Enumerable.Range(0, 100).Select(y => System.Runtime.InteropServices.Marshal.ReadInt32(data + y * pitch + 400) & 0xFFFFFF).ToHashSet();
+            if (points.Count > 1) half++; else { done++; colours.UnionWith(points); }
+        };
+        try { Run(core, 700); }
+        finally { core.Close(); }
+        say.WriteLine($"{done} done, {half} half, {colours.Count} colours");
+        Assert.True(done > 200 && colours.Count is 2 or 3, $"{done} done, {half} half, {colours.Count} colours");
+        Assert.Equal(whole, half == 0);
+    }
+
     /// <summary>A CD with one file, T7G\HERE.TXT, in blocks as a copier writes them.</summary>
     private static byte[] Cd(string text)
     {

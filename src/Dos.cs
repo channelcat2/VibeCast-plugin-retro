@@ -285,6 +285,9 @@ internal static partial class Dos
         return program is not null && Short(program) ? $"{list}#{program.ToUpperInvariant()}" : list;
     }
 
+    /// <summary>Whether a game draws its videos onto the screen while they are shown. Each picture of them then waits until it is done, or parts of it would flicker.</summary>
+    private static bool Unfinished(Game g) => g.Title.Contains("7th Guest", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Writes the list, which the emulator reads again whenever the PC is turned on.</summary>
     internal static (string List, string? Program, string? Within) Listed(Game g, string data, GameSettings s)
     {
@@ -306,7 +309,7 @@ internal static partial class Dos
         var list = Path.Combine(own, Name + ".m3u");
         if (within is not null) program = program?.StartsWith(within + "\\") == true ? program[(within.Length + 1)..] : null;
         var plain = Directory.Exists(g.Path);
-        File.WriteAllText(list, (keys.Length > 0 ? $"#EXT-VIBECAST-KEYS {keys}\n" : "") + (within is not null && !plain ? "#EXT-VIBECAST-INSIDE\n" : "")
+        File.WriteAllText(list, (keys.Length > 0 ? $"#EXT-VIBECAST-KEYS {keys}\n" : "") + (within is not null && !plain ? "#EXT-VIBECAST-INSIDE\n" : "") + (Unfinished(g) ? "#EXT-VIBECAST-WHOLE\n" : "")
             + $"#EXT-DOSBOX-PURE-OVERLAY\n{Place(within is not null && plain ? Path.Combine(g.Path, within) : g.Path, own)}\n");
         return (list, program, within);
     }
