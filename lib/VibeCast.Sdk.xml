@@ -32,6 +32,7 @@
             </summary>
             <summary>Emojis that a character acts out with a thing in its hands: it drinks the beer, drops the microphone, and pours one out.</summary>
             <summary>A character with a toy gun that is far too strong for it. Fired into the air it hits nothing on purpose, and aimed it nearly does.</summary>
+            <summary>What a character does to another one, and how that one takes it, see <see cref="T:VibeCast.Core.Pokes"/>.</summary>
         </member>
         <member name="P:VibeCast.Avatar.All">
             <summary>Everybody there is to choose from: the id, and the name for people.</summary>
@@ -203,6 +204,18 @@
         </member>
         <member name="P:VibeCast.Avatar.Screaming">
             <summary>A mouth as wide open as it goes, which trembles.</summary>
+        </member>
+        <member name="F:VibeCast.Avatar.Hammer">
+            <summary>The toy hammer among <see cref="T:VibeCast.AvatarThings"/>, which belongs to no emoji.</summary>
+        </member>
+        <member name="P:VibeCast.Avatar.Poking">
+            <summary>It is busy with somebody beside it.</summary>
+        </member>
+        <member name="M:VibeCast.Avatar.Does(VibeCast.Core.PokeKind,System.Int32)">
+            <summary>It does this to somebody at that side: 1 is to the right of the picture, and -1 to the left. Done again meanwhile, it begins anew.</summary>
+        </member>
+        <member name="M:VibeCast.Avatar.Gets(VibeCast.Core.PokeKind,System.Int32)">
+            <summary>Somebody at that side did this to it just now.</summary>
         </member>
         <member name="P:VibeCast.Avatar.Standing">
             <summary>It is on its feet, for <see cref="F:VibeCast.AvatarAct.Idle"/> and <see cref="F:VibeCast.AvatarAct.Browse"/>. It gets up and sits down softly. Since version 17.</summary>
@@ -624,7 +637,7 @@
         <member name="M:VibeCast.AvatarPainter.Lay(System.Collections.Generic.IReadOnlyList{System.ValueTuple{VibeCast.AvatarTag,System.Int32,System.Int32,System.Single}})">
             <summary>Lays small pictures over the last picture. Those that are not there any more are forgotten.</summary>
         </member>
-        <member name="M:VibeCast.AvatarPainter.OwnDevice">
+        <member name="F:VibeCast.AvatarPainter.Drivers">
             <summary>A device of one's own, for whoever has none. Null when the graphics card can't do it.</summary>
         </member>
         <member name="T:VibeCast.AvatarThings">
@@ -983,6 +996,9 @@
         <member name="P:VibeCast.MenuItem.Adjust">
             <summary>Left and Right change the value, with -1 and 1.</summary>
         </member>
+        <member name="P:VibeCast.MenuItem.Level">
+            <summary>Draws a slider from 0 to 1, which a mouse can move with <see cref="P:VibeCast.MenuItem.Slide"/>. The wheel over it does the same as Left and Right.</summary>
+        </member>
         <member name="P:VibeCast.MenuItem.Shift">
             <summary>Left and Right move the line itself up and down its list, with -1 and 1. So does dragging it. False when it can't go there.</summary>
         </member>
@@ -1016,6 +1032,9 @@
         <member name="P:VibeCast.MenuWriting.Backs">
             <summary>How many lists it goes back once it is done. The first is the keys themselves.</summary>
         </member>
+        <member name="P:VibeCast.MenuWriting.Empty">
+            <summary>What stands there while nothing is written, what the last key says, and how long it may be. As for a name, unless said otherwise.</summary>
+        </member>
         <member name="T:VibeCast.MenuIcons">
             <summary>Line drawings on a 24 by 24 square.</summary>
         </member>
@@ -1046,6 +1065,9 @@
         <member name="M:VibeCast.MenuList.Fill(System.Collections.Generic.IEnumerable{VibeCast.MenuItem},System.Nullable{System.Int32})">
             <summary>Shows these lines. Starts at the choice in use, or at <paramref name="index"/>.</summary>
         </member>
+        <member name="M:VibeCast.MenuList.Slides(VibeCast.MenuList.Row)">
+            <summary>The mouse moves the slider of a line. A click beside it chooses the line as usual.</summary>
+        </member>
         <member name="M:VibeCast.MenuList.Arrive(System.Double,System.Int32)">
             <summary>The lines come in one after the other.</summary>
         </member>
@@ -1060,6 +1082,9 @@
         </member>
         <member name="M:VibeCast.MenuList.OnNav(VibeCast.Nav)">
             <summary>False when the key has no use here, such as Up on the first line.</summary>
+        </member>
+        <member name="M:VibeCast.MenuList.Row.OnSlider(System.Windows.Input.MouseEventArgs)">
+            <summary>A little beyond its ends too, so that they are easy to reach.</summary>
         </member>
         <member name="M:VibeCast.MenuList.Row.Nudge(System.Int32)">
             <summary>The value gives way a little to the side it was pushed.</summary>
