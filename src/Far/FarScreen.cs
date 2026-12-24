@@ -305,7 +305,7 @@ internal sealed class FarScreen : Room.Running
         var lent = _part >= 0;
         _part = -1;
         if (_closed || _gone || _leaving || _net != net || _far is not { } f) return;
-        if (session is null) { _retro.Host.Log($"{_item.Title} is streamed: {why}"); Streamed(why); return; }
+        if (session is null) { _retro.Host.Log($"{_item.Title} is streamed: {why}"); Streamed(why); if (why == Netplay.Differs) _retro.Host.Tell("Netplay isn't available", $"{char.ToUpper(why[0])}{why[1..]}.", MenuIcons.About); return; }
         var follow = _follow = new Following(console, () => f.Holding, () => f.Players, () => f.Number, () => f.Info?.Paused == true, () => f.Info?.Sticks == true, f.Send, _retro.Host.Log);
         follow.Lost = Lost;
         f.Stream(false);
@@ -345,7 +345,7 @@ internal sealed class FarScreen : Room.Running
             await _retro.Shared.Programs(console, ct);
             var (programs, data, system, hdr, sound) = (_retro.Host.Folder, _retro.Host.Data, ConsoleFiles.Folder(_retro, console), _retro.Host.Hdr.On, GameMenu.SoundNow(_retro, _game));
             var file = System.IO.Path.Combine(programs, console.Library);
-            if (await Task.Run(() => Netplay.Mark(file, console, system), ct) != net.Mark) return (null, console.Id == "psx" ? "the emulator or BIOS is different on this PC" : "the emulator version is different on this PC");
+            if (await Task.Run(() => Netplay.Mark(file, console, system), ct) != net.Mark) return (null, console.Id == "psx" ? "the emulator or BIOS is different on this PC" : Netplay.Differs);
             var game = library.Games.FirstOrDefault(g => g.Id == net.Id && g.Console == console);
             if (_far is not { } far) return (null, "the game was left");
             // The server is asked first, so that the host's line has nothing more to carry.
