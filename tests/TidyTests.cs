@@ -14,6 +14,27 @@ public class TidyTests
         Assert.False(Tidy.Short(default)); // Windows did not say.
     }
 
+    [Fact]
+    public void ALargeDiskKeepsMorePictures()
+    {
+        Assert.Equal(4L << 30, ArtShelf.Most(20L << 30));
+        Assert.Equal(20L << 30, ArtShelf.Most(200L << 30));
+        Assert.Equal(24L << 30, ArtShelf.Most(4000L << 30));
+    }
+
+    /// <summary>What is let go is made again, and whoever is still using it keeps it.</summary>
+    [Fact]
+    public async Task ShapesThatWereLetGoAreMadeAgain()
+    {
+        var first = await Models.Ready(Skin.Of("drive"));
+        Models.Let(() => true);
+        Assert.Same(first, await Models.Ready(Skin.Of("drive")));
+        Models.Let(() => false);
+        var second = await Models.Ready(Skin.Of("drive"));
+        Assert.NotSame(first, second);
+        Assert.True(first.Has(Skin.Of("drive")) && second.Has(Skin.Of("drive")));
+    }
+
     /// <summary>Only the room for more is gone.</summary>
     [Fact]
     public void AFinishedShapeStaysAsItIs()

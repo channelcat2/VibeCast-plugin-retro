@@ -9,12 +9,17 @@ internal static class Tidy
 
     /// <summary>In a moment, and beside everything else that runs: a game or a movement does not wait for it.</summary>
     /// <param name="calm">Nothing moves or sounds just then. So when the computer is short of memory it is done thoroughly, for which everything stands still for about a tenth of a second.</param>
-    public static async void Soon(int ms = 1500, Func<bool>? calm = null)
+    /// <param name="first">What else can go when the computer is short of memory.</param>
+    public static async void Soon(int ms = 1500, Func<bool>? calm = null, Action? first = null)
     {
         if (calm is null && Interlocked.Exchange(ref _coming, 1) != 0) return;
         await Task.Delay(ms).ConfigureAwait(false);
         if (calm is null) { _coming = 0; GC.Collect(2, GCCollectionMode.Forced, blocking: false, compacting: false); }
-        else if (Short(Promised()) && calm()) GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        else if (Short(Promised()) && calm())
+        {
+            first?.Invoke();
+            GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        }
     }
 
     /// <summary>Windows gives no more memory to any program once it has promised all that it has, however much of it is free. Then programs crash.</summary>
@@ -22,6 +27,7 @@ internal static class Tidy
 
     private static (long Used, long All) Promised()
     {
+        if (Environment.GetEnvironmentVariable("VIBECAST_RETRO_SHORT") is not null) return (1, 1); // For trying it on a computer that has plenty.
         var m = new Status { Length = (uint)Marshal.SizeOf<Status>() };
         return GlobalMemoryStatusEx(ref m) ? ((long)(m.PageTotal - m.PageLeft), (long)m.PageTotal) : default;
     }

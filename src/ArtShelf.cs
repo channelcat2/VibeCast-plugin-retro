@@ -20,7 +20,9 @@ internal sealed class ArtShelf : IDisposable
     /// <summary>What the server has. The same as SharedArt of VibeCast, which older ones don't know yet.</summary>
     internal sealed record Index(string Rev, List<string> Keys, bool Add, bool Manuals = false);
 
-    private const long Most = 4L << 30, Spare = 5L << 30;
+    private const long Spare = 5L << 30;
+    /// <summary>How much of the disk pictures may take: a tenth of what is free. 3,500 games with all sides of their boxes and their labels come to an estimated 10 GB, and with too little room the oldest ones would be thrown out and fetched again and again.</summary>
+    internal static long Most(long free) => Math.Clamp(free / 10, 4L << 30, 24L << 30);
     private const int Largest = 40 << 20, LargestManual = 300 << 20, Fresh = 120_000, Old = 600_000, Round = 300_000;
     private readonly IServer _server;
     private readonly string _folder;
@@ -179,7 +181,7 @@ internal sealed class ArtShelf : IDisposable
     /// <summary>A disk that is almost full is left alone.</summary>
     private void Keep(string key, byte[] bytes)
     {
-        try { if (new DriveInfo(Path.GetPathRoot(Path.GetFullPath(_folder))!).AvailableFreeSpace > Spare) Papers.Keep(Place(key), bytes, Most); }
+        try { if (new DriveInfo(Path.GetPathRoot(Path.GetFullPath(_folder))!).AvailableFreeSpace is > Spare and var free) Papers.Keep(Place(key), bytes, Most(free)); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { }
     }
 

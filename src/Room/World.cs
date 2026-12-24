@@ -46,13 +46,26 @@ internal sealed class Models
                 try { m = new Models(first); } catch (Exception e) { done.SetException(e); return; }
                 done.SetResult(m);
                 m._asked.Wait();
-                m.Others();
+                if (!m._let) m.Others();
             }) { IsBackground = true, Name = "Room models" };
             t.SetApartmentState(ApartmentState.STA); // For painting the words on things.
             t.Start();
             return _made = done.Task;
         }
     }
+    /// <summary>Windows is short of memory and nobody is in the room: its shapes go, and are made again for the next visit, which then takes about half a second longer.</summary>
+    /// <param name="used">Somebody is in the room after all. Whoever comes in says so before asking for the shapes.</param>
+    public static void Let(Func<bool> used)
+    {
+        lock (Door)
+        {
+            if (used() || _made is not { IsCompletedSuccessfully: true } made) return;
+            _made = null;
+            made.Result._let = true;
+            made.Result.Ask(); // So that its thread ends.
+        }
+    }
+    private volatile bool _let;
     private static readonly Lock Door = new();
     private static Task<Models>? _made;
 
