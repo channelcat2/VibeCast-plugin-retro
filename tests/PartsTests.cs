@@ -764,6 +764,10 @@ public class PadNameTests
         Assert.Equal(2, Fit.Even(Of("Beetle Adventure Racing! (U) [!].z64")));
         Assert.Equal(1, Fit.Even(Of("F-Zero X (U) [!].z64")));
         Assert.Equal("2", Fit.Options(Of("Beetle Adventure Racing! (U) [!].z64"), new())["vibecast_even"]);
+        // Both settings only go together: with the faster processor alone these games stop at the start.
+        foreach (var tanx in new[] { "BattleTanx (U) [!].z64", "BattleTanx - Global Assault (U) (!).n64" })
+            Assert.Equal(("600", "1"), (Fit.Options(Of(tanx), new())["vibecast_on"], Fit.Options(Of(tanx), new())["mupen64plus-CountPerOp"]));
+        Assert.Equal(("0", "0"), (Fit.Options(Of("F-Zero X (U) [!].z64"), new())["vibecast_on"], Fit.Options(Of("F-Zero X (U) [!].z64"), new())["mupen64plus-CountPerOp"]));
         Assert.Equal("True", Fit.Options(Of("N64 1080 Snowboarding (JU).z64"), new())["mupen64plus-EnableTexCoordBounds"]);
         Assert.Equal("False", Fit.Options(Of("Super Mario 64 (USA).z64"), new())["mupen64plus-EnableTexCoordBounds"]);
     }

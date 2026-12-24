@@ -529,6 +529,12 @@ internal static class Fit
     /// next picture comes to more than the console ever drew, some of which stay twice as long as others. That looks choppy. 1 for all that run evenly.
     /// </summary>
     public static int Even(Game g) => g.Console.Id == "n64" && Is(g, ["Beetle Adventure Racing", "HSV Adventure Racing"]) ? 2 : 1;
+    /// <summary>
+    /// Games of the Nintendo 64 that stop at the start when the console has been on for less than half a second, which it never was there. The emulator's list
+    /// made its processor a third slower than usual for them, so that more time passed: then they mostly started, but BattleTanx came to 12 pictures a second where much
+    /// went on. With a later clock they always start, and the processor can be fast enough for the 30 pictures a second they were made for.
+    /// </summary>
+    public static bool Late(Game g) => g.Console.Id == "n64" && Is(g, ["BattleTanx", "Battle Tanx"]);
     /// <summary>Whether a game of the Nintendo 64 puts its flat pictures together from narrow strips, between which lines are seen when they are drawn finer.</summary>
     public static bool Strips(Game g) => Is(g, ["1080", "N64 1080", "Ten Eighty", "TenEighty"]);
 
@@ -611,6 +617,7 @@ internal static class Fit
             ["mupen64plus-BilinearMode"] = "3point", ["mupen64plus-aspect"] = "4:3", ["mupen64plus-43screensize"] = Math.Clamp(s.Sharper ?? 4, 1, 9) switch { 1 => "320x240", 2 => "640x480", 3 => "960x720", 4 or 5 => "1280x960", 6 or 7 => "1920x1440", _ => "2880x2160" },
             ["mupen64plus-EnableNativeResFactor"] = "0", ["mupen64plus-MultiSampling"] = "0", ["mupen64plus-FrameDuping"] = "False", ["mupen64plus-astick-deadzone"] = "0", ["mupen64plus-pak1"] = s.Pak ?? "memory", ["mupen64plus-pak2"] = s.Pak ?? "memory", ["mupen64plus-pak3"] = s.Pak ?? "memory", ["mupen64plus-pak4"] = s.Pak ?? "memory",
             ["mupen64plus-EnableTexCoordBounds"] = Strips(g) ? "True" : "False", ["vibecast_even"] = Even(g).ToString(),
+            ["vibecast_on"] = Late(g) ? "600" : "0", ["mupen64plus-CountPerOp"] = Late(g) ? "1" : "0",
         },
         "pcsx_rearmed" => new()
         {
