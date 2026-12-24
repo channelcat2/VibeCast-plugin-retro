@@ -1,5 +1,5 @@
 diff --git a/dosbox_pure_libretro.cpp b/dosbox_pure_libretro.cpp
-index 4f1dbcf..b7fa7fd 100644
+index 4f1dbcf..f1825a1 100644
 --- a/dosbox_pure_libretro.cpp
 +++ b/dosbox_pure_libretro.cpp
 @@ -736,7 +736,9 @@ static bool DBP_ExtractPathInfo(const char* path, const char ** out_path_file =
@@ -47,26 +47,28 @@ index 4f1dbcf..b7fa7fd 100644
  static DOS_Drive* DBP_Mount(unsigned image_index = 0, bool unmount_existing = true, char remount_letter = 0, const char* boot = NULL, bool no_register_just_get_drive = false)
  {
  	DBP_Image* dbpimage = (!boot ? &dbp_images[image_index] : NULL);
-@@ -1078,7 +1107,8 @@ static DOS_Drive* DBP_Mount(unsigned image_index = 0, bool unmount_existing = tr
+@@ -1078,7 +1107,10 @@ static DOS_Drive* DBP_Mount(unsigned image_index = 0, bool unmount_existing = tr
  		if (!fread(m3u, m3u_file_size, 1, m3u_file_h)) { DBP_ASSERT(0); }
  		fclose(m3u_file_h);
  		m3u[m3u_file_size] = '\0';
 -		bool overlay = false;
 +		bool overlay = false, inside = false;
++		extern bool vga_whole_pictures;
++		vga_whole_pictures = false;
 +		dbp_first_keys.clear();
  		patchDrive* pd = NULL;
  		for (char* p = m3u, *pEnd = p + m3u_file_size; p <= pEnd; p++)
  		{
-@@ -1086,7 +1116,7 @@ static DOS_Drive* DBP_Mount(unsigned image_index = 0, bool unmount_existing = tr
+@@ -1086,7 +1118,7 @@ static DOS_Drive* DBP_Mount(unsigned image_index = 0, bool unmount_existing = tr
  			char* m3u_line = p;
  			while (*p != '\0' && *p != '\r' && *p != '\n') p++;
  			*p = '\0';
 -			if (*m3u_line == '#') { overlay |= !strcasecmp(m3u_line, "#EXT-DOSBOX-PURE-OVERLAY"); continue; }
-+			if (*m3u_line == '#') { overlay |= !strcasecmp(m3u_line, "#EXT-DOSBOX-PURE-OVERLAY"); inside |= !strcasecmp(m3u_line, "#EXT-VIBECAST-INSIDE"); if (!strncasecmp(m3u_line, "#EXT-VIBECAST-KEYS ", 19)) dbp_first_keys.assign(m3u_line + 19); continue; }
++			if (*m3u_line == '#') { overlay |= !strcasecmp(m3u_line, "#EXT-DOSBOX-PURE-OVERLAY"); inside |= !strcasecmp(m3u_line, "#EXT-VIBECAST-INSIDE"); vga_whole_pictures |= !strcasecmp(m3u_line, "#EXT-VIBECAST-WHOLE"); if (!strncasecmp(m3u_line, "#EXT-VIBECAST-KEYS ", 19)) dbp_first_keys.assign(m3u_line + 19); continue; }
  			size_t m3u_baselen = (m3u_line[0] == '\\' || m3u_line[0] == '/' || m3u_line[1] == ':' ? 0 : path_file - path);
  			std::string m3u_path = std::string(path, m3u_baselen) + m3u_line;
  			if (overlay)
-@@ -1095,6 +1125,7 @@ static DOS_Drive* DBP_Mount(unsigned image_index = 0, bool unmount_existing = tr
+@@ -1095,6 +1127,7 @@ static DOS_Drive* DBP_Mount(unsigned image_index = 0, bool unmount_existing = tr
  				if (m3u_path == path) continue;
  				DOS_Drive* drv = DBP_Mount(0, true, 0, m3u_path.c_str(), true);
  				if (!drv) continue;
@@ -74,6 +76,21 @@ index 4f1dbcf..b7fa7fd 100644
  				if (!drive) { drive = drv; continue; }
  				if (!pd) { pd = new patchDrive(); pd->AddLayer(*drive, true, NULL, dbp_strict_mode); drive = pd; }
  				pd->AddLayer(*drv, true, NULL, dbp_strict_mode);
+@@ -1567,6 +1600,14 @@ void GFX_EndUpdate(const Bit16u *changedLines)
+ 		buf.ratio = sqr_ratio * (sqr_to_corr > 1.66f ? 2.0f : (sqr_to_corr > 0.6f ? 1.0f : 0.5f));
+ 	}
+ 
++	// VibeCast: a picture that the game was still drawing isn't shown
++	extern bool VGA_StillDrawing(void);
++	if (VGA_StillDrawing())
++	{
++		const DBP_Buffer& shown = dbp_buffers[buffer_active];
++		if (shown.video && shown.width == buf.width && shown.height == buf.height) memcpy(buf.video, shown.video, buf.width * buf.height * 4);
++	}
++
+ 	if (buf.pad_x | buf.pad_y)
+ 	{
+ 		Bit32u border_color = (Bit32u)GFX_GetRGB(vga.dac.rgb[vga.attr.overscan_color].red<<2, vga.dac.rgb[vga.attr.overscan_color].green<<2, vga.dac.rgb[vga.attr.overscan_color].blue<<2);
 diff --git a/dosbox_pure_run.h b/dosbox_pure_run.h
 index 80d02b0..5ed66fb 100644
 --- a/dosbox_pure_run.h
@@ -115,10 +132,65 @@ index 238c7a8..a853571 100644
  		phys_writew(physAddress+0x07,(Bit16u)0x5266);	// push dx
  		phys_writew(physAddress+0x09,(Bit16u)0xBA66);	// mov dx,
 diff --git a/src/hardware/vga_draw.cpp b/src/hardware/vga_draw.cpp
-index 91350e2..9c8eeb6 100644
+index 91350e2..f3957a8 100644
 --- a/src/hardware/vga_draw.cpp
 +++ b/src/hardware/vga_draw.cpp
-@@ -966,6 +966,16 @@ static void VGA_VerticalTimer(Bitu /*val*/) {
+@@ -25,6 +25,7 @@
+ #include "../gui/render_scalers.h"
+ #include "vga.h"
+ #include "pic.h"
++#include <vector>
+ 
+ //#undef C_DEBUG
+ //#define C_DEBUG 1
+@@ -801,6 +802,38 @@ static void VGA_PanningLatch(Bitu /*val*/) {
+ 	vga.draw.panning = vga.config.pel_panning;
+ }
+ 
++// VibeCast: for games that draw their videos right onto the screen without waiting for the retrace, so that a picture is often seen half done
++// (The 7th Guest). Tells whether the memory of the screen or the colors changed while this picture was drawn from it. The one before then stays.
++bool vga_whole_pictures;
++static struct { std::vector<Bit8u> screen; Bit8u colors[sizeof(vga.dac.rgb)]; Bitu start; bool on; } vga_whole;
++static Bit8u* VGA_WholeScreen(Bitu& size) {
++	size = vga.draw.width * vga.draw.height;
++	if (vga.mode != M_LIN8 || (vga_whole.start * 4) + size > vga.vmemsize) return NULL;
++	return vga.mem.linear + vga_whole.start * 4;
++}
++static void VGA_WholeBegin(void) {
++	Bitu size;
++	vga_whole.start = vga.config.real_start;
++	const Bit8u* from = (vga_whole_pictures ? VGA_WholeScreen(size) : NULL);
++	if (!(vga_whole.on = (from != NULL))) return;
++	vga_whole.screen.assign(from, from + size);
++	memcpy(vga_whole.colors, vga.dac.rgb, sizeof(vga_whole.colors));
++}
++bool VGA_StillDrawing(void) {
++	static Bitu held, much;
++	Bitu size, now = 0;
++	const Bit8u* is = (vga_whole.on ? VGA_WholeScreen(size) : NULL);
++	vga_whole.on = false;
++	if (!is || vga_whole.screen.size() != size) { held = 0; return false; }
++	if (memcmp(vga_whole.colors, vga.dac.rgb, sizeof(vga_whole.colors))) now = size;
++	else if (memcmp(is, &vga_whole.screen[0], size)) for (Bitu i = 0; i != size; i++) now += (is[i] != vga_whole.screen[i]);
++	much = (held ? much : 0) + now;
++	// What always moves a little, such as the pointer, waits for one picture at most, and a video or a fade for no more than five.
++	if (now && held < (much > size / 40 ? 5u : 1u)) { held++; return true; }
++	held = 0;
++	return false;
++}
++
+ static void VGA_VerticalTimer(Bitu /*val*/) {
+ 	vga.draw.delay.framestart = PIC_FullIndex();
+ 	PIC_AddEvent( VGA_VerticalTimer, (float)vga.draw.delay.vtotal );
+@@ -840,6 +873,7 @@ static void VGA_VerticalTimer(Bitu /*val*/) {
+ 	vga.draw.cursor.count++; // Do this here, else the cursor speed depends on the frameskip
+ 	if (vga.draw.vga_override || !RENDER_StartUpdate())
+ 		return;
++	VGA_WholeBegin(); // VibeCast
+ 
+ 	vga.draw.address_line = vga.config.hlines_skip;
+ 	if (IS_EGAVGA_ARCH) {
+@@ -966,6 +1000,16 @@ static void VGA_VerticalTimer(Bitu /*val*/) {
  	}
  }
  
