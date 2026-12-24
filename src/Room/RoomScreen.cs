@@ -266,7 +266,7 @@ internal sealed class RoomScreen : Screen
         scene.Say("keys", $"{play} {_bar is null} {pad} {string.Join(' ', keys.Select(k => k.Key))}", new Size(wide, 60), unit => Keys(unit, pad, keys, places, wide));
         // Both are in one line, and the words about the game make room.
         var page = _window.ActualHeight > 0 ? Math.Min(1920, _window.ActualWidth / _window.ActualHeight * 1080) : 1920;
-        var room = Math.Min(1080, page - 2 * Scene.Edge - wide - 24 - (scene.Faces ? 56 : 0));
+        var room = Math.Min(1080, page - 2 * Scene.Edge - wide - 24);
         scene.Say("info", $"{title}|{facts}|{room}", new Size(room, 330), unit => Info(unit, title, facts, about, room));
     }
 

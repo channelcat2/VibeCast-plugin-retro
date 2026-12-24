@@ -272,6 +272,8 @@ internal sealed class Scene : IDisposable
     /// <summary>Where the words at the right below are, from -1 to 1 over the window: their middle and half their size.</summary>
     /// <summary>How far words stay away from the sides, on a screen 1080 high.</summary>
     public const int Edge = 81;
+    /// <summary>So much of the lower left corner the characters of a party take when VibeCast shows them there, with their names, on a screen 1080 high.</summary>
+    private const float FacesHigh = 142;
     private volatile Tuple<float, float, float, float>? _keys;
     /// <summary>How far along the words at the right below a place of the window is, from 0 to 1. Null when it is beside them, or they are not there.</summary>
     public float? AlongKeys(float x, float y) => _keys is { } b && Math.Abs(x - b.Item1) < b.Item3 && Math.Abs(y - b.Item2) < b.Item4 ? (x - b.Item1) / b.Item3 / 2 + 0.5f : null;
@@ -387,7 +389,7 @@ internal sealed class Scene : IDisposable
             var (x, y) = name switch
             {
                 "hint" => (left + (page - w) / 2, Browse.HintTop * unit), "held" => ((width - w) / 2, height - 14 * unit - h),
-                "info" => (left + edge + (_faces ? 56 * unit : 0), height - edge * 0.85f - h), "keys" => (left + page - edge - w, height - edge * 0.85f - h), _ => ((width - w) / 2, (height - h) / 2),
+                "info" => (left + edge, height - (_faces ? FacesHigh * unit : edge * 0.85f) - h), "keys" => (left + page - edge - w, height - edge * 0.85f - h), _ => ((width - w) / 2, (height - h) / 2),
             };
             if (name == "keys" && s.Seen > 0.5f && right && seen > 0.5f) _keys = Tuple.Create((x + w / 2) / width * 2 - 1, 1 - (y + h / 2) / height * 2, w / width, h / height);
             (x, y) = (MathF.Round(x), MathF.Round(y));
