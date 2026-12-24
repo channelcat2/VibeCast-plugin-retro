@@ -65,7 +65,7 @@ internal sealed class GameScreen : Screen
         _retro.Shared.Changed += Paint;
         _retro.Saves.Changed += Paint;
         Paint();
-        if (!game.Theirs) _ = _retro.Saves.Sync(_game);
+        if (!game.Theirs) { _ = _retro.Saves.Sync(_game); _ = _retro.Saves.Shares.Look(_game); }
         Load(name);
     }
 
@@ -120,9 +120,10 @@ internal sealed class GameScreen : Screen
             return;
         }
         var left = _saves.When("auto");
-        if (left is not null) Chip("play", "Continue", () => Play("auto"));
-        Chip(left is null ? "play" : "again", left is null ? "Play" : "Start over", () => Play(null));
-        if (GameMenu.Slots(_saves).Any()) Chip("load", "Load save", () => _retro.Host.Open(new SavesScreen(_retro, _game, _saves, Play)));
+        var on = left is not null || _saves.Shared;
+        if (on) Chip("play", "Continue", () => Play("auto"));
+        Chip(on ? "again" : "play", on ? "Start over" : "Play", () => { GameMenu.Anew(_retro, _game); Play(null); });
+        if (GameMenu.HasSaves(_retro, _game)) Chip("load", "Saves", () => _retro.Host.Open(SavesScreen.Before(_retro, _game, Play)));
         Papers();
         if (GameMenu.Whose(_retro, _game, Paint) is { Value: { } whose, Sub: { } choose }) Chip("saves", $"Saves: {whose().ToLowerInvariant()}", () => _retro.Host.ShowMenu(choose, "Saves", LibraryScreen.CardOf(_retro, _game)));
         Chip("filters", "Filters", () => _retro.Host.ShowMenu(() => [GameMenu.Filter(_retro, _game, Paint), GameMenu.Sound(_retro, _game, null, card: _game.Console.Id == Dos.Id && !Myst.Is(_game) ? GameMenu.Card(_retro, _game) : null)], "Filters", LibraryScreen.CardOf(_retro, _game)));
@@ -133,6 +134,8 @@ internal sealed class GameScreen : Screen
         var said = new List<string>();
         if (_retro.Saves.News(_game) is { } news) said.Add(news);
         if (left is { } then && _retro.Saves.Together(_game) && _saves.By("auto") is { } by) said.Add($"{(by == _retro.Host.Server.Me?.Name ? "You" : by)} last played {Pieces.Ago(then)}.");
+        if (_retro.Saves.Shares.Line(_game) is { } line && _retro.Saves.Shares.NameOf(_game, line) is { } called)
+            said.Add($"Shared save: “{called}”" + (_retro.Saves.Shares.Known(_game).Find(s => s.Id == line) is { Last: { } play } ? $", last played by {(play.People.FirstOrDefault() == _retro.Host.Server.Me?.Id ? "you" : play.Names.FirstOrDefault() ?? "someone")} {Pieces.Ago(play.When)}" : ""));
         if (record?.Played is { } played) said.Add($"Last played {Pieces.Ago(played.ToLocalTime())}" + (Pieces.Played(record.Seconds) is { Length: > 0 } t ? $", {t} total" : ""));
         said.Add($"Filter: {GameMenu.FilterName(_retro.Filters, GameMenu.FilterOf(_retro, _game), "off")}" + (GameMenu.SoundNow(_retro, _game) is { } sound ? $"  ·  Sound: {sound.Name}" : ""));
         said.Add($"{MenuButton.Say(_retro.Settings.MenuWith, _game.Console, _retro.Pads.Used)} while you play.");
@@ -148,7 +151,7 @@ internal sealed class GameScreen : Screen
     public override bool OnNav(Nav key)
     {
         if (_chips.OnNav(key)) return true;
-        if (key is Nav.Play or Nav.PlayPause) { Play(_saves.When("auto") is null ? null : "auto"); return true; }
+        if (key is Nav.Play or Nav.PlayPause) { Play(_saves.When("auto") is null && !_saves.Shared ? null : "auto"); return true; }
         if (key == Nav.Menu) { _retro.Host.ShowMenu(() => GameMenu.For(_retro, _game, Paint), _game.Title, LibraryScreen.CardOf(_retro, _game)); return true; }
         return key is Nav.Up or Nav.Down or Nav.Left or Nav.Right;
     }

@@ -852,6 +852,7 @@ internal sealed class RoomScreen : Screen
         {
             var play = new PlayScreen(_retro, at.Game, slot, (_window, lent, Leave, Reach, () => Take(Wish.Manual)));
             play.Failed += why => { if (_play != play) return; SayNote(why); Leave(); };
+            play.Next = next => { _after = (next, true); Leave(); };
             play.Waiting += () => { if (_play == play) Tells(play); };
             return play;
         });
@@ -986,10 +987,13 @@ internal sealed class RoomScreen : Screen
         Fill();
         _around.Again(); // There may be none left, when they were those of the host.
         if (_want is not null) { _then = null; Wanted(); return; }
+        if (_after is { There: true } after) { (_after, _then) = (default, null); Play(after.Slot); return; }
         var then = _then;
         _then = null;
         if (then is { } key && IsVisible) OnNav(key);
     }
+    /// <summary>The game goes on with another save as soon as it is out of its console.</summary>
+    private (string? Slot, bool There) _after;
 
     public override void OnShown()
     {

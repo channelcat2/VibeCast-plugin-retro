@@ -7,7 +7,7 @@ namespace VibeCast.Retro;
 /// <summary>The saves of one game: what its cartridge remembers, and places kept by the emulator. "auto" is where it was left.</summary>
 internal sealed class Saves
 {
-    public const int Slots = 8;
+    public const int Slots = 20;
     public string Folder { get; }
 
     /// <summary>One at a time writes in a folder, whichever page it is.</summary>
@@ -21,6 +21,9 @@ internal sealed class Saves
     /// <summary>Says that one of those was deleted.</summary>
     public Action<string>? Forget { get; set; }
 
+    /// <summary>It is a shared save, see <see cref="Shares"/>, so nothing of one's own gets into it.</summary>
+    public bool Shared { get; init; }
+
     public Saves(string data, Game game) : this(Path.Combine(data, "games", game.Id)) { }
     /// <summary>The folder is made when something is saved.</summary>
     public Saves(string folder) => (Folder, Gate) = (Path.GetFullPath(folder), Gates.GetOrAdd(Path.GetFullPath(folder), _ => new()));
@@ -28,19 +31,26 @@ internal sealed class Saves
     internal string File(string slot) => Path.Combine(Folder, slot + ".state");
     internal string PictureFile(string slot) => Path.Combine(Folder, slot + ".png");
     internal string DiscFile(string slot) => Path.Combine(Folder, slot + ".disc");
+    private string CoreFile(string slot) => Path.Combine(Folder, slot + ".core");
+    /// <summary>Which emulator wrote it, see <see cref="Far.Netplay.Mark"/>. Null when that is not known.</summary>
+    public string? CoreOf(string slot) { try { return System.IO.File.Exists(CoreFile(slot)) ? System.IO.File.ReadAllText(CoreFile(slot)) : null; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; } }
+    private void Core(string slot, string? core) { if (core is null) System.IO.File.Delete(CoreFile(slot)); else System.IO.File.WriteAllText(CoreFile(slot), core); }
+    /// <summary>An empty slot, or null when all are full.</summary>
+    public string? Free() => Enumerable.Range(1, Slots).Select(n => n.ToString()).FirstOrDefault(s => When(s) is null);
     private SaveSync.Known? Away(string slot) => Far.GetValueOrDefault(slot + ".state") is { Away: true } k ? k : null;
     public DateTime? When(string slot) => System.IO.File.Exists(File(slot)) ? System.IO.File.GetLastWriteTime(File(slot)) : Away(slot) is { } k ? new DateTime(k.Time, DateTimeKind.Utc).ToLocalTime() : null;
     /// <summary>Who saved it, when it came from the server.</summary>
     public string? By(string slot) => Far.GetValueOrDefault(slot + ".state") is { By.Length: > 0 } k ? k.By : null;
 
     /// <summary>Puts a place here that somebody saved elsewhere. Without a state, it is only listed.</summary>
-    internal void Put(string slot, byte[]? state, byte[]? picture, int disc, DateTime time)
+    internal void Put(string slot, byte[]? state, byte[]? picture, int disc, DateTime time, string? core = null)
     {
         lock (Gate)
         {
             Directory.CreateDirectory(Folder);
             if (picture is not null) System.IO.File.WriteAllBytes(PictureFile(slot), picture);
             if (disc > 0) System.IO.File.WriteAllText(DiscFile(slot), disc.ToString()); else System.IO.File.Delete(DiscFile(slot));
+            Core(slot, core);
             if (state is null) { System.IO.File.Delete(File(slot)); return; }
             System.IO.File.WriteAllBytes(File(slot) + ".new", state);
             System.IO.File.SetLastWriteTimeUtc(File(slot) + ".new", time);
@@ -50,7 +60,7 @@ internal sealed class Saves
 
     internal void Move(string slot, string to)
     {
-        lock (Gate) foreach (var (a, b) in new[] { (PictureFile(slot), PictureFile(to)), (DiscFile(slot), DiscFile(to)), (File(slot), File(to)) }) if (System.IO.File.Exists(a)) System.IO.File.Move(a, b, true);
+        lock (Gate) foreach (var (a, b) in new[] { (PictureFile(slot), PictureFile(to)), (DiscFile(slot), DiscFile(to)), (CoreFile(slot), CoreFile(to)), (File(slot), File(to)) }) if (System.IO.File.Exists(a)) System.IO.File.Move(a, b, true);
     }
 
     /// <summary>Copies a place to the saves of somebody else.</summary>
@@ -61,7 +71,7 @@ internal sealed class Saves
         {
             if (!System.IO.File.Exists(File(slot))) return false;
             Directory.CreateDirectory(other.Folder);
-            foreach (var (a, b) in new[] { (PictureFile(slot), other.PictureFile(to)), (DiscFile(slot), other.DiscFile(to)), (File(slot), other.File(to)) }) if (System.IO.File.Exists(a)) System.IO.File.Copy(a, b, true);
+            foreach (var (a, b) in new[] { (PictureFile(slot), other.PictureFile(to)), (DiscFile(slot), other.DiscFile(to)), (CoreFile(slot), other.CoreFile(to)), (File(slot), other.File(to)) }) if (System.IO.File.Exists(a)) System.IO.File.Copy(a, b, true);
             return true;
         }
     }
@@ -69,7 +79,7 @@ internal sealed class Saves
     /// <summary>The disc that was in the console then, from 0.</summary>
     public int Disc(string slot) { try { return int.Parse(System.IO.File.ReadAllText(DiscFile(slot))); } catch (Exception e) when (e is IOException or FormatException or UnauthorizedAccessException) { return 0; } }
 
-    public void Write(string slot, byte[] state, BitmapSource? picture, int disc = 0)
+    public void Write(string slot, byte[] state, BitmapSource? picture, int disc = 0, string? core = null)
     {
         if (state.Length == 0) throw new InvalidDataException("The emulator gave no state.");
         lock (Gate)
@@ -85,6 +95,7 @@ internal sealed class Saves
             using (var f = new FileStream(File(slot) + ".new", FileMode.Create))
             using (var z = new ZLibStream(f, CompressionLevel.Fastest)) z.Write(state);
             if (disc > 0) System.IO.File.WriteAllText(Path.Combine(Folder, slot + ".disc"), disc.ToString()); else System.IO.File.Delete(Path.Combine(Folder, slot + ".disc"));
+            Core(slot, core);
             System.IO.File.Move(File(slot) + ".new", File(slot), true);
             if (picture is not null) System.IO.File.Move(File(slot) + ".pic", Path.Combine(Folder, slot + ".png"), true);
         }
@@ -113,15 +124,19 @@ internal sealed class Saves
         {
             lock (Gate)
             {
-                var file = Path.Combine(Folder, slot + ".png");
-                if (!System.IO.File.Exists(file)) return null;
-                using var f = System.IO.File.OpenRead(file);
-                var b = BitmapFrame.Create(f, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
-                b.Freeze();
-                return b;
+                return Open(Path.Combine(Folder, slot + ".png"));
             }
         }
         catch (Exception e) when (e is IOException or NotSupportedException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException) { return null; }
+    }
+
+    internal static BitmapSource? Open(string file)
+    {
+        if (!System.IO.File.Exists(file)) return null;
+        using var f = System.IO.File.OpenRead(file);
+        var b = BitmapFrame.Create(f, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+        b.Freeze();
+        return b;
     }
 
     public void Delete(string slot)
@@ -134,6 +149,7 @@ internal sealed class Saves
             System.IO.File.Delete(File(slot));
             System.IO.File.Delete(Path.Combine(Folder, slot + ".png"));
             System.IO.File.Delete(Path.Combine(Folder, slot + ".disc"));
+            System.IO.File.Delete(CoreFile(slot));
         }
     }
 
@@ -163,7 +179,7 @@ internal sealed class Saves
         foreach (var ending in new[] { ".srm", ".rtc" })
         {
             var (mine, other) = (Path.Combine(Folder, Path.GetFileNameWithoutExtension(rom) + ending), Path.ChangeExtension(game.Path, ending));
-            if (!Directory.EnumerateFiles(Folder, "*" + ending).Any()) { if (System.IO.File.Exists(other)) System.IO.File.Copy(other, mine); }
+            if (!Directory.EnumerateFiles(Folder, "*" + ending).Any()) { if (!Shared && System.IO.File.Exists(other)) System.IO.File.Copy(other, mine); }
             // The file may have been renamed or packed since.
             else if (!System.IO.File.Exists(mine)) System.IO.File.Move(Directory.EnumerateFiles(Folder, "*" + ending).OrderByDescending(System.IO.File.GetLastWriteTimeUtc).First(), mine);
         }

@@ -46,11 +46,14 @@ internal static class Netplay
     }
 
     private static readonly ConcurrentDictionary<string, string> Marks = [];
+    /// <summary>Tells an emulator and its version from others.</summary>
+    public static string Mark(string library) => Marks.GetOrAdd(library, f => { using var from = File.OpenRead(f); return Convert.ToHexString(SHA256.HashData(from))[..16]; });
+
     /// <summary>The same on two PCs when their emulators are. Starting programs of the console count too.</summary>
     /// <param name="programs">The folder where those are.</param>
     public static string Mark(string library, GameSystem console, string programs)
     {
-        var mark = Marks.GetOrAdd(library, f => { using var from = File.OpenRead(f); return Convert.ToHexString(SHA256.HashData(from))[..16]; });
+        var mark = Mark(library);
         if (console.Id != "psx" || !Directory.Exists(programs)) return mark;
         var all = Directory.GetFiles(programs).Where(f => new FileInfo(f).Length == 512 << 10).Select(f => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(f)))[..8]).Order(StringComparer.Ordinal);
         return string.Join('-', all.Prepend(mark));

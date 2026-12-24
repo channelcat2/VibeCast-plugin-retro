@@ -46,6 +46,8 @@ internal sealed class SaveSync : IDisposable
     public SaveSync(IServer server, RetroSettings settings, Library library, string data, Action<string> log, Action<Action> later, Func<string?>? profile = null)
     {
         (_server, _settings, _library, _data, _log, _later, _profile) = (server, settings, library, data, log, later, profile ?? (() => null));
+        Shares = new(server, settings, data, log, later, () => Me, () => _same.Token) { Own = Own };
+        Shares.Changed += () => Changed?.Invoke();
         _server.Changed += OnServer;
         _server.Heard += OnHeard;
         _library.Changed += OnLibrary;
@@ -61,7 +63,7 @@ internal sealed class SaveSync : IDisposable
     public string Title => _server.Title;
 
     /// <summary>This game goes on with the saves of everybody.</summary>
-    public bool Together(Game g) => Offers(g) && (_settings.Games.GetValueOrDefault(g.Id)?.Together ?? _settings.SavesTogether);
+    public bool Together(Game g) => Offers(g) && !Shares.Supported && (_settings.Games.GetValueOrDefault(g.Id)?.Together ?? _settings.SavesTogether);
 
     public void Choose(Game g, bool together)
     {
@@ -72,8 +74,15 @@ internal sealed class SaveSync : IDisposable
         _ = Sync(g);
     }
 
-    /// <summary>The saves this game goes on with.</summary>
-    public Saves Of(Game g) => Of(g, Together(g));
+    /// <summary>The saves this game goes on with: a shared one, or one's own.</summary>
+    public Saves Of(Game g) => Offers(g) && Shares.Line(g) is { } id ? Shares.At(g, id) : Own(g);
+    /// <summary>One's own, with all slots. With an older server, those of everybody when that was chosen.</summary>
+    public Saves Own(Game g) => Of(g, Together(g));
+
+    /// <summary>The saves on the server that people share by name.</summary>
+    public Shares Shares { get; }
+    /// <summary>The saves of this game can be shared. What a Macintosh has written on its disks doesn't go along, so its saved places would not fit.</summary>
+    public bool Shareable(Game g) => Offers(g) && Shares.Supported && !Shares.Closed && g.Console.Id != Mac.Id;
 
     /// <summary>The first person on this PC has the saves that were there before. Each other one has a folder of their own.</summary>
     private Saves Of(Game g, bool together)
@@ -108,6 +117,7 @@ internal sealed class SaveSync : IDisposable
     private void Another()
     {
         _whose = _server.Me?.Id;
+        Shares.Forget();
         var was = _same;
         _same = new();
         was.Cancel();
@@ -115,6 +125,7 @@ internal sealed class SaveSync : IDisposable
 
     /// <summary>What somebody should know about the saves of a game, such as that somebody else plays with them now.</summary>
     public string? News(Game g) => _news.GetValueOrDefault(g.Id)
+        ?? (Shares.Line(g) is { } id && Shares.Known(g).Find(s => s.Id == id)?.Now.FirstOrDefault(p => p != Me && _server.People.Any(o => o.Id == p && o.Online)) is { } now ? $"{_server.People.First(p => p.Id == now).Name} is playing this save right now." : null)
         ?? (Together(g) && _server.People.FirstOrDefault(p => p.Online && p.Id != Me && p.Doing == Doing(g)) is { } other ? $"{other.Name} is playing this game with the shared saves right now." : null);
 
     private static string Doing(Game g) => "Playing " + (g.Title.Length > 60 ? g.Title[..60].Trim() : g.Title);
@@ -145,8 +156,27 @@ internal sealed class SaveSync : IDisposable
 
     private void OnHeard(Live m)
     {
+        Shares.Heard(m, Find);
         if (m.Kind != "saves" || m.Text?.Split('/') is not [var set, var id] || _library.Games.FirstOrDefault(g => g.Id == id) is not { } g) return;
         if (Together(g) == (set == "all")) _ = Sync(g);
+    }
+
+    private Game? Find(string id) => _library.Games.FirstOrDefault(g => g.Id == id);
+
+    /// <summary>
+    /// Asks whether the server knows shared saves by now. Games that went on with the one set of everybody then go on with the shared save that the
+    /// server makes of it. What was not sent yet goes there first.
+    /// </summary>
+    public async Task Meet()
+    {
+        if (Shares.Supported || !_server.Online || _playing is not null || _server.Id is null || !await Shares.Knows() || _playing is not null) return;
+        var ct = _same.Token;
+        var all = Shares.Closed ? [] : _library.Games.Where(g => Together(g) && Directory.Exists(Of(g, true).Folder)).ToList();
+        foreach (var g in all) await Sync(g, true);
+        if (ct.IsCancellationRequested || !_server.Online) return;
+        Shares.Remember();
+        foreach (var g in all) if (await Shares.Look(g) && Shares.Known(g).Find(s => s.Id == "set-auto") is { } now) Shares.Use(g, now.Id);
+        Changed?.Invoke();
     }
 
     /// <summary>What was saved while the server was away.</summary>
@@ -157,6 +187,8 @@ internal sealed class SaveSync : IDisposable
         var same = _same;
         try
         {
+            await Meet();
+            await Shares.SendAll(Find, () => _playing);
             foreach (var g in _library.Games.Where(g => _settings.Games.ContainsKey(g.Id)).ToList())
             {
                 if (_end.IsCancellationRequested || !_server.Online || same != _same) return;
@@ -179,11 +211,18 @@ internal sealed class SaveSync : IDisposable
     }
 
     /// <summary>A game begins: the newest saves are brought here, unless that takes too long. Until <see cref="Ended"/>, none is changed under it.</summary>
-    public async Task Begin(Game g)
+    /// <param name="part">How much of a shared save is here.</param>
+    /// <returns>Why the game can't be played with these saves, or null.</returns>
+    public async Task<string?> Begin(Game g, Action<double>? part = null)
     {
         _title = Doing(g);
         Say();
-        if (Offers(g) && _server.Online)
+        (_line, _before) = (Offers(g) ? Shares.Line(g) : null, _settings.Of(g).Seconds);
+        if (_line is { } id)
+        {
+            if (await Shares.Begin(g, id, part) is { } wrong) { (_line, _title) = (null, null); Say(); return wrong; }
+        }
+        else if (Offers(g) && _server.Online)
         {
             using var wait = CancellationTokenSource.CreateLinkedTokenSource(_end.Token);
             wait.CancelAfter(8000);
@@ -191,15 +230,26 @@ internal sealed class SaveSync : IDisposable
         }
         _playing = g.Id;
         _news.TryRemove(g.Id, out _);
+        return null;
     }
+    private string? _line;
+    private long _before;
 
     /// <summary>It is over, and all of it has been written.</summary>
-    public void Ended(Game g)
+    /// <param name="with">Who else held a controller.</param>
+    public void Ended(Game g, IReadOnlyCollection<string>? with = null)
     {
         (_playing, _title) = (null, null);
         Say();
-        _ = Sync(g);
+        // The slots are one's own also while a shared save is played.
+        var (id, seconds) = (_line, Math.Max(0, _settings.Of(g).Seconds - _before));
+        _line = null;
+        _ = id is not null ? Both() : Alone();
+        async Task Alone() { await Sync(g); if (_server.Online) await Meet(); } // The server may have been updated meanwhile.
+        async Task Both() { await Task.Run(() => Shares.Ended(g, id, seconds, with ?? [])); await Sync(g); }
     }
+    /// <summary>The saved place could not be loaded.</summary>
+    public void Broke(Game g) { if (_line is { } id) Shares.Broke(g, id); }
 
     private void Say() { if (_server.Online) _server.Say(new Live("doing") { Text = _title }); }
 
@@ -228,10 +278,10 @@ internal sealed class SaveSync : IDisposable
         File.Move(file + ".new", file, true);
     }
 
-    private static string Stamp(params string[] files) => string.Join('|', files.Where(File.Exists).Select(f => new FileInfo(f)).Select(f => $"{f.Length}:{f.LastWriteTimeUtc.Ticks}"));
-    private static string Rev(byte[] all) => Convert.ToHexStringLower(SHA256.HashData(all), 0, 12);
+    internal static string Stamp(params string[] files) => string.Join('|', files.Where(File.Exists).Select(f => new FileInfo(f)).Select(f => $"{f.Length}:{f.LastWriteTimeUtc.Ticks}"));
+    internal static string Rev(byte[] all) => Convert.ToHexStringLower(SHA256.HashData(all), 0, 12);
 
-    private static List<string> MemoryOf(string folder) => !Directory.Exists(folder) ? [] : [.. Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
+    internal static List<string> MemoryOf(string folder) => !Directory.Exists(folder) ? [] : [.. Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
         .Where(f => (Memory.Contains(Path.GetExtension(f).ToLowerInvariant()) || OfWii(Path.GetRelativePath(folder, f))) && !Path.GetRelativePath(folder, f).StartsWith(Kept, StringComparison.Ordinal)).Order(StringComparer.Ordinal)];
 
     /// <summary>The Wii has a disk with a folder for each game, whose saves can be called anything.</summary>
@@ -252,7 +302,7 @@ internal sealed class SaveSync : IDisposable
     /// <summary>The name of the file with the game is left out, since another PC can have another one.</summary>
     private static string Inside(string folder, string file) => Path.GetDirectoryName(file) == folder.TrimEnd('\\') ? "game" + Path.GetExtension(file).ToLowerInvariant() : Path.GetRelativePath(folder, file).Replace('\\', '/');
 
-    private static (string Rev, byte[] What) Pack(Saves saves, string name)
+    internal static (string Rev, byte[] What) Pack(Saves saves, string name)
     {
         lock (saves.Gate)
         {
@@ -401,19 +451,7 @@ internal sealed class SaveSync : IDisposable
         if (name == Cartridge)
         {
             var all = await Get(g, together, there, ct).ConfigureAwait(false);
-            lock (saves.Gate)
-            {
-                using var zip = new ZipArchive(new MemoryStream(all));
-                Directory.CreateDirectory(saves.Folder);
-                foreach (var f in MemoryOf(saves.Folder)) File.Delete(f);
-                foreach (var e in zip.Entries)
-                {
-                    var to = Path.GetFullPath(Path.Combine(saves.Folder, e.FullName));
-                    if (!to.StartsWith(Path.GetFullPath(saves.Folder) + "\\", StringComparison.OrdinalIgnoreCase) || !Memory.Contains(Path.GetExtension(to).ToLowerInvariant())) continue;
-                    Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-                    e.ExtractToFile(to, true);
-                }
-            }
+            Unpack(saves, all);
             known[name] = Of(there, Here(saves).GetValueOrDefault(name) ?? "");
             return;
         }
@@ -424,6 +462,64 @@ internal sealed class SaveSync : IDisposable
         saves.Put(slot, state, png, int.TryParse(there.Note, out var disc) ? disc : 0, new DateTime(there.Time, DateTimeKind.Utc));
         known[name] = Of(there, Here(saves).GetValueOrDefault(name) ?? "", state is null);
     }
+
+    /// <summary>Replaces what the game itself has saved. Nothing else than such files is taken.</summary>
+    internal static void Unpack(Saves saves, byte[]? all)
+    {
+        lock (saves.Gate)
+        {
+            // It is looked at as a whole before anything goes.
+            var files = new List<(string To, byte[] What)>();
+            if (all is not null)
+            {
+                using var zip = new ZipArchive(new MemoryStream(all));
+                foreach (var e in zip.Entries)
+                {
+                    var to = Path.GetFullPath(Path.Combine(saves.Folder, e.FullName));
+                    if (!to.StartsWith(Path.GetFullPath(saves.Folder) + "\\", StringComparison.OrdinalIgnoreCase) || !Memory.Contains(Path.GetExtension(to).ToLowerInvariant()) && !OfWii(Path.GetRelativePath(saves.Folder, to))) continue;
+                    using var from = e.Open();
+                    var b = new MemoryStream();
+                    from.CopyTo(b);
+                    files.Add((to, b.ToArray()));
+                }
+            }
+            Directory.CreateDirectory(saves.Folder);
+            foreach (var f in MemoryOf(saves.Folder)) File.Delete(f);
+            foreach (var (to, what) in files) { Directory.CreateDirectory(Path.GetDirectoryName(to)!); File.WriteAllBytes(to, what); }
+        }
+    }
+
+    // ---- Backups of what the game itself saves ----
+
+    /// <summary>The backups, the newest first, by the names of their folders.</summary>
+    internal static List<(string Name, DateTime When)> Backups(Saves saves) => Path.Combine(saves.Folder, Kept) is var all && Directory.Exists(all)
+        ? [.. Directory.GetDirectories(all).Where(d => Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories).Any(f => Memory.Contains(Path.GetExtension(f).ToLowerInvariant()) || OfWii(Path.GetRelativePath(d, f)))).Select(d => (Path.GetFileName(d), Directory.GetCreationTime(d))).OrderByDescending(d => d.Item1)] : [];
+
+    /// <summary>Keeps a memory as a backup, and gives its name.</summary>
+    internal static string SetAside(Saves saves, byte[] memory)
+    {
+        lock (saves.Gate)
+        {
+            string name;
+            for (var n = 0; Directory.Exists(Path.Combine(saves.Folder, Kept, name = DateTime.Now.AddSeconds(n).ToString("yyyy-MM-dd HH.mm.ss"))); n++) { }
+            Unpack(new Saves(Path.Combine(saves.Folder, Kept, name)), memory);
+            return name;
+        }
+    }
+
+    /// <summary>A backup becomes what the game goes on with. What it had until now becomes a backup.</summary>
+    internal static void BringBack(Saves saves, string name)
+    {
+        lock (saves.Gate)
+        {
+            var from = new Saves(Path.Combine(saves.Folder, Kept, name));
+            var what = Pack(from, Cartridge).What;
+            if (MemoryOf(saves.Folder).Count > 0) SetAside(saves, Pack(saves, Cartridge).What);
+            Unpack(saves, what);
+            Directory.Delete(from.Folder, true);
+        }
+    }
+    internal static void DropBackup(Saves saves, string name) { lock (saves.Gate) if (Directory.Exists(Path.Combine(saves.Folder, Kept, name))) Directory.Delete(Path.Combine(saves.Folder, Kept, name), true); }
 
     private async Task<byte[]> Get(Game g, bool together, SharedSave s, CancellationToken ct)
     {

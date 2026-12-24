@@ -24,6 +24,7 @@ public sealed class RetroPlugin : IPlugin
         retro.Shared.Changed += retro.Shelf.Wake;
         retro.Shelf.Manual = retro.Papers.ForServer;
         retro.Shelf.Start();
+        retro.Saves.Shares.Tells += (title, text) => host.Tell(title, text, MenuIcons.People);
         _ = retro.Art; // Made here, since pages ask for it on several threads.
         // Whoever looks at its page sees it there.
         copy.Ended += () =>

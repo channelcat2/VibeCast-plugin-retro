@@ -15,6 +15,8 @@ public sealed class SaveSyncTests : IDisposable
         public Dictionary<string, (SharedSave Save, byte[] What)> All { get; } = [];
         public List<Desk> Desks { get; } = [];
         public int Reads;
+        /// <summary>The shared saves by name, for a server that knows them.</summary>
+        public Dictionary<string, (Share Save, Dictionary<string, byte[]> What)>? Named { get; set; }
         public string Names(string set) => string.Join(' ', All.Keys.Where(k => k.StartsWith(set + "/")).Select(k => k.Split('/')[2]).Order(StringComparer.Ordinal));
     }
 
@@ -37,7 +39,10 @@ public sealed class SaveSyncTests : IDisposable
         public IReadOnlyList<Person> People { get; } = [new("ann", "Ann", "fox", 0), new("ben", "Ben", "bear", 1)];
         public Party? Party => null;
         public event Action? Changed;
-        public event Action<Live>? Heard { add { } remove { } }
+        public event Action<Live>? Heard;
+        public void Hear(Live m) => Heard?.Invoke(m);
+        /// <summary>A download breaks off after so many bytes.</summary>
+        public int? Breaks { get; set; }
         public void Turn(bool online) { Online = online; Changed?.Invoke(); }
         public void Say(Live message) { }
         private string Key(string path) { var p = path.Split('?')[0].Split('/'); return $"{(p[2] == "all" ? "all" : who)}/{p[3]}/{(p.Length > 4 ? p[4] : "")}"; }
@@ -47,18 +52,43 @@ public sealed class SaveSyncTests : IDisposable
         {
             Ready();
             if (Asked is { } asked) { Asked = null; asked(); }
+            if (path.StartsWith("v1/shared-saves/"))
+            {
+                var named = attic.Named ?? throw new ServerRefused(HttpStatusCode.NotFound, "");
+                var p = path.Split('/');
+                if (p.Length == 3) return Task.FromResult((T)(object)named.Where(n => n.Key.StartsWith(p[2] + "/")).Select(n => n.Value.Save with { Plays = [.. n.Value.Save.Plays] }).ToList());
+                if (!named.TryGetValue($"{p[2]}/{p[3]}", out var one)) throw new ServerRefused(HttpStatusCode.NotFound, "");
+                if (p.Length == 4) named.Remove($"{p[2]}/{p[3]}");
+                else if (p[4] == "name") named[$"{p[2]}/{p[3]}"] = (one.Save with { Name = (string)body!.GetType().GetProperty("Name")!.GetValue(body)! }, one.What);
+                return Task.FromResult<T>(default!);
+            }
             var key = Key(path);
             if (how != HttpMethod.Delete) return Task.FromResult((T)(object)attic.All.Where(a => a.Key.StartsWith(key)).Select(a => a.Value.Save).ToList());
             if (attic.All.TryGetValue(key, out var was) && was.Save.Rev != Of(path, "had")) throw new ServerRefused(HttpStatusCode.Conflict, "");
             attic.All.Remove(key);
             return Task.FromResult<T>(default!);
         }
-        public Task<Stream> Read(string path, long from, long? count, CancellationToken ct) { Ready(); attic.Reads++; return Task.FromResult<Stream>(new MemoryStream(attic.All[Key(path)].What)); }
+        public Task<Stream> Read(string path, long from, long? count, CancellationToken ct) { Ready(); attic.Reads++; if (path.StartsWith("v1/shared-saves/")) { var all = attic.Named![path.Split('?')[0]["v1/shared-saves/".Length..]].What[Of(path, "rev")]; return Task.FromResult<Stream>(new MemoryStream(Breaks is { } n ? all[..n] : all)); } return Task.FromResult<Stream>(new MemoryStream(attic.All[Key(path)].What)); }
         public async Task Write(string path, Stream from, CancellationToken ct)
         {
             Ready();
             var all = new MemoryStream();
             await from.CopyToAsync(all, ct);
+            if (path.StartsWith("v1/shared-saves/"))
+            {
+                var (at, rv, had) = (path.Split('?')[0]["v1/shared-saves/".Length..], Of(path, "rev"), Of(path, "had"));
+                var play = new SharePlay(rv, long.Parse(Of(path, "time")), long.Parse(Of(path, "seconds")), [who], [Me!.Name], all.Length) { State = Of(path, "state") == "true", Core = Of(path, "core") is { Length: > 0 } c ? c : null };
+                if (attic.Named!.TryGetValue(at, out var there))
+                {
+                    if (there.Save.Last.Rev == rv) return;
+                    if (there.Save.Last.Rev != had) throw new ServerRefused(HttpStatusCode.Conflict, "");
+                    there.Save.Plays.Add(play);
+                    there.What[rv] = all.ToArray();
+                }
+                else if (had != "") throw new ServerRefused(HttpStatusCode.Gone, "");
+                else attic.Named[at] = (new(at.Split('/')[1], Uri.UnescapeDataString(Of(path, "name")), who, Me.Name, play.Time, [play]) { May = true }, new() { [rv] = all.ToArray() });
+                return;
+            }
             var key = Key(path);
             if ((attic.All.TryGetValue(key, out var was) ? was.Save.Rev : "") is var rev && rev != Of(path, "rev") && rev != Of(path, "had")) throw new ServerRefused(HttpStatusCode.Conflict, "");
             attic.All[key] = (new(key.Split('/')[2], Of(path, "rev"), all.Length, long.Parse(Of(path, "time")), Me!.Name, Of(path, "note") is { Length: > 0 } n ? n : null), all.ToArray());
@@ -75,14 +105,14 @@ public sealed class SaveSyncTests : IDisposable
     private (SaveSync Sync, Desk Desk, RetroSettings Settings) At(string pc, string who, RetroSettings? settings = null, Func<string?>? profile = null)
     {
         var (desk, set) = (new Desk(_attic, who), settings ?? new RetroSettings());
-        var sync = new SaveSync(desk, set, new Library(Path.Combine(_folder, pc), _ => { }), Path.Combine(_folder, pc), t => throw new InvalidOperationException(t), a => a(), profile);
+        var sync = new SaveSync(desk, set, new Library(Path.Combine(_folder, pc), _ => { }), Path.Combine(_folder, pc), t => { if (!t.StartsWith("a shared save")) throw new InvalidOperationException(t); }, a => a(), profile);
         _all.Add(sync);
         return (sync, desk, set);
     }
 
     private static byte[] State(byte mark, int size = 5000) { var b = new byte[size]; b[3] = mark; return b; }
     private byte Mark(SaveSync s, string slot) => s.Of(_game).Read(slot)?[3] ?? 0;
-    private void Remember(SaveSync s, byte mark) { Directory.CreateDirectory(s.Of(_game).Folder); File.WriteAllBytes(Path.Combine(s.Of(_game).Folder, "x.srm"), [mark, 1, 2]); }
+    private void Remember(SaveSync s, byte mark) { Directory.CreateDirectory(s.Of(_game).Folder); foreach (var f in Directory.GetFiles(s.Of(_game).Folder, "*.srm")) File.Delete(f); File.WriteAllBytes(Path.Combine(s.Of(_game).Folder, "x.srm"), [mark, 1, 2]); }
     private static byte? Remembers(SaveSync s, Game g) => Directory.Exists(s.Of(g).Folder) ? Directory.GetFiles(s.Of(g).Folder, "*.srm").Select(f => (byte?)File.ReadAllBytes(f)[0]).SingleOrDefault() : null;
 
     [Fact]
@@ -241,5 +271,209 @@ public sealed class SaveSyncTests : IDisposable
         await ann.Sync(_game);
         Assert.False(ann.Offers(_game));
         Assert.Equal(1, Mark(ann, "1"));
+    }
+
+    // ---- Shared saves with names ----
+
+    private async Task<(SaveSync Sync, Desk Desk, RetroSettings Settings)> Named(string pc, string who)
+    {
+        _attic.Named ??= [];
+        var all = At(pc, who);
+        await all.Sync.Meet();
+        Assert.True(all.Sync.Shareable(_game));
+        return all;
+    }
+    /// <summary>Plays the save that is chosen, until its place is this one.</summary>
+    private async Task Play(SaveSync s, byte mark)
+    {
+        Assert.Null(await s.Begin(_game));
+        s.Of(_game).Write("auto", State(mark), null, 0, "ABCD");
+        Remember(s, mark);
+        await Over(s);
+    }
+    private async Task Over(SaveSync s)
+    {
+        var line = s.Shares.Line(_game);
+        s.Ended(_game);
+        for (var i = 0; i < 300; i++) { await Task.Delay(10); if (line is null || s.Shares.Line(_game) != line || Shares.Read(s.Shares.At(_game, line)) is { Taking: false } l && l.Rev == Last(line)) break; }
+    }
+    private string? Last(string id) => _attic.Named!.TryGetValue($"{_game.Id}/{id}", out var s) ? s.Save.Last.Rev : null;
+    private Share Only => Assert.Single(_attic.Named!.Values).Save;
+
+    [Fact]
+    public async Task ASharedSaveIsPlayedApartFromOnesOwn()
+    {
+        var (ann, _, _) = await Named("one", "ann");
+        ann.Own(_game).Write("auto", State(1), null, 0);
+        Remember(ann, 1);
+        var id = await ann.Shares.Give(_game, ann.Own(_game), "auto");
+        Assert.Equal(("Ann's save", "ann"), (Only.Name, Only.By));
+
+        var (ben, _, _) = await Named("two", "ben");
+        ben.Own(_game).Write("auto", State(50), null, 0);
+        Remember(ben, 50);
+        Assert.True(await ben.Shares.Look(_game));
+        ben.Shares.Use(_game, id);
+        await Play(ben, 2);
+        Assert.Equal((2, "ben"), (Only.Plays.Count, Only.Last.People[0]));
+        // Neither has lost anything of their own.
+        ben.Shares.Use(_game, null);
+        Assert.Equal((50, (byte?)50), (Mark(ben, "auto"), Remembers(ben, _game)));
+        Assert.Equal(1, Mark(ann, "auto"));
+
+        // Ann goes on where Ben left, and in the same game's memory.
+        ann.Shares.Use(_game, id);
+        Assert.Null(await ann.Begin(_game));
+        Assert.Equal((2, (byte?)2), (Mark(ann, "auto"), Remembers(ann, _game)));
+        // Nothing was played, so nobody hears of it.
+        await Over(ann);
+        Assert.Equal(2, Only.Plays.Count);
+    }
+
+    [Fact]
+    public async Task WhoPlaysAtTheSameTimeKeepsBoth()
+    {
+        var (ann, _, _) = await Named("one", "ann");
+        var (ben, _, _) = await Named("two", "ben");
+        ann.Own(_game).Write("1", State(1), null, 0);
+        var id = await ann.Shares.Give(_game, ann.Own(_game), "1");
+        ann.Shares.Use(_game, id);
+        ben.Shares.Use(_game, id);
+        string? told = null;
+        ben.Shares.Tells += (title, _) => told = title;
+        Assert.Null(await ann.Begin(_game));
+        Assert.Null(await ben.Begin(_game));
+        ann.Of(_game).Write("auto", State(2), null, 0);
+        await Over(ann);
+        ben.Of(_game).Write("auto", State(3), null, 0);
+        await Over(ben);
+        Assert.Equal(2, _attic.Named!.Count);
+        Assert.NotEqual(id, ben.Shares.Line(_game));
+        Assert.Equal((2, 3), (Mark(ann, "auto"), Mark(ben, "auto")));
+        Assert.Equal("Saved as “Ann's save (Ben)”", told);
+        // It goes on from there as any other.
+        await Play(ben, 4);
+        Assert.Equal(2, _attic.Named.Count);
+        Assert.Equal(2, _attic.Named[$"{_game.Id}/{ben.Shares.Line(_game)}"].Save.Plays.Count);
+    }
+
+    [Fact]
+    public async Task WhatWasPlayedWithoutTheServerIsSentLater()
+    {
+        var (ann, desk, _) = await Named("one", "ann");
+        ann.Own(_game).Write("1", State(1), null, 0);
+        var id = await ann.Shares.Give(_game, ann.Own(_game), "1");
+        ann.Shares.Use(_game, id);
+        desk.Turn(false);
+        // Never fetched, so there is nothing to go on with, and it doesn't begin anew over it.
+        Assert.NotNull(await ann.Begin(_game));
+        desk.Turn(true);
+        await Play(ann, 2);
+        desk.Turn(false);
+        Assert.Null(await ann.Begin(_game));
+        ann.Of(_game).Write("auto", State(3), null, 0);
+        ann.Ended(_game);
+        Assert.Equal(2, Only.Plays.Count);
+        desk.Turn(true);
+        for (var i = 0; i < 200 && Only.Plays.Count < 3; i++) await Task.Delay(10);
+        Assert.Equal(3, Only.Plays.Count);
+    }
+
+    [Fact]
+    public async Task ADeletedOneStaysWithWhoeverPlayedIt()
+    {
+        var (ann, _, _) = await Named("one", "ann");
+        var (ben, _, _) = await Named("two", "ben");
+        ann.Own(_game).Write("1", State(1), null, 0);
+        var id = await ann.Shares.Give(_game, ann.Own(_game), "1");
+        ben.Shares.Use(_game, id);
+        await Play(ben, 2);
+        await ann.Shares.Delete(_game, id);
+        Assert.Empty(_attic.Named!);
+        Assert.Equal("This save was deleted from the server.", await ben.Begin(_game));
+        Assert.Null(ben.Shares.Line(_game));
+        Assert.Equal(2, Mark(ben, "1"));
+        // Also when it is deleted while somebody plays it.
+        id = await ann.Shares.Give(_game, ann.Own(_game), "1");
+        ben.Shares.Use(_game, id);
+        Assert.Null(await ben.Begin(_game));
+        await ann.Shares.Delete(_game, id);
+        ben.Of(_game).Write("auto", State(7), null, 0);
+        await Over(ben);
+        Assert.Equal((null, 7), (ben.Shares.Line(_game), Mark(ben, "2")));
+    }
+
+    [Fact]
+    public async Task ABrokenDownloadLeavesWhatWasThere()
+    {
+        var (ann, _, _) = await Named("one", "ann");
+        var (ben, desk, _) = await Named("two", "ben");
+        ann.Own(_game).Write("1", State(1), null, 0);
+        var id = await ann.Shares.Give(_game, ann.Own(_game), "1");
+        ben.Shares.Use(_game, id);
+        desk.Breaks = 60;
+        Assert.NotNull(await ben.Begin(_game));
+        desk.Breaks = null;
+        await Play(ben, 2);
+        ann.Shares.Use(_game, id);
+        await Play(ann, 3);
+        desk.Breaks = 60;
+        // The one from before is whole, and what comes of it is kept beside the newer one.
+        Assert.Null(await ben.Begin(_game));
+        Assert.Equal(2, Mark(ben, "auto"));
+    }
+
+    [Fact]
+    public async Task ASaveThatCannotBeLoadedStaysAsItIs()
+    {
+        var (ann, _, _) = await Named("one", "ann");
+        ann.Own(_game).Write("1", State(1), null, 0);
+        var id = await ann.Shares.Give(_game, ann.Own(_game), "1");
+        ann.Shares.Use(_game, id);
+        Assert.Null(await ann.Begin(_game));
+        ann.Broke(_game);
+        ann.Of(_game).Write("auto", State(9), null, 0);
+        await Over(ann);
+        Assert.Equal(2, _attic.Named!.Count);
+        Assert.Single(_attic.Named[$"{_game.Id}/{id}"].Save.Plays);
+    }
+
+    [Fact]
+    public async Task ACopyAndABackupOverwriteNothing()
+    {
+        var (ann, _, _) = await Named("one", "ann");
+        var own = ann.Own(_game);
+        own.Write("1", State(1), null, 0);
+        Remember(ann, 1);
+        var id = await ann.Shares.Give(_game, own, null);
+        Assert.False(Only.Last.State);
+        // Only what the game saved, so it becomes a backup and the game's own stays.
+        Remember(ann, 5);
+        var name = await ann.Shares.Copy(_game, Only, Only.Last);
+        Assert.Equal((byte?)5, Remembers(ann, _game));
+        SaveSync.BringBack(own, name!);
+        Assert.Equal((byte?)1, Remembers(ann, _game));
+        // Files of the Wii can be called anything.
+        var wii = new Saves(Path.Combine(_folder, "wii"));
+        Directory.CreateDirectory(Path.Combine(wii.Folder, "User/Wii/title/00010000/52/data"));
+        File.WriteAllText(Path.Combine(wii.Folder, "User/Wii/title/00010000/52/data/save.dat"), "x");
+        SaveSync.Unpack(wii, SaveSync.Pack(wii, "memory.zip").What);
+        Assert.Single(SaveSync.MemoryOf(wii.Folder));
+        Assert.Single(SaveSync.Backups(own));
+        await ann.Shares.Delete(_game, id);
+
+        await ann.Shares.Give(_game, own, "1");
+        Assert.Equal("2", await ann.Shares.Copy(_game, Only, Only.Last));
+        for (var n = 3; n <= Saves.Slots; n++) own.Write(n.ToString(), State(8), null);
+        Assert.Null(await ann.Shares.Copy(_game, Only, Only.Last));
+    }
+
+    [Fact]
+    public void NamesAreToldApart()
+    {
+        Share Of(string name) => new("x", name, null, "", 0, []);
+        Assert.Equal("Boss", Shares.Unique("Boss", [Of("Start")]));
+        Assert.Equal("Boss 3", Shares.Unique("Boss", [Of("boss"), Of("Boss 2")]));
+        Assert.Equal(Shares.MostName, Shares.Unique(new string('a', 60), [Of(new string('a', 40))]).Length);
     }
 }

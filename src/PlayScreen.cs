@@ -16,7 +16,9 @@ internal sealed class PlayScreen : Room.Running
 {
     private readonly Retro _retro;
     private readonly Game _game;
-    private Saves _saves;
+    /// <summary>What it goes on with, which can be a shared save, and one's own with all slots.</summary>
+    private Saves _saves, _own;
+    private Saves In(string slot) => slot == "auto" ? _saves : _own;
     private readonly GameView _view;
     private readonly Room.Lent? _lent;
     /// <summary>Shows its manual in the room.</summary>
@@ -39,7 +41,7 @@ internal sealed class PlayScreen : Room.Running
     public PlayScreen(Retro retro, Game game, string? slot, (GameView View, Room.Lent Lent, Action Leave, Action Reach, Action Read)? room = null)
     {
         (_view, _lent, _leave, _reach, _read) = (room?.View ?? new(), room?.Lent, room?.Leave, room?.Reach, room?.Read);
-        (_retro, _game, _slot, _saves) = (retro, game, slot, retro.Saves.Of(game));
+        (_retro, _game, _slot, _saves, _own) = (retro, game, slot, retro.Saves.Of(game), retro.Saves.Own(game));
         if (room is null) Background = Brushes.Transparent; // Until the game is there: see GamesScreen.
         if (room is null)
         {
@@ -132,14 +134,17 @@ internal sealed class PlayScreen : Room.Running
         {
             Sounds.Stop();
             if (!await Fetched(_game) || !await Unpacking()) return;
-            var newest = _retro.Saves.Begin(_game);
+            double? part = null;
+            var newest = _retro.Saves.Begin(_game, p => part = p);
             // Mostly it is over before anybody could read about it.
-            if (await Task.WhenAny(newest, Task.Delay(700)) != newest) { _doing = ($"Syncing saves from {_retro.Saves.Title}", null); Waiting?.Invoke(); }
-            await newest;
+            for (var wait = 700; await Task.WhenAny(newest, Task.Delay(wait)) != newest && !_closed; wait = 250) { _doing = ($"Syncing saves from {_retro.Saves.Title}", part); Waiting?.Invoke(); }
+            if (await newest is { } wrong) { Fail(wrong); return; }
             _doing = ("Preparing game", null);
             _begun = true;
             if (_closed) { Finish(); return; }
-            _saves = _retro.Saves.Of(_game);
+            (_saves, _own) = (_retro.Saves.Of(_game), _retro.Saves.Own(_game));
+            // What the newest version of a shared save has is only known now.
+            if (_saves.Shared) _slot = _saves.When("auto") is null ? null : "auto";
             _retro.Pads.Taken = _lent is null;
             _retro.Pads.For = _game.Console.Id;
             var (state, card) = _slot is null ? (null, _retro.Settings.Of(_game).Settings.Card) : await Task.Run(() => Read(_slot));
@@ -202,6 +207,8 @@ internal sealed class PlayScreen : Room.Running
             var system = IsMyst ? Myst.Folder(_retro) : ConsoleFiles.Folder(_retro, _game.Console); // First, since the intro is in what this brings there.
             var intro = state is null && Intro;
             var session = new Session(_game.Console, _game.Console.Hands ? Path.Combine(saves, Path.GetFileNameWithoutExtension(rom)) : null, Fit.Ahead(_game, settings), library, rom, saves, system, mac is null ? Shaders.Named(_game.Console, Fit.Options(_game, settings, _retro.Pads.All.Count, intro), _retro.Host.Data, _retro.Host.Folder) : Mac.Options(_game, settings, _retro.Host.Data, mac.Second, opens), Fit.First(_game, settings), Fit.Second(_game, settings, _retro.Pads.All.Count), _retro.Host.Hdr.On, settings.Volume ?? 100, GameMenu.SoundNow(_retro, _game), Fit.Finer(_game, settings), _retro.Settings.Of(_game).Edges, Fit.Unswept(_game));
+            _core = await Task.Run(() => Far.Netplay.Mark(library));
+            if (_closed) return;
             var runner = _runner = new Runner(session, _view.Handle, _retro.Pads, Showing(), _retro.Host.Log, _lent) { Deaf = _lent is not null, Taken = () => _retro.Host.ButtonsTaken };
             _ = runner.Mode(GameMenu.ModeOf(_retro, _game));
             runner.Shares = _sharing;
@@ -219,7 +226,12 @@ internal sealed class PlayScreen : Room.Running
             runner.Started += () => _retro.Host.Later(() => { if (_runner == runner) Begin(); });
             if (_lent is null) runner.Started += _tell;
             else if (_powered) runner.Paused = false;
-            if (state is not null) _ = runner.Restore(state, _saves.Disc(_slot!)).ContinueWith(t => { if (!t.Result) _retro.Host.Log("a saved place could not be read"); }, TaskContinuationOptions.OnlyOnRanToCompletion);
+            if (state is not null) _ = runner.Restore(state, In(_slot!).Disc(_slot!)).ContinueWith(t =>
+            {
+                if (t.Result) return;
+                _retro.Host.Log("a saved place could not be read");
+                _retro.Host.Later(() => { if (_runner != runner || _closed) return; if (_saves.Shared) _retro.Saves.Broke(_game); Say("Couldn't load this save. It may be from another version of the emulator"); });
+            }, TaskContinuationOptions.OnlyOnRanToCompletion);
             _mouse = UsesMouse(session.Port1, session.Port2) || Pointing(settings);
             if (_lent is null) _view.TakeMouse(_mouse);
             _since = DateTime.UtcNow;
@@ -429,7 +441,7 @@ internal sealed class PlayScreen : Room.Running
     }
 
     /// <summary>A saved place, and the card in the PC then.</summary>
-    private (byte[]? State, string? Card) Read(string slot) => _saves.Read(slot) is not { } state ? (null, null) : IsDos ? SoundCard.Unmark(state) : (state, null);
+    private (byte[]? State, string? Card) Read(string slot) => In(slot).Read(slot) is not { } state ? (null, null) : IsDos ? SoundCard.Unmark(state) : (state, null);
 
     /// <summary>Turns the PC on again with another card. What the game itself has saved is there.</summary>
     private async Task Rebuild(string? card)
@@ -475,12 +487,15 @@ internal sealed class PlayScreen : Room.Running
     }
 
     private bool _begun;
-    private void Finish() { if (!_begun) return; _begun = false; _retro.Saves.Ended(_game); }
+    private void Finish() { if (!_begun) return; _begun = false; _retro.Saves.Ended(_game, _with); }
+    /// <summary>Who else held a controller, for the list of those who played a shared save.</summary>
+    private readonly HashSet<string> _with = [];
+    private string? _core;
 
     private bool Keep(string slot, byte[] state, BitmapSource? picture)
     {
         if (!_game.Console.Moments || Program is not null) return false;
-        try { _saves.Write(slot, IsDos ? SoundCard.Mark(state, _card) : state, picture, _runner?.Disc ?? 0); return true; }
+        try { In(slot).Write(slot, IsDos ? SoundCard.Mark(state, _card) : state, picture, _runner?.Disc ?? 0, _core); return true; }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { _retro.Host.Log($"a save could not be written: {e.Message}"); return false; }
     }
 
@@ -546,8 +561,8 @@ internal sealed class PlayScreen : Room.Running
         yield return new("Resume", () => { }) { Icon = MenuIcons.Play };
         if (_hands is { Stand: not Far.Stand.Here } hands) yield return new("Take back", hands.Back) { Icon = MenuIcons.Pad, Value = () => NameOf(hands.Person ?? ""), Help = "The game continues on your PC." };
         yield return new("Exit game", () => { if (_leave is null) _retro.Host.CloseScreen(); else _leave(); }, _leave is null ? Then.Leave : Then.Close) { Icon = MenuIcons.Leave, Help = IsMyst ? "Your progress is saved. Next time, you continue at the linking book of the Age you're in." : _game.Console.Moments ? "You can continue from here next time." : "Save in the game first. Save states aren't available for this console." };
-        if (_game.Console.Moments) yield return new("Save", () => _retro.Host.Open(new SavesScreen(_retro, _game, _saves, SaveTo, Resume)), Then.Leave) { Icon = MenuIcons.Save, Help = IsMyst ? $"Saves your progress in one of {Saves.Slots} slots. Loading it takes you to the linking book of the Age you were in. Not available during videos." : $"Saves your exact position in one of {Saves.Slots} slots." };
-        if (_game.Console.Moments) yield return new("Load", () => _retro.Host.Open(new SavesScreen(_retro, _game, _saves, GoTo, running: true)), Then.Leave) { Icon = MenuIcons.Update, Help = "Loads a saved position." };
+        if (_game.Console.Moments) yield return new("Save", () => _retro.Host.Open(new SavesScreen(_retro, _game, SaveTo, Resume)), Then.Leave) { Icon = MenuIcons.Save, Help = IsMyst ? "Saves your progress. Loading it takes you to the linking book of the Age you were in. Not available during videos." : "Saves your exact position." };
+        if (_game.Console.Moments) yield return new("Load", () => _retro.Host.Open(new SavesScreen(_retro, _game, GoTo, running: true)), Then.Leave) { Icon = MenuIcons.Update, Help = _retro.Saves.Shareable(_game) ? "Your saves and shared saves." : "Loads a saved position." };
         if (_retro.Papers.HasManual(_game)) yield return new("View manual", () =>
         {
             if (_read is null) _retro.Host.Open(new BoxScreen(_retro, _game, Wish.Manual));
@@ -674,7 +689,7 @@ internal sealed class PlayScreen : Room.Running
 
     private int _playing;
     /// <summary>Somebody came, went or changed places. A third player plugs the adapter in.</summary>
-    private void OnShared() { if (Playing is var now && now != _playing) { _playing = now; Apply(); } Beside(); Passes(); }
+    private void OnShared() { foreach (var p in _sharing?.Sides ?? []) if (p.Player >= 0 && p.Person != _retro.Host.Server.Me?.Id) _with.Add(p.Person); if (Playing is var now && now != _playing) { _playing = now; Apply(); } Beside(); Passes(); }
 
     // ---- When somebody else goes on with it ----
 
@@ -835,14 +850,22 @@ internal sealed class PlayScreen : Room.Running
         return state is not null && await Task.Run(() => Keep(slot, state, picture));
     }
 
-    private async void GoTo(string slot)
+    private async void GoTo(SavePick to)
     {
+        // Another save has a memory of its own, so the game starts anew with that.
+        if (to.Share != _retro.Saves.Shares.Line(_game) || to.Slot is null)
+        {
+            _switch = to;
+            _retro.Host.CloseScreen();
+            return;
+        }
+        var slot = to.Slot;
         if (_runner is { } r)
         {
             await Home();
             var (state, card) = await Task.Run(() => Read(slot));
             if (state is not null && IsDos && card != _card) await Rebuild(card);
-            if (state is null || !await r.Restore(state, _saves.Disc(slot))) _retro.Host.Log($"save {slot} could not be read");
+            if (state is null || !await r.Restore(state, In(slot).Disc(slot))) _retro.Host.Log($"save {slot} could not be read");
         }
         Resume();
     }
@@ -853,12 +876,25 @@ internal sealed class PlayScreen : Room.Running
         _return = true;
         _retro.Host.CloseScreen();
     }
+    private SavePick? _switch;
+    /// <summary>The room starts the game anew, with this saved place.</summary>
+    public Action<string?>? Next { get; set; }
+
+    private void Switch(SavePick to)
+    {
+        _retro.Saves.Shares.Use(_game, to.Share);
+        if (Next is not null) { Next(to.Slot); return; }
+        _retro.Host.CloseScreen();
+        _retro.Host.Open(new PlayScreen(_retro, _game, to.Slot));
+    }
+
     private bool _return; // Straight back into the game, without the menu.
 
     /// <summary>A page over the game was closed.</summary>
     public override void OnShown()
     {
         _away = false;
+        if (_switch is { } to) { _switch = null; _retro.Host.Later(() => { if (!_closed && !_leaving) Switch(to); }); return; }
         if (_runner is null) return;
         if (_lent is not null && _arrived && !_leaving) _view.TakeMouse(_mouse);
         _retro.Host.Later(Settle);
