@@ -125,8 +125,11 @@ internal sealed class GamesScreen : Screen
         // A remote without Play/Pause has no other keys for films either.
         Hand.Remote when InHand.Name(Nav.PlayPause) is not null => "▶▶", _ => null,
     };
-    /// <summary>The same for the bar with all consoles in the room. A controller shows a picture of its button instead.</summary>
-    public static string? ConsolesKey => InHand.With switch { Hand.Keyboard => "F5", Hand.Remote when InHand.Name(Nav.PlayPause) is not null => "◀◀", _ => null };
+    /// <summary>The same for the bar with all consoles in the room.</summary>
+    public static string? ConsolesKey => InHand.With switch
+    {
+        Hand.Keyboard => "F5", Hand.Controller => PadNames.Of(InHand.Pad, PadButton.LeftTrigger), Hand.Remote when InHand.Name(Nav.PlayPause) is not null => "◀◀", _ => null,
+    };
     /// <summary>The same for looking at the box of the game one is at.</summary>
     public static string? LookKey => InHand.With == Hand.Keyboard ? "F4" : InHand.Name(Nav.PlayPause);
 
