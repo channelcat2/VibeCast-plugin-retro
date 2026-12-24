@@ -11,7 +11,7 @@ internal static partial class Skins
     {
         Id = "orbit", Systems = [], Wall = None, Floor = new(0, 0x3A3F4A, 0x3A3F4A), Rug = None, Own = "Orbit",
         Sun = Vector3.Normalize(new(0.42f, 0.66f, 0.52f)), SunColour = V(2.0f, 1.72f, 1.50f), Lamp = V(0.10f, 0.34f, 0.52f), Ceiling = default, Track = V(1.10f, 1.25f, 1.55f), Strip = V(0.40f, 0.95f, 1.30f), Exposure = 1.10f,
-        Comes = V(0.35f, 1.0f, 1.9f), Back = 0.24f, Whole = (V(1.30f, 1.60f, 3.70f), V(0.36f, 0.72f, 0.0f)),
+        Comes = V(0.35f, 1.0f, 1.9f), Back = 0.24f, Whole = (V(1.44f, 1.60f, 3.78f), V(0.48f, 0.72f, 0.0f)),
         Far = d => V(0.035f, 0.045f, 0.075f) + V(0.55f, 0.34f, 0.20f) * MathF.Pow(Math.Max(0, Vector3.Dot(d, Vector3.Normalize(new(-6.5f, 11, -46)))), 5) + V(0.30f, 0.34f, 0.42f) * MathF.Pow(Math.Max(0, d.Y), 2),
         Lives = t => new() { Lamp = 0.9f + 0.1f * MathF.Sin(t * 17), Strip = 0.95f + 0.05f * MathF.Sin(t * 1.4f) },
         Floats = f =>

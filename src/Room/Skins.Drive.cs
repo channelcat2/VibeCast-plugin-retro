@@ -9,7 +9,7 @@ internal static partial class Skins
     {
         Id = "drive", Systems = [], Wall = None, Floor = new(0, 0x120A20, 0x120A20), Rug = None, Own = "Drive",
         Sun = V(-0.42f, 0.80f, 0.50f), SunColour = V(1.75f, 1.05f, 1.30f), Lamp = V(0.62f, 0.10f, 0.36f), Ceiling = default, Track = V(1.9f, 1.45f, 1.85f), Strip = V(1.15f, 0.42f, 0.98f), Exposure = 1.12f,
-        Comes = V(1.6f, 0.15f, 1.0f), Back = 0.24f, Whole = (V(1.20f, 1.42f, 3.80f), V(0.40f, 1.02f, 0.0f)),
+        Comes = V(1.6f, 0.15f, 1.0f), Back = 0.24f, Whole = (V(1.36f, 1.42f, 3.88f), V(0.53f, 1.02f, 0.0f)),
         Far = d => d.Y < 0 ? V(0.10f, 0.02f, 0.10f) : Vector3.Lerp(V(0.95f, 0.18f, 0.32f), V(0.12f, 0.03f, 0.22f), Ease.Clamp(d.Y * 2.4f)) + V(2.6f, 1.0f, 0.5f) * MathF.Pow(Math.Max(0, Vector3.Dot(d, Vector3.Normalize(new(-0.15f, 0.15f, -1)))), 24),
         Lives = t => { var beat = MathF.Pow(0.5f + 0.5f * MathF.Sin(t * MathF.Tau * 0.9f), 3); return new() { Strip = 0.90f + 0.22f * beat, Lamp = 0.9f + 0.2f * beat }; },
         Floats = f =>
@@ -26,7 +26,7 @@ internal static partial class Skins
         Finishes = new()
         {
             [Matter.Chrome] = new(0xD8DCEC, 0.18f, 0.55f, 0), [Matter.Cloth] = Shiny(0xE9E2F2, 0.42f, 0.3f), [Matter.ClothB] = Shiny(0xE0409A, 0.42f, 0.3f),
-            [Matter.Wood] = Shiny(0x1A1230, 0.16f, 0.6f), [Matter.DarkWood] = Shiny(0x120C22, 0.22f, 0.5f), [Matter.LampFoot] = new(0xE9B7FF, 0.15f, 1, 0), [Matter.Sign] = Lit(0xFF3FB4, 1.7f), [Matter.Strip] = new(0xFF6FD0, 0.9f, Kind: 8),
+            [Matter.Wood] = Shiny(0x1A1230, 0.16f, 0.6f), [Matter.DarkWood] = Shiny(0x120C22, 0.22f, 0.5f), [Matter.Leather] = new(0x8A1C9C, 0.20f, 0.35f, Coat: 1), [Matter.LampFoot] = new(0xE9B7FF, 0.15f, 1, 0), [Matter.Sign] = Lit(0xFF3FB4, 1.7f), [Matter.Strip] = new(0xFF6FD0, 0.9f, Kind: 8),
             [Matter.TvShell] = Shiny(0x241640, 0.30f, 0.3f), [Matter.TvFront] = Shiny(0x2A1A4C, 0.24f, 0.5f), [Matter.TvTrim] = Shiny(0x08060F, 0.2f),
         },
         Showcase = DrivePlaces(),

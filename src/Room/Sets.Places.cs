@@ -287,16 +287,20 @@ internal static partial class Skins
     }
     private static Mesh MachineEnd(int rows, float pitch) => new Mesh().Cord([new(0, 0, Stood - 0.008f), new(0, Plan.ShelfHigh + 0.045f, Stood - 0.008f)], 0.0065f, Matter.LampFoot, 10).Put(Box(Matter.DarkWood, 0, 0.012f, Stood - 0.008f, 0.09f, 0.024f, 0.14f, 0.004f));
 
-    // ---- Sunset drive: signs beside the road ----
+    // ---- Sunset drive: a wall of light boxes beside the road ----
 
+    /// <summary>How far behind the middle of the boxes the wall is. The widest cartridge still fits between them.</summary>
+    private const float DriveWall = 0.078f;
     private static Showcase DrivePlaces() => new()
     {
         Takes = b => new(b.X + 0.100f, b.Y + 0.112f),
         Around = (b, _) =>
         {
             var half = b.X / 2 + 0.022f;
-            var m = Box(Matter.DarkWood, 0, b.Y / 2, -0.042f, 2 * half + 0.018f, b.Y + 0.060f, 0.026f, 0.010f);
-            Vector3 On(float x, float y) => new(x, y, -0.026f);
+            // A window full of light in the wall, a thin ledge of glass that the box stands on, and a frame of neon.
+            var m = new Mesh().Quad(new(0, b.Y / 2, 0.003f - DriveWall), X * 2 * half, Y * (b.Y + 0.042f), Matter.OwnI);
+            m.Put(Box(Matter.Wood, 0, -0.0055f, (0.030f - DriveWall) / 2, 2 * half - 0.010f, 0.010f, DriveWall + 0.026f, 0.002f)).Put(Box(Matter.OwnD, 0, -0.0055f, 0.0300f, 2 * half - 0.016f, 0.0036f, 0.0024f));
+            Vector3 On(float x, float y) => new(x, y, 0.006f - DriveWall);
             m.Put(Straight(Matter.OwnD, 0.0030f, On(-half, -0.021f), On(half, -0.021f), On(half, b.Y + 0.021f), On(-half, b.Y + 0.021f), On(-half, -0.021f)));
             // The other colour goes around two of its corners.
             foreach (var s in new[] { -1, 1 })
@@ -304,25 +308,36 @@ internal static partial class Skins
                 var y = s < 0 ? -0.030f : b.Y + 0.030f;
                 m.Put(Straight(Matter.OwnE, 0.0022f, On(s * (half + 0.009f), y - s * b.Y * 0.55f), On(s * (half + 0.009f), y), On(s * (half + 0.009f - b.X * 0.55f), y)));
             }
-            foreach (var x in new[] { -0.3f, 0.3f }) m.Cord([new(x * b.X, b.Y + 0.028f, -0.04f), new(x * b.X, b.Y + 0.046f, 0.014f), new(x * b.X, b.Y + 0.040f, 0.034f)], 0.0024f, Matter.Chrome, 6).Put(Ball(Matter.Chrome, 0.0075f, 10, 0.7f), x * b.X, b.Y + 0.039f, 0.036f);
+            foreach (var x in new[] { -0.3f, 0.3f }) m.Cord([new(x * b.X, b.Y + 0.034f, -DriveWall), new(x * b.X, b.Y + 0.050f, 0.004f), new(x * b.X, b.Y + 0.045f, 0.026f)], 0.0024f, Matter.Chrome, 6).Put(Ball(Matter.Chrome, 0.0075f, 10, 0.7f), x * b.X, b.Y + 0.044f, 0.028f);
             return [new(m, AsIs)];
         },
-        Star = _ => new(0, -0.0105f, -0.0275f),
-        Sign = new(0, 0.030f, 0),
+        Star = _ => new(0, -0.0065f, 0.0330f),
+        Sign = new(0, 0.030f, 0.004f),
     };
     private static Mesh DriveBay(int rows, float pitch)
     {
-        const float w = Plan.BayStep;
-        var m = DriveEnd(rows, pitch);
-        for (var i = 0; i < rows; i++) foreach (var up in new[] { 0.030f, 0.105f }) m.Cord([new(0, Plan.ShelfHigh - (i + 1) * pitch + up, Stood - 0.062f), new(w, Plan.ShelfHigh - (i + 1) * pitch + up, Stood - 0.062f)], 0.0048f, Matter.Chrome, 8);
-        // The name is on a sign with an arrow over it, as those of motels.
+        const float w = Plan.BayStep, wall = Stood - DriveWall, low = 0.070f, high = Plan.ShelfHigh + 0.008f, up = high + 0.116f, lip = Stood + 0.030f;
+        var m = new Mesh();
+        // The wall itself, a foot that light runs along, and a head that sticks out a little.
+        // It has only the sides that can be seen: what lies behind the picture of it would be drawn for nothing.
+        m.Quad(new(w / 2, (low + high) / 2, wall), X * w, Y * (high - low), Matter.OwnH).Quad(new(w / 2, up / 2, wall - 0.058f), -X * w, Y * up, Matter.DarkWood).Quad(new(w / 2, up, wall - 0.029f), X * w, -Z * 0.058f, Matter.DarkWood);
+        m.Put(Box(Matter.Wood, w / 2, low / 2 + 0.006f, (wall + lip) / 2, w, low - 0.012f, lip - wall)).Put(Box(Matter.Wood, w / 2, (high + up) / 2, (wall + lip) / 2, w, up - high, lip - wall));
+        void Line(Matter of, float y, float r, float z) => m.Cord([new(0, y, z), new(w, y, z)], r, of, 8);
+        Line(Matter.OwnE, 0.010f, 0.0050f, lip + 0.002f); Line(Matter.OwnD, low - 0.004f, 0.0036f, lip); Line(Matter.OwnE, high + 0.003f, 0.0036f, lip); Line(Matter.OwnD, up, 0.0062f, lip - 0.002f);
+        // Stripes in the colours of the evening, on both sides of the name. That is on a sign with an arrow, as those of motels.
         var y = Plan.ShelfHigh + 0.062f;
-        m.Put(Box(Matter.DarkWood, w / 2, y, Plan.ShelfFront + 0.008f, 0.246f, 0.082f, 0.016f, 0.006f)).Cord([new(0, y - 0.022f, Stood - 0.062f), new(w, y - 0.022f, Stood - 0.062f)], 0.0048f, Matter.Chrome, 8);
-        foreach (var s in new[] { -1, 1 }) m.Cord([new(w / 2 + s * 0.09f, y - 0.022f, Stood - 0.062f), new(w / 2 + s * 0.09f, y - 0.022f, Plan.ShelfFront + 0.002f)], 0.0045f, Matter.Chrome, 8);
-        return m.Put(Straight(Matter.OwnE, 0.0036f, new(w / 2 - 0.131f, y - 0.049f, Plan.ShelfFront + 0.010f), new(w / 2 - 0.131f, y + 0.049f, Plan.ShelfFront + 0.010f), new(w / 2 + 0.131f, y + 0.049f, Plan.ShelfFront + 0.010f), new(w / 2 + 0.185f, y, Plan.ShelfFront + 0.010f), new(w / 2 + 0.131f, y - 0.049f, Plan.ShelfFront + 0.010f), new(w / 2 - 0.131f, y - 0.049f, Plan.ShelfFront + 0.010f)));
+        foreach (var (x, wide) in new[] { (0.155f, 0.260f), (w - 0.128f, 0.206f) })
+            for (var i = 0; i < 4; i++) m.Put(Box(i == 0 ? Matter.OwnF : i == 1 ? Matter.Orange : i == 2 ? Matter.OwnD : Matter.Violet, x, y + 0.026f - i * 0.0175f, lip + 0.001f, wide, 0.0085f - i * 0.0012f, 0.003f));
+        m.Put(Box(Matter.DarkWood, w / 2, y, Plan.ShelfFront + 0.012f, 0.246f, 0.082f, 0.016f, 0.006f)).Put(Box(Matter.Chrome, w / 2, y, (lip + Plan.ShelfFront) / 2 + 0.002f, 0.20f, 0.030f, Plan.ShelfFront - lip + 0.010f));
+        const float front = Plan.ShelfFront + 0.014f;
+        return m.Put(Straight(Matter.OwnE, 0.0036f, new(w / 2 - 0.131f, y - 0.049f, front), new(w / 2 - 0.131f, y + 0.049f, front), new(w / 2 + 0.131f, y + 0.049f, front), new(w / 2 + 0.185f, y, front), new(w / 2 + 0.131f, y - 0.049f, front), new(w / 2 - 0.131f, y - 0.049f, front))).Put(DriveEnd(rows, pitch));
     }
-    private static Mesh DriveEnd(int rows, float pitch) =>
-        Pole(Matter.Chrome, 0, Stood - 0.062f, 18, (0.040f, 0), (0.040f, 0.010f), (0.013f, 0.016f), (0.013f, Plan.ShelfHigh + 0.12f)).Put(Ball(Matter.OwnE, 0.021f, 18), 0, Plan.ShelfHigh + 0.135f, Stood - 0.062f);
+    /// <summary>What stands between two parts, with light along its edge. It is thinner than the room that the places leave between them.</summary>
+    private static Mesh DriveEnd(int rows, float pitch)
+    {
+        const float back = Stood - DriveWall - 0.058f, lip = Stood + 0.016f, up = Plan.ShelfHigh + 0.124f;
+        return Box(Matter.Wood, 0, up / 2, (back + lip) / 2, 0.012f, up, lip - back).Cord([new(0, 0.072f, lip), new(0, Plan.ShelfHigh + 0.004f, lip)], 0.0050f, Matter.OwnD, 8);
+    }
 
     // ---- Orbit: pods in the hull of the tower ----
 

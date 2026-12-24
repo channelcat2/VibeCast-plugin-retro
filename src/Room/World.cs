@@ -175,6 +175,8 @@ internal sealed class Models
     }
 
     public int Count => _all.Count;
+    /// <summary>The shape with a number.</summary>
+    internal Mesh this[int shape] => _all[shape];
     /// <summary>All of it onto the graphics card, in the same order, so that the numbers are right.</summary>
     public void Give(Renderer r)
     {

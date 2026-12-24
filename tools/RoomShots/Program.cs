@@ -257,6 +257,9 @@ internal static class Shots
             var next = shot.Split(':').FirstOrDefault(q => q.StartsWith("next="))?[5..].Split(',');
             var p = shot.Split(':').Where(q => !q.StartsWith("bar=") && q != hand && q != skin && q != time && !q.StartsWith("film=") && !q.StartsWith("tape=") && !q.StartsWith("next=") && !q.StartsWith("title=")).ToArray();
             var kit = p[0];
+            // Each look has its own wall of games.
+            var want = Skin.Of(skin?[5..] ?? Environment.GetEnvironmentVariable("ROOM_SKIN"));
+            if (want.Showcase != shelf.Showcase) world.Change(shelf = new Shelf(games, some, some.Skip(5).Take(20), want.Showcase));
             var place = shelf.Places.Where(q => kit is "lately" ? q.Section == Section.Lately : kit is "favourites" ? q.Section == Section.Favourites : !q.Prized && q.Kit.Id == kit).Take(1 + int.Parse(p.ElementAtOrDefault(4) ?? "33")).Last();
             // ROOM_TITLE or "title=" names the game, ROOM_REGION is a part of the names of all, "(USA" unless it is given.
             if ((shot.Split(':').FirstOrDefault(q => q.StartsWith("title="))?[6..] ?? Environment.GetEnvironmentVariable("ROOM_TITLE")) is { } title) place = shelf.Places.FirstOrDefault(q => q.Kit.Id == kit && q.Game.Title.Contains(title, StringComparison.OrdinalIgnoreCase)) ?? place;

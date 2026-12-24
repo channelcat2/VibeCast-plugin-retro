@@ -9,7 +9,7 @@ internal static partial class Skins
     {
         Id = "haunted", Systems = [], Wall = None, Floor = new(0, 0x23261A, 0x23261A), Rug = None, Own = "Haunted",
         Sun = Vector3.Normalize(new(-0.40f, 0.72f, 0.50f)), SunColour = V(1.05f, 1.25f, 1.15f), Lamp = V(0.95f, 0.36f, 0.05f), Ceiling = default, Track = V(1.05f, 1.18f, 1.05f), Strip = V(1.05f, 0.48f, 0.10f), Exposure = 1.12f,
-        Fog = V(0.034f, 0.062f, 0.050f), Thick = 0.080f, Comes = V(0.7f, 1.7f, 0.5f), Back = 0.24f, Whole = (V(1.30f, 1.60f, 3.70f), V(0.36f, 0.72f, 0.0f)),
+        Fog = V(0.034f, 0.062f, 0.050f), Thick = 0.080f, Comes = V(0.7f, 1.7f, 0.5f), Back = 0.24f, Whole = (V(1.44f, 1.60f, 3.78f), V(0.48f, 0.72f, 0.0f)),
         Small = [(V(-1.35f, 0.25f, -1.1f), V(0.7f, 0.22f, 0.03f))],
         Far = d => d.Y < 0 ? V(0.045f, 0.055f, 0.035f) : Vector3.Lerp(V(0.13f, 0.18f, 0.13f), V(0.05f, 0.05f, 0.10f), Ease.Clamp(d.Y * 2)) + V(0.5f, 0.55f, 0.34f) * MathF.Pow(Math.Max(0, Vector3.Dot(d, Vector3.Normalize(new(-0.02f, 0.3f, -1)))), 12),
         Lives = t =>

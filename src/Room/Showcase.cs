@@ -5,7 +5,8 @@ namespace VibeCast.Retro.Room;
 /// <summary>Something of the place that a game has, seen from the middle of its foot.</summary>
 /// <param name="Always">Also where no game stands: a piece of a wall.</param>
 /// <param name="Only">Not at all of them, but at every third, so that they are not all the same. -1 is at all.</param>
-internal sealed record Holder(Mesh Shape, Matrix4x4 At, Vector3 Tint = default, bool Always = false, int Only = -1);
+/// <param name="Soft">Only light or air: a game may go through it.</param>
+internal sealed record Holder(Mesh Shape, Matrix4x4 At, Vector3 Tint = default, bool Always = false, int Only = -1, bool Soft = false);
 
 /// <summary>
 /// How a look shows its games when they don't stand on boards: each in a place of its own, such as a bubble or a niche. The place stays where it is

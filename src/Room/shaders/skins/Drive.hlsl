@@ -61,7 +61,16 @@ float4 Drive(V v) : SV_Target
     uint part = v.Matter - OWN;
     float t = Eye.w;
     float3 d = normalize(v.At - Eye.xyz), c = 0;
-    if (part == 0) c = Heaven(float3(d.x, max(d.y, 0.0005), d.z), t);
+    if (part == 0)
+    {
+        if (d.y > 0) c = Heaven(float3(d.x, max(d.y, 0.0005), d.z), t);
+        else
+        {
+            // Past the end of the ground it goes on to the horizon, too far away for its lines to be seen.
+            float far = min(8 / max(-d.y, 1e-3), 900);
+            c = lerp(float3(0.34, 0.12, 0.32), float3(0.95, 0.10, 0.22), 1 - exp(-max(far - 12, 0) * 0.020));
+        }
+    }
     else if (part == 1)
     {
         // The ground with its grid.
@@ -109,6 +118,26 @@ float4 Drive(V v) : SV_Target
             float seam = max(Strokes(p.x / 1.844, 0.0022), Strokes((p.y + 1.95) / 1.39, 0.0028));
             c += lerp(float3(1.5, 0.12, 0.95), float3(0.10, 0.85, 1.4), 0.5 + 0.5 * sin(p.x * 0.8 + t * 0.6)) * seam * (0.35 + 0.65 * pow(0.5 + 0.5 * sin(p.x * 1.7 + p.y * 2.2 - t * 1.8), 4)) * exp(-far * 0.10);
         }
+    }
+    else if (part == 7)
+    {
+        // The wall behind the games: dark plum that gets lighter upwards, with a fine grid let into it.
+        float up = saturate((v.At.y - 0.07) / 1.3);
+        float3 of = lerp(float3(0.050, 0.014, 0.110), float3(0.170, 0.026, 0.170), up), n = normalize(v.Normal);
+        float ao = Corner(v), high = v.At.y - 0.72;
+        // It fills most of the picture, so it has a light of its own: the evening, its shadows, and a shine of the sky that goes along with whoever looks.
+        float lit = Lit(v.At, n) * saturate(dot(n, Sun.xyz) * 6 + 0.1) * saturate(dot(n, Sun.xyz));
+        float sheen = Bell((d.x / max(-d.z, 0.2) + 0.45 * high - 0.12) / 0.20);
+        c = of * (0.80 * ao + SunColour.rgb * lit) + float3(0.10, 0.020, 0.085) * sheen * ao * (0.35 + 0.65 * up);
+        float net = max(Strokes(v.Uv.x * 16, 0.012), Strokes(v.At.y * 17.35, 0.012));
+        c += lerp(float3(0.05, 0.45, 0.80), float3(0.95, 0.08, 0.60), up) * net * 0.16;
+    }
+    else if (part == 8)
+    {
+        // The windows of light that the games stand before: an evening sky, neither as dark nor as bright as any box.
+        float up = 1 - v.Uv.y, side = abs(v.Uv.x - 0.5) * 2;
+        c = lerp(float3(0.62, 0.13, 0.26), float3(0.17, 0.055, 0.40), smoothstep(0, 0.95, up)) * (0.86 - 0.34 * side * side) * lerp(0.55, 1, Corner(v));
+        c += float3(0.20, 0.06, 0.16) * smoothstep(0.75, 1, up);
     }
     else
     {

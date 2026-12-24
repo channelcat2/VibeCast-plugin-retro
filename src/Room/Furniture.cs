@@ -10,8 +10,8 @@ internal static class Plan
     public const float WallZ = -0.80f, TableY = 0.52f, TableFront = 0.13f, TableRight = 0.76f, TvZ = -0.235f;
     public static readonly Vector3 TvScreen = new(0, TableY + 0.014f + 0.108f + 0.2025f, TvZ - 0.022f);
     public const float TvHalfW = 0.27f, TvHalfH = 0.2025f, TvBulge = 0.017f;
-    /// <summary>Where the shelf begins, its front, and the inside of one part of it.</summary>
-    public const float ShelfX = 0.90f, ShelfFront = -0.555f, BayWide = 0.90f, BayPost = 0.022f, ShelfLow = 0.10f, ShelfHigh = 1.36f, Board = 0.016f;
+    /// <summary>Where the shelf begins, with room between it and the table, its front, and the inside of one part of it.</summary>
+    public const float ShelfX = 1.16f, ShelfFront = -0.555f, BayWide = 0.90f, BayPost = 0.022f, ShelfLow = 0.10f, ShelfHigh = 1.36f, Board = 0.016f;
     public const float BayStep = BayWide + BayPost;
 }
 

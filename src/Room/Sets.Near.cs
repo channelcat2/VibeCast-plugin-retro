@@ -12,7 +12,7 @@ internal static partial class Skins
         const float mid = -0.15f, front = 0.13f;
         var m = new Mesh();
         // Low and wide, its nose to the sunset. The television stands where others have a boot.
-        m.Put(Long(Matter.Wood, 1.84f, 0.035f, new(-1.60f, 0.16f), new(0.075f, 0.16f), new(0.125f, 0.24f), new(0.130f, 0.40f), new(0.105f, 0.505f), new(0.080f, Top), new(-0.86f, Top), new(-1.60f, 0.47f)), mid, 0, 0);
+        m.Put(Long(Matter.Leather, 1.84f, 0.035f, new(-1.60f, 0.16f), new(0.075f, 0.16f), new(0.125f, 0.24f), new(0.130f, 0.40f), new(0.105f, 0.505f), new(0.080f, Top), new(-0.86f, Top), new(-1.60f, 0.47f)), mid, 0, 0);
         m.Put(Long(Matter.DarkWood, 1.30f, 0.05f, new(-1.58f, 0.46f), new(-0.80f, 0.50f), new(-0.96f, 0.62f), new(-1.20f, 0.72f), new(-1.46f, 0.70f), new(-1.60f, 0.60f)), mid, 0, 0);
         for (var i = 0; i < 5; i++) m.Put(Box(Matter.Wood, mid, 0.545f + i * 0.037f, -0.84f - i * 0.066f, 1.10f, 0.012f, 0.075f, 0.004f));
         // A dark band with lights from one side to the other, the plate, a bumper, and pipes.

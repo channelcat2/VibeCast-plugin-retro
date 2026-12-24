@@ -9,7 +9,7 @@ internal static partial class Skins
     {
         Id = "arcade", Systems = [], Wall = None, Floor = new(0, 0x0B0920, 0x0B0920), Rug = None, Own = "Arcade",
         Sun = V(-0.30f, 0.82f, 0.48f), SunColour = V(1.95f, 1.44f, 2.46f), Lamp = V(0.36f, 0.13f, 0.62f), Ceiling = default, Track = V(3.12f, 2.48f, 3.36f), Strip = V(0.45f, 0.80f, 1.25f), Exposure = 1.15f, Gobo = (2, 0.85f),
-        Fog = V(0.040f, 0.010f, 0.075f), Thick = 0.02f, Comes = V(0.9f, 0.25f, 1.7f), Back = 0.24f, Whole = (V(1.30f, 1.52f, 3.70f), V(0.36f, 0.72f, 0.0f)),
+        Fog = V(0.040f, 0.010f, 0.075f), Thick = 0.02f, Comes = V(0.9f, 0.25f, 1.7f), Back = 0.24f, Whole = (V(1.44f, 1.52f, 3.78f), V(0.48f, 0.72f, 0.0f)),
         Small = [(V(-0.8f, 1.1f, -1.6f), V(0.5f, 0.1f, 0.4f)), (V(1.2f, 1.1f, -1.6f), V(0.1f, 0.35f, 0.5f))],
         Far = d => d.Y > 0.5f ? V(0.05f, 0.03f, 0.09f) : V(0.20f, 0.07f, 0.30f) + (d.Z < 0 ? V(0.10f, 0.12f, 0.20f) : default),
         Lives = t => new() { Sun = 1, Strip = 0.94f + 0.06f * MathF.Sin(t * 2.1f), Lamp = 0.75f + 0.35f * MathF.Sin(t * 9.1f) * MathF.Sin(t * 3.7f + 1), Moving = new(0.35f + 2.4f * MathF.Sin(t * 0.5f), 1.9f, -0.9f), MovingColour = Colour(t * 0.045f) * 0.55f },

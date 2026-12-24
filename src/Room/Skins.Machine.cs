@@ -10,7 +10,7 @@ internal static partial class Skins
     {
         Id = "machine", Systems = [], Wall = None, Floor = new(0, 0x0E3A26, 0x0E3A26), Rug = None, Own = "Machine",
         Sun = Vector3.Normalize(new(-0.44f, 0.78f, 0.46f)), SunColour = V(1.35f, 1.75f, 1.60f), Lamp = V(0.12f, 0.50f, 0.24f), Ceiling = default, Track = V(1.15f, 1.50f, 1.40f), Strip = V(0.40f, 1.20f, 0.62f), Exposure = 1.10f,
-        Comes = V(0.25f, 1.6f, 0.75f), Back = 0.24f, Whole = (V(1.30f, 1.60f, 3.70f), V(0.36f, 0.72f, 0.0f)),
+        Comes = V(0.25f, 1.6f, 0.75f), Back = 0.24f, Whole = (V(1.44f, 1.60f, 3.78f), V(0.48f, 0.72f, 0.0f)),
         Far = d => d.Y < 0 ? V(0.02f, 0.10f, 0.06f) : Vector3.Lerp(V(0.03f, 0.22f, 0.19f), V(0.03f, 0.06f, 0.09f), Ease.Clamp(d.Y * 2)) + V(0.35f, 0.45f, 0.42f) * MathF.Pow(Math.Max(0, d.Y), 4),
         Lives = t => { var beat = MathF.Pow(0.5f + 0.5f * MathF.Sin(t * 2.6f), 6); return new() { Strip = 0.88f + 0.3f * beat, Lamp = 0.7f + 0.6f * beat, Moving = new(-3 + 7 * Floating.Part(t * 0.21f), 0.25f, -1.2f), MovingColour = V(0.12f, 0.75f, 0.55f) * MathF.Sin(MathF.PI * Floating.Part(t * 0.21f)) }; },
         Floats = f =>
