@@ -181,7 +181,11 @@ internal sealed class RoomScreen : Screen
 
     private void Lead(Holding h, HeldThere to)
     {
-        if (_lacks == h && to.Reading) to = to with { Reading = false, Near = false, X = 0, Y = 0 };
+        if (_lacks == h)
+        {
+            if (to.Reading) to = to with { Reading = false, Near = false, X = 0, Y = 0 };
+            else { _lacks = null; _notes++; _scene?.Say("note", null); }
+        }
         var did = h.Follow(to);
         if (did != Holding.Did.Nothing) Handle(did);
     }
@@ -191,7 +195,7 @@ internal sealed class RoomScreen : Screen
     /// <summary>Nobody is followed any more, or not with the look of their room.</summary>
     private void Unfollow()
     {
-        if (!Follows) _sees = null;
+        if (!Follows && _sees is not null) { _sees = null; Say(); }
         if (!_lentLook || _closed || Holds || Follows && _retro.Host.Server.Party?.Locked == true) return;
         _lentLook = false;
         Wear(Skin.Of(_retro.Settings.RoomSkin));
@@ -780,6 +784,8 @@ internal sealed class RoomScreen : Screen
             return;
         }
         if (_held is not { } h || _focus is not { } p) return;
+        // Nobody can press anything while following, and who is followed is said there.
+        if (_sees is not null && Follows) { _scene?.Say("held", null); return; }
         var c = Caption.Of(h, p.Game.Title, _retro.Papers.HasManual(p.Game), p.Kit.Medium);
         _scene?.Say("held", c.Key, c.Size, c.Draw);
     }
@@ -841,7 +847,7 @@ internal sealed class RoomScreen : Screen
         {
             h.Without();
             if (_play is null) Show(); else LetGo();
-            if (_sees is not null && Follows) { _lacks = h; why = $"{_retro.Host.Server.People.FirstOrDefault(p => p.Id == _retro.Host.Server.Party?.Host)?.Name ?? "The host"} is reading the manual.\n{(_retro.Papers.HasManual(p.Game) ? why : "It isn't available on this PC.")}"; }
+            if (_sees is not null && Follows) { _lacks = h; why = $"{_retro.Host.Server.People.FirstOrDefault(p => p.Id == _retro.Host.Server.Party?.Host)?.Name ?? "The host"} is reading the manual.\n{(_retro.Papers.HasManual(p.Game) ? why : "It isn't available on this PC.")}"; _notes++; _scene?.Say("note", why, NoteSize(why), unit => Note(unit, why)); return; } // For as long as they read.
             SayNote(why);
         }
         if (!_retro.Papers.HasManual(p.Game)) { Without("No manual is available for this game.\nTo add one, put a PDF with the same name next to the game file."); return; }

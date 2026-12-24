@@ -293,8 +293,13 @@ internal sealed class BoxScreen : Screen
     /// <summary>Held as the one does who is followed.</summary>
     public void Lead(HeldThere to)
     {
+        _caption.Visibility = Visibility.Hidden; // Nobody can press anything while following.
         _sees = to;
-        if (_lacks && to.Reading) to = to with { Reading = false, Near = false, X = 0, Y = 0 };
+        if (_lacks)
+        {
+            if (to.Reading) to = to with { Reading = false, Near = false, X = 0, Y = 0 };
+            else { _lacks = false; Note(null); }
+        }
         var did = _held.Follow(to);
         if (did != Holding.Did.Nothing) Handle(did);
     }
@@ -431,7 +436,7 @@ internal sealed class BoxScreen : Screen
         {
             _held.Without();
             if (_away is not null) (_lacks, why) = (true, _retro.Papers.HasManual(_game) ? why : "The host is reading the manual.\nIt isn't available on this PC.");
-            Note(why, true);
+            Note(why, _away is null);
             Show();
         }
         if (!_retro.Papers.HasManual(_game)) { Without("No manual is available for this game.\nTo add one, put a PDF with the same name next to the game file."); return; }
@@ -501,6 +506,7 @@ internal sealed class BoxScreen : Screen
 
     public override bool OnNav(Nav key)
     {
+        _caption.Visibility = Visibility.Visible;
         if (_kit is null && key is (Nav.PlayPause or Nav.Play or Nav.Forward)) return true;
         Push(key);
         return true;
