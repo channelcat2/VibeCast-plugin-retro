@@ -169,13 +169,13 @@ internal sealed class Pictures : ICovers, IDisposable
         tasks = [.. tasks.DistinctBy(t => (t.Key, t.What))];
         _keep = [.. tasks.Select(t => (t.Key, t.What))];
         _rest = runs ? tasks : null;
-        if (runs) tasks = [Of(focus, What.Front), Of(focus, What.Label), Of(focus, What.Spine), .. tasks.Where(t => (t.What == What.Front || t.Game is null) && t.Key != focus.Game.Id)];
+        if (runs) tasks = [Of(focus, What.Front), .. tasks.Where(t => (t.What == What.Front || t.Game is null) && t.Key != focus.Game.Id)];
         Want(tasks, p, focus.Index);
     }
     /// <summary>Steps that follow each other within so many milliseconds are a run.</summary>
     private const int Run = 150;
     /// <summary>All that is wanted once the run is over.</summary>
-    private List<Task_>? _rest;
+    private volatile List<Task_>? _rest;
 
     private void Want(List<Task_> tasks, IReadOnlyList<Place> p, int at)
     {
@@ -324,12 +324,14 @@ internal sealed class Pictures : ICovers, IDisposable
             var wordsOnly = false; // The last try, with nothing that may be the cause.
             lock (_lock)
             {
+                // Better ones of what is there already wait until a run is over.
+                var better = fetches && _rest is null;
                 // The real label of the game one is at, and of those next to it, comes before all that is further away.
-                if (fetches) foreach (var w in _wanted.Take(8)) if (_plain.Contains((w.Key, w.What)) && Due(w) && _doing.Add((w.Key, w.What))) { (t, again) = (w, true); break; }
+                if (better) foreach (var w in _wanted.Take(8)) if (_plain.Contains((w.Key, w.What)) && Due(w) && _doing.Add((w.Key, w.What))) { (t, again) = (w, true); break; }
                 if (t is null) foreach (var w in _wanted) if (!_done.Contains((w.Key, w.What)) && Due(w) && _doing.Add((w.Key, w.What))) { t = w; break; }
                 // A box without any picture comes before one that gets a better one.
-                if (t is null && fetches) foreach (var w in _wanted) if (w.What == What.Front && _plain.Contains((w.Key, w.What)) && !_stood.Contains((w.Key, w.What)) && Due(w) && _doing.Add((w.Key, w.What))) { (t, again) = (w, true); break; }
-                if (t is null && fetches) foreach (var w in _wanted) if (_plain.Contains((w.Key, w.What)) && Due(w) && _doing.Add((w.Key, w.What))) { (t, again) = (w, true); break; }
+                if (t is null && better) foreach (var w in _wanted) if (w.What == What.Front && _plain.Contains((w.Key, w.What)) && !_stood.Contains((w.Key, w.What)) && Due(w) && _doing.Add((w.Key, w.What))) { (t, again) = (w, true); break; }
+                if (t is null && better) foreach (var w in _wanted) if (_plain.Contains((w.Key, w.What)) && Due(w) && _doing.Add((w.Key, w.What))) { (t, again) = (w, true); break; }
                 if (t is null) { Monitor.Wait(_lock, 500); continue; }
                 (round, wordsOnly) = (_round, _failed.GetValueOrDefault((t.Key, t.What)).Times >= Tries - 1);
             }
@@ -995,11 +997,19 @@ internal sealed class Pictures : ICovers, IDisposable
         return [.. all];
     }
 
+    /// <summary>To make a picture takes many times as long as to read one that is kept. Only a few are made at a time, so that the game room and the rest of the PC have enough of the processor.</summary>
+    private static readonly SemaphoreSlim Makers = new(Math.Clamp(Environment.ProcessorCount / 4, 2, 3));
+
     private static byte[][] Sizes(byte[] pixels, int w, int h)
     {
-        var sizes = Shrink(pixels, w, h);
-        for (var i = 0; i < sizes.Length; i++, w = Math.Max(1, w / 2), h = Math.Max(1, h / 2)) sizes[i] = Pack(sizes[i], w, h);
-        return sizes;
+        Makers.Wait();
+        try
+        {
+            var sizes = Shrink(pixels, w, h);
+            for (var i = 0; i < sizes.Length; i++, w = Math.Max(1, w / 2), h = Math.Max(1, h / 2)) sizes[i] = Pack(sizes[i], w, h);
+            return sizes;
+        }
+        finally { Makers.Release(); }
     }
 
     /// <summary>To an eighth of the size, in blocks of 4 by 4 with two colours and two between them. The graphics card reads it as it is.</summary>
