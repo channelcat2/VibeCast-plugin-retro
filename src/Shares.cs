@@ -92,7 +92,7 @@ internal sealed class Shares(IServer server, RetroSettings settings, string data
         File.Move(file + ".new", file, true);
     }
     private static string StampOf(Saves s) => SaveSync.Stamp([s.File(Auto), s.DiscFile(Auto), .. SaveSync.MemoryOf(s.Folder)]);
-    private static bool Unsent(Saves s) { lock (s.Gate) return Read(s) is { Taking: false } l && l.Stamp != StampOf(s); }
+    internal static bool Unsent(Saves s) { lock (s.Gate) return Read(s) is { Taking: false } l && l.Stamp != StampOf(s); }
 
     /// <summary>This one can be played while the server is away.</summary>
     public bool Here(Game g, string id) => Read(At(g, id)) is { Taking: false };
