@@ -6,6 +6,7 @@
 // "drives" writes what turns in each console while it is on, once around.
 // "rooms" writes the background of each room.
 // "headphones" writes the same visit as it is heard on headphones, with "less" or "more" of the room on request.
+// "themes" writes a visit on headphones in each theme, and one that goes through all of them, with a table of what each place does to a click.
 // "head" writes what the head model does to a sound from many directions, for measuring.
 // "device" plays some of them on the real sound output, so quietly that nobody hears it, to see that this works. With "worn" as on headphones, while memory is used up as fast as it can be, and with "switch" they are put on and taken off all the time.
 using System.IO;
@@ -22,6 +23,7 @@ internal static class Program
         if (args.Contains("all")) All(folder, kits);
         if (args.Contains("visit")) Parallel.ForEach(kits, new() { MaxDegreeOfParallelism = 6 }, k => Visit(folder, k));
         if (args.Contains("headphones")) foreach (var k in kits) foreach (var (name, around) in new[] { ("", 1f), ("less", 0.65f), ("more", 1.5f) }) if (name == "" || args.Contains(name)) Visit(folder, k, new Placer(around), name);
+        if (args.Contains("themes")) Themes(folder, kits[0]);
         if (args.Contains("head")) Heads(folder);
         if (args.Contains("tunes")) foreach (var k in kits) Sung(folder, k);
         if (args.Contains("drives")) foreach (var k in kits) if (Ears.Turns(k) is { } d) { var s = Foley.Going(d); Write(Path.Combine(folder, $"drive_{k.Id}.wav"), s, 2, Making.Rate); Console.WriteLine($"{d}: {Making.Loudness([.. s.Where((_, i) => i % 2 == 0)]):0.0} dB, seam {Math.Abs(s[0] - s[^2]):0.00000}, usual step {Enumerable.Range(1, s.Length / 2 - 1).Average(i => Math.Abs(s[i * 2] - s[i * 2 - 2])):0.00000}"); }
@@ -107,6 +109,34 @@ internal static class Program
         foreach (var l in lines) Console.WriteLine(l);
     }
 
+    private static void Themes(string folder, Kit k)
+    {
+        Console.WriteLine($"{"",-10} {"all",6} {"straight",9} {"walls",7} {"after 80 ms",12} {"quiet after",12} {"alike",6} {"bright",7}");
+        foreach (var e in Era.All)
+        {
+            var click = new float[480];
+            click[0] = 1;
+            var p = new Phones();
+            p.Listen(new Eye { At = new(1.4f, 1.1f, 0.65f), To = new(1.4f, 1.1f, -0.55f) }, Hall.Of(e.Id));
+            p.Begin(click, new Vector3(1.6f, 1.0f, -0.5f), 0.5f);
+            var to = new float[Phones.Block * 2 * 1200];
+            p.Next(to);
+            Write(Path.Combine(folder, $"click_{e.Id}.wav"), to, 2, Making.Rate);
+            double Power(double from, double until) { var s = 0.0; for (var i = (int)(from * Making.Rate) * 2; i < Math.Min(to.Length, until * Making.Rate * 2); i++) s += to[i] * (double)to[i]; return s; }
+            double Db(double v) => 10 * Math.Log10(v + 1e-20);
+            // The first way of all is over after 2 ms.
+            var (all, straight) = (Power(0, 9), Power(0, 0.0022));
+            var end = 0.0;
+            while (Power(end, 9) > all * 1e-6) end += 0.01;
+            // How alike both ears are after the first way, and how high the middle of it is.
+            double lr = 0, ll = 0, rr = 0, steps = 0;
+            for (var i = 220; i < to.Length; i += 2) { lr += to[i] * to[i + 1]; ll += to[i] * to[i]; rr += to[i + 1] * to[i + 1]; var d = to[i] - to[i - 2]; steps += d * d; }
+            Console.WriteLine($"{e.Id,-10} {Db(all),6:0.0} {Db(straight),9:0.0} {Db(Power(0.0022, 0.08) / straight),7:0.0} {Db(Power(0.08, 9) / straight),12:0.0} {end,10:0.00} s {lr / Math.Sqrt(ll * rr),6:0.00} {Math.Sqrt(steps / ll) * Making.Rate / Math.Tau,5:0} Hz");
+            Visit(folder, k, new Placer(), "_" + e.Id, _ => e.Id);
+        }
+        Visit(folder, k, new Placer(), "_tour", t => Hall.All.Keys.ElementAt((int)(t / 2) % Hall.All.Count));
+    }
+
     /// <summary>One click from each direction: the head alone, and then everything as it is played.</summary>
     private static void Heads(string folder)
     {
@@ -127,7 +157,7 @@ internal static class Program
         {
             var p = new Phones();
             p.Listen(new Eye { At = new(1.4f, 1.1f, 0.65f), To = new(1.4f, 1.1f, -0.55f) }, Hall.Of(""));
-            p.Begin(click, Phones.Dulled(click), new Vector3(1.4f + 1.2f * MathF.Sin(az * MathF.PI / 180), 1.1f, 0.65f - 1.2f * MathF.Cos(az * MathF.PI / 180)), 1);
+            p.Begin(click, new Vector3(1.4f + 1.2f * MathF.Sin(az * MathF.PI / 180), 1.1f, 0.65f - 1.2f * MathF.Cos(az * MathF.PI / 180)), 1);
             var to = new float[Phones.Block * 2 * 300];
             p.Next(to);
             Write(Path.Combine(folder, $"click_{az}.wav"), to, 2, Making.Rate);
@@ -136,7 +166,7 @@ internal static class Program
         var busy = new Phones();
         var noise = new float[Making.Rate * 3];
         for (var i = 0; i < noise.Length; i++) noise[i] = 0.01f * (Random.Shared.NextSingle() - 0.5f);
-        for (var i = 0; i < 14; i++) busy.Begin(noise, noise, new(i * 0.1f, 1, 0), 1);
+        for (var i = 0; i < 14; i++) busy.Begin(noise, new(i * 0.1f, 1, 0), 1);
         var piece = new float[Phones.Block * 2];
         for (var n = 0; n < 200; n++) busy.Next(piece);
         clock.Restart();
@@ -144,20 +174,22 @@ internal static class Program
         Console.WriteLine($"14 at once that all move: {clock.Elapsed.TotalMilliseconds / (500.0 * Phones.Block / Making.Rate * 1000) * 100:0.0} % of one processor core");
     }
 
-    private static void Visit(string folder, Kit k, Placer? placer = null, string way = "")
+    private static void Visit(string folder, Kit k, Placer? placer = null, string way = "", Func<double, string>? where = null)
     {
         // Always the same tune, so that two visits can be compared.
         var chance = new Random(7);
         var w = In(k, k.Blown);
         const float step = 1 / 120f;
-        var outside = placer is null ? default : Foley.Apart(Quiet.Of(Skin.All[0].For(k).Id));
         var (now, all, log) = (0.0, new List<(double At, Heard H)>(), new List<string>());
         var (room, worn, turns) = (Skin.All[0].For(k).Id, new List<float>(), Ears.Turns(k) is { } d ? new Foley.Take(Foley.Bare(d), []) : null);
+        var outside = new Dictionary<string, (short[], float[], float[])>();
         // As the game room does for each picture, and what is heard until the next one.
         void Hear()
         {
             if (placer is null) return;
-            placer.Outside(outside, 1);
+            room = where?.Invoke(now) ?? room;
+            if (!outside.TryGetValue(room, out var air)) outside[room] = air = Foley.Apart(Quiet.Of(room));
+            placer.Outside(air, 1);
             placer.Runs(w.Turning && w.T > 0 ? turns : null, 0.5f);
             placer.Follow(step, w, room);
             var piece = new float[Phones.Block * 2];
