@@ -3,12 +3,13 @@ using System.Numerics;
 namespace VibeCast.Retro.Room;
 
 /// <summary>One sound that is to be heard: which, how much of it, on which side (-1 to 1), how near (1 is at the table), and after how many seconds.</summary>
-internal readonly record struct Heard(string Name, float Loud, float Side, float Near, float Wait);
+/// <param name="At">Where in the room the thing is that makes it, so many seconds after it began: it goes on moving while it is heard. For headphones.</param>
+internal readonly record struct Heard(string Name, float Loud, float Side, float Near, float Wait, Func<float, Vector3>? At = null);
 
 /// <summary>Knows what is heard at which moment of the play, on the way there and on the way back, and from where. It only looks on, and plays nothing itself.</summary>
 internal sealed class Ears(World world, Action<Heard> play, Random? chance = null)
 {
-    private enum Spot { Box, Media, Console, Tv }
+    private enum Spot { Box, Opening, Media, Console, Tv }
     private readonly record struct Mark(float At, string Name, float Loud, Spot From);
 
     private static string Sized(string name, Voice v) => $"{name}:{(int)MathF.Round(v.Size * 100)}";
@@ -19,7 +20,7 @@ internal sealed class Ears(World world, Action<Heard> play, Random? chance = nul
         var v = Voice.Of(k);
         List<Mark> all =
         [
-            new(0.0001f, "grab." + v.Box, 1, Spot.Box), new(World.OpenBox, "open." + v.Box, 1, Spot.Box), new(World.TakeOut + 0.03f, "take." + v.Media, 1, Spot.Media),
+            new(0.0001f, "grab." + v.Box, 1, Spot.Box), new(0.30f, "turn." + v.Box, 0.6f, Spot.Box), new(World.OpenBox, "open." + v.Box, 1, Spot.Opening), new(World.TakeOut + 0.03f, "take." + v.Media, 1, Spot.Media),
             new(World.Lies - 0.03f, "down." + v.Box, 1, Spot.Box),
         ];
         if (w.Blow) all.Add(new(World.BlowFrom, "blow", 1, Spot.Media));
@@ -53,7 +54,7 @@ internal sealed class Ears(World world, Action<Heard> play, Random? chance = nul
         List<Mark> all =
         [
             new(World.TakeOut + 0.22f, "keep." + v.Media, 1, Spot.Media), new(World.Lies - 0.02f, "up." + v.Box, 1, Spot.Box),
-            new(World.OpenBox + 0.10f, "shut." + v.Box, 1, Spot.Box), new(0.16f, "home." + v.Box, 1.5f, Spot.Box),
+            new(World.OpenBox + 0.10f, "shut." + v.Box, 1, Spot.Opening), new(0.42f, "turn." + v.Box, 0.6f, Spot.Box), new(0.16f, "home." + v.Box, 1.5f, Spot.Box),
         ];
         switch (v.Way)
         {
@@ -112,10 +113,10 @@ internal sealed class Ears(World world, Action<Heard> play, Random? chance = nul
         if (Up(h0, h1, 0.0001f)) Say("grab." + box, 1, Spot.Box);
         if (Up(h1, h0, 0.18f)) Say("home." + box, 1.2f, Spot.Box);
         // Over a game that runs, there is only the manual.
-        if (world.T > 0) { if (Up(m0, m1, 0.0001f) || Up(m1, m0, 0.5f)) play(new("slide", 1, 0, 1, 0)); return; }
-        if (Up(m0, m1, World.Opened + 0.06f) || Up(m1, m0, World.Opened + 0.50f)) play(new("slide", 1, 0, 1, 0));
+        if (world.T > 0) { if (Up(m0, m1, 0.0001f) || Up(m1, m0, 0.5f)) play(new("slide", 1, 0, 1, 0, Paper())); return; }
+        if (Up(m0, m1, World.Opened + 0.06f) || Up(m1, m0, World.Opened + 0.50f)) play(new("slide", 1, 0, 1, 0, Paper()));
         // Its cover lies down again when it is there.
-        if (Up(m0, m1, World.Taken - 0.45f)) play(new("leaf", 0.6f, 0, 1, 0));
+        if (Up(m0, m1, World.Taken - 0.45f)) play(new("leaf", 0.6f, 0, 1, 0, Paper(1)));
     }
 
     /// <summary>Its cartridge or its disc came out of the box, or went back into it.</summary>
@@ -124,28 +125,28 @@ internal sealed class Ears(World world, Action<Heard> play, Random? chance = nul
         if (world.Focus is not { } p || from == to) return;
         var box = Voice.Of(p.Kit).Box;
         bool Up(float a, float b, float at) => a < at && b >= at;
-        if (Up(from, to, 0.38f) || Up(to, from, 0.90f)) play(new("slide", 0.8f, 0, 1, 0));
+        if (Up(from, to, 0.38f) || Up(to, from, 0.90f)) play(new("slide", 0.8f, 0, 1, 0, Of(p)));
     }
 
     /// <summary>The lid of the box went up or down, whatever that was for.</summary>
     public void Opened(float from, float to)
     {
         if (world.Focus is not { } p || from == to || world.T > 0) return;
-        if (from <= 0 && to > 0) play(new("open." + Voice.Of(p.Kit).Box, 1, 0, 1, 0));
-        if (from > 0.35f && to <= 0.35f) play(new("shut." + Voice.Of(p.Kit).Box, 1, 0, 1, 0));
+        if (from <= 0 && to > 0) play(new("open." + Voice.Of(p.Kit).Box, 1, 0, 1, 0, Of(p)));
+        if (from > 0.35f && to <= 0.35f) play(new("shut." + Voice.Of(p.Kit).Box, 1, 0, 1, 0, Of(p)));
     }
 
     /// <summary>What is held was turned, or a leaf of it.</summary>
     public void Turned(Hands? from, Hands to)
     {
         if (from is not { } was || world.Focus is not { } p) return;
-        if (was.Slid != to.Slid) play(new(to.Slid ? "shutter.open" : "shutter.shut", 1, 0, 1, 0));
-        if (was.Quarter != to.Quarter && !to.Reading && !to.Loose) play(new("turn." + Voice.Of(p.Kit).Box, 1, Math.Sign(to.Quarter - was.Quarter) * 0.25f, 1, 0));
-        if (was.Loose && to.Loose && was.Spin != to.Spin) play(new("turn." + Voice.Of(p.Kit).Box, 0.7f, Math.Sign(to.Spin - was.Spin) * 0.25f, 1, 0));
+        if (was.Slid != to.Slid) play(new(to.Slid ? "shutter.open" : "shutter.shut", 1, 0, 1, 0, Of(p)));
+        if (was.Quarter != to.Quarter && !to.Reading && !to.Loose) play(new("turn." + Voice.Of(p.Kit).Box, 1, Math.Sign(to.Quarter - was.Quarter) * 0.25f, 1, 0, Of(p, Math.Sign(to.Quarter - was.Quarter))));
+        if (was.Loose && to.Loose && was.Spin != to.Spin) play(new("turn." + Voice.Of(p.Kit).Box, 0.7f, Math.Sign(to.Spin - was.Spin) * 0.25f, 1, 0, Of(p, Math.Sign(to.Spin - was.Spin))));
         if (!was.Reading || !to.Reading || was.Leaf == to.Leaf) return;
         var side = Math.Sign(to.Leaf - was.Leaf) * 0.25f;
-        play(new("leaf", 1, side, 1, 0));
-        if (Math.Abs(to.Leaf - was.Leaf) > 1) play(new("leaf", 0.8f, -side, 1, 0.11f));
+        play(new("leaf", 1, side, 1, 0, Paper(Math.Sign(side))));
+        if (Math.Abs(to.Leaf - was.Leaf) > 1) play(new("leaf", 0.8f, -side, 1, 0.11f, Paper(Math.Sign(side), 0.11f)));
     }
 
     private float _since = 9;
@@ -180,9 +181,9 @@ internal sealed class Ears(World world, Action<Heard> play, Random? chance = nul
         // Where it will be, not where it is now: whoever looks goes along.
         var far = from is null ? 0 : Vector3.Distance(from.At, to.At);
         var side = from is null ? 0 : Math.Clamp((to.At.X - from.At.X) * 0.9f, -0.35f, 0.35f);
-        play(new("note:" + _tunes.Note(), fast ? 0.6f : 1, side, 1, 0));
+        play(new("note:" + _tunes.Note(), fast ? 0.6f : 1, side, 1, 0, Of(to)));
         // A long way is two notes.
-        if (far > 1.3f && !fast) play(new("note:" + _tunes.Note(), 0.9f, side, 1, 0.13f));
+        if (far > 1.3f && !fast) play(new("note:" + _tunes.Note(), 0.9f, side, 1, 0.13f, Of(to)));
     }
 
     /// <summary>The first picture is on the tube, or the last one is gone.</summary>
@@ -213,16 +214,44 @@ internal sealed class Ears(World world, Action<Heard> play, Random? chance = nul
 
     private void Say(string name, float loud, Spot from)
     {
-        var at = from switch
+        // The one it was when it began: somebody may go on to another game while it is still heard.
+        Func<float, Vector3> at = from switch
         {
-            Spot.Box when world.Focus is { } p => world.Box(p).At, Spot.Media when world.Focus is { } p => world.Media(p).At,
-            Spot.Tv => world.Glass.At, _ => world.Station is { Stands: true } k ? k.At.At + k.Button : (world.Station?.At.At ?? new(0, Plan.TableY, 0)) + new Vector3(0, 0.05f, 0),
+            Spot.Box when world.Focus is { } p => Of(p), Spot.Opening when world.Focus is { } p => Of(p, opens: true), Spot.Media when world.Focus is { } p => _ => world.Media(p).At,
+            Spot.Tv => _ => world.Glass.At, _ => _ => Console(world),
         };
-        var (side, near) = Where(world.Camera(), at, world.Aspect);
-        play(new(name, loud, side, near, 0));
+        var (side, near) = Where(world.Camera(), at(0), world.Aspect);
+        play(new(name, loud, side, near, 0, at));
     }
 
-    /// <summary>Where something is for whoever looks: at the edge of the picture it comes mostly from one loudspeaker, and nothing is louder than when it is held in front of the face.</summary>
+    /// <summary>The place where a console is touched and opened.</summary>
+    internal static Vector3 Console(World world) => world.Station is { Stands: true } k ? k.At.At + k.Button : (world.Station?.At.At ?? new(0, Plan.TableY, 0)) + new Vector3(0, 0.05f, 0);
+
+    /// <summary>A box, wherever it goes.</summary>
+    /// <param name="opens">Where it is opened, and not its middle.</param>
+    /// <param name="turned">It is turned to this side, and its edge goes along with that.</param>
+    private Func<float, Vector3> Of(Place p, int turned = 0, bool opens = false)
+    {
+        var last = Vector3.Zero;
+        // Its shelf may be another one by now.
+        return t => (p.Index < world.Shelf.Places.Count && world.Shelf.Places[p.Index] == p ? last = opens ? world.Opening(p) : world.Box(p).At : last) + Across(turned * (0.24f * Ease.Soft(t, 0, 0.24f) - 0.12f));
+    }
+    /// <summary>A manual in front of the face.</summary>
+    /// <param name="over">A leaf goes over from this side to the other one.</param>
+    private Func<float, Vector3> Paper(int over = 0, float wait = 0) => t =>
+    {
+        var eye = world.Camera();
+        return eye.At + Vector3.Normalize(eye.To - eye.At) * 0.62f + Across(over * (0.17f - 0.34f * Ease.Soft(t - wait, 0.04f, 0.30f)));
+    };
+    /// <summary>So far to the right of whoever looks.</summary>
+    private Vector3 Across(float x)
+    {
+        if (x == 0) return Vector3.Zero;
+        var eye = world.Camera();
+        return Vector3.Normalize(Vector3.Cross(eye.To - eye.At, Vector3.UnitY)) * x;
+    }
+
+    /// <summary>Where something is for whoever looks: at the edge of the picture it comes mostly from one loudspeaker, and nothing is louder than when it is held in front of the face. For loudspeakers.</summary>
     internal static (float Side, float Near) Where(Eye eye, Vector3 at, float aspect)
     {
         var z = Vector3.Normalize(eye.To - eye.At);

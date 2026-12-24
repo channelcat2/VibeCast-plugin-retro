@@ -5,8 +5,11 @@
 // "tunes" writes all tunes of a console, as they are heard by somebody who walks along its shelf.
 // "drives" writes what turns in each console while it is on, once around.
 // "rooms" writes the background of each room.
-// "device" plays some of them on the real sound output, so quietly that nobody hears it, to see that this works.
+// "headphones" writes the same visit as it is heard on headphones, with "less" or "more" of the room on request.
+// "head" writes what the head model does to a sound from many directions, for measuring.
+// "device" plays some of them on the real sound output, so quietly that nobody hears it, to see that this works. With "worn" as on headphones, while memory is used up as fast as it can be.
 using System.IO;
+using System.Numerics;
 using VibeCast.Retro;
 using VibeCast.Retro.Room;
 
@@ -18,9 +21,11 @@ internal static class Program
         var kits = Kit.All.Values.Where(k => !args.Skip(1).Any(Kit.All.ContainsKey) || args.Contains(k.Id)).ToList();
         if (args.Contains("all")) All(folder, kits);
         if (args.Contains("visit")) Parallel.ForEach(kits, new() { MaxDegreeOfParallelism = 6 }, k => Visit(folder, k));
+        if (args.Contains("headphones")) foreach (var k in kits) foreach (var (name, around) in new[] { ("", 1f), ("less", 0.65f), ("more", 1.5f) }) if (name == "" || args.Contains(name)) Visit(folder, k, new Placer(around), name);
+        if (args.Contains("head")) Heads(folder);
         if (args.Contains("tunes")) foreach (var k in kits) Sung(folder, k);
         if (args.Contains("drives")) foreach (var k in kits) if (Ears.Turns(k) is { } d) { var s = Foley.Going(d); Write(Path.Combine(folder, $"drive_{k.Id}.wav"), s, 2, Making.Rate); Console.WriteLine($"{d}: {Making.Loudness([.. s.Where((_, i) => i % 2 == 0)]):0.0} dB, seam {Math.Abs(s[0] - s[^2]):0.00000}, usual step {Enumerable.Range(1, s.Length / 2 - 1).Average(i => Math.Abs(s[i * 2] - s[i * 2 - 2])):0.00000}"); }
-        if (args.Contains("device")) Device(kits[0]);
+        if (args.Contains("device")) Device(kits[0], args.Contains("worn"));
         if (args.Contains("rooms")) foreach (var e in Era.All) { var s = Quiet.Of(e.Id); Write(Path.Combine(folder, $"room_{e.Id}.wav"), [.. s.Select(v => v / 32768f)], 2, Quiet.Rate); }
     }
 
@@ -41,16 +46,22 @@ internal static class Program
         }
     }
 
-    private static void Device(Kit k)
+    private static void Device(Kit k, bool worn)
     {
-        using var f = new Foley(Console.WriteLine, () => Foley.All);
+        using var f = new Foley(Console.WriteLine, () => Foley.All, _ => worn ? Output.On : Output.Off);
+        Console.WriteLine($"{Output.Last}");
+        var w = In(k, false);
         var names = Ears.Needed(k, In(k, false)).ToList();
         Console.WriteLine($"{f.State}, last error: {SDL.SDL3.SDL_GetError()}");
         SDL.SDL3.SDL_ClearError();
         f.Ready(names, "80s");
         Thread.Sleep(3500);
-        foreach (var n in names) { f.Play(new(n, 0.004f, 0, 1, 0)); f.Tend(0.05, 0.1f, "80s"); Thread.Sleep(50); }
-        Console.WriteLine(f.State);
+        var end = false;
+        var litter = new Thread(() => { var kept = new List<byte[]>(); while (!end) { kept.Add(new byte[2000]); if (kept.Count > 60000) kept.Clear(); } });
+        if (worn) litter.Start();
+        foreach (var n in names.Concat(worn ? names : [])) { f.Follow(0.05, w, "80s"); f.Play(new(n, 0.004f, 0, 1, 0)); f.Tend(0.05, 0.1f, "80s"); Thread.Sleep(50); }
+        end = true;
+        Console.WriteLine($"{f.State}, {GC.CollectionCount(0)}, {GC.CollectionCount(1)} and {GC.CollectionCount(2)} garbage collections");
         Thread.Sleep(3500);
         Console.WriteLine(f.State);
         for (var i = 0; i < 70; i++) { f.Tend(0.1, 0, "80s"); Thread.Sleep(20); }
@@ -96,13 +107,64 @@ internal static class Program
         foreach (var l in lines) Console.WriteLine(l);
     }
 
-    private static void Visit(string folder, Kit k)
+    /// <summary>One click from each direction: the head alone, and then everything as it is played.</summary>
+    private static void Heads(string folder)
     {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var head = HeadModel.One;
+        Console.WriteLine($"the head took {clock.ElapsedMilliseconds} ms to make");
+        using var o = new StreamWriter(Path.Combine(folder, "head.csv"));
+        var taps = new float[HeadModel.Taps];
+        for (var el = -60; el <= 75; el += 15) for (var az = 0; az < 360; az += 15) for (var ear = 0; ear < 2; ear++)
+        {
+            var (a, e) = (az * Math.PI / 180, el * Math.PI / 180);
+            var late = head.Hear(new((float)(Math.Sin(a) * Math.Cos(e)), (float)Math.Sin(e), (float)(Math.Cos(a) * Math.Cos(e))), ear, taps);
+            o.WriteLine(FormattableString.Invariant($"{az},{el},{ear},{late},") + string.Join(',', taps.Select(t => t.ToString(System.Globalization.CultureInfo.InvariantCulture))));
+        }
+        var click = new float[Making.Rate / 100];
+        click[0] = 1;
+        foreach (var az in new[] { 0, 10, 20, 30 })
+        {
+            var p = new Phones();
+            p.Listen(new Eye { At = new(1.4f, 1.1f, 0.65f), To = new(1.4f, 1.1f, -0.55f) }, Hall.Of(""));
+            p.Begin(click, Phones.Dulled(click), new Vector3(1.4f + 1.2f * MathF.Sin(az * MathF.PI / 180), 1.1f, 0.65f - 1.2f * MathF.Cos(az * MathF.PI / 180)), 1);
+            var to = new float[Phones.Block * 2 * 300];
+            p.Next(to);
+            Write(Path.Combine(folder, $"click_{az}.wav"), to, 2, Making.Rate);
+        }
+        // How long it takes while as much is heard as can be.
+        var busy = new Phones();
+        var noise = new float[Making.Rate * 3];
+        for (var i = 0; i < noise.Length; i++) noise[i] = 0.01f * (Random.Shared.NextSingle() - 0.5f);
+        for (var i = 0; i < 14; i++) busy.Begin(noise, noise, new(i * 0.1f, 1, 0), 1);
+        var piece = new float[Phones.Block * 2];
+        for (var n = 0; n < 200; n++) busy.Next(piece);
+        clock.Restart();
+        for (var n = 0; n < 500; n++) { if (n % 6 == 0) busy.Listen(new Eye { At = new(n * 0.01f, 1, 1), To = new(n * 0.01f, 1, 0) }, Hall.Of("")); busy.Next(piece); }
+        Console.WriteLine($"14 at once that all move: {clock.Elapsed.TotalMilliseconds / (500.0 * Phones.Block / Making.Rate * 1000) * 100:0.0} % of one processor core");
+    }
+
+    private static void Visit(string folder, Kit k, Placer? placer = null, string way = "")
+    {
+        // Always the same tune, so that two visits can be compared.
+        var chance = new Random(7);
         var w = In(k, k.Blown);
-        var (now, all, log) = (0.0, new List<(double At, Heard H)>(), new List<string>());
-        var ears = new Ears(w, h => { all.Add((now, h)); log.Add($"{now,6:0.00} s  T {w.T:0.00}  {h.Name,-22} side {h.Side,5:0.00}  near {h.Near:0.00}  loud {h.Loud:0.00}  after {h.Wait:0.00}"); });
         const float step = 1 / 120f;
-        void Wait(double seconds) { for (var t = 0.0; t < seconds; t += step) { w.Step(step); ears.Step(step); now += step; } }
+        var outside = placer is null ? default : Foley.Apart(Quiet.Of(Skin.All[0].For(k).Id));
+        var (now, all, log) = (0.0, new List<(double At, Heard H)>(), new List<string>());
+        var (room, worn, turns) = (Skin.All[0].For(k).Id, new List<float>(), Ears.Turns(k) is { } d ? new Foley.Take(Foley.Bare(d), []) : null);
+        // As the game room does for each picture, and what is heard until the next one.
+        void Hear()
+        {
+            if (placer is null) return;
+            placer.Outside(outside, 1);
+            placer.Runs(w.Turning && w.T > 0 ? turns : null, 0.5f);
+            placer.Follow(step, w, room);
+            var piece = new float[Phones.Block * 2];
+            while (worn.Count / 2 < now * Making.Rate) { placer.Room.Next(piece); worn.AddRange(piece); }
+        }
+        var ears = new Ears(w, h => { all.Add((now, h)); placer?.Play(Foley.Finished(h.Name, (all.Count - 1) % Noises.Takes), h, 1); log.Add($"{now,6:0.00} s  T {w.T:0.00}  {h.Name,-22} side {h.Side,5:0.00}  near {h.Near:0.00}  loud {h.Loud:0.00}  after {h.Wait:0.00}"); }, chance);
+        void Wait(double seconds) { for (var t = 0.0; t < seconds; t += step) { w.Step(step); ears.Step(step); now += step; Hear(); } }
         void Go(int by) { var to = w.Shelf.Places[Math.Clamp(w.Focus!.Index + by, 0, w.Shelf.Places.Count - 1)]; ears.Along(w.Focus, to); w.Look(to); }
         Wait(0.5);
         foreach (var by in new[] { 1, 1, 1, -1 }) { Go(by); Wait(0.55); }
@@ -110,14 +172,20 @@ internal static class Program
         Wait(0.8);
         Go(-10);
         Wait(1.2);
-        while (w.T < w.End) { var was = w.T; w.T = Math.Min(w.End, w.T + step); ears.Moved(was, w.T); if (was < w.On && w.T >= w.On) ears.Tube(true); w.Step(step); ears.Step(step); now += step; }
+        while (w.T < w.End) { var was = w.T; w.T = Math.Min(w.End, w.T + step); ears.Moved(was, w.T); if (was < w.On && w.T >= w.On) ears.Tube(true); w.Step(step); ears.Step(step); now += step; Hear(); }
         Wait(1.8);
         ears.Press(true); Wait(0.27); ears.Press(false); Wait(1.0);
         ears.PowerOff(); ears.Tube(false); Wait(0.3);
         w.Blow = false;
         var rate = 0.5f;
-        while (w.T > 0) { var was = w.T; rate += (World.Homeward(w.T, false) - rate) * step * 9; w.T = Math.Max(0, w.T - rate * step); ears.Moved(was, w.T); w.Step(step); ears.Step(step); now += step; }
+        while (w.T > 0) { var was = w.T; rate += (World.Homeward(w.T, false) - rate) * step * 9; w.T = Math.Max(0, w.T - rate * step); ears.Moved(was, w.T); w.Step(step); ears.Step(step); now += step; Hear(); }
         Wait(1.0);
+        if (placer is not null)
+        {
+            Write(Path.Combine(folder, $"headphones{way}_{k.Id}.wav"), [.. worn], 2, Making.Rate);
+            Console.WriteLine($"{k.Id} on headphones {way}: peak {worn.Max(Math.Abs):0.00}");
+            return;
+        }
         var mix = new float[(int)(now * Making.Rate) * 2 + Making.Rate];
         var n = 0;
         foreach (var (at, h) in all)

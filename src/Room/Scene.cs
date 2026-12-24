@@ -416,6 +416,8 @@ internal sealed class Scene : IDisposable
     private Foley? Sounds => _sounds is { IsCompletedSuccessfully: true } s ? s.Result : null;
     /// <summary>What was chosen in the settings: one of <see cref="Foley.Ways"/>. Asked each time, on any thread.</summary>
     public Func<string> Hears { private get; init; } = () => Foley.All;
+    /// <summary>What was chosen for headphones on an output, by its id, see <see cref="Output.Ways"/>. On any thread.</summary>
+    public Func<string, string?> Wears { private get; init; } = _ => null;
     /// <summary>For what is fetched before anybody comes by, see <see cref="Pictures"/>.</summary>
     public Func<Game, Task<bool>> Box { private get; init; } = _ => Task.FromResult(false);
     public Func<Game, BoxSide?, bool> Close { private get; init; } = (_, _) => false;
@@ -430,6 +432,7 @@ internal sealed class Scene : IDisposable
         if (Sounds is not { } s || _world is not { } w || _focus is not { } f) return;
         var idle = Environment.TickCount64 - _touched > 120_000;
         s.Tend(passed, !_visible || !_revealed || idle || _lent?.Room == false ? 0 : _way == Way.Shelf ? 1 : 0.5f * (1 - Ease.Soft(w.Z)), w.Skin.For(f.Kit).Id);
+        s.Follow(passed, w, w.Skin.For(f.Kit).Id);
         // The console is heard until the game has the screen: from then on, only that is.
         var turns = _way != Way.Shelf && _visible && _lent?.Room == true && w.Turning;
         s.Runs(passed, w.Station is { } k ? Ears.Turns(k) : null, turns ? 1 - Ease.Soft(w.Z) : 0);
@@ -447,7 +450,7 @@ internal sealed class Scene : IDisposable
             painter.SetApartmentState(ApartmentState.STA);
             painter.Start();
             // The sounds may take longer than all the rest, when the loudspeakers have to wake up.
-            var sounds = Task.Run(() => new Foley(_log, Hears));
+            var sounds = Task.Run(() => new Foley(_log, Hears, Wears));
             _pictures = new Pictures(_data, _cover, _busy, _log, _scan, _side) { Box = g => Box(g), Close = (g, s) => Close(g, s) };
             _models = Models.Ready(_skin).GetAwaiter().GetResult();
             _sounds = sounds;

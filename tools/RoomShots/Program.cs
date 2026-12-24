@@ -198,7 +198,9 @@ internal static class Shots
         {
             var to = Directory.CreateDirectory(Path.Combine(folder, "film")).FullName;
             foreach (var old in Directory.GetFiles(to, "*.jpg")) File.Delete(old);
-            var (n, took, all) = (0, 0.0, 0.0);
+            var (n, took) = (0, new List<double>());
+            // Without pictures it is only measured: ROOM_FILM=0.
+            var kept = Environment.GetEnvironmentVariable("ROOM_FILM") != "0";
             var bytes = new byte[w * h * 4];
             void One(Action<float>? moves = null)
             {
@@ -207,12 +209,14 @@ internal static class Shots
                 world.Show(things, motes);
                 r.People = world.People;
                 r.Draw(target.Target, w, h, 1, world.Camera(), world.Screen(), world.Dark, things, motes, panels, game, false, 80, world.Time, world.Room, 1 / 30f, world.Dim);
-                (took, all) = (Math.Max(took, r.Took), all + r.Took);
+                took.Add(r.Took);
+                n++;
                 context!.CopyResource(read, target.Texture);
                 var map = context.Map(read, 0, MapMode.Read);
                 for (var y = 0; y < h; y++) new ReadOnlySpan<byte>((byte*)map.DataPointer + y * map.RowPitch, w * 4).CopyTo(bytes.AsSpan(y * w * 4));
                 context.Unmap(read, 0);
-                using var f = File.Create(Path.Combine(to, $"{n++:00000}.jpg"));
+                if (!kept) return;
+                using var f = File.Create(Path.Combine(to, $"{n - 1:00000}.jpg"));
                 var jpg = new JpegBitmapEncoder { QualityLevel = 92 };
                 jpg.Frames.Add(BitmapFrame.Create(BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, bytes, w * 4)));
                 jpg.Save(f);
@@ -232,7 +236,7 @@ internal static class Shots
                 }
                 else for (var i = 0; i < float.Parse(act) * 30; i++) One();
             }
-            Console.WriteLine($"{n} pictures in {to}, {all / n:0.00} ms on the graphics card, {took:0.00} at most");
+            Console.WriteLine($"{n} pictures in {to}, {took.Average():0.00} ms on the graphics card, {took.Order().ElementAt(n * 95 / 100):0.00} for the slowest 5%, {took.Max():0.00} at most");
         }
         // ROOM_PEOPLE are the characters in the room, such as "fox:6,cat:2" with the colours of their clothes. The first is whose shelf it is.
         Figures.Waits = true;

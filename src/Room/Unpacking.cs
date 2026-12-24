@@ -76,6 +76,19 @@ internal sealed partial class World
     /// <summary>How far it is open. The flap of cardboard lies on the table then, and no lower.</summary>
     internal static float Lid(Kit k, float t) => Ease.Soft(t, OpenBox, TakeOut + 0.02f) * (k.Kind == BoxKind.Carton ? 0.80f : 1);
 
+    /// <summary>Where a box is opened: the flap of cardboard, or the middle of the cover, wherever that is by now.</summary>
+    internal Vector3 Opening(Place p)
+    {
+        var (k, box) = (p.Kit, Box(p));
+        var (s, c) = MathF.SinCos(2.30f * (T > 0 ? Lid(k, T) : 0));
+        var at = k.Style switch
+        {
+            BoxStyle.End => new Vector3(k.Box.X / 2, 0, 0), BoxStyle.Top => new(0, k.Box.Y / 2, 0),
+            _ => new((c - 1) * k.Box.X / 2, 0, s * k.Box.X / 2),
+        };
+        return box.At + Vector3.Transform(at, box.Turn);
+    }
+
     /// <summary>The game from its place in the box to where it is right before the console, or before the mouth.</summary>
     private Pose Unpacked(Place p, float t, Pose to, float till)
     {

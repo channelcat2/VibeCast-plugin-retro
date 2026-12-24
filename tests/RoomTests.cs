@@ -905,12 +905,14 @@ public sealed class RoomTests(Xunit.Abstractions.ITestOutputHelper say)
                 var there = heard.Select(h => h.Name).ToList();
                 Assert.Equal(there.Count, there.Distinct().Count());
                 Assert.Equal(world.Blow, there.Contains("blow"));
-                Assert.InRange(there.Count, 7, 14); // The box stays open.
+                Assert.InRange(there.Count, 8, 14);
                 ears.Tube(true); ears.Press(true); ears.Press(false); ears.PowerOff(); ears.Tube(false);
                 world.Blow = false;
                 Run(0);
                 Assert.DoesNotContain("blow", heard.Skip(there.Count).Select(h => h.Name));
                 Assert.All(heard, h => { Assert.Contains(h.Name, ready); Assert.InRange(h.Side, -0.8f, 0.8f); Assert.InRange(h.Near, 0.5f, 1.3f); Assert.InRange(h.Loud, 0.3f, 1.5f); });
+                // On headphones each has a place, and keeps it when the shelf is another one by then.
+                Assert.All(heard, h => { var at = h.At!(0.1f); Assert.InRange(at.Length(), 0.01f, 60); });
             }
     }
 
@@ -934,6 +936,99 @@ public sealed class RoomTests(Xunit.Abstractions.ITestOutputHelper say)
             // What is loudest at the side and close by still fits.
             Assert.InRange(Foley.Mix(t, new(name, 1, 0.8f, 1.3f, 0)).Max(Math.Abs), 0.001f, 0.8f);
         });
+    }
+
+    // ---- On headphones ----
+
+    private static (float[] Left, float[] Right) Worn(Phones p, float[] sound, Vector3 at, float seconds, Action<int, float>? then = null)
+    {
+        p.Listen(new Eye { At = new(0, 1.1f, 0.7f), To = new(0, 1.1f, -0.5f) }, Hall.Of(""));
+        var id = p.Begin(sound, Phones.Dulled(sound), at, 1);
+        var (l, r, piece) = (new List<float>(), new List<float>(), new float[Phones.Block * 2]);
+        while (l.Count < seconds * Making.Rate)
+        {
+            then?.Invoke(id, (float)l.Count / Making.Rate);
+            p.Next(piece);
+            for (var i = 0; i < Phones.Block; i++) { l.Add(piece[i * 2]); r.Add(piece[i * 2 + 1]); }
+        }
+        return ([.. l], [.. r]);
+    }
+    private static double Strong(float[] s) => 10 * Math.Log10(s.Sum(v => (double)v * v) + 1e-20);
+
+    /// <summary>What is on the right gets to the right ear sooner and louder, by about as much as it does with people, and what is ahead gets to both alike.</summary>
+    [Fact]
+    public void OnHeadphonesASoundComesFromWhereItIs()
+    {
+        var click = new float[480];
+        click[150] = 1;
+        (double Louder, double Sooner) From(float degrees)
+        {
+            var (x, z) = (MathF.Sin(degrees * MathF.PI / 180) * 1.2f, 0.7f - MathF.Cos(degrees * MathF.PI / 180) * 1.2f);
+            var (l, r) = Worn(new() { Around = 0 }, click, new(x, 1.1f, z), 0.1f);
+            var louder = Strong(r) - Strong(l);
+            // Where they fit best on each other, as far as the ear goes by it.
+            foreach (var s in new[] { l, r }) for (var turn = 0; turn < 2; turn++) { var low = 0f; for (var i = 0; i < s.Length; i++) s[i] = low += 0.15f * (s[i] - low); }
+            var best = Enumerable.Range(-60, 121).MaxBy(d => Enumerable.Range(60, 600).Sum(i => (double)r[i] * l[i + d]));
+            return (louder, best / (double)Making.Rate * 1e6);
+        }
+        var (ahead, right, left) = (From(0), From(30), From(-30));
+        Assert.InRange(ahead.Louder, -0.7, 0.7);
+        Assert.InRange(ahead.Sooner, -25, 25);
+        Assert.InRange(right.Louder, 2, 16);
+        Assert.InRange(right.Sooner, 220, 420);
+        Assert.InRange(left.Louder, -16, -2);
+        Assert.InRange(left.Sooner, -420, -220);
+        Assert.InRange(From(90).Sooner, 550, 850);
+    }
+
+    /// <summary>What moves goes over from one ear to the other without a crackle: a pure tone stays one, however it is thrown about.</summary>
+    [Fact]
+    public void WhatMovesOnHeadphonesDoesNotCrackle()
+    {
+        var tone = new float[Making.Rate];
+        for (var i = 0; i < tone.Length; i++) tone[i] = 0.3f * MathF.Sin(MathF.Tau * 500 * i / Making.Rate) * Math.Min(1, Math.Min(i, tone.Length - 1 - i) / 4800f);
+        var (l, r) = Worn(new(), tone, new(-0.6f, 1.1f, -0.5f), 0.95f);
+        var p = new Phones();
+        var number = 0;
+        var moved = Worn(p, tone, new(-0.6f, 1.1f, -0.5f), 0.95f, (id, t) => { if ((int)(t * 60) is var n && n != number) { number = n; p.Aim(id, new((n / 12 % 2 == 0 ? -1 : 1) * 0.6f, 1.1f, -0.5f)); } });
+        // How much there is far above the tone, against the tone itself, in dB.
+        static double Above(float[] s)
+        {
+            const int n = 32768;
+            var a = Enumerable.Range(0, n).Select(i => new Complex(s[8000 + i] * Math.Pow(Math.Sin(Math.PI * i / n), 4), 0)).ToArray();
+            HeadModel.Turn(a, false);
+            double Power(int from, int to) => Enumerable.Range(from * n / Making.Rate, (to - from) * n / Making.Rate).Sum(k => a[k].Real * a[k].Real + a[k].Imaginary * a[k].Imaginary);
+            return 10 * Math.Log10(Power(2000, 20000) / Power(300, 800));
+        }
+        Assert.InRange(Above(l), -200, -70);
+        Assert.InRange(Above(moved.Left), -200, -55);
+        Assert.InRange(Above(moved.Right), -200, -55);
+    }
+
+    [Fact]
+    public void OnHeadphonesTheRoomGetsQuietAgain()
+    {
+        var p = new Phones();
+        Assert.False(p.Waiting);
+        var noise = Noises.Make("grab.carton", 0);
+        var (l, r) = Worn(p, noise, new(0.2f, 1, 0), 0.3f);
+        Assert.True(p.Waiting);
+        Assert.All(l.Concat(r), v => Assert.True(float.IsFinite(v) && Math.Abs(v) < 0.98f));
+        var piece = new float[Phones.Block * 2 * 1200];
+        p.Next(piece);
+        Assert.False(p.Waiting);
+        // Far too much at once is still a sound.
+        for (var i = 0; i < 40; i++) p.Begin(noise, noise, new(0, 1, 0.3f), 9);
+        p.Next(piece);
+        Assert.All(piece, v => Assert.True(Math.Abs(v) < 0.99f));
+    }
+
+    [Fact]
+    public void HeadphonesGoByWindowsUnlessSomebodyKnowsBetter()
+    {
+        var (dac, worn) = (new Output("a", "DAC", false, false), new Output("b", "Headphones", true, false));
+        Assert.True(worn.For(null) && worn.For(Output.Auto) && worn.For(Output.On) && dac.For(Output.On));
+        Assert.False(dac.For(null) || dac.For(Output.Auto) || worn.For(Output.Off));
     }
 
     [Fact]

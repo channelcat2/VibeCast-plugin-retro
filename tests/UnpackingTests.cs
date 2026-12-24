@@ -126,6 +126,39 @@ public sealed class UnpackingTests(Xunit.Abstractions.ITestOutputHelper say)
         Assert.Empty(bad);
     }
 
+    /// <summary>On headphones, what is heard of the box and of the game comes from them, all the way.</summary>
+    [Fact]
+    public void WhatIsHeardGoesAlong()
+    {
+        foreach (var place in Some())
+        {
+            var world = Before(place);
+            var heard = new List<(Heard Sound, float When)>();
+            var ears = new Ears(world, h => heard.Add((h, world.T)));
+            void Run(float to) { while (world.T != to) { var was = world.T; world.T = to > was ? Math.Min(to, was + 1 / 120f) : Math.Max(to, was - 1 / 120f); ears.Moved(was, world.T); } }
+            foreach (var to in new[] { world.OverSlot, 0 })
+            {
+                heard.Clear();
+                Run(to);
+                foreach (var (s, when) in heard)
+                {
+                    var (game, box, turn) = (s.Name.StartsWith("take.") || s.Name.StartsWith("keep."), new[] { "grab.", "home.", "up.", "down.", "turn." }.Any(s.Name.StartsWith), s.Name.StartsWith("open.") || s.Name.StartsWith("shut."));
+                    foreach (var later in new[] { 0, 0.05f, 0.10f, 0.15f })
+                    {
+                        world.T = Math.Max(0, to > 0 ? when + later : when - later);
+                        var at = s.At!(later);
+                        if (game) Assert.InRange(Vector3.Distance(at, world.Media(place).At), 0, 0.001f);
+                        if (box) Assert.InRange(Vector3.Distance(at, world.Box(place).At), 0, 0.001f);
+                        // At its edge, and not in it.
+                        if (turn) Assert.InRange(Vector3.Distance(at, world.Box(place).At), place.Kit.Kind == BoxKind.Carton ? 0.03f : 0, place.Kit.Box.Length());
+                    }
+                    world.T = to;
+                }
+                Assert.Contains(heard, h => h.Sound.Name.StartsWith("turn."));
+            }
+        }
+    }
+
     /// <summary>What was beside the box goes behind it, and is inside from then on. Nobody sees it at that moment, and the box and the game are in the picture until the one lies open and the other is out.</summary>
     [Fact]
     public void WhatHappensIsSeenAndTheTrickIsNot()
