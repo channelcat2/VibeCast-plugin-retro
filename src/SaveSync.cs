@@ -38,7 +38,7 @@ internal sealed class SaveSync : IDisposable
     private readonly ConcurrentDictionary<string, string> _news = [];
     private volatile string? _playing;
     private string? _title;
-    private bool _supported = true, _online, _sending;
+    private bool _supported = true, _online, _sending, _again;
 
     /// <summary>The saves of a game are others now, or who can have them. On the interface thread.</summary>
     public event Action? Changed;
@@ -182,8 +182,9 @@ internal sealed class SaveSync : IDisposable
     /// <summary>What was saved while the server was away.</summary>
     private async Task SendAll()
     {
-        if (_sending || !_server.Online) return;
-        _sending = true;
+        if (!_server.Online) return;
+        if (_sending) { _again = true; return; } // The server may have been away in between.
+        (_sending, _again) = (true, false);
         var same = _same;
         try
         {
@@ -199,7 +200,7 @@ internal sealed class SaveSync : IDisposable
         }
         catch (Exception e) when (Shared.IsTrouble(e)) { _log($"the saves could not be compared with the server: {e.Message}"); }
         finally { _sending = false; }
-        if (same != _same && !_end.IsCancellationRequested) _ = SendAll(); // Those of whoever came meanwhile.
+        if ((_again || same != _same) && !_end.IsCancellationRequested) _ = SendAll(); // Those of whoever came meanwhile.
     }
 
     private bool Unsent(Game g, bool together)
@@ -239,14 +240,16 @@ internal sealed class SaveSync : IDisposable
     /// <param name="with">Who else held a controller.</param>
     public void Ended(Game g, IReadOnlyCollection<string>? with = null)
     {
+        // Written down before anything else can send it.
+        if (_line is { } played) try { Shares.Played(g, played, Math.Max(0, _settings.Of(g).Seconds - _before), with ?? []); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _log($"the time of a shared save can't be written: {e.Message}"); }
         (_playing, _title) = (null, null);
         Say();
         // The slots are one's own also while a shared save is played.
-        var (id, seconds) = (_line, Math.Max(0, _settings.Of(g).Seconds - _before));
+        var id = _line;
         _line = null;
         _ = id is not null ? Both() : Alone();
         async Task Alone() { await Sync(g); if (_server.Online) await Meet(); } // The server may have been updated meanwhile.
-        async Task Both() { await Task.Run(() => Shares.Ended(g, id, seconds, with ?? [])); await Sync(g); }
+        async Task Both() { await Task.Run(() => Shares.Ended(g, id)); await Sync(g); }
     }
     /// <summary>The saved place could not be loaded.</summary>
     public void Broke(Game g) { if (_line is { } id) Shares.Broke(g, id); }

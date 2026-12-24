@@ -100,12 +100,17 @@ public sealed class SaveSyncTests : IDisposable
     private readonly Attic _attic = new();
     private readonly List<SaveSync> _all = [];
     private readonly Game _game = Game.Of("x.sfc", null, 7, 1);
-    public void Dispose() { foreach (var s in _all) s.Dispose(); Directory.Delete(_folder, true); }
+    public void Dispose() { foreach (var s in _all) s.Dispose();
+        // What was being sent or fetched may still have a file open.
+        for (var i = 0; ; i++) try { Directory.Delete(_folder, true); return; } catch (IOException) when (i < 100) { Thread.Sleep(50); }
+    }
 
-    private (SaveSync Sync, Desk Desk, RetroSettings Settings) At(string pc, string who, RetroSettings? settings = null, Func<string?>? profile = null)
+    private (SaveSync Sync, Desk Desk, RetroSettings Settings) At(string pc, string who, RetroSettings? settings = null, Func<string?>? profile = null, bool listed = false)
     {
         var (desk, set) = (new Desk(_attic, who), settings ?? new RetroSettings());
-        var sync = new SaveSync(desk, set, new Library(Path.Combine(_folder, pc), _ => { }), Path.Combine(_folder, pc), t => { if (!t.StartsWith("a shared save")) throw new InvalidOperationException(t); }, a => a(), profile);
+        var library = new Library(Path.Combine(_folder, pc), _ => { });
+        if (listed) library.Games.Add(_game);
+        var sync = new SaveSync(desk, set, library, Path.Combine(_folder, pc), t => { if (!t.StartsWith("a shared save")) throw new InvalidOperationException(t); }, a => a(), profile);
         _all.Add(sync);
         return (sync, desk, set);
     }
@@ -278,7 +283,7 @@ public sealed class SaveSyncTests : IDisposable
     private async Task<(SaveSync Sync, Desk Desk, RetroSettings Settings)> Named(string pc, string who)
     {
         _attic.Named ??= [];
-        var all = At(pc, who);
+        var all = At(pc, who, listed: true);
         await all.Sync.Meet();
         Assert.True(all.Sync.Shareable(_game));
         return all;
@@ -328,6 +333,34 @@ public sealed class SaveSyncTests : IDisposable
         // Nothing was played, so nobody hears of it.
         await Over(ann);
         Assert.Equal(2, Only.Plays.Count);
+    }
+
+    /// <summary>The server learns shared saves while games still go on with the one set of everybody.</summary>
+    [Fact]
+    public async Task TheSetOfEverybodyBecomesASharedSave()
+    {
+        var (ann, desk, _) = At("one", "ann", listed: true);
+        await ann.Meet();
+        Assert.False(ann.Shareable(_game));
+        ann.Of(_game).Write("auto", State(1), null, 0);
+        ann.Choose(_game, true);
+        ann.Of(_game).Write("auto", State(2), null, 0);
+        await ann.Sync(_game);
+        // As the server does it with what it has.
+        var give = At("two", "ben").Sync;
+        _attic.Named = [];
+        await give.Meet();
+        give.Own(_game).Write("auto", State(2), null, 0);
+        await give.Shares.Give(_game, give.Own(_game), "auto");
+        var made = _attic.Named.Single();
+        _attic.Named = new() { [$"{_game.Id}/set-auto"] = (made.Value.Save with { Id = "set-auto" }, made.Value.What) };
+
+        await ann.Meet();
+        Assert.Equal("set-auto", ann.Shares.Line(_game));
+        Assert.False(ann.Together(_game));
+        Assert.Null(await ann.Begin(_game));
+        Assert.Equal(2, Mark(ann, "auto"));
+        Assert.Equal((byte?)1, ann.Own(_game).Read("auto")?[3]);
     }
 
     [Fact]

@@ -76,10 +76,15 @@ internal sealed class Shares(IServer server, RetroSettings settings, string data
 
     internal static Local? Read(Saves s)
     {
-        try { return File.Exists(Path.Combine(s.Folder, Note)) ? JsonSerializer.Deserialize<Local>(File.ReadAllText(Path.Combine(s.Folder, Note))) : null; }
+        // Not while it is just being written.
+        lock (s.Gate) try { return File.Exists(Path.Combine(s.Folder, Note)) ? JsonSerializer.Deserialize<Local>(File.ReadAllText(Path.Combine(s.Folder, Note))) : null; }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return null; }
     }
     private static void Write(Saves s, Local l)
+    {
+        lock (s.Gate) Put(s, l);
+    }
+    private static void Put(Saves s, Local l)
     {
         Directory.CreateDirectory(s.Folder);
         var file = Path.Combine(s.Folder, Note);
@@ -87,7 +92,7 @@ internal sealed class Shares(IServer server, RetroSettings settings, string data
         File.Move(file + ".new", file, true);
     }
     private static string StampOf(Saves s) => SaveSync.Stamp([s.File(Auto), s.DiscFile(Auto), .. SaveSync.MemoryOf(s.Folder)]);
-    private static bool Unsent(Saves s) => Read(s) is { Taking: false } l && l.Stamp != StampOf(s);
+    private static bool Unsent(Saves s) { lock (s.Gate) return Read(s) is { Taking: false } l && l.Stamp != StampOf(s); }
 
     /// <summary>This one can be played while the server is away.</summary>
     public bool Here(Game g, string id) => Read(At(g, id)) is { Taking: false };
@@ -365,10 +370,15 @@ internal sealed class Shares(IServer server, RetroSettings settings, string data
     public void Broke(Game g, string id) { var s = At(g, id); lock (s.Gate) if (Read(s) is { } l) Write(s, l with { Broken = true }); }
 
     /// <summary>It is over, and all of it has been written.</summary>
-    public async Task Ended(Game g, string id, long seconds, IReadOnlyCollection<string> with)
+    public void Played(Game g, string id, long seconds, IReadOnlyCollection<string> with)
     {
         var s = At(g, id);
         lock (s.Gate) if (Read(s) is { } l && Unsent(s)) Write(s, l with { Seconds = l.Seconds + seconds, With = [.. (l.With ?? []).Union(with)] });
+    }
+
+    /// <summary>Sends that, when the server is there.</summary>
+    public async Task Ended(Game g, string id)
+    {
         if (!server.Online) return;
         try { await Push(g, id, same()).ConfigureAwait(false); await Playing(g, id, false).ConfigureAwait(false); await Fresh(g, same()).ConfigureAwait(false); }
         catch (Exception e) when (Shared.IsTrouble(e) || e is InvalidDataException) { log($"a shared save of {g.Title} can't be sent yet: {e.Message}"); }
