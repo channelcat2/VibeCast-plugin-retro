@@ -136,7 +136,7 @@ internal sealed class SavesScreen : Screen
     // ---- What there is ----
 
     private Shares Shared => _retro.Saves.Shares;
-    private string? Me => _retro.Host.Server.Me?.Id;
+    private string? Me => _retro.Host.Server.Me?.Id ?? _retro.Settings.Person; // Also while the server is away.
     private Item? Now => _at < _items.Count ? _items[_at] : null;
     private static string Called(string slot) => slot == Auto ? "Automatic save" : $"Slot {slot}";
     /// <summary>It is the one that the game goes on with.</summary>
@@ -302,7 +302,7 @@ internal sealed class SavesScreen : Screen
     private object? _shown;
     private void Words(Item i)
     {
-        var look = (i, _mark, InUse(i));
+        var look = (i, _mark, InUse(i), _retro.Host.Server.Online);
         if (Equals(_shown, look)) return;
         var other = _name.Text != i.Name;
         _shown = look;
@@ -317,7 +317,8 @@ internal sealed class SavesScreen : Screen
             line.Add(Pieces.Ago(s.Last.When));
             if (Pieces.Played(s.Last.Seconds) is { Length: > 0 } t) line.Add(t);
             _more.Text = (plays == 0 ? "Not played yet" : (s.By == Me ? "Shared by you" : $"Shared by {s.ByName}") + $"  ·  Played {(plays == 1 ? "once" : $"{plays} times")}")
-                + (s.Last is { State: true, Core: { } core } && _mark is { } mark && !core.Equals(mark, StringComparison.OrdinalIgnoreCase) ? "  ·  From another version of the emulator, may not load" : "");
+                + (s.Last is { State: true, Core: { } core } && _mark is { } mark && !core.Equals(mark, StringComparison.OrdinalIgnoreCase) ? "  ·  From another version of the emulator, may not load" : "")
+                + (_retro.Host.Server.Online ? "" : $"  ·  {_retro.Host.Server.Title} is offline" + (Shared.Here(_game, s.Id) ? ", changes sync later" : ""));
         }
         else
         {
