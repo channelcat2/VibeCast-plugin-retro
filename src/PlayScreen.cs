@@ -1059,7 +1059,8 @@ internal sealed class PlayScreen : Room.Running
     /// <summary>The remote is one such as Google's, which has no Menu button, and this VibeCast tells how long its buttons are held.</summary>
     internal static bool Holds => InHand.Name(Nav.Menu) != "Menu" && typeof(IPluginHost).GetMethod("HoldRemote") is not null;
     private bool _introduced;
-    private int _locks, _rights;
+    private int _locks, _rights, _backs;
+    private long _backAt;
 
     /// <summary>Asks for how long buttons are held. A VibeCast from before that only tells of presses, and then they do.</summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
@@ -1077,9 +1078,17 @@ internal sealed class PlayScreen : Room.Running
     {
         if (_runner is not { } r) return false;
         var now = Environment.TickCount64;
+        if (!down && key == Nav.Back) { if (now - _backAt >= 600 && !r.Paused) OpenMenu(); return true; }
         if (!down) { if (r.Pointer.Hold(key, false, now)) Dragging(r); return true; }
         if (_over || _wait || !_began || !OnTop || r.Paused || r.Deaf || _retro.Host.MenuOpen || !Points) return false;
-        if (key == Nav.Back && Rights) { RightClick(r, now); return true; }
+        if (key == Nav.Back && Rights)
+        {
+            // Whoever presses it again and again wants to leave. Google's remote doesn't tell how long this one is held, others do.
+            _backs = now - _backAt < 450 ? _backs + 1 : 1;
+            _backAt = now;
+            if (_backs < 3) RightClick(r, now); else { _backs = 0; OpenMenu(); }
+            return true;
+        }
         if (key != Nav.Select && !RemotePointer.IsWay(key)) return false;
         Introduce();
         r.Pointer.Hold(key, true, now);
@@ -1125,6 +1134,7 @@ internal sealed class PlayScreen : Room.Running
         if (holds) all.Add(("Hold OK", "Drag")); else if (!Rights && play) all.Add(("Play", "Drag"));
         if (Rights && (holds || play)) all.Add((holds ? "Back" : "Play", "Right-click"));
         all.Add((holds && Rights ? "Input" : "Back", "Menu"));
+        if (holds && Rights) all.Add(("Home", "Exit"));
         r.Say(Drawn(this, Roles(all)));
         return true;
     }
