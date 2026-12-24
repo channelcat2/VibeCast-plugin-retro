@@ -92,9 +92,10 @@ internal static class ShareMenu
         return new(Name(server, p.Person), () => Move(1), Then.Stay) { Icon = MenuIcons.Pad, Value = Value, Adjust = Move, Help = $"{p.Title}. Left and Right change the player.{About(p, sharing)}" };
     }
 
-    public static async void Ask(Retro r, PartyAsk ask)
+    public static void Ask(Retro r, PartyAsk ask) => Ask(r.Host, ask);
+    public static async void Ask(IPluginHost host, PartyAsk ask)
     {
-        try { await r.Host.Server.Ask<ServerState>(HttpMethod.Post, "v1/party", ask); }
-        catch (Exception e) when (Shared.IsTrouble(e)) { r.Host.Log($"the party: {e.Message}"); }
+        try { await host.Server.Ask<ServerState>(HttpMethod.Post, "v1/party", ask); }
+        catch (Exception e) when (Shared.IsTrouble(e)) { host.Log($"the party: {e.Message}"); }
     }
 }

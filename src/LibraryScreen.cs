@@ -283,7 +283,10 @@ internal sealed class LibraryScreen : Screen
             case Nav.Menu when Current is { } g: _retro.Host.ShowMenu(() => GameMenu.For(_retro, g, () => Fill(), swap: _around.ThemeItem), g.Title, CardOf(g)); return true;
             case Nav.PlayPause when Current is { } g && VibeCast.Retro.Room.Kit.All.ContainsKey(g.Console.Id): _retro.Host.Open(new BoxScreen(_retro, g, Wish.Box)); return true;
             case Nav.PlayPause or Nav.Play when Current is { Theirs: true } g: _retro.Theirs.Suggest(g); return true;
-            case Nav.PlayPause or Nav.Play when Current is { } g: _retro.Host.Open(new PlayScreen(_retro, g, "auto")); return true;
+            case Nav.PlayPause or Nav.Play when Current is { } g:
+                void Play() => _retro.Host.Open(new PlayScreen(_retro, g, "auto"));
+                if (!_retro.Theirs.Offer(g, Play, CardOf(g))) Play();
+                return true;
             case Nav.Left or Nav.Right or Nav.Down: return true;
             default: return false;
         }

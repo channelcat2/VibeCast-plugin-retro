@@ -54,16 +54,36 @@ internal sealed class HostGames : IDisposable
         ? new("Show my games", () => Show(false)) { Icon = MenuIcons.People, Help = $"You're viewing the games of {Host}, the party host." }
         : new($"Show {Host}'s games", () => Show(true)) { Icon = MenuIcons.People, Help = $"Games that {Host} can start for the party." };
 
-    /// <summary>Asks the host for a game: it waits in the queue of the party until they open it.</summary>
+    /// <summary>Puts a game of the host into the queue of the party. The host's VibeCast starts it when its turn comes.</summary>
     public async void Suggest(Game g)
     {
-        var name = Host;
         try
         {
             await _host.Server.Ask<ServerState>(System.Net.Http.HttpMethod.Post, "v1/party", new PartyAsk(PartyDo.Add, Item: new("", PartyItem.Game, g.Id, g.Title, null, "")));
-            _host.Tell($"Suggested to {name}", $"{g.Title}. It starts for everyone when {name} opens it.", MenuIcons.Check);
+            _host.Tell("Added to queue", g.Title, MenuIcons.Check);
         }
-        catch (Exception e) when (Shared.IsTrouble(e)) { _host.Tell($"Couldn't suggest {g.Title}", e is ServerRefused ? e.Message : "The VibeCast server isn't responding.", MenuIcons.About); }
+        catch (Exception e) when (Shared.IsTrouble(e)) { _host.Tell($"Couldn't add {g.Title}", e is ServerRefused ? e.Message : "The VibeCast server isn't responding.", MenuIcons.About); }
+    }
+
+    /// <summary>
+    /// Whoever hosts a party is asked whether a game starts now, for everybody, or waits in the queue. False when there is nothing to ask: without a party,
+    /// and for games of one's own that a guest plays alone.
+    /// </summary>
+    public bool Offer(Game g, Action play, MenuCard? card = null, Then then = Then.Leave)
+    {
+        if (g.Theirs || _host.Server.Party is not { Shelf: not null } party || party.Host != _host.Server.Me?.Id) return false;
+        _host.ShowMenu(Lines, g.Title, card);
+        return true;
+
+        IEnumerable<MenuItem> Lines()
+        {
+            var queue = _host.Server.Party?.Queue ?? [];
+            var known = queue.Find(i => i.App == PartyItem.Game && i.Key == g.Id);
+            if (known is not null) yield return MenuItem.Heading("Already in the queue");
+            yield return new("Play now", play, then) { Icon = MenuIcons.Play, Help = "Opens it for everyone in the party." };
+            if (known is null) yield return new("Add to queue", () => Suggest(g)) { Icon = MenuIcons.Plus, Help = "Plays after everything that is in the queue already." };
+            else if (queue[0].Id != known.Id) yield return new("Play next", () => ShareMenu.Ask(_host, new(PartyDo.First, known.Id))) { Icon = MenuIcons.Next, Help = "Moves it to the top of the queue." };
+        }
     }
 
     /// <summary>The game of the host that a party's item is. Null when it is not known here.</summary>

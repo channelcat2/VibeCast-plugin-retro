@@ -111,7 +111,7 @@ internal sealed class GameScreen : Screen
         }
         if (_game.Theirs)
         {
-            Chip("play", $"Suggest to {_retro.Theirs.Host}", () => _retro.Theirs.Suggest(_game));
+            Chip("play", "Add to queue", () => _retro.Theirs.Suggest(_game));
             Papers();
             _chips.Focus(0);
             _note.Text = $"{_retro.Theirs.Host} hosts the party and starts games for everyone.";
@@ -122,8 +122,8 @@ internal sealed class GameScreen : Screen
         var left = _saves.When("auto");
         var on = left is not null || _saves.Shared;
         if (on) Chip("play", "Continue", () => Play("auto"));
-        Chip(on ? "again" : "play", on ? "Start over" : "Play", () => { GameMenu.Anew(_retro, _game); Play(null); });
-        if (GameMenu.HasSaves(_retro, _game)) Chip("load", "Saves", () => _retro.Host.Open(SavesScreen.Before(_retro, _game, Play)));
+        Chip(on ? "again" : "play", on ? "Start over" : "Play", () => { void Begin() { GameMenu.Anew(_retro, _game); Play(null, true); } if (on || !Offer(Begin)) Begin(); });
+        if (GameMenu.HasSaves(_retro, _game)) Chip("load", "Saves", () => _retro.Host.Open(SavesScreen.Before(_retro, _game, Open)));
         Papers();
         if (GameMenu.Whose(_retro, _game, Paint) is { Value: { } whose, Sub: { } choose }) Chip("saves", $"Saves: {whose().ToLowerInvariant()}", () => _retro.Host.ShowMenu(choose, "Saves", LibraryScreen.CardOf(_retro, _game)));
         Chip("filters", "Filters", () => _retro.Host.ShowMenu(() => [GameMenu.Filter(_retro, _game, Paint), GameMenu.Sound(_retro, _game, null, card: _game.Console.Id == Dos.Id && !Myst.Is(_game) ? GameMenu.Card(_retro, _game) : null)], "Filters", LibraryScreen.CardOf(_retro, _game)));
@@ -145,7 +145,14 @@ internal sealed class GameScreen : Screen
         _pads.Child = Pieces.PadsLine(_retro.Pads, 34);
     }
 
-    private void Play(string? slot) { if (_game.Theirs) _retro.Theirs.Suggest(_game); else Open(slot); }
+    private void Play(string? slot) => Play(slot, false);
+    /// <param name="sure">Nobody needs to be asked whether it goes into the queue of the party.</param>
+    private void Play(string? slot, bool sure)
+    {
+        if (_game.Theirs) _retro.Theirs.Suggest(_game);
+        else if (sure || !Offer(() => Open(slot))) Open(slot);
+    }
+    private bool Offer(Action play) => _retro.Theirs.Offer(_game, play, LibraryScreen.CardOf(_retro, _game));
     private void Open(string? slot) => _retro.Host.Open(new PlayScreen(_retro, _game, slot));
 
     public override bool OnNav(Nav key)

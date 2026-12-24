@@ -30,7 +30,7 @@ internal static class GameMenu
         }
         if (g.Theirs)
         {
-            yield return new($"Suggest to {r.Theirs.Host}", () => r.Theirs.Suggest(g)) { Icon = MenuIcons.Play, Help = $"{r.Theirs.Host} hosts the party and starts games for everyone." };
+            yield return new("Add to queue", () => r.Theirs.Suggest(g)) { Icon = MenuIcons.Plus, Help = $"{r.Theirs.Host} hosts the party. The game starts on their PC when its turn comes." };
             foreach (var i in Papers()) yield return i;
             if (swap is not null) yield return swap;
             if (r.Theirs.Turn is { } own) yield return own;

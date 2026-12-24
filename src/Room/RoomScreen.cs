@@ -254,7 +254,7 @@ internal sealed class RoomScreen : Screen
         var (title, about) = (starred ? "★  " + g.Title : g.Title, g.About.Text);
         var hint = _bar is null && (InHand.With == Hand.Mouse || _shelf?.Next(p, Nav.Up) == p);
         scene.Say("hint", hint ? "hint" : null, new Size(Browse.HintWide, Browse.HintHigh), Browse.Hint);
-        var play = g.Theirs ? "Suggest" : resumes ? "Continue" : "Play";
+        var play = g.Theirs ? "Add to queue" : resumes ? "Continue" : "Play";
         (Nav Does, string? Key, string Says)[] keys = _bar is not null ? InHand.With == Hand.Mouse ? [] : [(Nav.Select, InHand.Name(Nav.Select), "Select"), (Nav.Back, InHand.Name(Nav.Back), "Cancel")]
             : InHand.With == Hand.Mouse ? [(Nav.Select, "Click", play), (Nav.PlayPause, "View box", ""), (Nav.Menu, "Right-click", "More")]
             : [(Nav.Select, InHand.Name(Nav.Select), play), (Nav.PlayPause, GamesScreen.LookKey, "View box"), (Nav.Menu, InHand.Name(Nav.Menu), "More")];
@@ -409,7 +409,7 @@ internal sealed class RoomScreen : Screen
                 if (_shelf.Next(at, key) is var next && next != at) { Tick(); To(next); }
                 else if (key == Nav.Up) Open();
                 return true;
-            case Nav.Select or Nav.Play: if (at.Game.Theirs) _retro.Theirs.Suggest(at.Game); else Play(HasPlace(at.Game) ? "auto" : null); return true;
+            case Nav.Select or Nav.Play: Chosen(at.Game); return true;
             case Nav.PlayPause: Take(Wish.Box); return true;
             case Nav.Forward: Looks(); return true;
             case Nav.Rewind: Open(); return true;
@@ -819,6 +819,14 @@ internal sealed class RoomScreen : Screen
 
     /// <summary>It was never played, or not for a month.</summary>
     internal static bool Dusty(DateTime? played, DateTime now) => played is not { } when || now - when.ToUniversalTime() > TimeSpan.FromDays(30);
+
+    /// <summary>Somebody here wants this game, which may first have to wait for others in a party.</summary>
+    private void Chosen(Game g)
+    {
+        if (g.Theirs) { _retro.Theirs.Suggest(g); return; }
+        void Go() => Play(HasPlace(g) ? "auto" : null);
+        if (_retro.Theirs.Offer(g, Go, LibraryScreen.CardOf(_retro, g), Then.Close)) (_scene!.Under, _free) = (true, 0); else Go();
+    }
 
     private void Play(string? slot)
     {
