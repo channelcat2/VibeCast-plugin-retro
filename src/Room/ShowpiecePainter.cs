@@ -60,7 +60,7 @@ internal sealed unsafe class ShowpiecePainter : IDisposable
         """;
     private static readonly Lazy<(byte[] Vertex, byte[] Pixel)> Compiled = new(() => (Hint.Compile(Code, "VS", "vs_4_0"), Hint.Compile(Code, "PS", "ps_4_0")));
     /// <summary>Everything that takes a while is done before a picture needs it. False when there is nothing to draw.</summary>
-    public static Task<bool> Ready(string console) => Task.Run(() => Showpiece.Of(console).Result is not null && Compiled.Value.Pixel.Length > 0);
+    public static Task<bool> Ready(string console) => Task.Run(() => Showpiece.Of(console).Result is not null && Compiled.Value.Pixel.Length > 0 && Far.CordPainter.Warm());
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Values { public Matrix4x4 View, Turned; public Vector4 Eye, How; }
@@ -128,22 +128,50 @@ internal sealed unsafe class ShowpiecePainter : IDisposable
         (_target, _depths, _view) = (_device.CreateRenderTargetView(_colour), _device.CreateDepthStencilView(_depth), _device.CreateShaderResourceView(_flat));
     }
 
-    /// <summary>Draws it, and leaves nothing set. False when it is not made yet, which comes by itself, or has no model.</summary>
-    public bool Draw(Far.GearPose pose, double now)
+    private static (Matrix4x4 Turned, Matrix4x4 View, float Far) Seen(Showpiece piece, Far.GearPose pose)
     {
-        if (Showpiece.Of(pose.Console) is not { IsCompletedSuccessfully: true, Result: { } piece }) return false;
-        Fit(Math.Max(8, (int)MathF.Round(pose.Size * Room)));
-        var c = _context;
-        c.ClearState();
-        var made = Bring(piece);
         // It is squeezed from its foot, and turns around its middle.
         var wide = 1 / MathF.Sqrt(pose.Tall);
         const float rad = MathF.PI / 180, angle = 0.34f;
         var far = Room / 2 / MathF.Tan(angle / 2);
-        var turned = Matrix4x4.CreateScale(wide, pose.Tall, wide) * Matrix4x4.CreateTranslation(0, -piece.Middle, 0) * Matrix4x4.CreateRotationY(piece.View.Yaw * rad + pose.Yaw) * Matrix4x4.CreateRotationX(piece.View.Pitch * rad) * Matrix4x4.CreateRotationZ(pose.Roll);
+        return (Matrix4x4.CreateScale(wide, pose.Tall, wide) * Matrix4x4.CreateTranslation(0, -piece.Middle, 0) * Matrix4x4.CreateRotationY(piece.View.Yaw * rad + pose.Yaw) * Matrix4x4.CreateRotationX(piece.View.Pitch * rad) * Matrix4x4.CreateRotationZ(pose.Roll),
+            Matrix4x4.CreateLookAt(new(0, 0, far), Vector3.Zero, Vector3.UnitY) * Matrix4x4.CreatePerspectiveFieldOfView(angle, 1, far - 2, far + 2), far);
+    }
+
+    /// <summary>The corner of the picture of a console on the screen.</summary>
+    private static (int X, int Y) Lies(Showpiece piece, Far.GearPose pose, int side, int height, float below)
+    {
+        // Its middle is as high over its foot as it looks from where it is seen.
+        var middle = piece.Foot * pose.Size * (pose.Lands ? pose.Tall : 1);
+        return ((int)MathF.Round(pose.X - side / 2f), (int)MathF.Round(height - pose.Up + below - middle - side / 2f));
+    }
+
+    private static int SideOf(Far.GearPose pose) => Math.Max(8, (int)MathF.Round(pose.Size * Room));
+
+    /// <summary>Where the cable of a controller is plugged into it on the screen. Null for one without cables, or that is not made yet.</summary>
+    public static Far.Tip? Port(Far.GearPose pose, int height, float below)
+    {
+        if (Showpiece.Of(pose.Console) is not { IsCompletedSuccessfully: true, Result: { Port: { } port } piece }) return null;
+        var (turned, view, _) = Seen(piece, pose);
+        var side = SideOf(pose);
+        var (x, y) = Lies(piece, pose, side, height, below);
+        Vector2 On(Vector3 at) { var p = Vector4.Transform(new Vector4(at, 1), turned * view); return new(x + (p.X / p.W + 1) / 2 * side, y + (1 - p.Y / p.W) / 2 * side); }
+        var from = On(port);
+        return new(from, Vector2.Normalize(On(port + new Vector3(0, 0, 0.1f)) - from));
+    }
+
+    /// <summary>Draws it, and leaves nothing set. False when it is not made yet, which comes by itself, or has no model.</summary>
+    public bool Draw(Far.GearPose pose, double now)
+    {
+        if (Showpiece.Of(pose.Console) is not { IsCompletedSuccessfully: true, Result: { } piece }) return false;
+        Fit(SideOf(pose));
+        var c = _context;
+        c.ClearState();
+        var made = Bring(piece);
+        var (turned, view, far) = Seen(piece, pose);
         var values = new Values
         {
-            Turned = turned, View = Matrix4x4.CreateLookAt(new(0, 0, far), Vector3.Zero, Vector3.UnitY) * Matrix4x4.CreatePerspectiveFieldOfView(angle, 1, far - 2, far + 2),
+            Turned = turned, View = view,
             Eye = new(0, 0, far, 0), How = new(piece.View.Bright, (float)(now % 1000), 0, 0),
         };
         c.UpdateSubresource(_values, 0, null, (nint)(&values), 0, 0);
@@ -177,9 +205,7 @@ internal sealed unsafe class ShowpiecePainter : IDisposable
     public void Put(Hint with, Far.GearPose pose, int height, float below, bool hdr, float white)
     {
         if (Showpiece.Of(pose.Console) is not { IsCompletedSuccessfully: true, Result: { } piece }) return;
-        // Its middle is as high over its foot as it looks from where it is seen.
-        var middle = piece.Foot * pose.Size * (pose.Lands ? pose.Tall : 1);
-        var (x, y) = ((int)MathF.Round(pose.X - Side / 2f), (int)MathF.Round(height - pose.Up + below - middle - Side / 2f));
+        var (x, y) = Lies(piece, pose, Side, height, below);
         with.Put(_context, Picture, Side, Side, x, y, new(0, 0, Side, Math.Min(Side, height - y)), hdr, white);
     }
 

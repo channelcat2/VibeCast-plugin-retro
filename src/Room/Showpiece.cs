@@ -30,8 +30,9 @@ internal readonly record struct Corner(Vector3 At, Vector3 Normal, Vector2 Uv, V
 /// </summary>
 /// <param name="Writing">How many indices at the end are only words that lie on it.</param>
 /// <param name="Middle">How high its middle is.</param>
+/// <param name="Port">Where the cable of a controller is plugged into its front. Null for one without cables.</param>
 /// <param name="Foot">How far its lowest point is below that where it is seen from its best side.</param>
-internal sealed record Showpiece(string Id, Corner[] Corners, int[] Order, int Writing, byte[] Ink, View View, float Middle, float Foot)
+internal sealed record Showpiece(string Id, Corner[] Corners, int[] Order, int Writing, byte[] Ink, View View, float Middle, float Foot, Vector3? Port)
 {
     public const int InkSize = 1024;
     private const float Highest = 0.95f;
@@ -59,6 +60,17 @@ internal sealed record Showpiece(string Id, Corner[] Corners, int[] Order, int W
         if (id != "ps2") return parts;
         // This one stands, on its blue foot.
         return [.. parts.Select(p => (p.Item1, p.Item2 * Matrix4x4.CreateRotationZ(MathF.PI / 2), p.Item3)), (new Mesh().Block(new(-0.039f, -0.1560f, 0), new(0.110f, 0.010f, 0.150f), 0.003f, Matter.PadBlue, 3), Matrix4x4.Identity, Shows.Plain)];
+    }
+
+    /// <summary>Where the cable of a controller goes into a console, or null when its controllers have none, or it is all one piece.</summary>
+    internal static Vector3? Socket(string id)
+    {
+        if (id == "arcade") return new(0, 0.30f, 0.33f); // The joysticks of somebody who sits before it.
+        if (Kit.All[id] is Kits.Handheld or Kits.Wii || Kit.All[id].Console(new Ink(InkSize)).FirstOrDefault(p => p.Cable) is not { } cable) return null;
+        // Each ends there. The last ring of its line is around that.
+        const int around = 10;
+        var at = cable.Shape.Vertices.TakeLast(around).Aggregate(Vector3.Zero, (sum, v) => sum + v.At) / around;
+        return id == "ps2" ? Vector3.Transform(at, Matrix4x4.CreateRotationZ(MathF.PI / 2)) : at;
     }
 
     private static Showpiece Make(string id)
@@ -91,6 +103,6 @@ internal sealed record Showpiece(string Id, Corner[] Corners, int[] Order, int W
         var size = Math.Min(1 / (most.X - least.X), Highest / (most.Y - least.Y));
         var foot = new Vector3((low.X + high.X) / 2, low.Y, (low.Z + high.Z) / 2);
         var middle = Vector3.Transform(new Vector3(foot.X, (low.Y + high.Y) / 2, foot.Z), seen).Y;
-        return new(id, [.. corners.Select(c => c with { At = (c.At - foot) * size })], [.. solid, .. words], words.Count, ink.Finish(), view, (high.Y - low.Y) * size / 2, (middle - least.Y) * size);
+        return new(id, [.. corners.Select(c => c with { At = (c.At - foot) * size })], [.. solid, .. words], words.Count, ink.Finish(), view, (high.Y - low.Y) * size / 2, (middle - least.Y) * size, Socket(id) is { } port ? (port - foot) * size : null);
     }
 }

@@ -1,3 +1,4 @@
+using System.Numerics;
 using Xunit;
 using VibeCast.Retro.Far;
 using VibeCast.Retro.Room;
@@ -114,5 +115,89 @@ public class GearTests
         // The picture stays back until it is caught.
         Assert.Equal(1, p.Out(p.Landing + Passing.Catch), 0.001f);
         Assert.True(p.Over(p.Landing + 2.5));
+    }
+
+    [Fact]
+    public async Task EachConsoleWithACableHasItInItsFront()
+    {
+        string[] without = ["gb", "gbc", "gba", "gg", "wii", "wiiu", "ps3"];
+        foreach (var s in GameSystem.All)
+        {
+            await Showpiece.Of(s.Id);
+            var pose = new GearPose(s.Id, 200, 40, 78, Lands: true);
+            var port = ShowpiecePainter.Port(pose, 300, 0);
+            Assert.True(port is null == without.Contains(s.Id), $"{s.Id}: {port}");
+            if (port is not { } p) continue;
+            // It is on the console, and the cable comes to the front, which is lower on the screen.
+            Assert.True(Math.Abs(p.At.X - 200) <= 41 && p.At.Y is > 180 and < 262 && p.Way.Y > 0, $"{s.Id}: {p}");
+        }
+    }
+
+    [Theory]
+    [InlineData(65, 173)]
+    [InlineData(1855, 1747)]
+    public void TheCableLiesOnTheGroundBetweenBoth(float hands, float console)
+    {
+        Tip pad = new(new(hands, 1010), new(0, 1)), port = new(new(console, 1035), new(0.4f, 0.9f));
+        const float floor = 1053;
+        var line = Cord.Between(port, pad, floor, 1, 1);
+        Assert.Equal(Cord.Most, line.Length);
+        Assert.True(Vector2.Distance(new(line[0].X, line[0].Y), port.At) < 0.5f && Vector2.Distance(new(line[^1].X, line[^1].Y), pad.At) < 0.5f);
+        Assert.All(line, p => Assert.True(float.IsFinite(p.X + p.Y + p.Z) && p.Y < floor && p.Z > 1));
+        // Half of it ends on the way.
+        var half = Cord.Between(port, pad, floor, 1, 0.5f)[^1];
+        Assert.InRange(half.X, Math.Min(hands, console), Math.Max(hands, console));
+    }
+
+    [Fact]
+    public void TheCableGoesFromTheOneControllerToTheOther()
+    {
+        Tip one = new(new(65, 1010), Vector2.UnitY), two = new(new(1855, 1010), Vector2.UnitY), port = new(new(173, 1035), Vector2.UnitY);
+        var cord = new Cord();
+        var now = 100.0;
+        void For(double seconds, string owner, bool stands, bool lands, Func<Tip?> pad) { for (var end = now + seconds; now < end; now += 1 / 60.0) cord.Step(now, owner, stands, lands, pad()); }
+        // Not before the console stands, and never without a controller.
+        For(1, "ann", true, true, () => null);
+        Assert.Empty(cord.Line(port, 1053, 1));
+        For(0.5, "ann", false, true, () => one);
+        Assert.Equal(0, cord.Reach);
+        For(1, "ann", true, true, () => one);
+        Assert.Equal(1, cord.Reach);
+        Assert.Equal(65, cord.Line(port, 1053, 1)[^1].X, 0.5f);
+        // The hands are at something else: its end lies down and is picked up again, and never jumps.
+        var last = cord.Line(port, 1053, 1)[^1];
+        foreach (var pad in new Tip?[] { null, one })
+            for (var i = 0; i < 30; i++)
+            {
+                cord.Step(now += 1 / 60.0, "ann", true, true, pad);
+                var next = cord.Line(port, 1053, 1)[^1];
+                Assert.True((next - last).Length() < 9, $"from {last} to {next}");
+                last = next;
+            }
+        Assert.Equal(1010, last.Y, 0.5f);
+        // It is out before the console is thrown, and in the other one after that has come down.
+        For(0.2, "ben", false, true, () => cord.Owner == "ann" ? one : two);
+        Assert.Equal(("ben", 0f), (cord.Owner, cord.Reach));
+        For(0.6, "ben", false, false, () => two);
+        Assert.Equal(0, cord.Reach);
+        For(1, "ben", true, true, () => two);
+        Assert.Equal(1855, cord.Line(port with { At = new(1747, 1035) }, 1053, 1)[^1].X, 0.5f);
+    }
+
+    [Fact]
+    public void NobodySitsWhereTheConsoleStands()
+    {
+        Assert.Equal([(false, 0, 0), (true, 0, 0), (false, 1, 0), (true, 1, 0), (false, 0, 1)], Crowd.Places(5, -1));
+        Assert.Equal([(false, 0, 0), (true, 0, 0), (true, 1, 0)], Crowd.Places(3, 0));
+        Assert.Equal([(false, 0, 0), (true, 0, 0), (false, 1, 0)], Crowd.Places(3, 1));
+        Assert.Equal([(false, 0, 0), (false, 1, 0), (true, 0, 0)], Crowd.Places(3, 2));
+        for (var count = 1; count <= 9; count++)
+            for (var host = 0; host < count; host++)
+            {
+                var all = Crowd.Places(count, host);
+                Assert.Equal(count, all.Distinct().Count());
+                Assert.Equal((0, 0), (all[host].Column, all[host].Row));
+                Assert.DoesNotContain((all[host].Right, 1, 0), all);
+            }
     }
 }

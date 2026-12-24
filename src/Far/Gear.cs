@@ -30,6 +30,9 @@ internal sealed record Gear(string Console, string Owner, Spot At, Spot? From, s
     private double Takes => (Before is not null ? Off : 0) + (From is not null && Before is null ? Crouch + Fly : Fall) + Settle;
     public bool Moving(double now) => now - Since < Takes;
 
+    /// <summary>It has come down where it belongs, and hops no more.</summary>
+    public bool Stands(double now) => now - Since >= Takes - Settle + 0.4;
+
     public GearPose Now(double now)
     {
         var t = Math.Max(0, now - Since);

@@ -155,6 +155,9 @@
         <member name="M:VibeCast.Avatar.Dressed(VibeCast.AvatarBody)">
             <summary>The bones of what it wears, after all others.</summary>
         </member>
+        <member name="P:VibeCast.Avatar.HoldsPad">
+            <summary>A controller is seen in its hands.</summary>
+        </member>
         <member name="M:VibeCast.Avatar.Pieces(VibeCast.AvatarBody,System.Boolean,System.Action{VibeCast.AvatarPart,System.Single})">
             <summary>All that can be seen of it now, and how much of its own light each piece has.</summary>
         </member>
@@ -512,6 +515,9 @@
         <member name="P:VibeCast.AvatarPad.RestA">
             <summary>Where the thumbs wait.</summary>
         </member>
+        <member name="P:VibeCast.AvatarPad.Tail">
+            <summary>Where a cable leaves it: the middle of its upper edge.</summary>
+        </member>
         <member name="P:VibeCast.AvatarPad.Parts">
             <summary>Takes a moment the first time.</summary>
         </member>
@@ -557,6 +563,12 @@
         <member name="P:VibeCast.AvatarShot.Around">
             <summary>How far around its piece it may be seen, in pixels, such as with a gun in its hand. Without this as far as it needs. Since version 24.</summary>
         </member>
+        <member name="T:VibeCast.AvatarTag">
+            <summary>A small picture to lie over the characters, 4 bytes for each pixel, with colours already multiplied by how solid they are.</summary>
+        </member>
+        <member name="M:VibeCast.AvatarTag.#ctor(System.Byte[],System.Int32,System.Int32)">
+            <summary>A small picture to lie over the characters, 4 bytes for each pixel, with colours already multiplied by how solid they are.</summary>
+        </member>
         <member name="T:VibeCast.AvatarPainter">
             <summary>
             Draws characters into a picture of its own with somebody's Direct3D 11 device, clear where nobody is, and with colours already multiplied by
@@ -591,6 +603,12 @@
         <member name="M:VibeCast.AvatarPainter.Points(VibeCast.AvatarShot@)">
             <summary>Which way its gun points in the picture, as an angle of the screen: more than 0 is down.</summary>
         </member>
+        <member name="M:VibeCast.AvatarPainter.Cord(VibeCast.AvatarShot@)">
+            <summary>
+            Where a cable leaves the controller in its hands, in pixels of the picture, and which way it goes from there, 1 long. Null while it holds none,
+            such as with something else in its hands. As it was drawn last. Since version 27.
+            </summary>
+        </member>
         <member name="M:VibeCast.AvatarPainter.Seen(VibeCast.AvatarShot@,System.Numerics.Vector3)">
             <summary>Where something beside it is in the picture, in pixels.</summary>
         </member>
@@ -602,6 +620,9 @@
             <param name="shapes">The place and size in pixels, and the radius of the corners.</param>
             <param name="there">From 0 to 1, how far those are there already.</param>
             <param name="light">How bright the rest is, and how solid.</param>
+        </member>
+        <member name="M:VibeCast.AvatarPainter.Lay(System.Collections.Generic.IReadOnlyList{System.ValueTuple{VibeCast.AvatarTag,System.Int32,System.Int32,System.Single}})">
+            <summary>Lays small pictures over the last picture. Those that are not there any more are forgotten.</summary>
         </member>
         <member name="M:VibeCast.AvatarPainter.OwnDevice">
             <summary>A device of one's own, for whoever has none. Null when the graphics card can't do it.</summary>
@@ -1133,6 +1154,12 @@
         </member>
         <member name="M:VibeCast.MenuCard.#ctor(System.String,System.String,System.Threading.Tasks.Task{System.Windows.Media.Imaging.BitmapSource},System.Double,System.Windows.Media.Brush,System.Func{System.Double,System.Windows.FrameworkElement})">
             <summary>What a menu is about, at its top: a film with its picture and how far it is, or the page that is open.</summary>
+        </member>
+        <member name="P:VibeCast.MenuCard.Write">
+            <summary>Writes the line with the details itself, when there is more in it than words. It is told how wide the line may be.</summary>
+        </member>
+        <member name="P:VibeCast.MessageScreen.Asks">
+            <summary>There is something to choose, so nothing goes on by itself.</summary>
         </member>
         <member name="T:VibeCast.PinScreen">
             <summary>Four digits, with the arrows or with number buttons.</summary>

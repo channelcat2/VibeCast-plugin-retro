@@ -194,9 +194,9 @@ internal sealed unsafe class PassingPainter : IDisposable
         var now = Entrance.Now;
         if (_gear is not null)
         {
-            // It stands before them, at the side where the other one is.
+            // It stands beside them, at the side where the other one is.
             var (size, room) = (h * 0.60f, Room(width, high, left));
-            var pose = Gear.Over(Of, new(room + w * 0.40f, high * 0.035f, size), new(width - room - w * 0.40f, high * 0.035f, size), high * 0.42f, now);
+            var pose = Gear.Over(Of, new(room + w * 0.80f, high * 0.035f, size), new(width - room - w * 0.80f, high * 0.035f, size), high * 0.42f, now);
             _thrown = _gear.Draw(pose, now) ? pose : null;
             // Both follow it with their eyes.
             if (_thrown is not null)

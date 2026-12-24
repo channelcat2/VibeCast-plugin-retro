@@ -45,6 +45,8 @@ internal sealed unsafe class Stage : IDisposable
     private AvatarPainter? _painter;
     private Room.ShowpiecePainter? _gears;
     private Far.GearPose? _gear;
+    private readonly Far.Cord _cord = new();
+    private Far.CordPainter? _cords;
     /// <summary>The graphics card can't draw the characters, so icons take their place.</summary>
     internal static bool Faceless { get; private set; }
     public ID3D11Device Device => _device;
@@ -319,7 +321,7 @@ internal sealed unsafe class Stage : IDisposable
     /// <summary>In the lower corners: in the black beside the picture, or over its edges when there is none.</summary>
     private void Beside(Far.SideView view, float white, bool people, float back)
     {
-        var (at, now) = (0, Far.Entrance.Now);
+        var (at, now, shot, pad, sinks) = (0, Far.Entrance.Now, 0, (Far.Tip?)null, 0f);
         _sides!.Begin(_context, _target!);
         foreach (var p in view.Panels)
         {
@@ -332,7 +334,11 @@ internal sealed unsafe class Stage : IDisposable
             if (p.Who is not null)
             {
                 if (people) _sides.Put(_context, _painter!.Picture, _wide, _high, x + p.At.X, y + p.At.Y + slump, new(at, 0, p.At.W, Math.Min(p.At.H, p.From.H - below - p.At.Y) - slump), _hdr, white);
+                // The cable goes along with the hands. Those who only look on have none in them.
+                if (people && p.Person == _cord.Owner && p.Player >= 0 && AvatarPainter.Cord(_shots[shot]) is var (end, way)) pad = new(end + new System.Numerics.Vector2(x + p.At.X - at, y + p.At.Y + slump), way);
+                if (p.Person == _cord.Owner) sinks = (float)Math.Max(0, low - Far.Entrance.Slump);
                 at += p.At.W;
+                shot++;
             }
             _sides.Put(_context, x, y, p.From with { H = p.From.H - Math.Max(0, below) }, 1, _hdr, white);
         }
@@ -340,9 +346,22 @@ internal sealed unsafe class Stage : IDisposable
         {
             // It goes down with its owner, but not while it is in the air.
             var low = Math.Max(gear.Lands ? view.With?.Below(now) ?? 0 : 0, back * 1.6);
-            _gears!.Put(_sides, gear, _size.H, (float)Math.Max(low, 0) * 3 * gear.Size, _hdr, white);
+            var below = (float)Math.Max(low, 0) * 3 * gear.Size;
+            _gears!.Put(_sides, gear, _size.H, below, _hdr, white);
+            _sides.End(_context);
+            Plug(view.Gear!, gear, pad, below, 1 - 4 * sinks, white, now);
+            return;
         }
         _sides.End(_context);
+    }
+
+    /// <summary>The cable from the console to the controller of its owner.</summary>
+    private void Plug(Far.Gear gear, Far.GearPose pose, Far.Tip? pad, float below, float solid, float white, double now)
+    {
+        _cord.Step(now, gear.Owner, gear.Stands(now), pose.Lands, pad);
+        if (_cord.Reach <= 0 || Room.ShowpiecePainter.Port(pose, _size.H, below) is not { } port) return;
+        var line = _cord.Line(port, _size.H - pose.Up + below, pose.Size / (float)Far.Crowd.GearWide);
+        if (line.Length > 0) (_cords ??= new(_device)).Draw(_context, _target!, line, solid, _hdr, white);
     }
 
     public bool Present(int refreshes)
@@ -480,6 +499,7 @@ internal sealed unsafe class Stage : IDisposable
         _shared?.Dispose();
         _painter?.Dispose();
         _gears?.Dispose();
+        _cords?.Dispose();
         _tube?.Dispose();
         foreach (var f in _filters.Values) f.Dispose();
         _target?.Dispose();

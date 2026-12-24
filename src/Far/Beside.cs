@@ -18,7 +18,8 @@ internal readonly record struct Piece(int X, int Y, int W, int H);
 /// <param name="Who">The character of whoever it is, for the thread that draws the game.</param>
 /// <param name="At">Where the character goes on the panel.</param>
 /// <param name="Moves">How it comes and goes.</param>
-internal sealed record SidePanel(int Player, bool Right, int X, int Up, Piece From, Avatar? Who, Piece At, Entrance? Moves = null);
+/// <param name="Person">Whose place it is.</param>
+internal sealed record SidePanel(int Player, bool Right, int X, int Up, Piece From, Avatar? Who, Piece At, Entrance? Moves = null, string Person = "");
 
 /// <summary>How somebody comes up from below the edge, sinks a little while asleep, and goes down again. Told by the page, and read by the thread that draws.</summary>
 internal sealed class Entrance(double from)
@@ -59,12 +60,13 @@ internal sealed class Crowd(Retro retro)
 {
     // Two beside each other fit into the black at the side of a 4:3 picture.
     private const double Wide = 106, Tall = 108, High = 134, Edge = 12, Low = 6;
-    /// <summary>From one to the next. A console of the one ends where the next one sits.</summary>
+    /// <summary>From one to the next. A console takes a place of its own.</summary>
     private const double Apart = 120;
     private const int Beside = 2;
     private const int MostLooking = 4;
-    // The console stands before its owner, a little to the middle of the screen, and on top of their name.
-    private const double GearWide = 70, GearAside = 98, GearUp = 27;
+    // The console stands beside its owner, to the middle of the screen, on the ground on which their chair is.
+    public const double GearWide = 78;
+    private const double GearAside = 161, GearUp = 27;
     private string _made = "";
     private SideView? _view;
     /// <summary>They go on as they were when somebody else comes or goes.</summary>
@@ -148,10 +150,10 @@ internal sealed class Crowd(Retro retro)
         if (people is not { Count: > 0 } || !retro.Settings.Beside || at.ActualHeight <= 0) { Gone(); return null; }
         var scale = PlayScreen.ScaleOf(at);
         var who = Follow(people).Select(g => (Guest: g, g.Side, Person: retro.Host.Server.People.FirstOrDefault(p => p.Id == g.Side.Person))).ToList();
-        var now = $"{console.Id} {scale:0.0000} " + string.Join('|', who.Select(w => $"{w.Side} {w.Guest.Asleep} {w.Guest.WavedAt > 0} {w.Person?.Name} {w.Person?.Face} {w.Person?.Colour} {w.Person?.Avatar}")) + Stage.Faceless + $" {(runs is not null && Ready(console) ? runs : "")}";
+        var now = $"{console.Id} {scale:0.0000} " + string.Join('|', who.Select(w => $"{w.Side} {w.Guest.Asleep} {w.Guest.WavedAt > 0} {w.Person?.Name} {w.Person?.Face} {w.Person?.Colour} {w.Person?.Avatar}")) + Stage.Faceless + $" {runs} {runs is not null && Ready(console)}";
         if (now == _made) return _view;
         _made = now;
-        var view = Make(console, scale, who);
+        var view = Make(console, scale, who, runs);
         return _view = Stage.Faceless || runs is null || !Ready(console) ? view : Give(view, console, at.ActualWidth * scale, scale, runs, passing);
     }
 
@@ -202,7 +204,27 @@ internal sealed class Crowd(Retro retro)
         retro.Host.PlacePeople(null);
     }
 
-    private SideView Make(GameSystem console, double scale, List<(Guest Guest, Side Side, Person? Person)> who)
+    /// <summary>
+    /// Who sits where: the first at the left, the second at the right, and so on, from the corners inwards and then upwards. Whoever has the console sits
+    /// in a corner, and the place beside them is that of the console.
+    /// </summary>
+    /// <param name="host">Which of them has it, or -1.</param>
+    internal static (bool Right, int Column, int Row)[] Places(int count, int host)
+    {
+        var all = new (bool Right, int Column, int Row)[count];
+        if (host >= 0) all[host] = (host > 0, 0, 0);
+        var next = 0;
+        for (var i = 0; i < count; i++)
+        {
+            if (i == host) continue;
+            (bool Right, int Column, int Row) at;
+            do { at = (next % 2 == 1, next / 2 % Beside, next / 2 / Beside); next++; } while (host >= 0 && at.Row == 0 && at.Right == host > 0);
+            all[i] = at;
+        }
+        return all;
+    }
+
+    private SideView Make(GameSystem console, double scale, List<(Guest Guest, Side Side, Person? Person)> who, string? runs)
     {
         int Px(double v) => (int)Math.Round(v * scale);
         var playing = who.Where(w => w.Side.Player >= 0).OrderBy(w => w.Side.Player).ToList();
@@ -214,13 +236,14 @@ internal sealed class Crowd(Retro retro)
         var sheet = new Canvas();
         var (panels, places) = (new List<SidePanel>(), new Dictionary<string, Point>());
         _seats.Clear();
+        var chairs = Places(seats.Count, runs is null || Stage.Faceless || !Room.Kit.All.ContainsKey(console.Id) ? -1 : seats.FindIndex(s => s?.Side.Person == runs));
         for (var i = 0; i < seats.Count; i++)
         {
-            var (right, column, row, from) = (i % 2 == 1, i / 2 % Beside, i / 2 / Beside, i * (Px(Wide) + 2));
+            var ((right, column, row), from) = (chairs[i], i * (Px(Wide) + 2));
             var (x, up) = (Edge + column * Apart, Low + row * High);
             if (seats[i] is not var (guest, side, person)) { Put(sheet, Name($"+{looking.Count - MostLooking + 1}"), from / scale, 0); panels.Add(new(-1, right, Px(x), Px(up), new(from, 0, Px(Wide), Px(High)), null, default)); continue; }
             Put(sheet, Label(side, person), from / scale, 0);
-            panels.Add(new(side.Player, right, Px(x), Px(up), new(from, 0, Px(Wide), Px(High)), Stage.Faceless ? null : Act(console, guest, person, right), new(0, 0, Px(Wide), Px(Tall)), guest.Moves));
+            panels.Add(new(side.Player, right, Px(x), Px(up), new(from, 0, Px(Wide), Px(High)), Stage.Faceless ? null : Act(console, guest, person, right), new(0, 0, Px(Wide), Px(Tall)), guest.Moves, side.Person));
             _seats.Add((side.Person, panels[^1]));
             places.TryAdd(side.Person, new(right ? 1920 - x - Wide / 2 : x + Wide / 2, 1080 - up - High + Tall * 0.4));
         }

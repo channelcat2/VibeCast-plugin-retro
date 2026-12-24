@@ -20,6 +20,7 @@ internal static class Beside
         string[] ids = only.Length > 0 ? only : [.. Kit.All.Keys];
         var plain = new Words(new byte[4], 1, 1);
         using var hint = new Hint(device, plain);
+        using var cords = new CordPainter(device);
 
         // Each beside a character with its controller, twice as large as on a screen of 1080 lines, on black and on grey.
         const int wide = 480, high = 300, across = 7;
@@ -34,13 +35,20 @@ internal static class Beside
                 Console.WriteLine($"{ids[i]}: {piece.Order.Length / 3} triangles in {clock.ElapsedMilliseconds} ms");
                 var who = new Avatar(Avatar.All[i % Avatar.All.Count].Id, i) { Act = AvatarAct.Play, Pad = PadSketch.InHand(GameSystem.Of(ids[i])!) };
                 AvatarPainter.Warm(who.Id, who.Pad).Wait();
-                for (var t = 0; t < 40; t++) people.Draw([new(who, 0, 0, 212, 216, AvatarFrame.Bust, -0.3f, 0.35f)], 212, 216, t / 30.0);
-                var pose = new GearPose(ids[i], i % across * wide + 20 + 196, h - (i / across + 1) * high + 54, 140, Lands: true);
+                // Every second one sits at the right.
+                var right = i % 2 == 1;
+                var (x, y) = (i % across * wide + (right ? wide - 20 - 212 : 20), (i / across + 1) * high - 216 - 52);
+                var shot = new AvatarShot(who, 0, 0, 212, 216, AvatarFrame.Bust, right ? 0.3f : -0.3f, 0.35f);
+                for (var t = 0; t < 40; t++) people.Draw([shot], 212, 216, t / 30.0);
+                var pose = new GearPose(ids[i], right ? x + 212 - 322 : x + 322, h - (i / across + 1) * high + 54, 2 * (float)Crowd.GearWide, Lands: true);
                 painter.Draw(pose, 1);
                 hint.Begin(context, sheet.View);
-                hint.Put(context, people.Picture, 212, 216, i % across * wide + 20, (i / across + 1) * high - 216 - 52, new(0, 0, 212, 216), false, 80);
+                hint.Put(context, people.Picture, 212, 216, x, y, new(0, 0, 212, 216), false, 80);
                 painter.Put(hint, pose, h, 0, false, 80);
                 hint.End(context);
+                if (ShowpiecePainter.Port(pose, h, 0) is not { } port || AvatarPainter.Cord(shot) is not var (end, way)) continue;
+                var pad = new Tip(end + new System.Numerics.Vector2(x, y), way);
+                cords.Draw(context, sheet.View, Cord.Between(port, pad, h - pose.Up, 2, 1), 1, false, 80);
             }
             Save(sheet, Path.Combine(folder, "beside.png"));
         }
