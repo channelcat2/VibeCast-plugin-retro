@@ -142,9 +142,9 @@ internal sealed class SavesScreen : Screen
     /// <summary>It is the one that the game goes on with.</summary>
     private bool InUse(Item i) => i.Share is { } s && Shared.Line(_game) == s.Id;
 
-    private List<Item> Gather()
+    private List<Item> Gather(string tab)
     {
-        if (_tab == All) return [.. Shared.Known(_game).Select(s => new Item(s.Id, s.Last.State ? MenuIcons.People : Cartridge, s.Name, s.Last.Rev) { Share = s, Slot = s.Last.State ? Auto : null, When = s.Last.When })];
+        if (tab == All) return [.. Shared.Known(_game).Select(s => new Item(s.Id, s.Last.State ? MenuIcons.People : Cartridge, s.Name, s.Last.Rev) { Share = s, Slot = s.Last.State ? Auto : null, When = s.Last.When })];
         var all = Enumerable.Range(1, Saves.Slots).Select(n => n.ToString()).Where(s => _own.When(s) is not null);
         if (_save is null && _own.When(Auto) is not null) all = all.Prepend(Auto);
         var mine = all.Select(s => (Slot: s, When: _own.When(s)!.Value)).OrderByDescending(s => s.When)
@@ -160,8 +160,8 @@ internal sealed class SavesScreen : Screen
     {
         var was = to ?? Now?.Key ?? _spots.GetValueOrDefault(_tab);
         var first = _items.Count == 0;
-        _items = Gather();
-        if (_tab == Mine) _mine = _items.Count;
+        _items = Gather(_tab);
+        _mine = _tab == Mine ? _items.Count : Gather(Mine).Count;
         // The one after it takes the place of a save that is gone.
         _at = _items.FindIndex(i => i.Key == was) is >= 0 and var at ? at : first ? 0 : Math.Clamp(_at, 0, Math.Max(0, _items.Count - 1));
         foreach (var (key, card) in _cards.Where(c => !_items.Exists(i => i.Key == c.Key)).ToList())
