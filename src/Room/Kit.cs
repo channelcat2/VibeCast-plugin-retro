@@ -111,6 +111,8 @@ internal abstract class Kit
     /// <summary>The game right before it goes in, and in its place. Seen from the console.</summary>
     public abstract Pose Above { get; }
     public abstract Pose Slot { get; }
+    /// <summary>How far the way from its box to there goes around the console, and what lies before it.</summary>
+    public virtual Vector3 Lift => new(0, 0.050f, 0);
     /// <summary>A stop between the two, for those that go in and are then pushed down.</summary>
     public virtual Pose? Between => null;
     public virtual bool HasLid => false;
@@ -149,7 +151,7 @@ internal abstract class Kit
 
     // ---- Boxes ----
 
-    /// <summary>The game in its box, and where it is when it has just left it.</summary>
+    /// <summary>The game in its box.</summary>
     public Pose Kept => Style switch
     {
         BoxStyle.Top => new(0, Math.Min(0, -Box.Y / 2 + MediaSize.Y / 2 + 0.004f), 0),
@@ -157,7 +159,6 @@ internal abstract class Kit
         BoxStyle.Clam => new(0, 0, -Box.Z / 2 + Boxmaker.Wall(Style) + MediaSize.Z / 2 + 0.0006f, 0, 0, Sideways ? 90 : 0),
         _ => new(Hub.X, Hub.Y, -Box.Z / 2 + (Style == BoxStyle.Jewel ? 0.0021f : Boxmaker.Wall(Style)) + 0.0020f),
     };
-    public Pose Taken => Style switch { BoxStyle.Top => new(0, Box.Y / 2 + MediaSize.Y / 2 + 0.02f, 0), BoxStyle.End => new(Box.X / 2 + MediaSize.X / 2 + 0.02f, 0, 0), _ => new(0.0f, 0.0f, 0.075f) };
 
     /// <summary>The game while its box is on the wall, seen from the box: hidden behind it, a part of it beside it, or all of it for whoever looks.</summary>
     public Pose Behind => new(0, -Box.Y / 2 + MediaSize.Y / 2 + 0.003f, -(Box.Z + MediaSize.Z) / 2 - 0.003f);

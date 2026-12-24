@@ -92,17 +92,20 @@ internal static class Boxmaker
             var x = s * (w / 2 - Card);
             return new(new Mesh().Block(new(x - s * reach / 2, low, 0), new(reach, Card * 0.8f, t - 0.0040f), 0.0002f, Matter.BoxInner, 1), o => About(new(x, low, 0), Vector3.UnitZ, -s * 2.15f * Late(o)));
         }
-        // The large one hangs on the back edge, and its tongue goes into the box in front.
-        var door = new Mesh();
+        // The large one hangs on the back edge, and its tongue goes into the box in front. That is only folded, and lies straight when it is out, or it would stand in the way.
+        var (door, tongue) = (new Mesh(), new Mesh());
+        static float Straight(float open) => MathF.PI / 2 * 0.97f * Ease.Soft(open, 0.12f, 0.72f);
         if (end)
         {
             door.Block(new(w / 2 - Card / 2, 0, 0), new(Card, h - 0.0003f, t - 0.0002f), 0.0003f, Matter.BoxInner, 2, On(0, Matter.BoxEdge, 0));
-            door.Block(new(w / 2 - 0.0075f, 0, t / 2 - Card * 1.7f), new(0.0140f, h - 0.0100f, Card * 0.8f), 0.0003f, Matter.BoxInner, 1);
-            return (body, [new(door, o => About(new(w / 2 - Card / 2, 0, -t / 2 + Card / 2), Vector3.UnitY, o * 1.95f)), Dust(1), Dust(-1)]);
+            tongue.Block(new(w / 2 - 0.0075f, 0, t / 2 - Card * 1.7f), new(0.0140f, h - 0.0100f, Card * 0.8f), 0.0003f, Matter.BoxInner, 1);
+            Matrix4x4 Flap(float o) => About(new(w / 2 - Card / 2, 0, -t / 2 + Card / 2), Vector3.UnitY, o * 1.95f);
+            return (body, [new(door, Flap), Dust(1), Dust(-1), new(tongue, o => About(new(w / 2 - Card / 2, 0, t / 2 - Card * 1.7f), Vector3.UnitY, -Straight(o)) * Flap(o))]);
         }
         door.Block(new(0, h / 2 - Card / 2, 0), new(w - 0.0003f, Card, t - 0.0002f), 0.0003f, Matter.BoxInner, 2, On(2, Matter.BoxSide, 2));
-        door.Block(new(0, h / 2 - 0.0075f, t / 2 - Card * 1.7f), new(w - 0.0100f, 0.0140f, Card * 0.8f), 0.0003f, Matter.BoxInner, 1);
-        return (body, [new(door, o => About(new(0, h / 2 - Card / 2, -t / 2 + Card / 2), Vector3.UnitX, -o * 1.95f)), Dust(1), Dust(-1)]);
+        tongue.Block(new(0, h / 2 - 0.0075f, t / 2 - Card * 1.7f), new(w - 0.0100f, 0.0140f, Card * 0.8f), 0.0003f, Matter.BoxInner, 1);
+        Matrix4x4 Lid(float o) => About(new(0, h / 2 - Card / 2, -t / 2 + Card / 2), Vector3.UnitX, -o * 1.95f);
+        return (body, [new(door, Lid), Dust(1), Dust(-1), new(tongue, o => About(new(0, h / 2 - Card / 2, t / 2 - Card * 1.7f), Vector3.UnitX, Straight(o)) * Lid(o))]);
     }
 
     /// <summary>Lays what is printed on each side over whatever is cardboard and looks that way.</summary>

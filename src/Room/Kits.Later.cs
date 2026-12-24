@@ -13,6 +13,7 @@ internal sealed class Nintendo64 : Kit
     public override float Sticker => 56.8f / 64.0f;
     public override Pose Slot => new(0, 0.0690f, SlotZ);
     public override Pose Above => new(0, 0.1650f, SlotZ);
+    public override Vector3 Lift => new(0.030f, 0.095f, 0);
 
     public override string[] Forms => ["", "pair"];
     public override Mesh Media(Ink ink, string form, bool near) => Carts.N64(ink, near, form == "pair");

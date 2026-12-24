@@ -20,7 +20,7 @@ internal sealed class Ears(World world, Action<Heard> play, Random? chance = nul
         List<Mark> all =
         [
             new(0.0001f, "grab." + v.Box, 1, Spot.Box), new(World.OpenBox, "open." + v.Box, 1, Spot.Box), new(World.TakeOut + 0.03f, "take." + v.Media, 1, Spot.Media),
-            new(World.Out + 0.31f, "shut." + v.Box, 1, Spot.Box), new(World.Out + 0.52f, "down." + v.Box, 1, Spot.Box),
+            new(World.Lies - 0.03f, "down." + v.Box, 1, Spot.Box),
         ];
         if (w.Blow) all.Add(new(World.BlowFrom, "blow", 1, Spot.Media));
         var (over, into, pushed) = (w.OverSlot, w.In, w.Pushed);
@@ -52,7 +52,7 @@ internal sealed class Ears(World world, Action<Heard> play, Random? chance = nul
         var (over, into, pushed) = (w.OverSlot, w.In, w.Pushed);
         List<Mark> all =
         [
-            new(World.Out + 0.54f, "up." + v.Box, 1, Spot.Box), new(World.Out + 0.41f, "open." + v.Box, 0.8f, Spot.Box), new(World.TakeOut + 0.22f, "keep." + v.Media, 1, Spot.Media),
+            new(World.TakeOut + 0.22f, "keep." + v.Media, 1, Spot.Media), new(World.Lies - 0.02f, "up." + v.Box, 1, Spot.Box),
             new(World.OpenBox + 0.10f, "shut." + v.Box, 1, Spot.Box), new(0.16f, "home." + v.Box, 1.5f, Spot.Box),
         ];
         switch (v.Way)

@@ -52,12 +52,12 @@ internal static partial class Skins
             m.Put(Pole(Matter.OwnF, x, -0.33f, 40, (r + 0.03f, 0.065f), (r + 0.035f, 0.085f), (r, 0.11f), (r - 0.012f, 0.25f), (r - 0.010f, 0.36f), (r + 0.03f, 0.395f), (r + 0.03f, 0.405f)));
             for (var i = 0; i < 16; i++) { var (s, c) = MathF.SinCos(MathF.Tau * i / 16); m.Put(new Mesh().Cord([new(c * r, 0.115f, s * r), new(c * (r - 0.006f), 0.365f, s * (r - 0.006f))], 0.011f, Matter.OwnF, 6), x, 0, -0.33f); }
         }
-        // Shells and a starfish found their way there.
+        // Shells and a starfish found their way there. In front is the place for the box of a game.
         m.Put(Scallop(Matter.Cream, Matter.Pink, 0.13f, 0.12f, 0.030f), Matrix4x4.CreateRotationX(-64 * Deg) * Matrix4x4.CreateRotationY(0.5f) * Matrix4x4.CreateTranslation(mid - 0.70f, Top + 0.006f, 0.02f));
-        m.Put(Scallop(Matter.Orange, Matter.Cream, 0.085f, 0.08f, 0.020f), Matrix4x4.CreateRotationX(-70 * Deg) * Matrix4x4.CreateRotationY(-0.7f) * Matrix4x4.CreateTranslation(mid + 0.80f, Top + 0.005f, -0.06f));
+        m.Put(Scallop(Matter.Orange, Matter.Cream, 0.085f, 0.08f, 0.020f), Matrix4x4.CreateRotationX(-70 * Deg) * Matrix4x4.CreateRotationY(-0.7f) * Matrix4x4.CreateTranslation(mid + 0.83f, Top + 0.005f, -0.36f));
         var star = new List<Vector2>();
         for (var i = 0; i < 10; i++) { var (s, c) = MathF.SinCos(MathF.Tau * i / 10 + 0.4f); star.Add(new Vector2(c, s) * (i % 2 == 0 ? 0.062f : 0.026f)); }
-        return m.Put(new Mesh().Plate(Loop(4, [.. star]), 0.016f, 0.007f, Matter.Orange, 3), Upright * Matrix4x4.CreateTranslation(mid + 0.62f, Top + 0.008f, 0.03f));
+        return m.Put(new Mesh().Plate(Loop(4, [.. star]), 0.016f, 0.007f, Matter.Orange, 3), Upright * Matrix4x4.CreateTranslation(mid + 0.64f, Top + 0.008f, -0.34f));
     }
     private static Mesh SeaTv(Ink ink)
     {
@@ -235,9 +235,9 @@ internal static partial class Skins
             foreach (var s in new[] { -1, 1 }) m.Cord([new(x - s * 0.02f, 0.235f, -0.33f - s * 0.10f), new(x + s * 0.02f, 0.01f, -0.33f + s * 0.36f)], 0.024f, Matter.DarkWood, 8);
             m.Put(Box(Matter.DarkWood, x, 0.222f, -0.33f, 0.08f, 0.035f, 0.74f, 0.005f));
         }
-        // Wax ran down where a candle stood.
-        m.Put(Pole(Matter.Cream, mid + 0.83f, -0.02f, 24, (0.034f, Top), (0.030f, Top + 0.006f), (0.019f, Top + 0.012f), (0.018f, Top + 0.075f), (0.013f, Top + 0.080f), (0.002f, Top + 0.074f)));
-        return m.Put(Ball(Matter.GlowGold, 0.0075f, 12, 1.9f), mid + 0.83f, Top + 0.097f, -0.02f);
+        // Wax ran down where a candle stood, behind the place for the box of a game.
+        m.Put(Pole(Matter.Cream, mid + 0.80f, -0.33f, 24, (0.034f, Top), (0.030f, Top + 0.006f), (0.019f, Top + 0.012f), (0.018f, Top + 0.075f), (0.013f, Top + 0.080f), (0.002f, Top + 0.074f)));
+        return m.Put(Ball(Matter.GlowGold, 0.0075f, 12, 1.9f), mid + 0.80f, Top + 0.097f, -0.33f);
     }
     private static Mesh HauntedTv(Ink ink)
     {

@@ -7,7 +7,7 @@ namespace VibeCast.Retro.Room;
 /// <summary>Where things stand. In metres; the middle of the television is at x = 0, and the wall behind everything at z = -0.8.</summary>
 internal static class Plan
 {
-    public const float WallZ = -0.80f, TableY = 0.52f, TableFront = 0.13f, TvZ = -0.235f;
+    public const float WallZ = -0.80f, TableY = 0.52f, TableFront = 0.13f, TableRight = 0.76f, TvZ = -0.235f;
     public static readonly Vector3 TvScreen = new(0, TableY + 0.014f + 0.108f + 0.2025f, TvZ - 0.022f);
     public const float TvHalfW = 0.27f, TvHalfH = 0.2025f, TvBulge = 0.017f;
     /// <summary>Where the shelf begins, its front, and the inside of one part of it.</summary>

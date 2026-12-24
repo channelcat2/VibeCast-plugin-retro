@@ -101,6 +101,7 @@ internal sealed class Nes : Kit
     // It lies on its back, contacts first, and is pushed down when it is in.
     public override Pose Above => new(-0.031f, 0.0700f, 0.215f, -90, 180);
     public override Pose? Between => new(-0.031f, 0.0635f, 0.030f, -90, 180);
+    public override Vector3 Lift => new(0.050f, 0.080f, 0.080f);
     public override Pose Slot => new(-0.031f, 0.0535f, 0.030f, -90, 180);
     public override (Vector3 At, Vector3 To) Close => (new(0.16f, 0.86f, 0.66f), new(-0.02f, 0.585f, 0.0f));
     public override Vector3 Button => new(-0.0570f, 0.02125f, 0.1013f);

@@ -277,7 +277,7 @@ internal static class Shots
             // "r0.6" is that moment of starting the game again.
             var again = p[1].StartsWith('r') ? float.Parse(p[1][1..]) : -1;
             world.T = 0;
-            world.Blow = place.Kit.Blown;
+            world.Blow = place.Kit.Blown && Environment.GetEnvironmentVariable("ROOM_BLOW") != "0"; // 0 is a game that was played lately.
             var hour = look is null && again < 0 ? float.Parse(p[1]) : world.End;
             // Whoever is in the room comes along in the time that this takes.
             for (var t = 0f; t < hour && world.Lively; t += 1 / 60f) { world.T = t; world.Step(1 / 60f); }

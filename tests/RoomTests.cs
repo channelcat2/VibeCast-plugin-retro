@@ -905,7 +905,7 @@ public sealed class RoomTests(Xunit.Abstractions.ITestOutputHelper say)
                 var there = heard.Select(h => h.Name).ToList();
                 Assert.Equal(there.Count, there.Distinct().Count());
                 Assert.Equal(world.Blow, there.Contains("blow"));
-                Assert.InRange(there.Count, 8, 14);
+                Assert.InRange(there.Count, 7, 14); // The box stays open.
                 ears.Tube(true); ears.Press(true); ears.Press(false); ears.PowerOff(); ears.Tube(false);
                 world.Blow = false;
                 Run(0);
