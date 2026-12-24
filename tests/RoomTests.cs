@@ -928,10 +928,11 @@ public sealed class RoomSoundTests(Xunit.Abstractions.ITestOutputHelper say)
 
     // ---- On headphones ----
 
-    private static (float[] Left, float[] Right) Worn(Phones p, float[] sound, Vector3 at, float seconds, Action<int, float>? then = null)
+    private static readonly Eye Listener = new() { At = new(0, 1.1f, 0.7f), To = new(0, 1.1f, -0.5f) };
+    private static (float[] Left, float[] Right) Worn(Phones p, float[] sound, Vector3 at, float seconds, Action<int, float>? then = null, string room = "")
     {
-        p.Listen(new Eye { At = new(0, 1.1f, 0.7f), To = new(0, 1.1f, -0.5f) }, Hall.Of(""));
-        var id = p.Begin(sound, Phones.Dulled(sound), at, 1);
+        p.Listen(Listener, Hall.Of(room));
+        var id = p.Begin(sound, at, 1);
         var (l, r, piece) = (new List<float>(), new List<float>(), new float[Phones.Block * 2]);
         while (l.Count < seconds * Making.Rate)
         {
@@ -979,18 +980,65 @@ public sealed class RoomSoundTests(Xunit.Abstractions.ITestOutputHelper say)
         var p = new Phones();
         var number = 0;
         var moved = Worn(p, tone, new(-0.6f, 1.1f, -0.5f), 0.95f, (id, t) => { if ((int)(t * 60) is var n && n != number) { number = n; p.Aim(id, new((n / 12 % 2 == 0 ? -1 : 1) * 0.6f, 1.1f, -0.5f)); } });
-        // How much there is far above the tone, against the tone itself, in dB.
-        static double Above(float[] s)
-        {
-            const int n = 32768;
-            var a = Enumerable.Range(0, n).Select(i => new Complex(s[8000 + i] * Math.Pow(Math.Sin(Math.PI * i / n), 4), 0)).ToArray();
-            HeadModel.Turn(a, false);
-            double Power(int from, int to) => Enumerable.Range(from * n / Making.Rate, (to - from) * n / Making.Rate).Sum(k => a[k].Real * a[k].Real + a[k].Imaginary * a[k].Imaginary);
-            return 10 * Math.Log10(Power(2000, 20000) / Power(300, 800));
-        }
         Assert.InRange(Above(l), -200, -70);
         Assert.InRange(Above(moved.Left), -200, -55);
         Assert.InRange(Above(moved.Right), -200, -55);
+    }
+
+    /// <summary>How much there is far above a tone of 500 Hz, against the tone itself, in dB.</summary>
+    private static double Above(float[] s)
+    {
+        const int n = 32768;
+        var a = Enumerable.Range(0, n).Select(i => new Complex(s[8000 + i] * Math.Pow(Math.Sin(Math.PI * i / n), 4), 0)).ToArray();
+        HeadModel.Turn(a, false);
+        double Power(int from, int to) => Enumerable.Range(from * n / Making.Rate, (to - from) * n / Making.Rate).Sum(k => a[k].Real * a[k].Real + a[k].Imaginary * a[k].Imaginary);
+        return 10 * Math.Log10(Power(2000, 20000) / Power(300, 800));
+    }
+
+    /// <summary>Each theme sounds like the place it shows. What comes straight is as soon and about as loud everywhere, so that everything stays as clear.</summary>
+    [Fact]
+    public void EachThemeSoundsLikeItsPlaceOnHeadphones()
+    {
+        Assert.All(Era.All, e => Assert.True(Hall.All.ContainsKey(e.Id), e.Id));
+        Assert.Equal(Hall.All.Count, Hall.All.Values.Distinct().Count());
+        var click = new float[480];
+        click[0] = 1;
+        var all = Hall.All.Keys.ToDictionary(r => r, r =>
+        {
+            var p = new Phones();
+            var (l, right) = Worn(p, click, new(0.3f, 1, -0.4f), 2.5f, room: r);
+            // It has not stopped before the last of it was heard, also where that comes late.
+            Assert.False(p.Waiting);
+            Assert.InRange(l.Concat(right).Skip(l.Length - 480).Take(480).Max(Math.Abs), 0, 1e-4f);
+            double Part(double from, double to) => Strong([.. l[(int)(from * Making.Rate)..(int)(to * Making.Rate)], .. right[(int)(from * Making.Rate)..(int)(to * Making.Rate)]]);
+            return (First: Array.FindIndex(l, v => Math.Abs(v) > 1e-3f), Straight: Part(0, 0.0015), Walls: Part(0.0022, 0.05), Late: Part(0.2, 2.4));
+        });
+        Assert.All(all.Values, a => Assert.InRange(a.First, all["80s"].First - 1, all["80s"].First + 1));
+        Assert.All(all.Where(a => a.Key != "sea"), a => Assert.InRange(a.Value.Straight, all["80s"].Straight - 1.5, all["80s"].Straight + 1.5));
+        // Stone goes on for long, soft rooms do not, metal answers loudly, and in the open hardly anything does.
+        Assert.True(all["keep"].Late > all["80s"].Late + 15);
+        Assert.True(all["early90s"].Late < all["2000s"].Late);
+        Assert.True(all["orbit"].Walls > all["80s"].Walls + 2);
+        Assert.All(new[] { "drive", "pixels", "haunted" }, o => Assert.True(all[o].Walls < all["80s"].Walls - 3, o));
+    }
+
+    /// <summary>Another theme comes softly, also when somebody goes through all of them in a hurry.</summary>
+    [Theory]
+    [InlineData(0.15f)]
+    [InlineData(0.4f)]
+    public void AnotherThemeDoesNotCrackleOnHeadphones(float every)
+    {
+        var tone = new float[Making.Rate];
+        for (var i = 0; i < tone.Length; i++) tone[i] = 0.3f * MathF.Sin(MathF.Tau * 500 * i / Making.Rate) * Math.Min(1, Math.Min(i, tone.Length - 1 - i) / 4800f);
+        string[] tour = ["80s", "keep", "pixels", "sea", "orbit", "drive", "city"];
+        var p = new Phones();
+        var (l, r) = Worn(p, tone, new(-0.6f, 1.1f, -0.5f), 0.95f, (_, t) => p.Listen(Listener, Hall.Of(tour[(int)(t / every) % tour.Length])));
+        Assert.InRange(Above(l), -200, -55);
+        Assert.InRange(Above(r), -200, -55);
+        // And in the end it is all there.
+        var piece = new float[Phones.Block * 2 * 1500];
+        p.Next(piece);
+        Assert.False(p.Waiting);
     }
 
     [Fact]
@@ -1006,7 +1054,7 @@ public sealed class RoomSoundTests(Xunit.Abstractions.ITestOutputHelper say)
         p.Next(piece);
         Assert.False(p.Waiting);
         // Far too much at once is still a sound.
-        for (var i = 0; i < 40; i++) p.Begin(noise, noise, new(0, 1, 0.3f), 9);
+        for (var i = 0; i < 40; i++) p.Begin(noise, new(0, 1, 0.3f), 9);
         p.Next(piece);
         Assert.All(piece, v => Assert.True(Math.Abs(v) < 0.99f));
     }
