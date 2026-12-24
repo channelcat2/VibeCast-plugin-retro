@@ -116,6 +116,9 @@ internal sealed class Sharing : IShares, IDisposable
         Changed?.Invoke();
     }
     public Pass? Pass { get { lock (_gate) return _pass; } }
+    /// <summary>The person on whose PC the game runs now.</summary>
+    public string? RunsAt { get { lock (_gate) return At(); } }
+    private string? At() => _runs is { } r && _guests.TryGetValue(r, out var g) ? g.Person : _server.Me?.Id;
     private Pass? _pass;
     /// <summary>Everybody else who is there, with what stands for their VibeCast.</summary>
     public List<(byte Number, string Person)> Others { get { lock (_gate) return [.. _guests.Values.Where(g => g.Who is not null).Select(g => (g.Number, g.Person))]; } }
@@ -472,7 +475,7 @@ internal sealed class Sharing : IShares, IDisposable
         Info info;
         lock (_gate)
             info = new(_game.Title, _game.Console.Id, _sticks, _paused || _pausedThere, [.. _pads.Where(p => p.Here).Select(p => new Seat(p.Who, p.Index, _name(p.Person), p.Title, p.Player))],
-                _guests.Values.Where(g => g.Who is not null).ToDictionary(g => g.Who!, g => g.Number), All(), _lead?.Game, _lead is null && _takes is null ? null : _lends?.Files, _takes, _runs is { } r ? _guests.GetValueOrDefault(r)?.Who : null, _pass, !_paused && _pausedThere && _runs is { } at ? _guests.GetValueOrDefault(at)?.Person : null);
+                _guests.Values.Where(g => g.Who is not null).ToDictionary(g => g.Who!, g => g.Number), All(), _lead?.Game, _lead is null && _takes is null ? null : _lends?.Files, _takes, _runs is { } r ? _guests.GetValueOrDefault(r)?.Who : null, _pass, !_paused && _pausedThere && _runs is { } at ? _guests.GetValueOrDefault(at)?.Person : null, At());
         _wire.Send(Msg.Say(Msg.About, info));
     }
 

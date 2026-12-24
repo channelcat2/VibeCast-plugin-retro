@@ -50,7 +50,9 @@ internal sealed class Entrance(double from)
 }
 
 /// <summary>The people of a shared game, ready for the thread that draws it: only pieces of one picture are put on the screen.</summary>
-internal sealed record SideView(Words Sheet, IReadOnlyList<SidePanel> Panels);
+/// <param name="Gear">The console beside whoever runs the game, once it is made.</param>
+/// <param name="With">How that one comes and goes.</param>
+internal sealed record SideView(Words Sheet, IReadOnlyList<SidePanel> Panels, Gear? Gear = null, Entrance? With = null);
 
 /// <summary>Draws the people of a shared game, small in the lower corners, each as their character who plays with the controller of the console, and tells VibeCast where their faces are.</summary>
 internal sealed class Crowd(Retro retro)
@@ -59,6 +61,8 @@ internal sealed class Crowd(Retro retro)
     private const double Wide = 106, Tall = 108, High = 134, Edge = 12, Low = 6;
     private const int Beside = 2;
     private const int MostLooking = 4;
+    // The console stands before its owner, a little to the middle of the screen, and on top of their name.
+    private const double GearWide = 70, GearAside = 98, GearUp = 27;
     private string _made = "";
     private SideView? _view;
     /// <summary>They go on as they were when somebody else comes or goes.</summary>
@@ -135,20 +139,62 @@ internal sealed class Crowd(Retro retro)
     private void Tell(string person, Action<Avatar> what) { if (_avatars.TryGetValue(person, out var a)) lock (a) what(a); }
 
     /// <summary>The same as before while nothing has changed. Null when there is nobody to show.</summary>
-    public SideView? Of(FrameworkElement at, GameSystem console, IReadOnlyList<Side>? people)
+    /// <param name="runs">The person on whose PC the game runs. Null when nobody knows.</param>
+    /// <param name="passing">It is shown large how the game goes over, so nothing has to be thrown here.</param>
+    public SideView? Of(FrameworkElement at, GameSystem console, IReadOnlyList<Side>? people, string? runs = null, bool passing = false)
     {
         if (people is not { Count: > 0 } || !retro.Settings.Beside || at.ActualHeight <= 0) { Gone(); return null; }
         var scale = PlayScreen.ScaleOf(at);
         var who = Follow(people).Select(g => (Guest: g, g.Side, Person: retro.Host.Server.People.FirstOrDefault(p => p.Id == g.Side.Person))).ToList();
-        var now = $"{console.Id} {scale:0.0000} " + string.Join('|', who.Select(w => $"{w.Side} {w.Guest.Asleep} {w.Guest.WavedAt > 0} {w.Person?.Name} {w.Person?.Face} {w.Person?.Colour} {w.Person?.Avatar}")) + Stage.Faceless;
+        var now = $"{console.Id} {scale:0.0000} " + string.Join('|', who.Select(w => $"{w.Side} {w.Guest.Asleep} {w.Guest.WavedAt > 0} {w.Person?.Name} {w.Person?.Face} {w.Person?.Colour} {w.Person?.Avatar}")) + Stage.Faceless + $" {(runs is not null && Ready(console) ? runs : "")}";
         if (now == _made) return _view;
         _made = now;
-        return _view = Make(console, scale, who);
+        var view = Make(console, scale, who);
+        return _view = Stage.Faceless || runs is null || !Ready(console) ? view : Give(view, console, at.ActualWidth * scale, scale, runs, passing);
+    }
+
+    private Gear? _gear;
+    private Task<bool>? _ready;
+    private bool Ready(GameSystem console) => (_ready ??= Room.ShowpiecePainter.Ready(console.Id)) is { IsCompletedSuccessfully: true, Result: true };
+
+    /// <summary>What the party played on last, for the next game, which has a page of its own.</summary>
+    private static (Gear Gear, double Wide, long At)? _last;
+    private const int Remembered = 10 * 60_000;
+
+    /// <summary>Where each of them sits, in the order of the panels, for finding whoever runs the game.</summary>
+    private readonly List<(string Person, SidePanel At)> _seats = [];
+    private Spot SpotOf(SidePanel p, double wide, double scale)
+    {
+        var x = p.X + GearAside * scale;
+        return new((float)(p.Right ? wide - x : x), (float)(p.Up + GearUp * scale), (float)(GearWide * scale));
+    }
+
+    /// <summary>The console beside whoever runs the game, on its way from where it was.</summary>
+    private SideView Give(SideView view, GameSystem console, double wide, double scale, string runs, bool passing)
+    {
+        if (_seats.Find(s => s.Person == runs) is not { Person: not null } seat) return view;
+        var (spot, now) = (SpotOf(seat.At, wide, scale), Entrance.Now);
+        if (_gear is not { } old)
+        {
+            // The first of this game: another console takes the place of the last one, and the same one was there all along.
+            var last = _last is { } l && Environment.TickCount64 - l.At < Remembered && l.Wide == wide ? l.Gear : null;
+            // Whoever has it comes up first.
+            var since = now + 0.7;
+            _gear = last is null ? new(console.Id, runs, spot, null, null, since) : last.Console != console.Id ? new(console.Id, runs, spot, last.At, last.Console, since)
+                : new(console.Id, runs, spot, last.At, null, last.Owner == runs ? Gear.Long : since);
+        }
+        else if (old.Owner != runs || old.At != spot)
+            // In another size of the screen everything is somewhere else at once.
+            _gear = new(console.Id, runs, spot, old.At, null, passing || old.At.Size != spot.Size ? Gear.Long : now);
+        _last = (_gear, wide, Environment.TickCount64);
+        return view with { Gear = _gear, With = seat.At.Moves };
     }
 
     public void Gone()
     {
         _guests.Clear();
+        if (_gear is not null && _last is { } l) _last = l with { At = Environment.TickCount64 };
+        _gear = null;
         if (_made == "") return;
         (_made, _view) = ("", null);
         retro.Host.PlacePeople(null);
@@ -165,6 +211,7 @@ internal sealed class Crowd(Retro retro)
 
         var sheet = new Canvas();
         var (panels, places) = (new List<SidePanel>(), new Dictionary<string, Point>());
+        _seats.Clear();
         for (var i = 0; i < seats.Count; i++)
         {
             var (right, column, row, from) = (i % 2 == 1, i / 2 % Beside, i / 2 / Beside, i * (Px(Wide) + 2));
@@ -172,6 +219,7 @@ internal sealed class Crowd(Retro retro)
             if (seats[i] is not var (guest, side, person)) { Put(sheet, Name($"+{looking.Count - MostLooking + 1}"), from / scale, 0); panels.Add(new(-1, right, Px(x), Px(up), new(from, 0, Px(Wide), Px(High)), null, default)); continue; }
             Put(sheet, Label(side, person), from / scale, 0);
             panels.Add(new(side.Player, right, Px(x), Px(up), new(from, 0, Px(Wide), Px(High)), Stage.Faceless ? null : Act(console, guest, person, right), new(0, 0, Px(Wide), Px(Tall)), guest.Moves));
+            _seats.Add((side.Person, panels[^1]));
             places.TryAdd(side.Person, new(right ? 1920 - x - Wide / 2 : x + Wide / 2, 1080 - up - High + Tall * 0.4));
         }
         retro.Host.PlacePeople(places);

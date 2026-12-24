@@ -1,6 +1,8 @@
 // Makes the pictures of the consoles for the bar above the shelves: photographs of the models that stand in the game room, taken in a small studio.
 // dotnet run --project tools/Icons -c Release -- src/Room/icons [rays] [console ...]
-// Run it again when a model changes, or for a new console, which needs a line in Views when it should not be seen from the usual side.
+// dotnet run --project tools/Icons -c Release -- <folder> beside [console ...]
+//   the same consoles as they stand beside the characters of a shared game, and how one is thrown to somebody else.
+// Run it again when a model changes, or for a new console, which needs a line in View (src/Room/Showpiece.cs) when it should not be seen from the usual side.
 using System.IO;
 using System.Numerics;
 using System.Windows;
@@ -10,15 +12,6 @@ using VibeCast.Retro.Room;
 
 internal static class Icons
 {
-    /// <summary>From where it is seen, in degrees, how bright, and how high its picture is against the others.</summary>
-    private sealed record View(float Yaw = -28, float Pitch = 32, float Bright = 1, float High = 1);
-    private static readonly Dictionary<string, View> Views = new()
-    {
-        ["gb"] = new(-24, 12), ["gbc"] = new(-24, 12), ["gba"] = new(-20, 16), ["gg"] = new(-20, 16, 1.5f), ["mac"] = new(-30, 16), ["dos"] = new(-28, 18), ["arcade"] = new(-34, 14, 1.15f),
-        ["genesis"] = new(Bright: 1.7f), ["sms"] = new(Bright: 1.5f), ["n64"] = new(Pitch: 28, Bright: 1.7f), ["ps2"] = new(34, 16, 1.8f), ["xbox"] = new(Bright: 1.7f), ["x360"] = new(Bright: 0.8f), ["ps3"] = new(Pitch: 26, Bright: 1.7f), ["wiiu"] = new(Pitch: 26, Bright: 1.1f), ["gc"] = new(-32, 28, 1.15f), ["wii"] = new(-34, 16, 1.0f),
-        ["lately"] = new(-22, 14, 1.1f), ["favourites"] = new(-22, 12, 1.2f),
-    };
-
     private const int Wide = 440, High = 288;
 
     [STAThread]
@@ -26,6 +19,7 @@ internal static class Icons
     {
         System.Diagnostics.Process.GetCurrentProcess().PriorityClass = System.Diagnostics.ProcessPriorityClass.BelowNormal;
         var folder = Directory.CreateDirectory(args[0]).FullName;
+        if (args.Length > 1 && args[1] == "beside") { Beside.Draw(folder, args[2..]); return; }
         var rays = args.Length > 1 ? int.Parse(args[1]) : 600;
         var only = args.Skip(2).ToHashSet();
         foreach (var id in Kit.All.Keys.Append("lately").Append("favourites"))
@@ -36,7 +30,7 @@ internal static class Icons
             var parts = Things.Of(id, ink);
             var trace = new Trace(ink.Finish(), Things.Screen(id));
             foreach (var (shape, at, part) in parts) trace.Add(shape, at, part);
-            var v = Views.GetValueOrDefault(id) ?? new();
+            var v = View.Of(id);
             var (pixels, w, h) = trace.Picture(v.Yaw, v.Pitch, Wide, (int)(High * v.High), rays, v.Bright);
             var png = new PngBitmapEncoder();
             png.Frames.Add(BitmapFrame.Create(BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, pixels, w * 4)));
@@ -54,24 +48,8 @@ internal static class Icons
         {
             "lately" => [(Clock(), Matrix4x4.Identity, 0)],
             "favourites" => [(Furniture.Star(), Matrix4x4.Identity, 0)],
-            "ps2" => [.. Parts(id, ink).Select(p => (p.Item1, p.Item2 * Matrix4x4.CreateRotationZ(MathF.PI / 2), p.Item3)), .. Stand()],
-            _ => Parts(id, ink),
+            _ => [.. Showpiece.Parts(id, ink).Select(p => (p.Shape, p.At, (int)p.What))],
         };
-
-        /// <summary>The console by itself: without its controllers and their plugs, and handhelds without what they stand on.</summary>
-        private static List<(Mesh, Matrix4x4, int)> Parts(string id, Ink ink)
-        {
-            var all = Kit.All[id].Console(ink).ToList();
-            if (all.FindIndex(p => p.Cable) is >= 0 and var cable) all = all[..cable];
-            if (Kit.All[id] is VibeCast.Retro.Room.Kits.Handheld) all = all[..^2];
-            if (id == "arcade") all = all[..^2]; // The coin and the stool.
-            return [.. all.Where(p => !p.Pad && !p.Shape.Vertices.Any(v => ((Matter)(int)v.Matter).ToString() == "PadBlack")).Select(p => (p.Shape, p.Moves?.Invoke(new(1, 0, 0)) ?? Matrix4x4.Identity, p.Screen ? 1 : p.Named ? 3 : p.Led ? 2 : 0))];
-        }
-
-        private static IEnumerable<(Mesh, Matrix4x4, int)> Stand()
-        {
-            yield return (new Mesh().Block(new(-0.039f, -0.1560f, 0), new(0.110f, 0.010f, 0.150f), 0.003f, Matter.PadBlue, 3), Matrix4x4.Identity, 0);
-        }
 
         private static Mesh Clock()
         {
