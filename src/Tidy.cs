@@ -7,6 +7,10 @@ internal static class Tidy
 {
     private static int _coming;
 
+    /// <summary>VIBECAST_RETRO_SHORT pretends that memory is short, for trying it on a computer that has plenty. It says after how many milliseconds what is slow to make again goes, otherwise after two minutes.</summary>
+    private static readonly string? Pretend = Environment.GetEnvironmentVariable("VIBECAST_RETRO_SHORT");
+    public static int Later { get; } = int.TryParse(Pretend, out var ms) ? ms : 120_000;
+
     /// <summary>In a moment, and beside everything else that runs: a game or a movement does not wait for it.</summary>
     /// <param name="calm">Nothing moves or sounds just then. So when the computer is short of memory it is done thoroughly, for which everything stands still for about a tenth of a second.</param>
     /// <param name="first">What else can go when the computer is short of memory.</param>
@@ -27,7 +31,7 @@ internal static class Tidy
 
     private static (long Used, long All) Promised()
     {
-        if (Environment.GetEnvironmentVariable("VIBECAST_RETRO_SHORT") is not null) return (1, 1); // For trying it on a computer that has plenty.
+        if (Pretend is not null) return (1, 1);
         var m = new Status { Length = (uint)Marshal.SizeOf<Status>() };
         return GlobalMemoryStatusEx(ref m) ? ((long)(m.PageTotal - m.PageLeft), (long)m.PageTotal) : default;
     }

@@ -30,7 +30,7 @@ internal sealed class Scene : IDisposable
     /// <summary>Nothing of it is left on the graphics card.</summary>
     public Task Gone => _ceased.Task;
     /// <summary>How many rooms somebody is in: none or one.</summary>
-    private static int _open;
+    private static int _open, _visits;
     private volatile bool _end, _visible, _hdr, _again;
     private volatile Showing? _showing;
     private volatile Lent? _lent;
@@ -67,6 +67,7 @@ internal sealed class Scene : IDisposable
         // For painting the words on things.
         _thread.SetApartmentState(ApartmentState.STA);
         Interlocked.Increment(ref _open);
+        Interlocked.Increment(ref _visits);
         _thread.Start();
     }
 
@@ -461,7 +462,10 @@ internal sealed class Scene : IDisposable
             _renderer?.Dispose();
             _stage?.Dispose();
             Tidy.Soon();
-            Tidy.Soon(3000, () => Volatile.Read(ref _open) == 0, () => Models.Let(() => Volatile.Read(ref _open) != 0)); // The home page has come to rest by then, unless somebody is in the room again.
+            // Whoever comes back within two minutes finds the shapes still there. Making them again takes seconds.
+            var visit = Volatile.Read(ref _visits);
+            Tidy.Soon(Tidy.Later, () => Volatile.Read(ref _open) == 0 && Volatile.Read(ref _visits) == visit, () => Models.Let(() => Volatile.Read(ref _open) != 0));
+            Tidy.Soon(3000, () => Volatile.Read(ref _open) == 0); // The home page has come to rest by then, unless somebody is in the room again.
             _ = _sounds?.ContinueWith(s => s.Result.Dispose(), TaskContinuationOptions.OnlyOnRanToCompletion);
             _ceased.TrySetResult();
         }

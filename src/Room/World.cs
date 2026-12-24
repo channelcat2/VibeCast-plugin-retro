@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Numerics;
 
 namespace VibeCast.Retro.Room;
@@ -40,32 +41,46 @@ internal sealed class Models
         {
             if (_made is not null) return _made;
             var done = new TaskCompletionSource<Models>(TaskCreationOptions.RunContinuationsAsynchronously);
+            // Its thread waits for as long as somebody uses them, and must not be what keeps them.
+            TaskCompletionSource<Models>?[] handed = [done];
             var t = new Thread(() =>
             {
-                Models m;
-                try { m = new Models(first); } catch (Exception e) { done.SetException(e); return; }
-                done.SetResult(m);
-                m._asked.Wait();
-                if (!m._let) m.Others();
+                if (Begin(first, handed) is not { } its) return;
+                while (!its.Asked.Wait(5000)) if (!Used(its.Made)) return;
+                Finish(its.Made);
             }) { IsBackground = true, Name = "Room models" };
             t.SetApartmentState(ApartmentState.STA); // For painting the words on things.
             t.Start();
             return _made = done.Task;
         }
     }
-    /// <summary>Windows is short of memory and nobody is in the room: its shapes go, and are made again for the next visit, which then takes about half a second longer.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static (WeakReference<Models> Made, ManualResetEventSlim Asked)? Begin(Skin first, TaskCompletionSource<Models>?[] handed)
+    {
+        var done = handed[0]!;
+        handed[0] = null;
+        try
+        {
+            var m = new Models(first);
+            done.SetResult(m);
+            return (new(m), m._asked);
+        }
+        catch (Exception e) { done.SetException(e); return null; }
+    }
+    /// <summary>In a method of its own, like the other two: what a method has once held can count as held until it ends, and the thread's never does.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool Used(WeakReference<Models> made) => made.TryGetTarget(out _);
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Finish(WeakReference<Models> made) { if (made.TryGetTarget(out var m)) m.Others(); }
+    /// <summary>Windows is short of memory and nobody is in the room: its shapes go, and are made again for the next visit, which then takes two or three seconds longer.</summary>
     /// <param name="used">Somebody is in the room after all. Whoever comes in says so before asking for the shapes.</param>
     public static void Let(Func<bool> used)
     {
         lock (Door)
         {
-            if (used() || _made is not { IsCompletedSuccessfully: true } made) return;
-            _made = null;
-            made.Result._let = true;
-            made.Result.Ask(); // So that its thread ends.
+            if (!used() && _made is { IsCompleted: true }) _made = null;
         }
     }
-    private volatile bool _let;
     private static readonly Lock Door = new();
     private static Task<Models>? _made;
 

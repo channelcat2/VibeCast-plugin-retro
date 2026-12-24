@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using VibeCast.Retro.Room;
 using Xunit;
@@ -32,7 +33,28 @@ public class TidyTests
         Models.Let(() => false);
         var second = await Models.Ready(Skin.Of("drive"));
         Assert.NotSame(first, second);
-        Assert.True(first.Has(Skin.Of("drive")) && second.Has(Skin.Of("drive")));
+        // Also the other looks, which nobody had asked for yet.
+        await Task.Run(() => AllModels.Merge(first)).WaitAsync(TimeSpan.FromSeconds(60));
+        Assert.All(Skins.All, s => Assert.True(first.Has(s)));
+    }
+
+    /// <summary>The thread that made them waits for whoever uses them, and must not be what keeps them. It looks every five seconds.</summary>
+    [Fact]
+    public async Task ShapesThatNobodyUsesDoNotStay()
+    {
+        var made = await Task.Run(Made);
+        await Task.Delay(6000);
+        for (var i = 0; i < 10 && made.TryGetTarget(out _); i++) { await Task.Delay(100); GC.Collect(); GC.WaitForPendingFinalizers(); }
+        Assert.False(made.TryGetTarget(out _));
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static WeakReference<Models> Made()
+        {
+            Models.Let(() => false);
+            var made = new WeakReference<Models>(Models.Ready(Skin.Of("drive")).GetAwaiter().GetResult());
+            Models.Let(() => false);
+            return made;
+        }
     }
 
     /// <summary>Only the room for more is gone.</summary>

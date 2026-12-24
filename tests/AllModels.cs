@@ -12,4 +12,6 @@ internal static class AllModels
         lock (Door) { first?.Invoke(models); models.Merge(true); }
         return models;
     }
+    /// <summary>Also the looks that nobody asked for yet.</summary>
+    public static void Merge(Models models) { lock (Door) models.Merge(true); }
 }
