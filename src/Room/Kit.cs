@@ -17,6 +17,8 @@ internal sealed record Part(Mesh Shape, Func<Act, Matrix4x4>? Moves = null)
     /// <summary>It is a controller, or its cable.</summary>
     public bool Pad { get; init; }
     public bool Cable { get; init; }
+    /// <summary>What a cable is plugged into at a controller. Without the controller it is not there either.</summary>
+    public bool Plug { get; init; }
     /// <summary>The sticker of the game is on it, as on the sign above an arcade machine.</summary>
     public bool Named { get; init; }
     /// <summary>It is a screen that it brings.</summary>

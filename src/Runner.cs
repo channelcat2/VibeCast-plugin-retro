@@ -649,7 +649,8 @@ internal sealed unsafe class Runner : IDisposable
     /// <summary>How the game goes over to somebody else, while it does.</summary>
     public Far.Passing? Passing { set { if (_passing == value) return; _passing = value; _redraw = true; _wake.Set(); } }
     private volatile Far.Passing? _passing;
-    private bool Passes => _passing?.Over(Far.Entrance.Now) == false;
+    /// <summary>Something moves beside the game, also while that is paused.</summary>
+    private bool Passes => _passing?.Over(Far.Entrance.Now) == false || _sides?.Gear?.Moving(Far.Entrance.Now) == true;
 
     private (int, int) Seen() { GetClientRect(_window, out var r); return (Math.Max(8, r.R), Math.Max(8, r.B)); }
 

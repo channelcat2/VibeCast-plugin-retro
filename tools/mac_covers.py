@@ -345,7 +345,7 @@ def _():
 def _():
     c = Cover('#000000', '#000000', '#200838', '#802060')
     c.screen('solarian-title', (60, 65, 600, 190), 920, y=80, clear='#000000')
-    c.screen('solarian', (200, 70, 440, 310), 900, y=300, clear='#FFFFFF')
+    c.screen('solarian', (200, 70, 440, 310), 900, y=300, clear='#000000')
     for n in range(260): c.d.rectangle(((x := n * 7919 % 953), (y := 260 + n * 6101 % 830), x + n % 3, y + n % 3), fill='#8090C0' if n % 4 else '#FFFFFF')
     c.foot('Stick Software')
     return c

@@ -80,11 +80,7 @@ internal sealed unsafe class Foley : IDisposable
     // ---- Making them ----
 
     /// <summary>A sound, and what comes back from the walls, for both sides.</summary>
-    internal sealed record Take(float[] Dry, float[] Echo)
-    {
-        /// <summary>What a wall gives back of it, for headphones.</summary>
-        public float[] Dull => field ??= Room.Phones.Dulled(Dry);
-    }
+    internal sealed record Take(float[] Dry, float[] Echo);
     public static Take Finished(string name, int take) { var dry = Noises.Make(name, take); return new(dry, Echo.Of(dry)); }
 
     private readonly ConcurrentDictionary<(string Name, int Take), Take> _made = [];

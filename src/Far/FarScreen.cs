@@ -151,7 +151,7 @@ internal sealed class FarScreen : Room.Running
         Say();
     }
 
-    private void Beside() { if (_far is { } f && !_gone && !_leaving && (_lent is null || _arrived) && _crowd.Of(this, _game.Console, f.Info?.People) is var sides) { f.Sides = sides; if (_runner is { } r) r.Sides = sides; if (_own is { } o) o.Sides = sides; } }
+    private void Beside() { if (_far is { } f && !_gone && !_leaving && (_lent is null || _arrived) && _crowd.Of(this, _game.Console, f.Info?.People, f.Info is { } i ? i.At ?? (i.Runs is null ? _item.By : null) : null, _passes.Going) is var sides) { f.Sides = sides; if (_runner is { } r) r.Sides = sides; if (_own is { } o) o.Sides = sides; } }
 
     // ---- Taking the game over ----
 

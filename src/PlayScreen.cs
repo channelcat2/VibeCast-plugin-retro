@@ -738,7 +738,7 @@ internal sealed class PlayScreen : Room.Running
     }
 
     /// <summary>The people beside the picture, as they are now.</summary>
-    private void Beside() { if (_runner is { } r) r.Sides = _crowd.Of(this, _game.Console, _sharing?.Sides); }
+    private void Beside() { if (_runner is { } r) r.Sides = _crowd.Of(this, _game.Console, _sharing?.Sides, _sharing?.RunsAt, _passes.Going); }
     private readonly Far.Crowd _crowd;
 
     /// <summary>The party went on to something else.</summary>

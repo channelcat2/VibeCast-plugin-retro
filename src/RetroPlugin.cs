@@ -152,7 +152,7 @@ public sealed class RetroPlugin : IPlugin
         // Windows is asked on another thread, as when the plugin started. The answer may be a moment old.
         _ = Task.Run(Room.Output.Ask);
         int Wears() => Math.Max(0, Array.FindIndex(Room.Output.Ways, w => w.Id == (Room.Output.Last is { } o ? s.WearsOn(o.Id) : null)));
-        yield return new("Sound", MenuIcons.Sound, "Spatial audio for headphones", () => "Game room sounds come from in front of you and follow what moves. Automatic turns this on when Windows detects headphones. If yours are connected to a DAC, amplifier or speaker jack, choose On."
+        yield return new("Sound", MenuIcons.Sound, "Spatial audio for headphones", () => "Game room sounds come from in front of you, follow what moves and sound like the place your theme shows. Automatic turns this on when Windows detects headphones. If yours are connected to a DAC, amplifier or speaker jack, choose On."
             + (Room.Output.Last is { } o ? $" For {o.Name}, Automatic is {(o.Phones ? "on" : "off")}. VibeCast remembers your choice for each output." : ""))
         {
             Value = () => Room.Output.Ways[Wears()].Name, Choices = () => [.. Room.Output.Ways.Select(w => w.Name)], At = Wears,

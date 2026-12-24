@@ -176,7 +176,7 @@ internal sealed class Joining : IDisposable
                     if (!away) { (stage = _lent.Stage).Ahead = 1; _redraw = true; }
                 }
                 var how = _showing;
-                var moves = how.Filter.Moves || _passing?.Over(Entrance.Now) == false;
+                var moves = how.Filter.Moves || _passing?.Over(Entrance.Now) == false || _sides?.Gear?.Moving(Entrance.Now) == true;
                 if (_distant.Empty) _wake.WaitOne(moves ? 12 : 100);
                 var fresh = _distant.Next(Silent, _filter, _mode);
                 seen |= fresh > 0;

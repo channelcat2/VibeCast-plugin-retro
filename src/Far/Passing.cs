@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Media;
 using VibeCast.Core;
+using VibeCast.Retro.Room;
 using Vortice.Direct3D11;
 
 namespace VibeCast.Retro.Far;
@@ -15,31 +16,39 @@ internal sealed record Pass(string From, string To, bool Now);
 
 /// <summary>
 /// How that looks: the picture of the game goes back a little and floats, while light flows below it from the character of the one to that of the
-/// other. Then it comes forward again. The game goes on in it all the time, but for the moment that it stands still.
+/// other. The one throws the console to the other. Then it comes forward again. The game goes on in it all the time, but for the moment that it stands still.
 /// </summary>
-internal sealed class Passing(Avatar from, Avatar to, Color one, Color two, Words title)
+internal sealed class Passing(Avatar from, Avatar to, Color one, Color two, Words title, string console = "")
 {
     /// <summary>In seconds. The game is only handed over once its picture has gone back.</summary>
     public const double Away = 0.45, Back = 0.6, Least = 1.1;
+    /// <summary>So long the console falls into the arms of the other once the game is there. Only then the picture comes forward.</summary>
+    public const double Catch = 0.34;
+    private const double Stands = 0.14;
     private const double Most = 12;
     public Avatar From => from;
     public Avatar To => to;
     public Color One => one;
     public Color Two => two;
     public Words Title => title;
+    /// <summary>What the game is played on.</summary>
+    public string Console => console;
     public double Since { get; } = Entrance.Now;
     private double _landed = double.PositiveInfinity;
 
     /// <summary>The game is there.</summary>
     public void Land() => Interlocked.CompareExchange(ref _landed, Math.Max(Entrance.Now, Since + Least), double.PositiveInfinity);
     private double Landed => Math.Min(Volatile.Read(ref _landed), Since + Most);
-    public bool Over(double now) => now >= Landed + Back;
+    /// <summary>When the game was there. In the future while it is not.</summary>
+    public double Landing => Landed;
+    private double Comes => Landed + Catch + Stands;
+    public bool Over(double now) => now >= Comes + Back;
 
     /// <summary>How far the picture is back, from 0 to 1.</summary>
     public float Out(double now)
     {
         static double Soft(double t) { t = Math.Clamp(t, 0, 1); return t * t * t * (t * (6 * t - 15) + 10); }
-        return (float)(Soft((now - Since) / Away) * (1 - Soft((now - Landed) / Back)));
+        return (float)(Soft((now - Since) / Away) * (1 - Soft((now - Comes) / Back)));
     }
     /// <summary>How much of the way the light has gone. It arrives when the game does.</summary>
     public float Way(double now)
@@ -54,6 +63,8 @@ internal sealed class Passing(Avatar from, Avatar to, Color one, Color two, Word
 internal sealed class PassingOver(Retro retro)
 {
     private Passing? _now;
+    /// <summary>It is seen just now.</summary>
+    public bool Going => _now is { } p && !p.Over(Entrance.Now);
 
     /// <summary>What is drawn from now on. The same as before, or null, when nothing has changed.</summary>
     public Passing? See(Visual at, Pass? pass, GameSystem console)
@@ -66,7 +77,7 @@ internal sealed class PassingOver(Retro retro)
         Avatar Of(Person? p, bool plays) => new(Avatar.IdOf(p?.Avatar, p?.Face ?? ""), p?.Colour ?? 0) { Act = plays ? AvatarAct.Play : AvatarAct.Idle, Pad = PadSketch.InHand(console), Screen = new Vector2(plays ? -0.5f : 0.6f, 0.2f) };
         var (giver, taker) = (Of(from, false), Of(to, true));
         giver.Feel("\U0001F44B");
-        return _now = new(giver, taker, Faces.Tone(from?.Colour ?? 0), Faces.Tone(to?.Colour ?? 0), PlayScreen.Drawn(at, $"{to?.Name ?? "Someone"} takes over", null));
+        return _now = new(giver, taker, Faces.Tone(from?.Colour ?? 0), Faces.Tone(to?.Colour ?? 0), PlayScreen.Drawn(at, $"{to?.Name ?? "Someone"} takes over", null), console.Id);
     }
 }
 
@@ -157,6 +168,9 @@ internal sealed unsafe class PassingPainter : IDisposable
     private readonly ID3D11SamplerState _soft;
     private readonly AvatarPainter _people;
     private readonly Hint _title;
+    private readonly ShowpiecePainter? _gear;
+    private GearPose? _thrown;
+    private bool _caught;
     private readonly nint _device, _context;
     public Passing Of { get; }
 
@@ -170,14 +184,33 @@ internal sealed unsafe class PassingPainter : IDisposable
         _soft = device.CreateSamplerState(new SamplerDescription(Filter.MinMagMipLinear, TextureAddressMode.Clamp, TextureAddressMode.Clamp, TextureAddressMode.Clamp));
         _people = new(_device, _context);
         _title = new(device, of.Title);
+        if (Kit.All.ContainsKey(of.Console)) _gear = new(device, context);
     }
 
     /// <summary>Both characters, before anything else, for that leaves nothing as it was.</summary>
-    public void Prepare(int high)
+    public void Prepare(int width, int high, float left)
     {
         var (w, h) = (Wide(high), Tall(high));
-        _people.Draw([new(Of.From, 0, 0, w, h, AvatarFrame.Bust, 0.42f, 0.5f), new(Of.To, w, 0, w, h, AvatarFrame.Bust, -0.42f, 0.5f)], w * 2, h, Entrance.Now);
+        var now = Entrance.Now;
+        if (_gear is not null)
+        {
+            // It stands before them, at the side where the other one is.
+            var (size, room) = (h * 0.60f, Room(width, high, left));
+            var pose = Gear.Over(Of, new(room + w * 0.40f, high * 0.035f, size), new(width - room - w * 0.40f, high * 0.035f, size), high * 0.42f, now);
+            _thrown = _gear.Draw(pose, now) ? pose : null;
+            // Both follow it with their eyes.
+            if (_thrown is not null)
+                foreach (var (who, x) in new[] { (Of.From, room), (Of.To, width - room) })
+                {
+                    var (aside, up) = ((pose.X - x) / (width * 0.4f), (pose.Up - h * 0.5f) / (high * 0.35f));
+                    lock (who) who.Screen = new(Math.Clamp(aside, -1, 1), Math.Clamp(up, -0.6f, 1));
+                }
+            if (!_caught && now >= Of.Landing + Passing.Catch) { _caught = true; lock (Of.To) Of.To.Feel("\U0001F389"); }
+        }
+        _people.Draw([new(Of.From, 0, 0, w, h, AvatarFrame.Bust, 0.42f, 0.5f), new(Of.To, w, 0, w, h, AvatarFrame.Bust, -0.42f, 0.5f)], w * 2, h, now);
     }
+    /// <summary>The middle of a character, from the edge: beside the picture where there is room, else over its corners.</summary>
+    private static float Room(int width, int height, float left) => Math.Max(Wide(height) * 0.62f, Math.Min(left / 2, width * 0.2f));
     private static int Tall(int high) => (int)(high * 0.30);
     private static int Wide(int high) => (int)(high * 0.29);
 
@@ -191,8 +224,7 @@ internal sealed unsafe class PassingPainter : IDisposable
         var (w, h) = (game.W * small, game.H * small);
         var (x, y) = (game.X + (game.W - w) / 2, game.Y + (game.H - h) / 2 + height * back * (0.004f * MathF.Sin((float)(now - Of.Since) * 2.2f) - 0.012f));
         var (cw, ch) = (Wide(height), Tall(height));
-        // Beside the picture where there is room, else over its corners.
-        var room = Math.Max(cw * 0.62f, Math.Min(x / 2, width * 0.2f));
+        var room = Room(width, height, x);
         var low = height - ch - (int)(height * 0.035);
         var hands = low + ch * 0.80f;
         static Vector4 Light(Color c) => new(MathF.Pow(c.R / 255f, 2.2f), MathF.Pow(c.G / 255f, 2.2f), MathF.Pow(c.B / 255f, 2.2f), 1);
@@ -215,20 +247,26 @@ internal sealed unsafe class PassingPainter : IDisposable
         context.Draw(3, 0);
 
         _title.Begin(context, target);
-        // The one who gets it comes a little later.
-        void Put(int which, float middle, double after)
+        float Below(double after)
         {
             var up = Math.Clamp((now - Of.Since - after) / 0.5, 0, 1);
             up = 1 + 2.2 * Math.Pow(up - 1, 3) + 1.2 * Math.Pow(up - 1, 2);
-            var below = (int)((1 - Math.Min(up, back * 1.15)) * (ch + height * 0.04));
+            return (float)((1 - Math.Min(up, back * 1.15)) * (ch + height * 0.04));
+        }
+        // The one who gets it comes a little later.
+        void Put(int which, float middle, double after)
+        {
+            var below = (int)Below(after);
             var top = low + below;
             _title.Put(context, _people.Picture, cw * 2, ch, (int)(middle - cw / 2f), top, new(which * cw, 0, cw, Math.Min(ch, height - top)), hdr, white);
         }
         Put(0, room, 0.05);
         Put(1, width - room, 0.15);
+        // It comes and goes with whoever has it.
+        if (_thrown is { } gear) _gear!.Put(_title, gear, height, gear.Lands ? Below(now < Of.Landing ? 0.05 : 0) : 0, hdr, white);
         _title.Put(context, (width - Of.Title.Width) / 2, (int)(height * 0.028f - (1 - back) * height * 0.09f), new(0, 0, Of.Title.Width, Of.Title.Height), back, hdr, white);
         _title.End(context);
     }
 
-    public void Dispose() { _people.Dispose(); _title.Dispose(); _vertex.Dispose(); _pixel.Dispose(); _values.Dispose(); _soft.Dispose(); }
+    public void Dispose() { _people.Dispose(); _gear?.Dispose(); _title.Dispose(); _vertex.Dispose(); _pixel.Dispose(); _values.Dispose(); _soft.Dispose(); }
 }

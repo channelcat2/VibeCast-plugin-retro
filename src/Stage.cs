@@ -43,6 +43,8 @@ internal sealed unsafe class Stage : IDisposable
     public Far.Passing? Passing { get; set; }
     private Far.PassingPainter? _passing;
     private AvatarPainter? _painter;
+    private Room.ShowpiecePainter? _gears;
+    private Far.GearPose? _gear;
     /// <summary>The graphics card can't draw the characters, so icons take their place.</summary>
     internal static bool Faceless { get; private set; }
     public ID3D11Device Device => _device;
@@ -232,6 +234,7 @@ internal sealed unsafe class Stage : IDisposable
         if (!Fit()) return false;
         var (x, y, w, h) = Where(how, aspect);
         var people = Sides.View is { } who && Draw(who, Sides.Held); // First, for they leave nothing set.
+        _gear = people ? Stand(Sides.View!) : null;
         var back = Over(how, aspect, time);
         if (back == 0) Filter(how, time, _target!, _size.W, _size.H, (x, y, w, h), _hdr ? FrameColour.Pq : FrameColour.Sdr);
         if (Say.Words != _hint?.Of) { _hint?.Dispose(); _hint = Say.Words is null ? null : new Hint(_device, Say.Words); }
@@ -256,7 +259,7 @@ internal sealed unsafe class Stage : IDisposable
             if (_passing?.Of != passing) { _passing?.Dispose(); _passing = null; _passing = new(_device, _context, passing); }
             var back = passing.Out(now);
             if (back <= 0) return 0;
-            _passing.Prepare(_size.H);
+            _passing.Prepare(_size.W, _size.H, Where(how, aspect).X);
             if (Tube(how, aspect, time, true) is not { } game) return 0;
             _passing.Draw(_context, _target!, _size.W, _size.H, game, _hdr, how.White);
             return Math.Max(back, 0.0001f);
@@ -295,6 +298,24 @@ internal sealed unsafe class Stage : IDisposable
         catch (Exception e) when (e is COMException or DllNotFoundException or EntryPointNotFoundException) { Faceless = true; return false; }
     }
 
+    /// <summary>The console beside whoever runs the game, in a picture of its own. Null when there is none.</summary>
+    private Far.GearPose? Stand(Far.SideView view)
+    {
+        if (view.Gear is not { } gear || _noGear) return null;
+        var (now, begun) = (Far.Entrance.Now, gear.Since);
+        // It comes only when it is its turn, after whoever it stands beside.
+        if (now < begun && gear.From is null) return null;
+        try
+        {
+            _gears ??= new(_device, _context);
+            var pose = gear.Now(now);
+            return _gears.Draw(pose, now) ? pose : null;
+        }
+        // The game goes on without it.
+        catch (Exception e) when (e is COMException or SharpGen.Runtime.SharpGenException or DllNotFoundException or EntryPointNotFoundException or InvalidOperationException) { _noGear = true; return null; }
+    }
+    private bool _noGear;
+
     /// <summary>In the lower corners: in the black beside the picture, or over its edges when there is none.</summary>
     private void Beside(Far.SideView view, float white, bool people, float back)
     {
@@ -314,6 +335,12 @@ internal sealed unsafe class Stage : IDisposable
                 at += p.At.W;
             }
             _sides.Put(_context, x, y, p.From with { H = p.From.H - Math.Max(0, below) }, 1, _hdr, white);
+        }
+        if (_gear is { } gear && back < 0.6f)
+        {
+            // It goes down with its owner, but not while it is in the air.
+            var low = Math.Max(gear.Lands ? view.With?.Below(now) ?? 0 : 0, back * 1.6);
+            _gears!.Put(_sides, gear, _size.H, (float)Math.Max(low, 0) * 3 * gear.Size, _hdr, white);
         }
         _sides.End(_context);
     }
@@ -452,6 +479,7 @@ internal sealed unsafe class Stage : IDisposable
         _turn?.Dispose();
         _shared?.Dispose();
         _painter?.Dispose();
+        _gears?.Dispose();
         _tube?.Dispose();
         foreach (var f in _filters.Values) f.Dispose();
         _target?.Dispose();
