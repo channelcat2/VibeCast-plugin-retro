@@ -94,7 +94,7 @@ internal sealed class RoomScreen : Screen
         UpdateLayout();
         Settle();
         var scene = _scene = new Scene(_window.Handle, _retro.Host.Hdr.On, _retro.Host.Data, g => _retro.Art.Box(g, 640), _retro.Art.Scan, (g, side) => _retro.Art.Side(g, side, side == BoxSide.Front ? 1024 : 0),
-            new Sheets(_retro.Art.Held, g => _retro.Art.Cover(g, 1000), _retro.Art.Scene, _retro.Art.Scan, _retro.Host.Log), () => _retro.Pads.Taken, _retro.Host.Log) { Box = _retro.Art.Ahead, Close = _retro.Art.Close, Short = _short, Hears = () => _retro.Settings.RoomSound, Skin = Skin.Of(_retro.Settings.RoomSkin) };
+            new Sheets(_retro.Art.Held, g => _retro.Art.Cover(g, 1000), _retro.Art.Scene, _retro.Art.Scan, _retro.Host.Log), () => _retro.Pads.Taken, _retro.Host.Log) { Box = _retro.Art.Ahead, Close = _retro.Art.Close, Short = _short, Hears = () => _retro.Settings.RoomSound, Wears = _retro.Settings.WearsOn, Skin = Skin.Of(_retro.Settings.RoomSkin) };
         scene.Opened += () => _retro.Host.Later(() => { if (!_closed) _ready(); });
         scene.Switched += () => _retro.Host.Later(() => { _play?.Power(); if (_play is { } p) Tells(p, 450); });
         scene.Pressed += () => _retro.Host.Later(() => _play?.Reset());
