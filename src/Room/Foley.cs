@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Numerics;
+using System.Runtime.InteropServices;
 using SDL;
 using static SDL.SDL3;
 
@@ -6,7 +8,7 @@ namespace VibeCast.Retro.Room;
 
 /// <summary>
 /// Plays the sounds of the room. They are made on a thread of their own that gives way to everything else, those of the console in focus first,
-/// and each comes from where the thing is that makes it, with a little echo of the room.
+/// and each comes from where the thing is that makes it, with a little echo of the room. On headphones, <see cref="Room.Phones"/> places them.
 /// </summary>
 internal sealed unsafe class Foley : IDisposable
 {
@@ -19,22 +21,33 @@ internal sealed unsafe class Foley : IDisposable
 
     private readonly Action<string> _log;
     private readonly Func<string> _how;
+    private readonly Func<string, string?> _choice;
     private readonly SDL_AudioDeviceID _device;
     private readonly SDL_AudioStream*[] _streams = new SDL_AudioStream*[10];
-    private readonly SDL_AudioStream* _quiet, _turns;
+    private readonly SDL_AudioStream* _quiet, _turns, _around;
     private readonly bool _there;
     private readonly Random _chance = new();
     private int _next;
 
     /// <param name="how">What was chosen in the settings, asked each time.</param>
-    public Foley(Action<string> log, Func<string> how)
+    /// <param name="choice">What was chosen for an output, by its id: one of <see cref="Output.Ways"/>, or null.</param>
+    public Foley(Action<string> log, Func<string> how, Func<string, string?>? choice = null)
     {
-        (_log, _how) = (log, how);
+        (_log, _how, _choice) = (log, how, choice ?? (_ => null));
         if (Check) SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
         SDL_SetHint(SDL_HINT_AUDIO_DEVICE_STREAM_NAME, "VibeCast");
         _there = SDL_InitSubSystem(SDL_InitFlags.SDL_INIT_AUDIO);
         if (!_there) { log($"no sound in the room: {SDL_GetError()}"); return; }
+        Ask(false);
+        // When Windows places sounds around the head too, it would be done twice. This one goes past that.
+        var past = _wears && Output.Last is { Placed: true };
+        if (past) SDL_SetHint(SDL_HINT_AUDIO_DEVICE_RAW_STREAM, "1");
         _device = SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, null);
+        if (past)
+        {
+            SDL_SetHint(SDL_HINT_AUDIO_DEVICE_RAW_STREAM, "0");
+            if (_device == 0) _device = SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, null);
+        }
         if (_device == 0) { log($"no sound in the room: {SDL_GetError()}"); return; }
         SDL_AudioStream* Open(SDL_AudioFormat format, int rate)
         {
@@ -48,6 +61,15 @@ internal sealed unsafe class Foley : IDisposable
         if (_quiet is not null) SDL_SetAudioStreamGain(_quiet, 0);
         _turns = Open(SDL_AudioFormat.SDL_AUDIO_F32LE, Making.Rate);
         if (_turns is not null) SDL_SetAudioStreamGain(_turns, 0);
+        _around = Open(SDL_AudioFormat.SDL_AUDIO_F32LE, Making.Rate);
+        if (_around is not null)
+        {
+            // The thread of the sound output only knocks, with a function of Windows that takes what knocks as its first argument. It never waits for the garbage collector.
+            SDL_SetAudioStreamGetCallback(_around, (delegate* unmanaged[Cdecl]<nint, SDL_AudioStream*, int, int, void>)NativeLibrary.GetExport(NativeLibrary.Load("kernel32.dll"), "SetEvent"), _knock.SafeWaitHandle.DangerousGetHandle());
+            _giver = new Thread(Give) { IsBackground = true, Name = "Room sound", Priority = ThreadPriority.Highest };
+            _giver.Start();
+        }
+        _asks = new Timer(_ => Ask(true), null, 1500, 1500);
         SDL_ResumeAudioDevice(_device);
         _maker = new Thread(Work) { IsBackground = true, Name = "Room sounds", Priority = ThreadPriority.BelowNormal };
         _maker.Start();
@@ -56,18 +78,22 @@ internal sealed unsafe class Foley : IDisposable
     // ---- Making them ----
 
     /// <summary>A sound, and what comes back from the walls, for both sides.</summary>
-    internal sealed record Take(float[] Dry, float[] Echo);
+    internal sealed record Take(float[] Dry, float[] Echo)
+    {
+        /// <summary>What a wall gives back of it, for headphones.</summary>
+        public float[] Dull => field ??= Room.Phones.Dulled(Dry);
+    }
     public static Take Finished(string name, int take) { var dry = Noises.Make(name, take); return new(dry, Echo.Of(dry)); }
 
     private readonly ConcurrentDictionary<(string Name, int Take), Take> _made = [];
-    private readonly ConcurrentDictionary<string, short[]> _rooms = [];
+    private readonly ConcurrentDictionary<string, (short[] Both, float[] Left, float[] Right)> _rooms = [];
     private readonly Dictionary<string, int> _last = [];
     private readonly Thread? _maker;
     private readonly object _work = new();
     private string[] _wanted = [];
     private string? _room, _drive;
-    private readonly ConcurrentDictionary<string, float[]> _drives = [];
-    private bool _end;
+    private readonly ConcurrentDictionary<string, (float[] Both, Take Bare)> _drives = [];
+    private volatile bool _end;
 
     /// <summary>These are needed soon, the first ones first. What was made for other consoles goes when there is too much of it.</summary>
     /// <param name="drive">What turns in the console, see <see cref="Drive"/>. Null for nothing.</param>
@@ -102,8 +128,8 @@ internal sealed unsafe class Foley : IDisposable
                     if (_made.Count > 260) foreach (var old in _made.Keys) if (!_wanted.Contains(old.Name)) _made.TryRemove(old, out _);
                 }
                 if (job is { } j) _made[j] = Finished(j.Name, j.Take);
-                else if (drive is not null) { _drives.Clear(); _drives[drive] = Going(drive); }
-                else { _rooms.Clear(); _rooms[room!] = Quiet.Of(room!); }
+                else if (drive is not null) { _drives.Clear(); _drives[drive] = (Going(drive), new(Bare(drive), [])); }
+                else { _rooms.Clear(); _rooms[room!] = Apart(Quiet.Of(room!)); }
             }
         }
         catch (Exception e) { _log($"the sounds of the room can't be made: {e}"); }
@@ -112,13 +138,81 @@ internal sealed unsafe class Foley : IDisposable
     /// <summary>What goes on for as long as a console is on, for both ears and with what the room answers. Its end fits its beginning.</summary>
     internal static float[] Going(string drive)
     {
-        var colon = drive.IndexOf(':');
-        var one = Drive.All[drive[..colon]].On(drive, int.Parse(drive[(colon + 1)..]) / 100f);
+        var one = Bare(drive);
         // The second time around, the room still answers to the first.
         var echo = Echo.Of([.. one, .. one]);
         var to = new float[one.Length * 2];
         for (var i = 0; i < to.Length; i++) to[i] = (one[i / 2] + 0.42f * echo[to.Length + i]) * Master;
         return to;
+    }
+
+    /// <summary>The same without the room.</summary>
+    internal static float[] Bare(string drive)
+    {
+        var colon = drive.IndexOf(':');
+        return Drive.All[drive[..colon]].On(drive, int.Parse(drive[(colon + 1)..]) / 100f);
+    }
+    /// <summary>A background, and each of its two sides.</summary>
+    internal static (short[], float[], float[]) Apart(short[] s)
+    {
+        var (l, r) = (new float[s.Length / 2], new float[s.Length / 2]);
+        for (var i = 0; i < l.Length; i++) (l[i], r[i]) = (s[i * 2] / 32768f, s[i * 2 + 1] / 32768f);
+        return (s, l, r);
+    }
+
+    // ---- On headphones ----
+
+    private volatile bool _wears;
+    private readonly Timer? _asks;
+    private readonly AutoResetEvent _knock = new(false);
+    private readonly Thread? _giver;
+    private volatile Placer? _placer;
+    /// <summary>How often a piece came too late.</summary>
+    private int _late;
+
+    /// <summary>Whether somebody has headphones on. They may put them on at any time.</summary>
+    private void Ask(bool tell)
+    {
+        var now = Output.Ask();
+        var wears = Check && Environment.GetEnvironmentVariable("VIBECAST_RETRO_PHONES") is { Length: > 0 } said ? said == "1" : now?.For(_choice(now.Id)) == true;
+        // It takes a moment to make, and nobody waits here.
+        if (wears && _placer is null) _placer = new();
+        if (tell && wears != _wears) _log(wears ? "the sounds of the room are placed for headphones" : "the sounds of the room are for loudspeakers");
+        _wears = wears;
+    }
+
+    /// <summary>Works out what is heard on headphones, a little ahead: one piece is played while there is still another one.</summary>
+    private void Give()
+    {
+        var (piece, turn, target, given) = (new float[Room.Phones.Block * 2], 0, 0, false);
+        while (true)
+        {
+            _knock.WaitOne();
+            if (_end) return;
+            if (_placer is not { } p) continue;
+            if (turn++ % 200 == 0)
+            {
+                SDL_AudioSpec spec;
+                var samples = 0;
+                if (!SDL_GetAudioDeviceFormat(_device, &spec, &samples) || spec.freq <= 0) (samples, spec.freq) = (480, Making.Rate);
+                target = 2 * Math.Clamp(samples * Making.Rate / spec.freq, 240, 2048) * 8;
+            }
+            var waits = SDL_GetAudioStreamQueued(_around);
+            if (given && waits == 0) _late++;
+            for (given = false; waits < target && p.Room.Waiting; waits += piece.Length * 4)
+            {
+                p.Room.Next(piece);
+                fixed (float* f = piece) SDL_PutAudioStreamData(_around, (nint)f, piece.Length * 4);
+            }
+            given = p.Room.Waiting;
+        }
+    }
+
+    /// <summary>Whoever looks is there now, and so are the things that are still heard. For each picture.</summary>
+    public void Follow(double seconds, World w, string room)
+    {
+        if (!_there || !_wears || _placer is not { } p) return;
+        p.Follow((float)seconds, w, room);
     }
 
     // ---- Playing them ----
@@ -149,12 +243,20 @@ internal sealed unsafe class Foley : IDisposable
         Take? take = null;
         for (var k = 0; k < Noises.Takes && take is null; k++) if (_made.TryGetValue((h.Name, (from + k) % Noises.Takes), out take)) _last[h.Name] = (from + k) % Noises.Takes;
         if (take is null) { _log($"the sound {h.Name} was not ready"); return; }
+        var pace = h.Name is "blow" or "tube" || Note(h.Name) || h.Name.StartsWith("pc") ? 1 : 0.975f + 0.05f * (float)_chance.NextDouble();
+        if (Check) _log($"heard {h.Name}, loud {h.Loud:0.0}, side {h.Side:0.00}, near {h.Near:0.00}{(_wears ? ", placed" : "")}");
+        if (_wears && _placer is { } placer)
+        {
+            placer.Play(take, h, pace);
+            _knock.Set();
+            Wake();
+            return;
+        }
         // One that is silent, or else the oldest.
         SDL_AudioStream* s = null;
         for (var i = 0; i < _streams.Length && s is null; i++) if (_streams[(_next + i) % _streams.Length] is var free && free is not null && SDL_GetAudioStreamQueued(free) == 0) { s = free; _next += i + 1; }
         if (s is null) { s = _streams[_next++ % _streams.Length]; if (s is null) return; SDL_ClearAudioStream(s); }
-        SDL_SetAudioStreamFrequencyRatio(s, h.Name is "blow" or "tube" || Note(h.Name) || h.Name.StartsWith("pc") ? 1 : 0.975f + 0.05f * (float)_chance.NextDouble());
-        if (Check) _log($"heard {h.Name}, loud {h.Loud:0.0}, side {h.Side:0.00}, near {h.Near:0.00}");
+        SDL_SetAudioStreamFrequencyRatio(s, pace);
         var a = Mix(take, h);
         fixed (float* p = a) SDL_PutAudioStreamData(s, (nint)p, a.Length * 4);
         SDL_FlushAudioStream(s);
@@ -185,11 +287,13 @@ internal sealed unsafe class Foley : IDisposable
         if (_on != drive) { loud = 0; if (_loud <= 0) { _on = drive; SDL_ClearAudioStream(_turns); } }
         var before = _loud;
         _loud += Math.Clamp(loud - _loud, -(float)seconds / 0.45f, (float)seconds / 1.4f);
-        if (_loud != before) SDL_SetAudioStreamGain(_turns, _loud * _loud);
+        var placed = _wears ? _placer : null;
+        if (placed is not null || _loud != before || _loud > 0) SDL_SetAudioStreamGain(_turns, placed is null ? _loud * _loud : 0);
+        _placer?.Runs(placed is not null && _loud > 0 && _on is { } on && _drives.TryGetValue(on, out var bare) ? bare.Bare : null, _loud * _loud);
         if (Check && before <= 0 != _loud <= 0) _log(_loud > 0 ? $"heard {_on} turning" : $"{_on} is still");
         if (_loud <= 0) return;
         Wake();
-        if (_drives.GetValueOrDefault(_on!) is { } sound && SDL_GetAudioStreamQueued(_turns) < Making.Rate * 8 * 3) fixed (float* p = sound) SDL_PutAudioStreamData(_turns, (nint)p, sound.Length * 4);
+        if (placed is null && _drives.GetValueOrDefault(_on!).Both is { } sound && SDL_GetAudioStreamQueued(_turns) < Making.Rate * 8 * 3) fixed (float* p = sound) SDL_PutAudioStreamData(_turns, (nint)p, sound.Length * 4);
     }
 
     private bool _rests;
@@ -211,10 +315,12 @@ internal sealed unsafe class Foley : IDisposable
         _air += Math.Clamp(air - _air, -(float)seconds / 0.5f, (float)seconds / 1.8f);
         if (_quiet is not null)
         {
-            if (_air != before) SDL_SetAudioStreamGain(_quiet, _air * _air);
+            var placed = _wears ? _placer : null;
+            if (placed is not null || _air != before || _air > 0) SDL_SetAudioStreamGain(_quiet, placed is null ? _air * _air : 0);
+            _placer?.Outside(placed is not null && _air > 0 && _in is { } here && _rooms.TryGetValue(here, out var both) ? both : null, _air * _air);
             if (_air > 0) Wake();
             // Once more, a good while before it ends.
-            if (_air > 0 && _in is { } now && _rooms.TryGetValue(now, out var sound) && SDL_GetAudioStreamQueued(_quiet) < Quiet.Rate * 4 * 6) fixed (short* p = sound) SDL_PutAudioStreamData(_quiet, (nint)p, sound.Length * 2);
+            if (placed is null && _air > 0 && _in is { } now && _rooms.TryGetValue(now, out var sound) && SDL_GetAudioStreamQueued(_quiet) < Quiet.Rate * 4 * 6) fixed (short* p = sound.Both) SDL_PutAudioStreamData(_quiet, (nint)p, sound.Both.Length * 2);
         }
         _busy += seconds;
         if (!_rests && _busy > 5) { _rests = true; SDL_PauseAudioDevice(_device); }
@@ -224,10 +330,15 @@ internal sealed unsafe class Foley : IDisposable
     {
         lock (_work) { _end = true; Monitor.PulseAll(_work); }
         _maker?.Join(3000);
+        _asks?.Dispose();
+        _knock.Set();
+        _giver?.Join(3000);
+        if (_late > 0) _log($"the sound of the room came too late {_late} times");
         if (!_there) return;
         foreach (var s in _streams) if (s is not null) SDL_DestroyAudioStream(s);
         if (_quiet is not null) SDL_DestroyAudioStream(_quiet);
         if (_turns is not null) SDL_DestroyAudioStream(_turns);
+        if (_around is not null) SDL_DestroyAudioStream(_around);
         if (_device != 0) SDL_CloseAudioDevice(_device);
         SDL_QuitSubSystem(SDL_InitFlags.SDL_INIT_AUDIO);
     }

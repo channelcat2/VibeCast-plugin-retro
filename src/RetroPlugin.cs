@@ -147,6 +147,16 @@ public sealed class RetroPlugin : IPlugin
             Value = () => Room.Foley.Ways.FirstOrDefault(w => w.Id == s.RoomSound).Name ?? "On", Choices = () => [.. Room.Foley.Ways.Select(w => w.Name)],
             At = () => Math.Max(0, Array.FindIndex(Room.Foley.Ways, w => w.Id == s.RoomSound)), Pick = i => { s.RoomSound = Room.Foley.Ways[i].Id; s.Save(); },
         };
+        // Windows is asked on another thread. The first time it is waited for, but never for long.
+        var asked = Task.Run(Room.Output.Ask);
+        if (Room.Output.Last is null) asked.Wait(150);
+        int Wears() => Math.Max(0, Array.FindIndex(Room.Output.Ways, w => w.Id == (Room.Output.Last is { } o ? s.WearsOn(o.Id) : null)));
+        yield return new("Sound", MenuIcons.Sound, "Spatial audio for headphones", () => "Game room sounds come from in front of you and follow what moves. Automatic turns this on when Windows detects headphones. If yours are connected to a DAC, amplifier or speaker jack, choose On."
+            + (Room.Output.Last is { } o ? $" Saved for {o.Name}." : ""))
+        {
+            Value = () => Wears() is var w && w == 0 && Room.Output.Last is { } o ? $"Automatic ({(o.Phones ? "on" : "off")})" : Room.Output.Ways[w].Name, Choices = () => [.. Room.Output.Ways.Select(w => w.Name)], At = Wears,
+            Pick = i => { if (Room.Output.Last is not { } o) return; s.Headphones = new(s.Headphones) { [o.Id] = Room.Output.Ways[i].Id }; s.Save(); },
+        };
         yield return new("Picture", MenuIcons.Sun, "Use HDR for games", () => r.Host.Hdr.Supported
             ? "Turns on HDR while you play, so CRT filters look brighter. If HDR is already on in Windows, it's always used."
             : "This display doesn't support HDR.")

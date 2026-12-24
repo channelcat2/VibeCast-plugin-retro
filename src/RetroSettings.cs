@@ -185,6 +185,9 @@ internal sealed class RetroSettings
     [Personal] public string View { get; set; } = GamesScreen.Room;
     /// <summary>What is heard in the game room: one of <see cref="Room.Foley.Ways"/>.</summary>
     [Personal] public string RoomSound { get; set; } = Room.Foley.All;
+    /// <summary>For a sound output, by its id: one of <see cref="Room.Output.Ways"/>. One that isn't here goes by what Windows says. Never changed, only replaced, for other threads look.</summary>
+    public Dictionary<string, string> Headphones { get; set; } = [];
+    public string? WearsOn(string output) => Headphones.GetValueOrDefault(output);
     /// <summary>The look of the game room: one of <see cref="Room.Skin.All"/>.</summary>
     [Personal] public string RoomSkin { get; set; } = Room.Skin.All[0].Id;
     [Personal] public string Sound { get; set; } = SoundFilter.Off;
