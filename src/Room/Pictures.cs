@@ -140,8 +140,8 @@ internal sealed class Pictures : ICovers, IDisposable
         if (focus is null || focus == _around) return;
         // Whoever leaps there sees the boxes first.
         var far = _around is { } was && Math.Abs(was.At.X - focus.At.X) > 1.5f;
-        // While somebody runs along the shelf, the fronts of all that comes next are more important than what is seen of a box from near by.
-        var runs = Environment.TickCount64 - _moved < 250;
+        // While somebody runs along the shelf, only the fronts are made. What is seen of a box from near by waits until the end, for on the way it would be made for nothing.
+        var runs = !far && Environment.TickCount64 - _moved < Run;
         _moved = Environment.TickCount64;
         _around = focus;
         var tasks = new List<Task_>();
@@ -166,12 +166,22 @@ internal sealed class Pictures : ICovers, IDisposable
         tasks.AddRange(near.Take(Spines).Select(q => Of(q, What.Spine)));
         tasks.AddRange(near.Skip(70).Select(q => Of(q, What.Front)));
         if (far) tasks.InsertRange(1, near.Take(48).Select(q => Of(q, What.Front)).Prepend(Of(focus, What.Label)));
-        else if (runs) tasks.InsertRange(1, near.Select(q => Of(q, What.Front)));
         tasks = [.. tasks.DistinctBy(t => (t.Key, t.What))];
         _keep = [.. tasks.Select(t => (t.Key, t.What))];
+        _rest = runs ? tasks : null;
+        if (runs) tasks = [Of(focus, What.Front), Of(focus, What.Label), Of(focus, What.Spine), .. tasks.Where(t => (t.What == What.Front || t.Game is null) && t.Key != focus.Game.Id)];
+        Want(tasks, p, focus.Index);
+    }
+    /// <summary>Steps that follow each other within so many milliseconds are a run.</summary>
+    private const int Run = 150;
+    /// <summary>All that is wanted once the run is over.</summary>
+    private List<Task_>? _rest;
+
+    private void Want(List<Task_> tasks, IReadOnlyList<Place> p, int at)
+    {
         lock (_lock)
         {
-            (_all, _at) = (p, focus.Index);
+            (_all, _at) = (p, at);
             // Those that had to make room are painted again when they come near.
             foreach (var t in tasks) if (_entries.TryGetValue(t.Key, out var e) && e.Slot[(int)t.What] < 0) { if (_gone.Remove((t.Key, t.What))) _done.Remove((t.Key, t.What)); }
             _wanted = tasks;
@@ -201,6 +211,7 @@ internal sealed class Pictures : ICovers, IDisposable
     public void Take(IPlaces r, float seconds, int most = 3)
     {
         _clock++;
+        if (_rest is { } rest && Environment.TickCount64 - _moved >= Run) { _rest = null; Want(rest, _all!, _at); }
         // A front is an eighth of the size of a large cover.
         Some(r, _fronts, most * 4);
         Some(r, _ready, most);
@@ -647,6 +658,8 @@ internal sealed class Pictures : ICovers, IDisposable
 
     private static void Keep(string file, Vector3 colour, byte[][] sizes)
     {
+        // Whatever the reason is, one without any colour is never kept.
+        if (sizes.All(s => s.AsSpan().IndexOfAnyExcept((byte)0) < 0)) return;
         var to = $"{file}.{Environment.CurrentManagedThreadId}";
         try
         {
