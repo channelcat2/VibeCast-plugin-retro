@@ -245,6 +245,21 @@ public class StickerTests
         Assert.False(Real(Folder(), _ => Task.FromResult<BitmapSource?>(null)));
         Assert.False(Real(Folder(), _ => Task.FromResult<BitmapSource?>(Scan(500, 500, 0, 0, 1, 1))));
     }
+
+    /// <summary>The first who asks for a scan is told that the site is away. Meanwhile somebody else, who fetches ahead, puts it on the disk. Then it is there, and nobody asks on and on.</summary>
+    [Fact]
+    public void AScanThatCameAnotherWayIsTheRealOne()
+    {
+        var scan = Scan(950, 636, 0.254, 0.086, 0.746, 0.912);
+        var (full, folder) = (Directory.CreateTempSubdirectory("stickers").FullName, Directory.CreateTempSubdirectory("stickers").FullName);
+        Assert.True(Real(full, _ => Task.FromResult<BitmapSource?>(scan)));
+        var label = Directory.GetFiles(Path.Combine(full, "room"), "*.label").Single();
+        Assert.True(Real(folder, _ =>
+        {
+            File.Copy(label, Path.Combine(folder, "room", Path.GetFileName(label)), true);
+            return Task.FromException<BitmapSource?>(new IOException("away"));
+        }));
+    }
 }
 
 /// <summary>More of the same, in a class of its own so that it runs beside the others.</summary>

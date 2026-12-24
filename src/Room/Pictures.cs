@@ -338,7 +338,8 @@ internal sealed class Pictures : ICovers, IDisposable
             try
             {
                 while (!_end && _wait()) Thread.Sleep(300);
-                lock (_lock) _away.Remove((t.Key, t.What));
+                // Both are found out anew. The scan may have come another way since: one that is fetched ahead lies on the disk, and nobody has to ask for it.
+                lock (_lock) { _away.Remove((t.Key, t.What)); _late.Remove((t.Key, t.What)); }
                 if (t.Game is null) made = new(t.Key, What.Spine, Sizes(PaintSign(t.Name), Renderer.SpineW, Renderer.SpineH), default);
                 else if (t.What == What.Label) { if ((made = Sticker(t, again, wordsOnly)) is null) continue; }
                 else if (t.What != What.Spine) { if ((made = Face(t, again, wordsOnly, out more)) is null) continue; }
