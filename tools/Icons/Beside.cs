@@ -39,6 +39,8 @@ internal static class Beside
                 var right = i % 2 == 1;
                 var (x, y) = (i % across * wide + (right ? wide - 20 - 212 : 20), (i / across + 1) * high - 216 - 52);
                 var shot = new AvatarShot(who, 0, 0, 212, 216, AvatarFrame.Bust, right ? 0.3f : -0.3f, 0.35f);
+                // Those of the lower rows push their stick, for the cable has to follow.
+                if (i >= across) who.Press(0, i % 4 < 2 ? 1 : -1, i % 3 - 1, 0, 0);
                 for (var t = 0; t < 40; t++) people.Draw([shot], 212, 216, t / 30.0);
                 var pose = new GearPose(ids[i], right ? x + 212 - 322 : x + 322, h - (i / across + 1) * high + 54, 2 * (float)Crowd.GearWide, Lands: true);
                 painter.Draw(pose, 1);
