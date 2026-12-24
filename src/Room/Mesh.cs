@@ -19,10 +19,45 @@ internal struct Vertex(Vector3 at, Vector3 normal, Vector2 uv, float matter)
 /// </summary>
 internal sealed class Mesh
 {
-    public readonly List<Vertex> Vertices = [];
-    public readonly List<int> Indices = [];
-    /// <summary>It is finished and stays, so it lets go of the room for more.</summary>
-    public Mesh Trim() { Vertices.Capacity = Vertices.Count; Indices.Capacity = Indices.Count; return this; }
+    private List<Vertex>? _points = [];
+    private List<int>? _corners = [];
+    private (byte[] Points, byte[] Corners)? _pressed;
+    private WeakReference<Tuple<List<Vertex>, List<int>>>? _lately;
+    public List<Vertex> Vertices => _points ?? Again().Item1;
+    public List<int> Indices => _corners ?? Again().Item2;
+    /// <summary>How many there are of both, which is known without unpacking anything.</summary>
+    public (int Points, int Corners) Count { get => _points is null ? field : (_points.Count, _corners!.Count); private set; }
+
+    /// <summary>
+    /// It is finished, and only looked at when it goes to the graphics card. All shapes of the room are hundreds of megabytes, so until then they are pressed together.
+    /// Whoever does look at one gets it as it was.
+    /// </summary>
+    public Mesh Press()
+    {
+        if (_points is not { } points || _corners is not { } corners) return this;
+        Count = (points.Count, corners.Count);
+        _pressed = (Pressed.Of<Vertex>(CollectionsMarshal.AsSpan(points)), Pressed.Of<int>(CollectionsMarshal.AsSpan(corners)));
+        (_points, _corners) = (null, null);
+        return this;
+    }
+    private Tuple<List<Vertex>, List<int>> Again()
+    {
+        if (_lately is { } l && l.TryGetTarget(out var had)) return had;
+        var (points, corners) = (new List<Vertex>(), new List<int>());
+        CollectionsMarshal.SetCount(points, Count.Points);
+        CollectionsMarshal.SetCount(corners, Count.Corners);
+        CopyTo(CollectionsMarshal.AsSpan(points), CollectionsMarshal.AsSpan(corners));
+        var both = Tuple.Create(points, corners);
+        _lately = new(both);
+        return both;
+    }
+    /// <summary>All of it to where there is room for just that.</summary>
+    public void CopyTo(Span<Vertex> points, Span<int> corners)
+    {
+        if (_pressed is { } p) { Pressed.Open(p.Points, points); Pressed.Open(p.Corners, corners); return; }
+        CollectionsMarshal.AsSpan(_points).CopyTo(points);
+        CollectionsMarshal.AsSpan(_corners).CopyTo(corners);
+    }
 
     private int Add(Vector3 p, Vector3 n, Vector2 uv, Matter m) { Vertices.Add(new(p, n, uv, (int)m)); return Vertices.Count - 1; }
     private void Tri(int a, int b, int c) { Indices.Add(a); Indices.Add(b); Indices.Add(c); }
