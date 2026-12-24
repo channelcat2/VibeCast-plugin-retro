@@ -108,6 +108,20 @@ public sealed class PlacesTests
     }
 
     [Fact]
+    public void Controllers_are_told_of_also_when_somebody_else_hosts_the_party()
+    {
+        var party = Of(new("ann", 0, 0), new("ben", 0, 1));
+        using var t = new Table(GameSystem.Snes, party, 0);
+        t.Near.Party = party with { Host = "ben" };
+        t.Pads.Add(1);
+        t.Sharing.Settle();
+        t.Until(() => t.Asked == "pad:ann/1+");
+        // An older server didn't listen then, so it hears it again from the host of the party.
+        t.Near.Party = party;
+        t.Until(() => t.Asked == "pad:ann/1+ pad:ann/1+");
+    }
+
+    [Fact]
     public void Two_PCs_of_one_person_are_two_places()
     {
         using var t = new Table(GameSystem.Snes, Of(new("ann", 0, 0), new("ben", 0, 1)), 0);

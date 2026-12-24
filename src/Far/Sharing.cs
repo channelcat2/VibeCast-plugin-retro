@@ -264,8 +264,12 @@ internal sealed class Sharing : IShares, IDisposable
                     if (player == p.Player) continue;
                     (p.Player, p.Held, changed) = (player, default, true);
                 }
-            if (party is not null && party.Host != _leader) (_leader, changed) = (party.Host, true);
-            if (_order is not null && party?.Host == me) asks = Report(me, here);
+            if (party is not null && party.Host != _leader)
+            {
+                (_leader, changed) = (party.Host, true);
+                _told.Clear(); // A server before 0.1.209 only listens to the party's host, so it may have missed some.
+            }
+            if (_order is not null && party is not null) asks = Report(me, here);
         }
         foreach (var a in asks) Ask(a);
         if (!changed) return;
