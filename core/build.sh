@@ -182,6 +182,33 @@ static void update_variables(bool startup)
     struct retro_variable even = { "vibecast_even", NULL };
     even_pictures = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &even) && even.value ? atoi(even.value) : 1;"""))
 EVEN
+  # The BattleTanx games ask how long the console has been on, and below half a second they set a timer before there is a list for it, and stop for good. Half a
+  # second had always passed on the console. Here the start of a cartridge takes less, so the clock begins later for the games that the plugin names.
+  python3 - << 'CLOCK'
+def change(path, *pairs):
+    text = open(path).read()
+    for old, new in pairs:
+        assert text.count(old) == 1, (path, old, text.count(old))
+        text = text.replace(old, new)
+    open(path, 'w').write(text)
+change('mupen64plus-core/src/device/r4300/interrupt.c', ('void translate_event_queue(struct cp0* cp0, unsigned int base)\n{', """uint32_t count_at_start = 0;
+
+void translate_event_queue(struct cp0* cp0, unsigned int base)
+{
+    /* the start of the cartridge sets the clock to 0, once */
+    if (base == 0) {
+        base = count_at_start;
+        count_at_start = 0;
+    }
+"""))
+change('libretro/libretro.c', ('extern int even_pictures;\nstatic void update_variables(bool startup)\n{', """extern int even_pictures;
+extern uint32_t count_at_start;
+static void update_variables(bool startup)
+{
+    /* in ms, of which the clock counts 46875 each */
+    struct retro_variable on = { "vibecast_on", NULL };
+    if (startup) count_at_start = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &on) && on.value ? (uint32_t)atoi(on.value) * 46875 : 0;"""))
+CLOCK
   # Gauntlet Legends hands over lists of drawing that aren't complete yet, and the chip waits for the rest. When the game wants sound mixed meanwhile, it
   # asks for a pause. Without an answer the sound had to wait for the whole picture, came too late and out of order, and crackled.
   python3 - << 'PAUSE'
