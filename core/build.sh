@@ -243,6 +243,85 @@ for old, name in (('_D1:\n    mov     ARG1_REG,    eax\n', '_S1'), ('_E1:\n    a
     text = text.replace(old, old + '    xor     eax,    eax\n' + forget % (name, name))
 open(path, 'w').write(text)
 SHADOW
+  # Pokemon Snap judges a photo by drawing it again, 64 by 48 pixels large and twice, each time with a depth buffer of its own for every Pokemon, and counting in
+  # those where a Pokemon is seen. No picture had a Pokemon in it here, so none could be shown to Professor Oak: with copyAuxToRDRAM the colours were written
+  # over the depths, which only comes out right with a slower processor mode, and without it every other drawing took the depth buffer to be as wide as the
+  # screen. The console always takes the width of the picture. It also counts pixels that a Pokemon only touches, so the sizes would be too small without that.
+  python3 - << 'SNAP'
+def change(path, *pairs):
+    text = open(path).read()
+    for old, new in pairs:
+        assert text.count(old) == 1, (path, old, text.count(old))
+        text = text.replace(old, new)
+    open(path, 'w').write(text)
+change('custom/GLideN64/GLideN64.custom.ini.h', ('"generalEmulation\\\\rdramImageDitheringMode=1\\n"\n"frameBufferEmulation\\\\copyAuxToRDRAM=1\\n"\n"frameBufferEmulation\\\\copyToRDRAM=1\\n"\n"frameBufferEmulation\\\\fbInfoDisabled=0\\n"',
+    '"generalEmulation\\\\rdramImageDitheringMode=1\\n"\n"frameBufferEmulation\\\\copyToRDRAM=1\\n"\n"frameBufferEmulation\\\\fbInfoDisabled=0\\n"'))
+change('GLideN64/src/DepthBufferRender/DepthBufferRender.cpp', ('#include "DepthBufferRender.h"', '#include "DepthBufferRender.h"\n#include "Config.h"'),
+    ('void Rasterize(vertexi * vtx, int vertices, int dzdx)\n{', """/* every pixel of which one of the 8 points is inside that the console looks at, in a depth buffer as wide as the picture */
+static void RasterizeTouched(const vertexi * vtx, int vertices)
+{
+	double x[16], y[16], z[16];
+	if (vertices < 3 || vertices > 16)
+		return;
+	for (int n = 0; n < vertices; ++n) {
+		x[n] = vtx[n].x / 65536.0;
+		y[n] = vtx[n].y / 65536.0;
+		z[n] = vtx[n].z;
+	}
+	/* how the depth goes on, from the largest triangle in it */
+	double area = 0.0, best = 0.0, zx = 0.0, zy = 0.0;
+	for (int n = 1; n + 1 < vertices; ++n) {
+		const double ax = x[n] - x[0], ay = y[n] - y[0], bx = x[n + 1] - x[0], by = y[n + 1] - y[0], twice = ax * by - bx * ay;
+		area += twice;
+		if (std::abs(twice) > std::abs(best)) {
+			best = twice;
+			zx = ((z[n] - z[0]) * by - (z[n + 1] - z[0]) * ay) / twice;
+			zy = ((z[n + 1] - z[0]) * ax - (z[n] - z[0]) * bx) / twice;
+		}
+	}
+	if (best == 0.0)
+		return;
+	const double turn = area < 0.0 ? -1.0 : 1.0;
+	const double zMin = std::max(0.0, *std::min_element(z, z + vertices)), zMax = std::max(zMin, *std::max_element(z, z + vertices));
+	const int width = static_cast<int>(gDP.colorImage.width);
+	const int x0 = static_cast<int>(std::max(std::floor(*std::min_element(x, x + vertices)), static_cast<double>(gDP.scissor.ulx)));
+	const int y0 = static_cast<int>(std::max(std::floor(*std::min_element(y, y + vertices)), static_cast<double>(gDP.scissor.uly)));
+	const int x1 = static_cast<int>(std::min(std::ceil(*std::max_element(x, x + vertices)), std::min(static_cast<double>(gDP.scissor.lrx), static_cast<double>(width))));
+	const int y1 = static_cast<int>(std::min(std::ceil(*std::max_element(y, y + vertices)), static_cast<double>(gDP.scissor.lry)));
+	const u16 * const zLUT = depthBufferList().getZLUT();
+	for (int py = y0; py < y1; ++py) {
+		for (int px = x0; px < x1; ++px) {
+			bool touched = false;
+			for (int s = 0; s < 8 && !touched; ++s) {
+				const double sy = py + (s >> 1) * 0.25, sx = px + (s & 1) * 0.5 + (s >> 1 & 1) * 0.25;
+				touched = true;
+				for (int n = 0; n < vertices && touched; ++n) {
+					const int m = n + 1 == vertices ? 0 : n + 1;
+					touched = ((x[m] - x[n]) * (sy - y[n]) - (y[m] - y[n]) * (sx - x[n])) * turn >= 0.0;
+				}
+			}
+			if (!touched)
+				continue;
+			const double depth = std::min(std::max(z[0] + zx * (px - x[0]) + zy * (py - y[0]), zMin), zMax);
+			const u32 at = gDP.depthImageAddress + ((static_cast<u32>(px + py * width) ^ 1) << 1);
+			if (at + 1 > RDRAMSize)
+				return;
+			const u16 encodedZ = zLUT[std::min(static_cast<int>(depth / 8192.0), 0x3FFFF)];
+			u16 & there = *reinterpret_cast<u16*>(RDRAM + at);
+			if (encodedZ < there)
+				there = encodedZ;
+		}
+	}
+}
+
+void Rasterize(vertexi * vtx, int vertices, int dzdx)
+{
+	if ((config.generalEmulation.hacks & hack_Snap) != 0 && gDP.colorImage.width == 64) {
+		RasterizeTouched(vtx, vertices);
+		return;
+	}
+"""), ('#include <algorithm>', '#include <algorithm>\n#include <cmath>'))
+SNAP
   # GLideN64 draws. Angrylion says nothing about its licence, and paraLLEl needs Vulkan from whoever shows the picture.
   MSYSTEM=MINGW64 make $jobs platform=win $tools CC_AS=$cross-gcc STRINGS=$cross-strings HAVE_THR_AL=0 HAVE_PARALLEL_RDP=0 HAVE_PARALLEL_RSP=0 LLE=0
   keep mupen64plus_next_libretro.dll

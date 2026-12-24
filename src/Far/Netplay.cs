@@ -52,7 +52,7 @@ internal static class Netplay
     /// <summary>Versions of an emulator that read each other's saved places, tried with many games. Netplay needs the very same one all the same.</summary>
     private static readonly string[][] Alike =
     [
-        ["2E4999AD2B1064B4", "04D1D11455305F59", "E6BB81CCDEBEAA1E"], // Nintendo 64, of 1.74.0, 1.75.0 and 1.77.1.
+        ["2E4999AD2B1064B4", "04D1D11455305F59", "E6BB81CCDEBEAA1E", "69C0D41DA6C08270"], // Nintendo 64, of 1.74.0, 1.75.0, 1.77.1 and after 1.85.0. The last one only draws the photos of Pokemon Snap in another way.
         ["BDF7561FBA7F0AE7", "A4F8333C695C7C29"], // Super Nintendo, until 1.77.1 and after it. What is saved did not change.
     ];
     /// <summary>Whether a place that one version saved is known to load in another.</summary>
