@@ -239,6 +239,7 @@ public sealed class TakeOverTests(ITestOutputHelper output) : IDisposable
             await Until(t, () => t.Ask().Runs && t.Host.Stand == Stand.Away, "the change");
             Assert.Equal(1234 + round, t.Ask("look").Own);
             Assert.True(t.AtHost.Afar && !t.Ask().Afar);
+            Assert.Equal(t.Sharing.Others.Single().Person, t.Sharing.RunsAt); // The console stands beside them.
             var still = t.Host.Took.Still;
             // Both controllers reach the game where it runs now, one's own at once.
             var own = await Press(t, true, true);
@@ -251,6 +252,7 @@ public sealed class TakeOverTests(ITestOutputHelper output) : IDisposable
             Assert.Equal(1235 + round, (await Look(t.AtHost)).Own);
             if (round == 1) t.Ask("back"); else t.Host.Back();
             await Until(t, () => t.Host.Stand == Stand.Here && !t.AtHost.Afar && t.Ask().Afar, "the way back");
+            Assert.Equal(t.Middle.Host.Me!.Id, t.Sharing.RunsAt);
             Assert.Equal(1235 + round, (await Look(t.AtHost)).Own);
             var pictures = t.Ask().Pictures;
             await Until(t, () => t.Ask().Pictures > pictures + 30, "the stream afterwards");
