@@ -300,7 +300,7 @@ public sealed class SaveSyncTests : IDisposable
     {
         var line = s.Shares.Line(_game);
         s.Ended(_game);
-        for (var i = 0; i < 300; i++) { await Task.Delay(10); if (line is null || s.Shares.Line(_game) != line || Shares.Read(s.Shares.At(_game, line)) is { Taking: false } l && l.Rev == Last(line)) break; }
+        for (var i = 0; i < 300; i++) { await Task.Delay(10); if (line is null || s.Shares.Line(_game) != line || Shares.Read(s.Shares.At(_game, line)) is { Taking: false } l && l.Rev == Last(line) && !Shares.Unsent(s.Shares.At(_game, line))) break; }
     }
     private string? Last(string id) => _attic.Named!.TryGetValue($"{_game.Id}/{id}", out var s) ? s.Save.Last.Rev : null;
     private Share Only => Assert.Single(_attic.Named!.Values).Save;

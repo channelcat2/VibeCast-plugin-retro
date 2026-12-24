@@ -317,7 +317,7 @@ internal sealed class SavesScreen : Screen
             line.Add(Pieces.Ago(s.Last.When));
             if (Pieces.Played(s.Last.Seconds) is { Length: > 0 } t) line.Add(t);
             _more.Text = (plays == 0 ? "Not played yet" : (s.By == Me ? "Shared by you" : $"Shared by {s.ByName}") + $"  ·  Played {(plays == 1 ? "once" : $"{plays} times")}")
-                + (s.Last is { State: true, Core: { } core } && _mark is { } mark && !core.Equals(mark, StringComparison.OrdinalIgnoreCase) ? "  ·  From another version of the emulator, may not load" : "")
+                + (s.Last is { State: true, Core: { } core } && _mark is { } mark && !Far.Netplay.Reads(mark, core) ? "  ·  From another version of the emulator, may not load" : "")
                 + (_retro.Host.Server.Online ? "" : $"  ·  {_retro.Host.Server.Title} is offline" + (Shared.Here(_game, s.Id) ? ", changes sync later" : ""));
         }
         else
