@@ -7,7 +7,7 @@ namespace VibeCast.Retro.Room;
 internal sealed class Models
 {
     private readonly List<Mesh> _all = [];
-    private byte[] _writing;
+    private Strips _writing;
     internal sealed record Set(Kit Kit, int Closed, int Body, (int Shape, Func<float, Matrix4x4> Moves)[] Doors, Dictionary<string, (int Near, int Far)> Media, (Part Part, int Shape)[] Console, (int Bare, int Shutter)? Slides = null)
     {
         /// <summary>The cartridge or the disc of a game, in its shape and its colour. From near by it has all its detail.</summary>
@@ -91,7 +91,7 @@ internal sealed class Models
     /// <param name="first">Only this look, see <see cref="Others"/>. Null for all.</param>
     public Models(Skin? first = null)
     {
-        int Take(Mesh m) { _all.Add(m.Trim()); return _all.Count - 1; }
+        int Take(Mesh m) { _all.Add(m.Press()); return _all.Count - 1; }
         (Shell, Table, Lamp, Side, Sign) = (Take(Furniture.Shell()), Take(Furniture.Table()), Take(Furniture.Lamp()), Take(Furniture.Side()), Take(Furniture.Sign()));
         Tv = Take(Furniture.Television(_ink));
         TvGlass = Take(Furniture.Pane(Plan.TvHalfW, Plan.TvHalfH, 1.05f, 24));
@@ -105,7 +105,7 @@ internal sealed class Models
             var (body, doors) = Boxmaker.Open(k, _ink);
             Kits[k.Id] = new(k, Take(Boxmaker.Closed(k)), Take(body), [.. doors.Select(d => (Take(d.Shape), d.Moves))], k.Forms.ToDictionary(f => f, f => (Take(k.Media(_ink, f, true)), Take(k.Media(_ink, f, false)))), [.. k.Console(_ink).Select(p => (p, Take(p.Shape)))], k.Shutters ? (Take(Carts.Floppy(_ink, true, false)), Take(Carts.Shutter())) : null);
         }
-        _writing = _ink.Finish();
+        _writing = _ink.Press();
     }
 
     // Only those with as many boards as a console asks for.
@@ -118,17 +118,17 @@ internal sealed class Models
     /// <param name="to">Where its shapes go, and how many others there are before these.</param>
     private Plot Build(Era e, List<Mesh> to, int before, Dictionary<int, string> own)
     {
-        int Take(Mesh m) { to.Add(m.Trim()); return before + to.Count - 1; }
+        int Take(Mesh m) { to.Add(m.Press()); return before + to.Count - 1; }
         int One(Mesh? m) => m is null ? -1 : Take(m);
         var from = before + to.Count;
         Plot plot;
-        if (e.Build is not { } build) plot = new(Shell, Side, Table, Lamp, Tv, -1, _bays, [.. Dressing.Of(e, _ink).Select(p => (p, Take(p.Shape), OnDesk(p)))]);
+        if (e.Build is not { } build) plot = new(Shell, Side, Table, Lamp, Tv, -1, _bays, [.. Dressing.Of(e, _ink).Select(p => { var desk = OnDesk(p); return (p, Take(p.Shape), desk); })]);
         else
         {
             var f = build(_ink);
             // The same shape in several places is there only once.
             var shapes = new Dictionary<Mesh, int>();
-            plot = new(One(f.Shell), One(f.Side), One(f.Table), One(f.Lamp), f.Tv is null ? Tv : One(f.Tv), One(f.Claw), Bays(f.Bay, f.BayEnd, Take), [.. f.Props.Select(p => (p, shapes.TryGetValue(p.Shape, out var s) ? s : shapes[p.Shape] = Take(p.Shape), OnDesk(p)))]);
+            plot = new(One(f.Shell), One(f.Side), One(f.Table), One(f.Lamp), f.Tv is null ? Tv : One(f.Tv), One(f.Claw), Bays(f.Bay, f.BayEnd, Take), [.. f.Props.Select(p => { var desk = OnDesk(p); return (p, shapes.TryGetValue(p.Shape, out var s) ? s : shapes[p.Shape] = Take(p.Shape), desk); })]);
         }
         var perch = Perches.Of(e);
         plot = plot with { Perch = (Take(perch.Foot), Take(perch.Post), Take(perch.Deck), Take(perch.Seat), Take(perch.Pillow)) };
@@ -151,7 +151,7 @@ internal sealed class Models
     internal static bool OnDesk(Prop p)
     {
         if (p.Desk is { } said) return said;
-        if (p.InBays || p.AtEnd || p.Every > 0 || p.Shape.Vertices.Count == 0) return false;
+        if (p.InBays || p.AtEnd || p.Every > 0 || p.Shape.Count.Points == 0) return false;
         var (min, max) = (new Vector3(float.MaxValue), new Vector3(float.MinValue));
         foreach (var v in p.Shape.Vertices) { var at = Vector3.Transform(v.At, p.At); (min, max) = (Vector3.Min(min, at), Vector3.Max(max, at)); }
         var mid = (min + max) / 2;
@@ -162,7 +162,7 @@ internal sealed class Models
 
     // ---- The looks that nobody asked for first ----
 
-    private sealed record Rest(List<Mesh> Shapes, Dictionary<Era, Plot> Rooms, Dictionary<int, string> Own, byte[] Writing);
+    private sealed record Rest(List<Mesh> Shapes, Dictionary<Era, Plot> Rooms, Dictionary<int, string> Own, Strips Writing);
     private readonly ManualResetEventSlim _asked = new();
     /// <summary>Makes the other looks, which takes some seconds. Together they are hundreds of megabytes, here and on the graphics card, so they wait until somebody looks for another one.</summary>
     public void Ask() => _asked.Set();
@@ -173,7 +173,7 @@ internal sealed class Models
         {
             var (shapes, rooms, own) = (new List<Mesh>(), new Dictionary<Era, Plot>(), new Dictionary<int, string>());
             foreach (var e in Era.All) if (!Rooms.ContainsKey(e)) rooms[e] = Build(e, shapes, _all.Count, own);
-            _rest.SetResult(new(shapes, rooms, own, _ink.Finish()));
+            _rest.SetResult(new(shapes, rooms, own, _ink.Press()));
         }
         catch (Exception e) { _rest.SetException(e); }
     }
@@ -206,13 +206,7 @@ internal sealed class Models
     /// <summary>The shape with a number.</summary>
     internal Mesh this[int shape] => _all[shape];
     /// <summary>All of it onto the graphics card, in the same order, so that the numbers are right.</summary>
-    public void Give(Renderer r)
-    {
-        r.Clear();
-        for (var i = 0; i < _all.Count; i++) r.Add(_all[i], _own.GetValueOrDefault(i));
-        r.Upload();
-        r.Writing(_writing);
-    }
+    public void Give(Renderer r) => r.Take(r.Prepare([.. _all.Select((m, i) => (m, _own.GetValueOrDefault(i)))], _writing));
 }
 
 /// <summary>What is known about the pictures of a game right now, for drawing it.</summary>

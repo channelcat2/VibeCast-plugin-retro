@@ -195,17 +195,16 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
     private readonly ID3D11RasterizerState _solid, _cast, _flat, _open;
     private readonly ID3D11DepthStencilState _deep, _see, _no;
     private readonly ID3D11BlendState _over, _add, _panelOver, _ownOver;
-    private readonly ID3D11Texture2D _castDepth, _covers, _spines, _fronts;
-    private readonly ID3D11DepthStencilView _castDepthView;
+    private readonly ID3D11Texture2D _covers, _spines, _fronts;
+    private ID3D11Texture2D? _castDepth;
+    private ID3D11DepthStencilView? _castDepthView;
     private readonly ID3D11ShaderResourceView _coversView, _spinesView, _frontsView;
     private readonly Mirror[] _mirrors;
     private readonly ID3D11DepthStencilView _mirrorDepth;
     private readonly ID3D11ShaderResourceView _bright;
-    private readonly Sheet _shadow, _shadowWay;
+    private Sheet? _shadow, _shadowWay;
     private ID3D11ShaderResourceView? _writing;
     private ID3D11Buffer? _points, _corners;
-    private List<Vertex> _allPoints = [];
-    private List<int> _allCorners = [];
     private int _triangles;
     private readonly List<(string? Own, (int First, int Count)[] Parts)> _shapes = []; // See Part.
     private readonly Figures _figures;
@@ -273,9 +272,6 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         _add = Blend(Vortice.Direct3D11.Blend.One, Vortice.Direct3D11.Blend.One, ColorWriteEnable.Red | ColorWriteEnable.Green | ColorWriteEnable.Blue);
         _panelOver = Blend(Vortice.Direct3D11.Blend.One, Vortice.Direct3D11.Blend.InverseSourceAlpha, ColorWriteEnable.All);
         _ownOver = Blend(Vortice.Direct3D11.Blend.One, Vortice.Direct3D11.Blend.InverseSourceAlpha, ColorWriteEnable.Red | ColorWriteEnable.Green | ColorWriteEnable.Blue);
-        (_shadow, _shadowWay) = (new(device, CastSize, CastSize, Format.R32G32B32A32_Float, mips: true), new(device, CastSize, CastSize, Format.R32G32B32A32_Float));
-        _castDepth = device.CreateTexture2D(new Texture2DDescription(Format.D32_Float, CastSize, CastSize, 1, 1, BindFlags.DepthStencil));
-        _castDepthView = device.CreateDepthStencilView(_castDepth);
         _covers = device.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm_SRgb, CoverSize, CoverSize, CoverSlots, 0, BindFlags.ShaderResource));
         _spines = device.CreateTexture2D(new Texture2DDescription(Format.BC1_UNorm_SRgb, SpineW, SpineH, SpineSlots, 0, BindFlags.ShaderResource));
         _fronts = device.CreateTexture2D(new Texture2DDescription(Format.BC1_UNorm_SRgb, CoverSize, CoverSize, FrontSlots + LabelSlots, 0, BindFlags.ShaderResource));
@@ -454,7 +450,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         _context.PSUnsetShaderResource(14);
         _context.PSUnsetShaderResource(15);
         Shadows(things, count);
-        _context.PSSetShaderResource(1, _shadow.View!);
+        _context.PSSetShaderResource(1, _shadow!.View!);
         _context.PSSetShaderResource(2, _bright);
         _context.RSSetState(_flat); // Seen from here, right and left are the other way round.
         _context.OMSetDepthStencilState(_deep);
@@ -474,28 +470,28 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
 
     // ---- What there is ----
 
-    /// <summary>Takes a shape. The answer is its number. After the last one comes <see cref="Upload"/>.</summary>
-    /// <param name="own">What draws the parts of it that belong to one room only.</param>
-    public int Add(Mesh m, string? own = null)
+    /// <summary>A shape into its place among all others, its corners sorted by what draws them.</summary>
+    private static (int First, int Count)[] Into(Mesh m, Vertex* points, int* corners, int point, int corner)
     {
-        _shapes.Add((own, Into(m, _allPoints, _allCorners)));
-        _triangles += m.Indices.Count / 3;
-        return _shapes.Count - 1;
-    }
-    private static (int First, int Count)[] Into(Mesh m, List<Vertex> allPoints, List<int> allCorners)
-    {
-        var points = allPoints.Count;
-        allPoints.AddRange(m.Vertices);
-        Part Of(int i) => Matters.All[(int)m.Vertices[i].Matter].Kind switch { 9 or 20 or 26 => Part.Seen, 17 => Part.Own, 18 => Part.OwnSeen, _ => Part.Solid };
-        var parts = new (int, int)[4];
-        for (var part = Part.Solid; part <= Part.OwnSeen; part++)
+        var own = points + point;
+        var count = m.Count;
+        var was = (int*)NativeMemory.Alloc((nuint)Math.Max(1, count.Corners), sizeof(int));
+        try
         {
-            var first = allCorners.Count;
-            for (var i = 0; i < m.Indices.Count; i += 3)
-                if (Of(m.Indices[i]) == part) for (var k = 0; k < 3; k++) allCorners.Add(points + m.Indices[i + k]);
-            parts[(int)part] = (first, allCorners.Count - first);
+            m.CopyTo(new(own, count.Points), new(was, count.Corners));
+            Part Of(int i) => Matters.All[(int)own[i].Matter].Kind switch { 9 or 20 or 26 => Part.Seen, 17 => Part.Own, 18 => Part.OwnSeen, _ => Part.Solid };
+            var parts = new (int, int)[4];
+            var next = corner;
+            for (var part = Part.Solid; part <= Part.OwnSeen; part++)
+            {
+                var first = next;
+                for (var i = 0; i < count.Corners; i += 3)
+                    if (Of(was[i]) == part) for (var k = 0; k < 3; k++) corners[next++] = point + was[i + k];
+                parts[(int)part] = (first, next - first);
+            }
+            return parts;
         }
-        return parts;
+        finally { NativeMemory.Free(was); }
     }
     public int Shapes => _shapes.Count;
 
@@ -503,13 +499,27 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
     internal sealed record Load(Renderer Of, List<(string? Own, (int First, int Count)[] Parts)> Shapes, int Triangles, ID3D11Buffer PointsThere, ID3D11Buffer CornersThere, ID3D11Texture2D Writing);
 
     /// <summary>Brings all shapes to the graphics card anew. On any thread, while this goes on drawing.</summary>
-    public Load Prepare(List<(Mesh Shape, string? Own)> all, byte[] writing)
+    public Load Prepare(List<(Mesh Shape, string? Own)> all, Strips writing)
     {
-        var (points, corners) = (new List<Vertex>(all.Sum(m => m.Shape.Vertices.Count)), new List<int>(all.Sum(m => m.Shape.Indices.Count)));
-        List<(string?, (int, int)[])> shapes = [.. all.Select(m => (m.Own, Into(m.Shape, points, corners)))];
-        fixed (byte* p = writing)
-            return new(this, shapes, corners.Count / 3, _device.CreateBuffer<Vertex>(CollectionsMarshal.AsSpan(points), BindFlags.VertexBuffer, ResourceUsage.Immutable), _device.CreateBuffer<int>(CollectionsMarshal.AsSpan(corners), BindFlags.IndexBuffer, ResourceUsage.Immutable),
-                _device.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm_SRgb, WritingSize, WritingSize, 1, 1, BindFlags.ShaderResource, ResourceUsage.Immutable), new SubresourceData((nint)p, WritingSize * 4)));
+        var at = new (int Point, int Corner)[all.Count];
+        var (points, corners) = (0, 0);
+        for (var i = 0; i < at.Length; i++) { at[i] = (points, corners); points += all[i].Shape.Count.Points; corners += all[i].Shape.Count.Corners; }
+        // All of it is here only for a moment, and must not stay with .NET.
+        var room = (byte*)NativeMemory.Alloc((nuint)Math.Max((long)points * Vertex.Size + (long)corners * sizeof(int), (long)WritingSize * WritingSize * 4));
+        ID3D11Buffer? pointsThere = null, cornersThere = null;
+        try
+        {
+            var (p, c) = ((nint)room, (nint)(room + (long)points * Vertex.Size));
+            var shapes = new (string?, (int, int)[])[at.Length];
+            Parallel.For(0, at.Length, i => shapes[i] = (all[i].Own, Into(all[i].Shape, (Vertex*)p, (int*)c, at[i].Point, at[i].Corner)));
+            pointsThere = _device.CreateBuffer(new ReadOnlySpan<Vertex>((void*)p, points), BindFlags.VertexBuffer, ResourceUsage.Immutable);
+            cornersThere = _device.CreateBuffer(new ReadOnlySpan<int>((void*)c, corners), BindFlags.IndexBuffer, ResourceUsage.Immutable);
+            writing.CopyTo(room);
+            return new(this, [.. shapes], corners / 3, pointsThere, cornersThere,
+                _device.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm_SRgb, WritingSize, WritingSize, 1, 1, BindFlags.ShaderResource, ResourceUsage.Immutable), new SubresourceData((nint)room, WritingSize * 4)));
+        }
+        catch { pointsThere?.Dispose(); cornersThere?.Dispose(); throw; }
+        finally { NativeMemory.Free(room); }
     }
 
     /// <summary>Uses what was prepared. Takes no time to speak of.</summary>
@@ -526,21 +536,9 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
     /// <summary>What of a shape is drawn in one step: most of it, what is seen through, such as writing, and both of what only its room can draw.</summary>
     private enum Part { Solid, Seen, Own, OwnSeen }
 
-    /// <summary>What was added goes to the graphics card. It need not be here a second time then.</summary>
-    public void Upload()
-    {
-        _points?.Dispose();
-        _corners?.Dispose();
-        _points = _device.CreateBuffer<Vertex>(CollectionsMarshal.AsSpan(_allPoints), BindFlags.VertexBuffer, ResourceUsage.Immutable);
-        _corners = _device.CreateBuffer<int>(CollectionsMarshal.AsSpan(_allCorners), BindFlags.IndexBuffer, ResourceUsage.Immutable);
-        (_allPoints, _allCorners) = ([], []);
-    }
-    /// <summary>For other shapes than those that are there.</summary>
-    public void Clear() { _shapes.Clear(); _triangles = 0; }
     public int Triangles => _triangles;
 
     /// <summary>All small writing in the room, on one sheet. Premultiplied.</summary>
-    public void Writing(byte[] pixels) => Writing(t => { fixed (byte* p = pixels) _context.UpdateSubresource(t, 0, null, (nint)p, WritingSize * 4, 0); });
     private void Writing(Action<ID3D11Texture2D> fill)
     {
         _writing?.Dispose();
@@ -613,10 +611,11 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         for (int i = 0, bw = w / 2, bh = h / 2; i < 6 && Math.Min(bw, bh) >= 8; i++, bw /= 2, bh /= 2) _shine.Add(new(_device, bw, bh, Format.R16G16B16A16_Float));
     }
 
-    /// <summary>Lets go of everything that depends on the size of the window.</summary>
+    /// <summary>Lets go of everything that depends on the size of the window, and of the shadows. The next picture makes them again.</summary>
     public void Let()
     {
-        foreach (var s in new IDisposable?[] { _scene, _flatScene, _near, _dark, _darkWay, _depthView, _depth, _nearDepthView, _nearDepth }) s?.Dispose();
+        foreach (var s in new IDisposable?[] { _scene, _flatScene, _near, _dark, _darkWay, _depthView, _depth, _nearDepthView, _nearDepth, _shadow, _shadowWay, _castDepthView, _castDepth }) s?.Dispose();
+        (_shadow, _shadowWay, _castDepthView, _castDepth) = (null, null, null, null);
         foreach (var s in _shine.Concat(_frost)) s.Dispose();
         _shine.Clear();
         _frost.Clear();
@@ -675,7 +674,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         Step("DarkBlur", _dark, null, _darkWay!.View!, new(0, 1f / _dark.Height, 0, 0));
 
         // Everything.
-        _context.PSSetShaderResource(1, _shadow.View!);
+        _context.PSSetShaderResource(1, _shadow!.View!);
         _context.PSSetShaderResource(2, _dark.View!);
         _context.RSSetState(_solid);
         _context.OMSetDepthStencilState(_deep);
@@ -798,20 +797,26 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
 
     private void Shadows(List<Thing> things, int count)
     {
-        // Shadows.
+        // Shadows. A game that has the screen needs their room more, see Let.
+        if (_shadow is null || _shadowWay is null)
+        {
+            (_shadow, _shadowWay) = (new(_device, CastSize, CastSize, Format.R32G32B32A32_Float, mips: true), new(_device, CastSize, CastSize, Format.R32G32B32A32_Float));
+            _castDepth = _device.CreateTexture2D(new Texture2DDescription(Format.D32_Float, CastSize, CastSize, 1, 1, BindFlags.DepthStencil));
+            _castDepthView = _device.CreateDepthStencilView(_castDepth);
+        }
         _context.RSSetState(_cast);
         _context.OMSetDepthStencilState(_deep);
         _context.ClearRenderTargetView(_shadow.Target, new Color4(3.585e9f, 1.285e19f, -0.0024788f, 6.1442e-6f)); // The moments of the farthest place.
-        _context.ClearDepthStencilView(_castDepthView, DepthStencilClearFlags.Depth, 0, 0);
+        _context.ClearDepthStencilView(_castDepthView!, DepthStencilClearFlags.Depth, 0, 0);
         _context.OMSetRenderTargets(_shadow.Target, _castDepthView);
         _context.RSSetViewport(new Viewport(0, 0, CastSize, CastSize));
         Things(things, count, _castPlace, "Cast", static t => !t.NoShadow);
         Things(things, count, _castPlace, "Cast", static t => !t.NoShadow, Part.Own);
         if (_figures.Any) { _figures.Cast(); Mesh(); }
-        Step("CastBlur", _shadowWay, _shadow.View!, null, new(1f / CastSize, 0, 0, 0));
+        Step("CastBlur", _shadowWay, _shadow!.View!, null, new(1f / CastSize, 0, 0, 0));
         Step("CastBlur", _shadow, _shadowWay.View!, null, new(0, 1f / CastSize, 0, 0));
         _context.OMSetRenderTargets((ID3D11RenderTargetView)null!);
-        _context.GenerateMips(_shadow.View!);
+        _context.GenerateMips(_shadow!.View!);
     }
 
     private void Read()

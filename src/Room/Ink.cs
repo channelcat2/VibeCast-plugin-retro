@@ -108,14 +108,31 @@ internal sealed class Ink
         return b;
     }
 
-    public byte[] Finish()
+    public byte[] Finish() => Pixels(Now(), _size, _size);
+
+    /// <summary>The same for a large sheet that is kept, without ever having all of it at once.</summary>
+    public Strips Press()
+    {
+        var b = new RenderTargetBitmap(_size, _size, 96, 96, PixelFormats.Pbgra32);
+        b.Render(Now());
+        var strip = new uint[Strips.High * _size];
+        var all = new byte[_size / Strips.High][];
+        for (var i = 0; i < all.Length; i++)
+        {
+            b.CopyPixels(new System.Windows.Int32Rect(0, i * Strips.High, _size, Strips.High), strip, _size * 4, 0);
+            all[i] = Pressed.Of<uint>(strip);
+        }
+        return new(_size, all);
+    }
+
+    private DrawingVisual Now()
     {
         _on.Close();
         var v = new DrawingVisual();
         using (var d = v.RenderOpen()) d.DrawDrawing(_sheet);
         // More can come onto the same sheet later.
         _on = _sheet.Append();
-        return Pixels(v, _size, _size);
+        return v;
     }
 
     internal static byte[] Pixels(Visual v, int width, int height)

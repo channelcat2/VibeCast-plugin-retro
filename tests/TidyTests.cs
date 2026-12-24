@@ -57,15 +57,30 @@ public class TidyTests
         }
     }
 
-    /// <summary>Only the room for more is gone.</summary>
+    /// <summary>It takes less room, and is the same for whoever looks at it.</summary>
     [Fact]
     public void AFinishedShapeStaysAsItIs()
     {
         var m = new Mesh().Block(default, new(1, 1, 1), 0.1f, Matter.Decal);
         var (points, corners) = (m.Vertices.ToArray(), m.Indices.ToArray());
-        m.Trim();
-        Assert.Equal(points.Length, m.Vertices.Capacity);
+        Assert.Same(m, m.Press().Press());
+        Assert.Equal((points.Length, corners.Length), m.Count);
         Assert.Equal(corners, m.Indices);
         Assert.Equal(MemoryMarshal.AsBytes(points.AsSpan()).ToArray(), MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(m.Vertices)).ToArray());
+        Assert.Equal((0, 0), new Mesh().Press().Count);
+        Assert.Empty(new Mesh().Press().Vertices);
+    }
+
+    [Fact]
+    public unsafe void WritingThatIsKeptInStripsStaysAsItIs()
+    {
+        var (whole, size) = (new uint[512 * 512], 512);
+        var chance = new Random(1);
+        for (var i = 0; i < 40_000; i++) whole[chance.Next(whole.Length / 2)] = (uint)chance.Next();
+        var strips = new Strips(size, [.. Enumerable.Range(0, size / Strips.High).Select(i => Pressed.Of<uint>(whole.AsSpan(i * Strips.High * size, Strips.High * size)))]);
+        var back = new uint[whole.Length];
+        fixed (uint* p = back) strips.CopyTo((byte*)p);
+        Assert.Equal(whole, back);
+        Assert.InRange(strips.Bytes, 1, whole.Length * 2);
     }
 }
