@@ -246,11 +246,18 @@ internal static partial class Dos
         if (files.Any(f => Deep(f) == 1 && Path.GetExtension(f.Path).ToLowerInvariant() is ".ba1" or ".exo" && InBrackets().IsMatch(Path.GetFileName(f.Path)))) return top;
         if (files.Any(f => Deep(f) <= 2 && f.Path.EndsWith(".bat", StringComparison.OrdinalIgnoreCase) && Path.GetFileNameWithoutExtension(f.Path).Equals("run", StringComparison.OrdinalIgnoreCase) && Collected().IsMatch(Text(f)))) return top;
         if (!files.Any(f => Deep(f) == 1 && IsProgram(f.Path))) return top;
-        var inside = files.Where(f => Deep(f) > 1).Select(f => f.Path.Split('\\')[1]).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var said = files.Where(f => f.Size < 1 << 14 && Path.GetExtension(f.Path).ToLowerInvariant() is ".ini" or ".cfg" or ".bat" or ".cnf").Take(60)
-            .SelectMany(f => OnDrive().Matches(Text(f)).Select(m => m.Groups[1].Value)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return !said.Contains(top) && said.Overlaps(inside) ? top : null;
+        return !Said(files).Contains(top) && Said(files).Overlaps(Inside(files)) ? top : null;
     }
+    /// <summary>
+    /// Whether the settings of a game look for the folder that is the drive under its own name as well. King's Quest V has its voices in C:\KQ5, and when
+    /// they aren't found nobody says anything and its film is over in seconds. When there is a folder of the same name in it, that one is meant.
+    /// </summary>
+    internal static bool Named(IReadOnlyList<Piece> files, string within) => Short(within) && !Inside(files).Contains(within) && Said(files).Contains(within);
+    /// <summary>The folders in the only one.</summary>
+    private static HashSet<string> Inside(IReadOnlyList<Piece> files) => files.Where(f => Deep(f) > 1).Select(f => f.Path.Split('\\')[1]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The folders of drive C that the settings of a game name.</summary>
+    private static HashSet<string> Said(IReadOnlyList<Piece> files) => files.Where(f => f.Size < 1 << 14 && Path.GetExtension(f.Path).ToLowerInvariant() is ".ini" or ".cfg" or ".bat" or ".cnf").Take(60)
+        .SelectMany(f => OnDrive().Matches(Text(f)).Select(m => m.Groups[1].Value)).ToHashSet(StringComparer.OrdinalIgnoreCase);
     /// <summary>
     /// The only folder in there, when DOS can't have its name. The game can't know that name either, so it doesn't look for it, and without it the
     /// emulator finds the program.
@@ -291,13 +298,14 @@ internal static partial class Dos
     /// <summary>Writes the list, which the emulator reads again whenever the PC is turned on.</summary>
     internal static (string List, string? Program, string? Within) Listed(Game g, string data, GameSettings s)
     {
-        var (program, within, keys, year) = (Starts(g, s), (string?)null, "", Year(g));
+        var (program, within, named, keys, year) = (Starts(g, s), (string?)null, false, "", Year(g));
         if (IsDisc(g.Path)) return Discs(g, program, year, data, s.Card is null or "sb");
         try
         {
             using var zip = Directory.Exists(g.Path) ? null : new ZipArchive(DiscFile.Open(g.Path), ZipArchiveMode.Read);
             List<Piece> files = [.. zip is null ? Pieces(g.Path, new DirectoryInfo(g.Path).EnumerateFiles("*", SearchOption.AllDirectories)) : Pieces(zip)];
             within = Within(files) ?? Long(files);
+            named = within is not null && Named(files, within);
             // A file of the collection can say when the game came out, which is surer than the year of a version that is known.
             if (!InBrackets().IsMatch(Path.GetFileName(g.Path)) && files.Where(f => Deep(f) <= 1 && f.Size < 1 << 14 && !IsProgram(f.Path)).Select(f => InBrackets().Match(Path.GetFileName(f.Path))).FirstOrDefault(m => m.Success) is { } m) year = int.Parse(m.Groups[1].Value);
             if (s.Program is null && program is not null && files.Find(f => f.Path == program) is { } first) keys = DosText.Follow(files, first, within, s.Card == "sbpro" ? "sb" : s.Card).Keys;
@@ -310,7 +318,9 @@ internal static partial class Dos
         if (within is not null) program = program?.StartsWith(within + "\\") == true ? program[(within.Length + 1)..] : null;
         var plain = Directory.Exists(g.Path);
         File.WriteAllText(list, (keys.Length > 0 ? $"#EXT-VIBECAST-KEYS {keys}\n" : "") + (within is not null && !plain ? "#EXT-VIBECAST-INSIDE\n" : "") + (Unfinished(g) ? "#EXT-VIBECAST-WHOLE\n" : "")
-            + $"#EXT-DOSBOX-PURE-OVERLAY\n{Place(within is not null && plain ? Path.Combine(g.Path, within) : g.Path, own)}\n");
+            + $"#EXT-DOSBOX-PURE-OVERLAY\n{Place(within is not null && plain ? Path.Combine(g.Path, within) : g.Path, own)}\n"
+            // Once more with its folder. It stays on the drive itself too, where save states from before know it.
+            + (named ? "#EXT-DOSBOX-PURE-OVERLAY\n" + Place(g.Path, plain ? Directory.CreateDirectory(Path.Combine(own, "named")).FullName : own) + "\n" : ""));
         return (list, program, within);
     }
 

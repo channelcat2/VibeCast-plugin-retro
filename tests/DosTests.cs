@@ -399,6 +399,28 @@ public sealed class DosTests(ITestOutputHelper say) : IDisposable
         Assert.Null(In(File_(@"ONE\A.COM", "x"), File_(@"TWO\B.COM", "x")));
     }
 
+    /// <summary>As King's Quest V came: it lies on the drive itself, and its settings say that the voices are in a folder with its name.</summary>
+    [Theory, InlineData("audio = C:\\Ball", false, true), InlineData("audio = C:\\OTHER", false, false), InlineData("audio = C:\\BALL", true, false)]
+    public void AGameThatLooksForItsOwnFolderHasItToo(string says, bool same, bool twice)
+    {
+        var folder = Directory.CreateTempSubdirectory("dos").FullName;
+        try
+        {
+            var path = Path.Combine(folder, "Ball (1990).zip");
+            using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
+                foreach (var (name, text) in new[] { ("BALL/run.bat", "CONFIG -set \"mididevice=default\"\r\n@ball\r\n"), ("BALL/BALL.COM", "x"), ("BALL/BALL.CFG", says), (same ? "BALL/BALL/A.DAT" : "BALL/A.DAT", "x") })
+                    using (var to = new StreamWriter(zip.CreateEntry(name).Open())) to.Write(text);
+            var g = Game.Of(path, null, 1, 1, null, null, GameSystem.Of(Dos.Id), "Ball") with { Programs = [@"BALL\run.bat"] };
+            var (list, program, within) = Dos.Listed(g, folder, new());
+            Assert.Equal(("run.bat", "BALL"), (program, within));
+            var lines = File.ReadAllLines(list);
+            Assert.Contains("#EXT-VIBECAST-INSIDE", lines);
+            Assert.Equal(twice ? 2 : 1, lines.Count(l => l == path));
+            Assert.All(Enumerable.Range(0, lines.Length).Where(i => lines[i] == path), i => Assert.Equal("#EXT-DOSBOX-PURE-OVERLAY", lines[i - 1]));
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
     [Theory]
     [InlineData("echo 1. SoundBlaster\nchoice /c:12\n", null, "1")]
     [InlineData("echo (1) Roland with Sound Blaster\necho (2) Sound Blaster 16\nchoice /n /c12 >nul\n", null, "2")]
