@@ -130,7 +130,7 @@ internal sealed class Tunes(Random chance)
             Of("as small as a thumb", "The Minish Cap", "g4 a4 d5 b4 g5 f#5 d5 e5 c5 a4 b4 g4 c5 e5 a5 g5 d5 f#5 e5 a4 c5 b4 g4"),
             Of("up to the lighthouse", "Golden Sun", "d5 a4 bb4 f5 e5 c5 d5 g4 a4 d5 e5 f5 a5 g5 bb5 a5 e5 f5 c#5 e5 d5"),
             Of("the general's own march", "Advance Wars", "e4 g4 a4 a4 b4 a4 g4 e4 g4 d5 d5 e5 d5 b4 a4 b4 c5 b4 g4 f#4 d4 e4"),
-            Of("banners in the wind", "Fire Emblem", "bb4 eb5 f5 g5 bb5 ab5 f5 d5 eb5 c5 g4 ab4 c5 f5 eb5 d5 bb4 ab4 f4 g4 eb4"),
+            Of("banners in the wind", "Fire Emblem", "eb5 g5 f5 bb4 c5 ab4 bb4 g5 ab5 f5 d5 eb5 g4 ab4 c5 f5 eb5 d5 bb4 ab4 f4 g4 eb4"),
             Of("a castle in the eclipse", "Aria of Sorrow", "a5 g#5 e5 f5 d5 b4 c5 a4 e5 a4 d5 f5 b4 e5 g#4 b4 d5 c5 a4"),
         ],
         ["psx"] =
@@ -186,12 +186,12 @@ internal sealed class Tunes(Random chance)
         ],
         ["ps3"] =
         [
-            Of("a train in the mountains", "Uncharted 2", "d4 a4 bb4 f4 g4 d5 c5 a4 f5 e5 d5 bb4 c5 g4 a4 e4 f4 a4 d4"),
+            Of("a train in the mountains", "Uncharted 2", "a4 f4 g4 d5 bb4 c5 a4 e5 f5 d4 g4 f5 e5 d5 bb4 c5 g4 a4 e4 f4 a4 d4"),
             Of("a guitar in an empty town", "The Last of Us", "e4 b4 g4 a4 e4 c5 b4 f#4 g4 d4 e4 g4 d5 b4 c5 a4 e4 f#4 e4"),
             Of("made of cardboard and wool", "LittleBigPlanet", "c5 a4 c5 f5 d5 c5 g4 a4 e5 d5 bb4 d5 g5 f5 a5 c5 e5 g5 f5"),
             Of("an old soldier", "Metal Gear Solid 4", "a4 f4 e4 c5 b4 e5 d5 a4 c5 g5 f5 d5 e5 a5 g#5 e5 f5 b4 c5 a4"),
             Of("fog in the doorway", "Demon's Souls", "d4 f4 e4 bb4 a4 c#5 d5 g#4 a4 f4 g4 eb4 d4 c#4 e4 d4"),
-            Of("across the sand", "Journey", "b4 e5 f#5 d5 b4 a4 e4 g4 b4 a5 g5 e5 f#5 c#5 d5 b4 g4 f#4 e4"),
+            Of("across the sand", "Journey", "e5 b4 d5 f#5 e5 a4 g4 b4 e4 a5 g5 e5 f#5 c#5 d5 b4 g4 f#4 e4"),
         ],
         ["wii"] =
         [
