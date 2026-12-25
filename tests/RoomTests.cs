@@ -827,6 +827,9 @@ public sealed class RoomSoundTests(Xunit.Abstractions.ITestOutputHelper say)
         Assert.Contains(id, Tunes.Games.Keys);
         Assert.InRange(Tunes.For(id).Distinct().Count(), 4, 99);
         Assert.Equal(Tunes.For(id).Count, Tunes.For(id).Distinct().Count());
+        // Each one stands for a game, and no two consoles sing the same for theirs unless it is an old melody.
+        Assert.All(Tunes.For(id), t => Assert.NotEqual("", t.Game));
+        Assert.All(Tunes.For(id).Where(t => !char.IsUpper(t.Name[0])), t => Assert.Single(Tunes.Games.Values.SelectMany(g => g), o => o.Notes.SequenceEqual(t.Notes) || o.Name == t.Name));
         Assert.All(Tunes.For(id), t => { Assert.InRange(t.Notes.Length, 10, 99); Assert.All(t.Notes, n => Assert.InRange(n, Tunes.Low, Tunes.High)); });
     });
 

@@ -43,8 +43,8 @@ internal static class Program
                 var from = (int)((0.1 + n * pace) * Making.Rate) * 2;
                 for (var at = 0; at < one.Length && from + at < mix.Length; at++) mix[from + at] += one[at];
             }
-            Write(Path.Combine(folder, $"tune_{k.Id}_{Tunes.Games[k.Id][i].Tune}.wav"), mix, 2, Making.Rate);
-            Console.WriteLine($"{k.Id}: {tune.Name}, from {Tunes.Games[k.Id][i].Game}, {tune.Notes.Length} notes, peak {mix.Max(Math.Abs):0.000}");
+            Write(Path.Combine(folder, $"tune_{k.Id}_{i}.wav"), mix, 2, Making.Rate);
+            Console.WriteLine($"{k.Id}: {i} {tune.Name}, for {tune.Game}, {tune.Notes.Length} notes, peak {mix.Max(Math.Abs):0.000}");
         }
     }
 
