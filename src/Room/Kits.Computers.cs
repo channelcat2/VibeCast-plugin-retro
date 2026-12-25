@@ -2,8 +2,8 @@ using System.Numerics;
 
 namespace VibeCast.Retro.Room.Kits;
 
-/// <summary>A beige PC that lies on the table with its monitor on top, a keyboard and a mouse. A game comes on a floppy disk.</summary>
-internal sealed class DosPc : Kit
+/// <summary>A beige PC that lies on the table with its monitor on top, a keyboard and a mouse. A game comes on a floppy disk, or on a CD, see <see cref="DosDisc"/>.</summary>
+internal class DosPc : Kit
 {
     public override string Id => "dos";
     public override Vector3 Box => new(0.146f, 0.184f, 0.034f);
@@ -29,7 +29,22 @@ internal sealed class DosPc : Kit
     public override Vector3 Button => new(-0.0620f * Large, 0.0300f * Large, Front * Large);
     public override (Vector3 At, Vector3 To) Again => (At.At + Button + new Vector3(0.05f, 0.105f, 0.265f), At.At + Button + new Vector3(0.018f, 0.018f, 0));
 
-    public override Mesh Media(Ink ink, string form, bool near) => Carts.Floppy(ink, near);
+    public const string Cd = "disc";
+    protected static readonly Vector3 CdSize = new(0.120f, 0.120f, 0.0014f);
+    public override string[] Forms => ["", Cd];
+    public override Vector3 SizeOf(string form) => form == Cd ? CdSize : new(0.090f, 0.094f, 0.0034f);
+    public override Mesh Media(Ink ink, string form, bool near) => form == Cd ? new Mesh().Disc(0.0600f, 0.0075f, 0.0012f) : Carts.Floppy(ink, near);
+
+    /// <summary>The tray of the CD drive: where its middle is while it is shut, and how far it comes out.</summary>
+    protected const float TrayX = DriveX * Large, TrayY = 0.0390f, TrayZ = Front * Large - 0.0680f;
+    protected static readonly Vector3 Out = new(0, 0, 0.1380f);
+    private static Mesh CdTray(Ink ink)
+    {
+        const float face = Front * Large;
+        var tray = PlayStation2.Tray(TrayZ, face + 0.0005f, 0.1261f, 0.0156f, Matter.Cream, 0.0622f, 0.0670f, 0.0612f);
+        ink.Write(tray, "COMPACT DISC", 0x7A766A, new(0, 0, face + 0.0027f), X, Y, 0.0044f);
+        return tray;
+    }
 
     private static IEnumerable<Part> Unit(Ink ink)
     {
@@ -49,11 +64,9 @@ internal sealed class DosPc : Kit
         Fill(DriveX - 0.0365f, DriveX + 0.0365f, DriveY - 0.0024f, DriveY + 0.0024f, Front + 0.0004f, Front + 0.0013f, Matter.Hole, 0);
         Fill(DriveX - 0.0130f, DriveX + 0.0130f, DriveY - 0.0062f, DriveY + 0.0062f, Front + 0.0004f, Front + 0.0012f, Matter.DmgDark, 0.0004f);
         Fill(DriveX - 0.0365f, DriveX + 0.0365f, DriveY - 0.0021f, DriveY + 0.0021f, Front + 0.0006f, Front + 0.0014f, Matter.Hole, 0);
-        // A second place for a drive, closed.
+        // Below it the one for CDs. Its tray is a part of its own.
         Fill(DriveX - 0.0530f, DriveX + 0.0530f, 0.0140f, 0.0400f, Front - 0.0030f, Front + 0.0010f, Matter.Cream, 0.0010f);
         Fill(DriveX - 0.0490f, DriveX + 0.0490f, 0.0245f, 0.0375f, Front, Front + 0.0014f, Matter.Hole, 0.0003f, 1);
-        Fill(DriveX - 0.0485f, DriveX + 0.0485f, 0.0250f, 0.0370f, Front, Front + 0.0020f, Matter.Cream, 0.0006f);
-        ink.Write(m, "COMPACT DISC", 0x7A766A, new(DriveX, 0.0300f, Front + 0.0020f), X, Y, 0.0034f);
         m.Put(new Mesh().Turned(Matter.Chrome, true, false, 20, (0.0026f, 0), (0.0025f, 0.0008f), (0.0018f, 0.0008f)).Turned(Matter.Hole, true, false, 16, (0.0017f, 0), (0.0017f, 0.0009f)), DriveX - 0.0440f, 0.0192f, Front + 0.0010f);
         m.Put(new Mesh().Turned(Matter.Rubber, true, false, 24, (0.0032f, 0), (0.0030f, 0.0016f), (0.0026f, 0.0018f)), DriveX - 0.0340f, 0.0192f, Front + 0.0010f);
         Fill(DriveX + 0.0350f, DriveX + 0.0460f, 0.0172f, 0.0212f, Front, Front + 0.0022f, Matter.ButtonWhite, 0.0008f);
@@ -81,7 +94,7 @@ internal sealed class DosPc : Kit
         yield return new(Key(0.0130f, 0.0080f), _ => Move(-0.0850f, 0.0300f, Front + 0.0004f));
         yield return new(Key(0.0130f, 0.0080f), a => Move(-0.0620f, 0.0300f, Front + 0.0012f - 0.0026f * a.Reset));
         yield return new(Key(0.0220f, 0.0130f), a => Move(-0.0300f, 0.0285f, Front + 0.0018f - 0.0026f * a.On));
-        yield return new(Key(0.0110f, 0.0050f), a => Move(DriveX + 0.0400f, 0.0545f, Front - 0.0014f + 0.0036f * a.In));
+        yield return new(Key(0.0110f, 0.0050f), a => Move(DriveX + 0.0400f, 0.0545f, Front - 0.0014f + (a.Tray ? 0 : 0.0036f * a.In)));
         yield return new(Furniture.Light(0.0014f, Matter.LedGreen), _ => Move(-0.0850f, 0.0200f, Front + 0.0002f)) { Led = true };
         yield return new(new Mesh().Put(new Mesh().Turned(Matter.Rubber, true, true, 20, (0.0055f, 0), (0.0055f, 0.0120f), (0.0032f, 0.0170f)), 0.1300f, 0.0100f, Front + 0.0010f));
     }
@@ -89,6 +102,7 @@ internal sealed class DosPc : Kit
     public override IEnumerable<Part> Console(Ink ink)
     {
         foreach (var p in Unit(ink)) yield return p with { Moves = a => (p.Moves?.Invoke(a) ?? Matrix4x4.Identity) * Matrix4x4.CreateScale(Large) };
+        yield return new(CdTray(ink), a => Move(TrayX, TrayY, 0) * Matrix4x4.CreateTranslation(Out * a.Lid));
         yield return new(Monitor(ink));
         yield return new(Furniture.Pane(GlassW, GlassH, 1.05f, 24), _ => Own!.Value.Middle.Matrix) { Screen = true };
         yield return new(Furniture.Light(0.0022f, Matter.LedGreen), _ => Move(0.1360f, ScreenY - 0.1335f, ScreenZ + 0.0006f)) { Led = true };
@@ -179,6 +193,20 @@ internal sealed class DosPc : Kit
         for (var r = 0; r < 5; r++) for (var i = 0; i < 2; i++) Cap(Column(19.4f + i), 0.8f + r, key, Matter.White);
         return m;
     }
+}
+
+/// <summary>The same PC for a game that came on a CD, which goes in on the tray of its second drive.</summary>
+internal sealed class DosDisc : DosPc
+{
+    public override Kit Machine => All["dos"];
+    public override Vector3 MediaSize => CdSize;
+    public override string Medium => "disc";
+    public override bool Shutters => false;
+    public override bool HasLid => true;
+    public override Vector3 Slides => Out;
+    public override Pose Above => new(TrayX, 0.1700f, TrayZ + 0.1900f, -62);
+    public override Pose? Between => Slot with { At = Slot.At + Slides };
+    public override Pose Slot => new(TrayX, TrayY + 0.0030f, TrayZ, -90);
 }
 
 /// <summary>A small computer in one piece with its screen, a disk drive under it, and a keyboard and a square mouse. Its games are on that screen.</summary>

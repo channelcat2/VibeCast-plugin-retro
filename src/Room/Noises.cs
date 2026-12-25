@@ -25,7 +25,7 @@ internal sealed record Voice(string Box, string Media, string Way, float Size, s
         ["mac"] = new("carton", "floppy", "drive", 1.2f, "push", "push", "floppy"),
     };
     /// <summary>A console that nobody thought of here still makes some sound.</summary>
-    public static Voice Of(Kit k) => All.GetValueOrDefault(k.Id) ?? new(k.Kind == BoxKind.Case ? "case" : "carton", "cart", "slot", 1, "push", "push");
+    public static Voice Of(Kit k) => k is Kits.DosDisc ? All[k.Id] with { Media = "disc", Way = "tray" } : All.GetValueOrDefault(k.Id) ?? new(k.Kind == BoxKind.Case ? "case" : "carton", "cart", "slot", 1, "push", "push");
 }
 
 /// <summary>

@@ -43,7 +43,7 @@ public sealed class UnpackingTests(Xunit.Abstractions.ITestOutputHelper say)
         return false;
     }
 
-    private static readonly Shelf All = new(RoomTests.Games(40));
+    private static readonly Shelf All = new([.. RoomTests.Games(40), DosTests.RedAlert]);
     /// <summary>For each console a game from the upper and one from the lowest line, and one of each shape.</summary>
     private static IEnumerable<Place> Some() => All.Places.GroupBy(p => p.Kit).SelectMany(g => g.GroupBy(p => Shells.Of(p.Game).Form).Select(f => f.First()).Append(g.MaxBy(p => p.Row)!)).Distinct();
     private static World Before(Place p)
@@ -59,7 +59,7 @@ public sealed class UnpackingTests(Xunit.Abstractions.ITestOutputHelper say)
     {
         var bad = new System.Collections.Concurrent.ConcurrentBag<string>();
         var ink = new Ink();
-        var kits = Kit.All.Values.ToDictionary(k => k, k => (Box: Boxmaker.Open(k, ink), Console: k.Console(ink).ToArray()));
+        var kits = Kit.All.Values.Append(Kit.DosCd).ToDictionary(k => k, k => (Box: Boxmaker.Open(k, ink), Console: k.Console(ink).ToArray()));
         Parallel.ForEach(Some(), new() { MaxDegreeOfParallelism = 8 }, place =>
         {
             var k = place.Kit;
@@ -102,7 +102,7 @@ public sealed class UnpackingTests(Xunit.Abstractions.ITestOutputHelper say)
     {
         var models = await AllModels.Ready();
         var bad = new List<string>();
-        var (ink, kits) = (new Ink(), Kit.All.Values.Where(k => !k.Stands).DistinctBy(k => (k.Style, k.Box)).ToList());
+        var (ink, kits) = (new Ink(), Kit.All.Values.Append(Kit.DosCd).Where(k => !k.Stands).DistinctBy(k => (k.Style, k.Box, k.MediaSize)).ToList());
         var boxes = kits.Select(k => (Kit: k, Doors: Boxmaker.Open(k, ink).Doors, At: World.Laid(k))).ToList();
         foreach (var (room, plot) in models.Rooms)
         {

@@ -7,6 +7,8 @@ internal readonly record struct Act(float On, float Lid, float In, float Reset =
 {
     /// <summary>How far a coin is on its way into it. 0 and 1 are without one.</summary>
     public float Pay { get; init; }
+    /// <summary>What goes in lies on a tray.</summary>
+    public bool Tray { get; init; }
 }
 
 /// <summary>A part of a console that may move by itself.</summary>
@@ -42,6 +44,9 @@ internal abstract class Kit
 {
     public abstract string Id { get; }
     protected static readonly Vector3 X = Vector3.UnitX, Y = Vector3.UnitY, Z = Vector3.UnitZ;
+
+    /// <summary>The console that stands on the table for it. Another one than itself only for games that came on something else than most of its console.</summary>
+    public virtual Kit Machine => this;
 
     // ---- Its box ----
 
@@ -150,6 +155,10 @@ internal abstract class Kit
     public virtual (Vector3 At, Vector3 To) Close => (new(0.10f, 0.92f, 0.62f), new(0.0f, 0.60f, -0.05f));
 
     public static IReadOnlyDictionary<string, Kit> All { get; } = new Kit[] { new Kits.Snes(), new Kits.Macintosh(), new Kits.Nes(), new Kits.Genesis(), new Kits.MasterSystem(), new Kits.GameBoy(), new Kits.GameBoyColor(), new Kits.GameBoyAdvance(), new Kits.GameGear(), new Kits.PlayStation(), new Kits.Nintendo64(), new Kits.PlayStation2(), new Kits.GameCube(), new Kits.Wii(), new Kits.Xbox(), new Kits.Xbox360(), new Kits.PlayStation3(), new Kits.WiiUKit(), new Kits.DosPc(), new Kits.Dreamcast(), new Kits.ArcadeBoard() }.ToDictionary(k => k.Id);
+    /// <summary>The same PC for the games that came on a CD.</summary>
+    public static Kit DosCd { get; } = new Kits.DosDisc();
+    /// <summary>How a game is seen, with what it came on. Null when its console is not in the room.</summary>
+    public static Kit? Of(Game g) => g.Cd ? DosCd : All.GetValueOrDefault(g.Console.Id);
 
     // ---- Boxes ----
 

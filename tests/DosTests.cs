@@ -350,6 +350,56 @@ public sealed class DosTests(ITestOutputHelper say) : IDisposable
         Assert.Equal(1 << (int)Button.B, buttons);
     }
 
+    internal static Game RedAlert => Game.Of("redalert_allied.iso", null, 0x0f9a4efe, 652050675, "13113BBC", ["redalert_allied.iso", "redalert_soviets.iso"], GameSystem.Of(Dos.Id), "redalert_allied");
+
+    [Theory]
+    [InlineData("7th Guest The (1993).zip", 2255411691, true)]
+    [InlineData("Command & Conquer.zip", 30000000, true)]
+    [InlineData("Command & Conquer - Red Alert (1996).zip", 30000000, true)]
+    [InlineData("SimCity 2000 - CD Collection.zip", 9000000, true)]
+    [InlineData("Duke Nukem 3D.zip", 45031523, true)]
+    [InlineData("King's Quest VI - Heir Today Gone Tomorrow.zip", 1111518148, true)]
+    [InlineData("Warcraft II - Tides of Darkness.zip", 60000000, true)]
+    [InlineData("Monkey Island 2 - LeChuck's Revenge.zip", 930056177, false)]
+    [InlineData("DOOM II.zip", 57228618, false)]
+    [InlineData("Descent.zip", 34045544, false)]
+    [InlineData("Lost Vikings, The.zip", 6459076, false)]
+    [InlineData("Legend_Of_Kyrandia.zip", 7416770, false)]
+    public void AGameLiesOnWhatItCameOn(string file, long size, bool cd)
+    {
+        var g = Game.Of(file, null, 1, size, null, null, GameSystem.Of(Dos.Id), Path.GetFileNameWithoutExtension(file));
+        Assert.Equal((cd, cd ? "disc" : "disk", cd ? "disc" : ""), (g.Cd, Room.Kit.Of(g)!.Medium, Room.Shells.Of(g).Form));
+        // It is among the others of the same console, whatever it is on.
+        Assert.Same(Room.Kit.All[Dos.Id], Room.Kit.Of(g)!.Machine);
+    }
+
+    [Fact]
+    public void RedAlertLiesOnACdAndTheCartridgeDoesNot()
+    {
+        Assert.Equal("disc", Room.Kit.Of(RedAlert)!.Medium);
+        Assert.Equal("cartridge", Room.Kit.Of(Game.Of("Command & Conquer (USA).z64", null, 1, 200 << 20))!.Medium);
+        var there = Far.HostGames.Unpack(new MemoryStream(Far.HostGames.Pack([RedAlert with { Discs = [], Size = 1 }])));
+        Assert.True(Assert.Single(there).Cd);
+    }
+
+    [Fact]
+    public void ACdIsFoundAmongTheFiles()
+    {
+        static bool Has(params (string Name, int Megabytes)[] files) => Dos.HasCd([.. files.Select(f => new Dos.Piece(f.Name, (long)f.Megabytes << 20, () => Stream.Null))]);
+        Assert.True(Has(("GAME.EXE", 1), ("cd\\game.cue", 0), ("cd\\game.bin", 40)));
+        Assert.True(Has(("GAME.EXE", 1), ("cd\\game.iso", 12)));
+        Assert.False(Has(("GAME.EXE", 1), ("DISK1.IMG", 1), ("DISK2.IMG", 1), ("SOUND.BIN", 2)));
+    }
+
+    /// <summary>One that is spelled otherwise than in the list of known games would never be found.</summary>
+    [Fact]
+    public void ThoseThatCameOnlyOnACdAreKnown()
+    {
+        var facts = Facts.Of(GameSystem.Of(Dos.Id)!);
+        var known = facts.Games.Values.Concat(facts.More).Select(f => Dos.Plain(Game.Split(f.Name).Title)).ToHashSet();
+        Assert.All(Dos.CdOnly, n => Assert.Contains(Dos.Plain(n), known));
+    }
+
     [Theory, InlineData("INSTALL"), InlineData("")]
     public async Task DiscsAreOneGameWithoutChangingThem(string folder)
     {
@@ -359,7 +409,7 @@ public sealed class DosTests(ITestOutputHelper say) : IDisposable
         Put("ball_b.iso", Disc("CD1", "the first")); Put("ball_a.iso", Disc("CD2", "the second"));
         Put("notes.iso", Iso("NOTES", "", ("README.TXT", [65])));
         var g = Assert.Single((await Look()).Games);
-        Assert.Equal((Dos.Id, 2, "ball_b.iso"), (g.Console.Id, g.Discs.Count, Path.GetFileName(g.Path)));
+        Assert.Equal((Dos.Id, 2, "ball_b.iso", true), (g.Console.Id, g.Discs.Count, Path.GetFileName(g.Path), g.Cd));
         Assert.Single((await Look()).Games); // From what was written down.
         var core = Start(g, out var saves, new GameSettings { Program = g.Programs.Single(p => p.EndsWith("RUN.BAT")) });
         try { Run(core, 500); Press(core, 'c'); Assert.NotEqual(0u, _middle); Press(core, DosKeys.Escape); Run(core, 100); }

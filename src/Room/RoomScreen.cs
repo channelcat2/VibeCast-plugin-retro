@@ -619,7 +619,7 @@ internal sealed class RoomScreen : Screen
         var at = _focus;
         c = char.ToUpperInvariant(c);
         // On the shelf of this console, or else the next one that has it.
-        if (_shelf.Places.FirstOrDefault(p => !p.Prized && p.Kit == at.Kit && p.Game.Letter == c) is { } here) To(here);
+        if (_shelf.Places.FirstOrDefault(p => !p.Prized && p.Kit.Machine == at.Kit.Machine && p.Game.Letter == c) is { } here) To(here);
         else if (_shelf.Places.FirstOrDefault(p => !p.Prized && p.Game.Letter == c) is { } there) To(there);
     }
 
@@ -644,13 +644,13 @@ internal sealed class RoomScreen : Screen
     {
         foreach (var (section, name, icon) in new[] { (Section.Lately, "Recently played", MenuIcons.Clock), (Section.Favourites, "Favourites", GameMenu.Star) })
             if (shelf.Places.FirstOrDefault(p => p.Section == section) is { } first) yield return new(name, () => To(first), Current: at.Section == section) { Icon = icon };
-        var kinds = shelf.Places.Where(p => !p.Prized).GroupBy(p => p.Kit).ToList();
+        var kinds = shelf.Places.Where(p => !p.Prized).GroupBy(p => p.Kit.Machine).ToList();
         if (shelf.Letters(at) is { Count: > 1 } letters)
             yield return new("Jump to letter", () => { }) { Icon = MenuIcons.Rows, Value = () => at.Game.Letter.ToString(), Sub = () => letters.Select(l => new MenuItem(l.Key.ToString(), () => To(l.First()), Current: l.Key == at.Game.Letter) { Value = () => l.Count().ToString() }) };
         if (kinds.Count > 1) yield return MenuItem.Heading("Consoles");
         if (kinds.Count > 1)
             foreach (var k in kinds)
-                yield return new(k.First().Game.Console.Name, () => To(Into(k.First())), Current: !at.Prized && k.Key == at.Kit) { Value = () => k.Count().ToString() };
+                yield return new(k.First().Game.Console.Name, () => To(Into(k.First())), Current: !at.Prized && k.Key == at.Kit.Machine) { Value = () => k.Count().ToString() };
     }
 
     // ---- The look of the room ----

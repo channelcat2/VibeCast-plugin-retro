@@ -147,6 +147,8 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
     public IReadOnlyList<string> Programs { get; init; } = [];
     /// <summary>For DOS, see <see cref="Dos.Found"/>.</summary>
     public IReadOnlyList<string> Cards { get; init; } = [];
+    /// <summary>For DOS, it came on a CD and not on floppies, see <see cref="Dos.OnCd"/>.</summary>
+    public bool Cd { get; init; }
     /// <summary>It is a folder with files of any kind, or a file that the server doesn't take.</summary>
     public bool Stays => Shared.IsFolder(Path) || Console.Id == Dos.Id && !Path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase);
     public Fact? Fact { get; init; }
@@ -192,7 +194,7 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
         // Which version it is, its file says better than the list.
         if (byName && Split(called ?? DiscFile.Called(inside ?? path)).Tags is { Length: > 0 } own)
             tags = string.Join(", ", own.Split(", ").Where(t => discs is not { Count: > 1 } || !t.StartsWith("Disc ", StringComparison.OrdinalIgnoreCase)).Select(t => t switch { "U" => "USA", "E" => "Europe", "J" => "Japan", _ => t }));
-        var g = new Game(crc.ToString("x8"), path, inside, crc, size) { Console = system, Discs = discs ?? [], Fact = fact, ByName = byName, Title = title, Tags = tags, Sort = Regex.Replace(title, @"^(The|A|An) ", "", RegexOptions.IgnoreCase) };
+        var g = new Game(crc.ToString("x8"), path, inside, crc, size) { Console = system, Discs = discs ?? [], Fact = fact, ByName = byName, Title = title, Tags = tags, Sort = Regex.Replace(title, @"^(The|A|An) ", "", RegexOptions.IgnoreCase), Cd = system.Id == Dos.Id && Dos.OnCd(path, $"{called} {name}", title, size, discs?.Count ?? 1) };
         return g with { About = fact?.Text is { } t && t < facts.Texts.Length ? (facts.Texts[t][1], facts.Texts[t][0]) : (Sentence(g), null) };
     }
 
@@ -204,7 +206,8 @@ internal sealed record Game(string Id, string Path, string? Inside, uint Crc, lo
     }
 
     /// <summary>One of the known games, without a file: for tests and for looking at the room.</summary>
-    internal static Game Example(GameSystem system, string key) => system.Discs || key == Myst.Fact
+    internal static Game Example(GameSystem system, string key) => system.Id == Dos.Id && Facts.Of(system).Games[key] is var known
+        ? Of("x" + system.Endings[0], null, Crc32.HashToUInt32(System.Text.Encoding.UTF8.GetBytes(key)), 1, key, null, system, known.Name) : system.Discs
         ? Of("x" + system.Endings[0], null, Crc32.HashToUInt32(System.Text.Encoding.UTF8.GetBytes(key)), 1, key, null, system) : Of("x" + system.Endings[0], null, Convert.ToUInt32(key, 16), 1);
 
     /// <summary>"Legend of Zelda, The - A Link to the Past (USA) (Rev 1)" is The Legend of Zelda: A Link to the Past, with "USA, Rev 1".</summary>
@@ -258,6 +261,7 @@ internal sealed class Library(string data, Action<string> log)
         /// <summary>For DOS, see <see cref="Dos.Found"/>.</summary>
         public List<string>? Programs { get; init; }
         public List<string>? Cards { get; init; }
+        public bool Cd { get; init; }
         /// <summary>For DOS, by which rules the programs were put in order. Under older ones the game is looked at again. For a file that is no game, see <see cref="DiscFile.Rules"/>.</summary>
         public int Rules { get; init; }
         public bool Old => System == Dos.Id ? Rules != Dos.Rules : Length == 0 && Packs is null && Rules != DiscFile.Rules;
@@ -383,9 +387,9 @@ internal sealed class Library(string data, Action<string> log)
     }
 
     private static Game Made(string path, Known k) => k.System != Dos.Id ? Game.Of(path, k.Inside, k.Crc, k.Length, of: k.System == Arcade.Id ? GameSystem.Of(Arcade.Id) : null)
-        : Game.Of(path, null, k.Crc, k.Length, k.Serial, null, GameSystem.Of(Dos.Id), Packed.Is(path) || path.EndsWith(".dosz", StringComparison.OrdinalIgnoreCase) ? Path.GetFileNameWithoutExtension(path) : Path.GetFileName(path)) with { Programs = k.Programs ?? [], Cards = k.Cards ?? [] };
+        : Game.Of(path, null, k.Crc, k.Length, k.Serial, null, GameSystem.Of(Dos.Id), Packed.Is(path) || path.EndsWith(".dosz", StringComparison.OrdinalIgnoreCase) ? Path.GetFileNameWithoutExtension(path) : Path.GetFileName(path)) is var g && k.Cd && !Dos.OnFloppies(g.Title) ? g with { Programs = k.Programs ?? [], Cards = k.Cards ?? [], Cd = true } : g with { Programs = k.Programs ?? [], Cards = k.Cards ?? [] };
 
-    private static Known Made(Dos.Found? f) => f is null ? new(0, 0, 0, null, 0) { Packs = [] } : new(0, 0, f.Sum, null, Math.Max(1, f.Length), f.Fact, Dos.Id) { Packs = [], Programs = f.Programs, Cards = f.Cards, Rules = Dos.Rules };
+    private static Known Made(Dos.Found? f) => f is null ? new(0, 0, 0, null, 0) { Packs = [] } : new(0, 0, f.Sum, null, Math.Max(1, f.Length), f.Fact, Dos.Id) { Packs = [], Programs = f.Programs, Cards = f.Cards, Cd = f.Cd, Rules = Dos.Rules };
 
     /// <summary>A folder with programs, which is looked at again when a file in it is another one.</summary>
     private Known? Folder(string folder, List<FileInfo> files)

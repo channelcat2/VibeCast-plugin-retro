@@ -82,22 +82,24 @@ internal sealed class PlayStation2 : Kit
     }
 
     /// <summary>A tray whose front is at <paramref name="face"/>, with the hollow for the disc around <paramref name="at"/>.</summary>
-    internal static Mesh Tray(float at, float face, float wide, float high, Matter front)
+    /// <param name="x">Half as wide as its plate, and <paramref name="y"/> half as deep.</param>
+    /// <param name="hollow">Half as wide as the hollow.</param>
+    internal static Mesh Tray(float at, float face, float wide, float high, Matter front, float x = 0.0720f, float y = 0.0740f, float hollow = 0.0625f)
     {
         var tray = new Mesh();
-        tray.Put(new Mesh().Skin([(TrayLine(0), -0.0030f), (TrayLine(0), 0.0030f), (Round(0.0625f), 0.0030f), (Round(0.0618f), 0.0012f)], Matter.PsxDark, true, true), Mesh.Lying * Move(0, 0, at));
+        tray.Put(new Mesh().Skin([(TrayLine(x, y), -0.0030f), (TrayLine(x, y), 0.0030f), (Round(hollow, x, y), 0.0030f), (Round(hollow - 0.0007f, x, y), 0.0012f)], Matter.PsxDark, true, true), Mesh.Lying * Move(0, 0, at));
         tray.Put(new Mesh().Turned(Matter.ButtonGrey, true, false, 30, (0.0170f, 0), (0.0170f, 0.0010f), (0.0070f, 0.0012f), (0.0070f, 0.0036f), (0.0055f, 0.0044f)), Mesh.Lying * Move(0, 0.0012f, at));
         tray.Block(new(0, 0.0013f, face + 0.0006f), new(wide, high, 0.0030f), 0.0012f, front, 2);
         return tray;
     }
-    private static Vector2[] TrayLine(float inset)
+    private static Vector2[] TrayLine(float x, float y)
     {
         var all = new List<Vector2>();
-        foreach (var (a, b) in Edges(0.0720f - inset, 0.0740f - inset)) for (var k = 0; k < 24; k++) all.Add(Vector2.Lerp(a, b, k / 24f));
+        foreach (var (a, b) in Edges(x, y)) for (var k = 0; k < 24; k++) all.Add(Vector2.Lerp(a, b, k / 24f));
         return [.. all];
     }
     private static IEnumerable<(Vector2, Vector2)> Edges(float x, float y) => [(new(x, -y), new(x, y)), (new(x, y), new(-x, y)), (new(-x, y), new(-x, -y)), (new(-x, -y), new(x, -y))];
-    private static Vector2[] Round(float r) => [.. TrayLine(0).Select(p => Vector2.Normalize(p) * r)];
+    private static Vector2[] Round(float r, float x, float y) => [.. TrayLine(x, y).Select(p => Vector2.Normalize(p) * r)];
 }
 
 /// <summary>The small cube with a handle at its back.</summary>

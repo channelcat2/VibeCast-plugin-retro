@@ -90,7 +90,7 @@ internal sealed class Shelf
                 for (var i = 0; i < here.Count; i++)
                 {
                     var (row, column) = (top + i / columns, i % columns);
-                    var kit = Kit.All[here[i].Console.Id];
+                    var kit = Kit.Of(here[i])!;
                     var beside = showcase is not null ? showcase.For(kit, section != Section.Console).Beside : section == Section.Console ? 0 : Math.Min(kit.MediaSize.X, step - kit.Box.X - 0.016f);
                     var lean = Place.Lean * MathF.PI / 180;
                     var p = new Place(here[i], kit, places.Count, section)
@@ -119,7 +119,7 @@ internal sealed class Shelf
     }
 
     /// <summary>The games of the console that a place belongs to, letter by letter. None for the parts that are not in the order of the alphabet.</summary>
-    public List<IGrouping<char, Place>> Letters(Place at) => at.Prized ? [] : [.. Places.Where(p => !p.Prized && p.Kit == at.Kit).GroupBy(p => p.Game.Letter)];
+    public List<IGrouping<char, Place>> Letters(Place at) => at.Prized ? [] : [.. Places.Where(p => !p.Prized && p.Kit.Machine == at.Kit.Machine).GroupBy(p => p.Game.Letter)];
     /// <summary>Which of these letters is in the middle: M when there are all.</summary>
     public static int Middle(List<IGrouping<char, Place>> letters) => (letters.Count - 1) / 2;
 
@@ -140,7 +140,7 @@ internal sealed class Shelf
     {
         var bay = Bays[from.Bay];
         var line = bay.Lines[from.Row];
-        bool Same(int a, int b) => Places[a].Section == Places[b].Section && (Places[a].Prized || Places[a].Kit == Places[b].Kit && Places[a].Game.Letter == Places[b].Game.Letter);
+        bool Same(int a, int b) => Places[a].Section == Places[b].Section && (Places[a].Prized || Places[a].Kit.Machine == Places[b].Kit.Machine && Places[a].Game.Letter == Places[b].Game.Letter);
         switch (way)
         {
             case Nav.Left when from.Column > 0: return line[from.Column - 1];
