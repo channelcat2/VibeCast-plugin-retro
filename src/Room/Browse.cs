@@ -56,7 +56,7 @@ internal sealed class Browse
             Math.Max(0, groups.FindIndex(g => g.Contains(from))));
     }
     /// <summary>Both are in the same part of the wall.</summary>
-    public static bool Together(Place a, Place b) => a.Section == b.Section && (a.Prized || a.Kit == b.Kit);
+    public static bool Together(Place a, Place b) => a.Section == b.Section && (a.Prized || a.Kit.Machine == b.Kit.Machine);
 
     /// <param name="been">Where they last were in the part of the wall with this place, or null.</param>
     public Browse(Shelf shelf, Place from, Func<Place, Place?>? been = null)

@@ -106,7 +106,7 @@ internal sealed class GameScreen : Screen
         void Papers()
         {
             if (Room.Kit.All.ContainsKey(_game.Console.Id)) Chip("box", "Box", () => _retro.Host.Open(new BoxScreen(_retro, _game, Wish.Box)));
-            if (Room.Kit.All.TryGetValue(_game.Console.Id, out var kit)) Chip("medium", char.ToUpperInvariant(kit.Medium[0]) + kit.Medium[1..], () => _retro.Host.Open(new BoxScreen(_retro, _game, Wish.Game)));
+            if (Room.Kit.Of(_game) is { } kit) Chip("medium", char.ToUpperInvariant(kit.Medium[0]) + kit.Medium[1..], () => _retro.Host.Open(new BoxScreen(_retro, _game, Wish.Game)));
             if (_retro.Papers.HasManual(_game)) Chip("manual", "Manual", () => _retro.Host.Open(new BoxScreen(_retro, _game, Wish.Manual)));
         }
         if (_game.Theirs)

@@ -25,7 +25,7 @@ internal static class GameMenu
             // The manual lies in the box, so one line is enough for both.
             var manual = r.Papers.HasManual(g);
             if (Room.Kit.All.ContainsKey(g.Console.Id)) yield return new(manual ? "Box and manual" : "View box", () => hold(Wish.Box), how) { Icon = Box, Help = manual ? "See the box from every side and read the original manual." : "See the box from every side." };
-            if (Room.Kit.All.TryGetValue(g.Console.Id, out var kit)) yield return new($"View {kit.Medium}", () => hold(Wish.Game), how) { Icon = Shape(kit), Help = $"See the {kit.Medium} up close." };
+            if (Room.Kit.Of(g) is { } kit) yield return new($"View {kit.Medium}", () => hold(Wish.Game), how) { Icon = Shape(kit), Help = $"See the {kit.Medium} up close." };
             else if (manual) yield return new("View manual", () => hold(Wish.Manual), how) { Icon = Book, Help = "Read the original manual." };
         }
         if (g.Theirs)

@@ -16,7 +16,7 @@ internal static partial class Dos
     /// <summary>What it is called for the emulator, which names the file with everything the game wrote after it.</summary>
     private const string Name = "game", Written = Name + ".pure.zip";
     /// <summary>Raised when the program that starts a game is chosen in another way.</summary>
-    public const int Rules = 4;
+    public const int Rules = 5;
     private static readonly string[] Endings = [".exe", ".com", ".bat"];
     private static readonly string[] Images = [".cue", ".iso", ".chd", ".ins"];
     /// <summary>Cartridges and discs. With one of these, the programs beside it are tools for that.</summary>
@@ -39,7 +39,38 @@ internal static partial class Dos
     {
         /// <summary>The sound cards that it asks for when it starts, by their ids in <see cref="SoundCard"/>. None when it doesn't ask.</summary>
         public List<string> Cards { get; init; } = [];
+        /// <summary>A CD lies among its files.</summary>
+        public bool Cd { get; init; }
     }
+
+    // ---- Floppies or a CD ----
+
+    /// <summary>No game on floppies was this large, whatever was unpacked from them.</summary>
+    private const long Floppies = 100 << 20;
+    /// <summary>These came only on a CD, or in the shops nearly so. For copies that are nothing but the files from the hard disk.</summary>
+    internal static readonly string[] CdOnly =
+    [
+        "Myst", "The 7th Guest", "The 11th Hour", "Phantasmagoria", "Under a Killing Moon", "The Pandora Directive", "Full Throttle", "The Dig", "Star Wars: Rebel Assault", "Star Wars: Rebel Assault II - The Hidden Empire", "Star Wars: Dark Forces",
+        "Wing Commander III: Heart of the Tiger", "Wing Commander IV: The Price of Freedom", "MechWarrior 2: 31st Century Combat", "MechWarrior 2: Mercenaries", "Warcraft II: Tides of Darkness", "Duke Nukem 3D", "Quake", "Blood", "Shadow Warrior", "Redneck Rampage",
+        "Descent II", "Tomb Raider", "Fallout", "Dungeon Keeper", "Carmageddon", "Grand Theft Auto", "Crusader: No Remorse", "Crusader: No Regret", "BioForge", "Toonstruck", "Ripper", "Realms of the Haunting", "Master of Orion II: Battle at Antares", "Heroes of Might and Magic II: The Succession Wars", "Syndicate Wars", "Theme Hospital", "Screamer",
+    ];
+    /// <summary>This one came on floppies, but copies of it bring the music of a later CD along.</summary>
+    internal static bool OnFloppies(string title) => Plain(title).StartsWith("monkey island 2");
+    private static readonly HashSet<string> OnCds = [.. CdOnly.Select(Plain)];
+    [GeneratedRegex(@"\bCD(-?ROM)?\b")] private static partial Regex SaysCd();
+
+    /// <summary>What a game came on, by all that is known of it without looking into it.</summary>
+    internal static bool OnCd(string path, string name, string title, long size, int discs) =>
+        discs > 1 || IsDisc(path) || size >= Floppies && !OnFloppies(title) || SaysCd().IsMatch(name) || Plain(title) is var plain && (OnCds.Contains(plain) || $"{plain} ".StartsWith("command conquer "));
+
+    /// <summary>An image of a CD is among these files. Those of floppies are small.</summary>
+    internal static bool HasCd(IReadOnlyList<Piece> files) => files.Any(f => Path.GetExtension(f.Path).ToLowerInvariant() switch
+    {
+        ".iso" or ".chd" or ".mdf" or ".nrg" or ".gog" or ".cdi" => f.Size >= 4 << 20,
+        ".bin" or ".img" => f.Size >= 20 << 20,
+        ".cue" => files.Sum(o => o.Size) >= 20 << 20,
+        _ => false,
+    });
 
     public static bool IsProgram(string file) => Endings.Contains(Path.GetExtension(file).ToLowerInvariant());
     /// <summary>Cartridges and discs lie there, so it is nothing for DOS.</summary>
@@ -82,6 +113,7 @@ internal static partial class Dos
         var parts = programs.Select(f => $"{Path.GetFileName(f.Path).ToUpperInvariant()}:{f.Size}").Order(StringComparer.Ordinal).Append(large.ToString());
         return new(Crc32.HashToUInt32(Encoding.UTF8.GetBytes(string.Join('|', parts))), files.Sum(f => f.Size), [.. all.Take(24).Select(r => r.File.Path)], all.FirstOrDefault(r => r.Fact is not null).Fact)
         {
+            Cd = HasCd(files),
             Cards = all[0].File.Path.EndsWith(".bat", StringComparison.OrdinalIgnoreCase) ? [.. DosText.Follow(files, all[0].File, drive).Cards.Where(c => SoundCard.Of(c) is not null).Distinct()] : [],
         };
     }

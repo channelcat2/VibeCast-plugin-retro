@@ -78,7 +78,7 @@ internal static class Shells
     internal static IEnumerable<(string System, string Title)> Named => Coloured.SelectMany(s => s.Value.SelectMany(c => c.Names.Split('|')).Select(n => (s.Key, n)));
 
     /// <summary>What is known of the cartridge of a game.</summary>
-    public static Shell Of(Game g) => Known.GetOrAdd((g.Console.Id, g.Fact?.Name ?? g.File, g.Tags), k => Of(k.Item1, k.Item2));
+    public static Shell Of(Game g) => g.Cd ? new(Kits.DosPc.Cd, 0) : Known.GetOrAdd((g.Console.Id, g.Fact?.Name ?? g.File, g.Tags), k => Of(k.Item1, k.Item2));
 
     internal static Shell Of(string system, string name)
     {

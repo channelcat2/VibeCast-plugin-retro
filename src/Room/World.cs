@@ -459,7 +459,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
             else
             {
                 // Another part may have come in front of this one, or gone. Whoever looks goes along and sees nothing of that. All the rest is a way to go.
-                float? First(Shelf s) => s.Bays.FirstOrDefault(b => b.Section == old.Section && (b.Section != Section.Console || b.Lines.Any(l => l.Any(p => p.Kit == old.Kit))))?.X;
+                float? First(Shelf s) => s.Bays.FirstOrDefault(b => b.Section == old.Section && (b.Section != Section.Console || b.Lines.Any(l => l.Any(p => p.Kit.Machine == old.Kit.Machine))))?.X;
                 var shift = First(shelf) - First(before) ?? 0;
                 var slid = Math.Clamp(_slid.Now + shift, 0, (shelf.Bays.Count - Parts) * Plan.BayStep);
                 _x.Now += _slid.Now + shift - slid;
@@ -476,7 +476,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
             }
         }
         if (_placed && T <= 0) Leap(Focus!);
-        if (Station is null || !shelf.Places.Any(p => p.Kit == Station)) Station = Focus!.Kit;
+        if (Station is null || !shelf.Places.Any(p => p.Kit.Machine == Station)) Station = Focus!.Kit.Machine;
     }
 
     /// <summary>How far the boxes were from their places when the wall changed, and how long ago that was.</summary>
@@ -495,7 +495,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
     public void Look(Place at)
     {
         Focus = at;
-        Station ??= at.Kit;
+        Station ??= at.Kit.Machine;
         if (_placed && T <= 0 && !_changes) Leap(at);
         if (!_out.ContainsKey(at)) _out[at] = default;
     }
@@ -533,11 +533,11 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
         Dress(seconds);
         Held(seconds);
         // The console is exchanged while the table is out of sight. When it is in sight, it is lifted away and the next one is put down.
-        if (Station != Focus.Kit)
+        if (Station != Focus.Kit.Machine)
         {
             _wait += seconds;
-            if (Stands - Lens * Aspect * 1.3f > 0.65f && T <= 0 && Wide <= 0 && Whole <= 0) (_other, Station, _lift) = (Focus.Kit, Focus.Kit, 0);
-            else if (T > 0 || _wait > 0.25f) { _other = Focus.Kit; _lift += seconds / 0.32f; if (_lift >= 1) (_other, Station, _lift) = (Station, Focus.Kit, 1); }
+            if (Stands - Lens * Aspect * 1.3f > 0.65f && T <= 0 && Wide <= 0 && Whole <= 0) (_other, Station, _lift) = (Focus.Kit.Machine, Focus.Kit.Machine, 0);
+            else if (T > 0 || _wait > 0.25f) { _other = Focus.Kit.Machine; _lift += seconds / 0.32f; if (_lift >= 1) (_other, Station, _lift) = (Station, Focus.Kit.Machine, 1); }
         }
         else { _wait = 0; if ((_lift = Math.Max(0, _lift - seconds / 0.36f)) == 0) _other = Station; }
         // When nobody has done anything for long, they stop as everything else does.
@@ -595,7 +595,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
     private int _shape;
 
     /// <summary>Nothing moves by itself just now.</summary>
-    public bool Still => Focus is null || Settled && Rests && !Leaping && _from.Count == 0 && _lift == 0 && Station == Focus.Kit && _change >= 1 && Skin.For(Focus.Kit) == _is && (Whole == 0 && !Showing) && _x.Rests(WantX) && _slid.Now == SlideFor(Focus) && _y.Rests(WantY) && _out.All(o => o.Value.Rests(o.Key == Focus ? 1 : 0));
+    public bool Still => Focus is null || Settled && Rests && !Leaping && _from.Count == 0 && _lift == 0 && Station == Focus.Kit.Machine && _change >= 1 && Skin.For(Focus.Kit) == _is && (Whole == 0 && !Showing) && _x.Rests(WantX) && _slid.Now == SlideFor(Focus) && _y.Rests(WantY) && _out.All(o => o.Value.Rests(o.Key == Focus ? 1 : 0));
 
     // ---- How the games stand ----
 
@@ -781,7 +781,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
     {
         var on = Ease.Soft(t, Switch, Switch + 0.14f);
         var lid = k.HasLid ? Ease.Soft(t, OverSlot - 0.62f, OverSlot - 0.14f) * (1 - Ease.Soft(t, Pushed - 0.02f, Pushed + 0.28f)) : 0;
-        return new(on, lid, Ease.Soft(t, OverSlot, In)) { Pay = k.Pays is null || Back ? 0 : Ease.Part(t, Pushed + 0.05f, Switch) };
+        return new(on, lid, Ease.Soft(t, OverSlot, In)) { Pay = k.Pays is null || Back ? 0 : Ease.Part(t, Pushed + 0.05f, Switch), Tray = k.Slides != default };
     }
 
     // ---- The camera ----
@@ -969,7 +969,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
                 // What is too large to be carried away comes and goes where it is.
                 var there = k.Brings ? 1 - Ease.Soft(_lift) : 1;
                 var lifted = k.Brings ? one : Matrix4x4.CreateTranslation(0, 1.3f * _lift * _lift, 0);
-                var act = k == Focus?.Kit ? Moves(k, T) : default;
+                var act = Focus is { } goes && goes.Kit.Machine == k ? Moves(goes.Kit, T) : default;
                 Act Pressed(float far) => k.HasReset ? act with { Reset = far } : act with { On = act.On * (1 - far) };
                 // Touching a switch does not turn it off yet, so its light stays as it is.
                 var (light, moved) = (Pressed(Press).On, Pressed(Math.Max(Press, Touch)));
@@ -977,7 +977,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
                 foreach (var (part, shape) in models.Kits[k.Id].Console)
                 {
                     var t = new Thing(shape, (part.Moves?.Invoke(moved) ?? one) * k.At.Matrix * lifted) { Led = !part.Led ? 0 : part.Named ? 0.30f + 0.70f * light : light, Screen = part.Screen && own && there >= 1, Seen = there, Picked = shine > 0 && IsButton(part, Pressed) ? 1 + shine : 0 };
-                    if (part.Named && Focus is { } named && named.Kit == k) covers.Label(ref t, named);
+                    if (part.Named && Focus is { } named && named.Kit.Machine == k) covers.Label(ref t, named);
                     if (there > 0) things.Add(t);
                 }
             }
@@ -1068,7 +1068,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
             covers.Label(ref body, p);
             // Behind the box it would be seen from the other side.
             if (held ? H < 0.4f : !active || T <= Tucked) things.Add(set.Of(body, p.Game, true) with { At = Beside(p, Math.Min(1, s.Now)).In(pose).Matrix });
-            if (held) ShowLoose(things, p, set.Of(body, p.Game, true), set.Slides, eye);
+            if (held) ShowLoose(things, p, set.Of(body, p.Game, true), p.Kit.Shutters ? set.Slides : null, eye);
             if (active && T > Tucked) things.Add(set.Of(body, p.Game, true) with { At = MediaAt(p, T).Matrix });
             if (active) Dust(motes, MediaAt(p, T), p.Kit);
         }

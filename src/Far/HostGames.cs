@@ -14,7 +14,7 @@ internal sealed class HostGames : IDisposable
 {
     private const int Most = 20_000, MostBytes = 8 << 20;
     /// <summary>One game: its console, checksum, name, size, and how many discs it has.</summary>
-    internal sealed record Entry(string C, uint X, string N, long S, int D = 1);
+    internal sealed record Entry(string C, uint X, string N, long S, int D = 1, bool Cd = false);
 
     private readonly IPluginHost _host;
     private readonly Library _library;
@@ -162,7 +162,7 @@ internal sealed class HostGames : IDisposable
     {
         var to = new MemoryStream();
         using (var zip = new GZipStream(to, CompressionLevel.Optimal, true))
-            JsonSerializer.Serialize(zip, games.Take(Most).Select(g => new Entry(g.Console.Id, g.Crc, g.Fact?.Name ?? (g.Tags.Length > 0 ? $"{g.Title} ({g.Tags})" : g.Title), g.Size, Math.Max(1, g.Discs.Count))));
+            JsonSerializer.Serialize(zip, games.Take(Most).Select(g => new Entry(g.Console.Id, g.Crc, g.Fact?.Name ?? (g.Tags.Length > 0 ? $"{g.Title} ({g.Tags})" : g.Title), g.Size, Math.Max(1, g.Discs.Count), g.Cd)));
         return to.ToArray();
     }
 
@@ -177,7 +177,7 @@ internal sealed class HostGames : IDisposable
         foreach (var e in (JsonSerializer.Deserialize<List<Entry?>>(all) ?? []).Take(Most))
         {
             if (e is null || GameSystem.Of(e.C) is not { } console || ServerText.Clean(e.N, 200) is not { } name) continue;
-            games.Add(Game.Of($"far/{e.X:x8}", null, e.X, Math.Max(0, e.S), null, e.D > 1 ? [.. Enumerable.Repeat("", Math.Min(e.D, 20))] : null, console, name) with { Theirs = true });
+            games.Add(Game.Of($"far/{e.X:x8}", null, e.X, Math.Max(0, e.S), null, e.D > 1 ? [.. Enumerable.Repeat("", Math.Min(e.D, 20))] : null, console, name) is var g && e.Cd && console.Id == Dos.Id ? g with { Theirs = true, Cd = true } : g with { Theirs = true });
         }
         return [.. games.DistinctBy(g => g.Id).OrderBy(g => g.Sort, StringComparer.OrdinalIgnoreCase)];
     }

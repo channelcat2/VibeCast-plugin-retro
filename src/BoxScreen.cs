@@ -54,7 +54,7 @@ internal sealed class BoxScreen : Screen
     {
         _away = away;
         if (away is null && tells) _teller = new(retro.Host.Server.Browses);
-        (_retro, _game, _kit, _held) = (retro, game, Kit.All.GetValueOrDefault(game.Console.Id), new Holding(what, Kit.All.GetValueOrDefault(game.Console.Id)?.Loose ?? default));
+        (_retro, _game, _kit, _held) = (retro, game, Kit.Of(game), new Holding(what, Kit.Of(game)?.Loose ?? default));
         _grasp = new(() => retro.Pads.Holds(Nav.Forward), () => !_closed && _held.Slid, () => Handle(_held.Let()));
         MouseDown += (_, e) => { if (e.ChangedButton == MouseButton.Middle && _held.Slides) { e.Handled = true; CaptureMouse(); Push(Nav.Forward, Hand.Keyboard); } };
         MouseUp += (_, e) => { if (e.ChangedButton == MouseButton.Middle) { ReleaseMouseCapture(); _grasp.Up(); } };
