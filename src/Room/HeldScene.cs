@@ -225,7 +225,7 @@ internal sealed class HeldScene : IDisposable
         if (_renderer is not null) return _renderer;
         _renderer = new Renderer(_stage.Device, _stage.Context, one: true);
         models.Give(_renderer);
-        if (still is not null) _behind = Light(_stage.Device, _stage.Context, still, _white);
+        if (still is not null) { _stage.Fit(); _behind = Light(_stage.Device, _stage.Context, still.Wide((float)_stage.Size.W / _stage.Size.H), _white); }
         return _renderer;
     }
 

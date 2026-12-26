@@ -6,7 +6,18 @@ using Vortice.DXGI;
 namespace VibeCast.Retro;
 
 /// <summary>A picture as it was on the screen: four bytes for each point, blue first, or ten bits for each colour in HDR, red first.</summary>
-internal sealed record Still(byte[] Pixels, int Width, int Height, bool Hdr);
+internal sealed record Still(byte[] Pixels, int Width, int Height, bool Hdr)
+{
+    /// <summary>The same on a screen that is wider: with black beside it, as the page of a game has there.</summary>
+    public Still Wide(float aspect)
+    {
+        var wide = (int)MathF.Round(Height * aspect);
+        if (wide <= Width + 2) return this;
+        var all = new byte[wide * Height * 4];
+        for (var y = 0; y < Height; y++) Pixels.AsSpan(y * Width * 4, Width * 4).CopyTo(all.AsSpan((y * wide + (wide - Width) / 2) * 4));
+        return new(all, wide, Height, Hdr);
+    }
+}
 
 /// <summary>How a picture of a game is put on the screen.</summary>
 internal sealed record Showing(VideoFilter Filter, IReadOnlyDictionary<string, double> Values, string Shape, int White)

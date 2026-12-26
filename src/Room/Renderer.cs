@@ -510,7 +510,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         var (points, corners) = (0, 0);
         for (var i = 0; i < at.Length; i++) { at[i] = (points, corners); points += all[i].Shape.Count.Points; corners += all[i].Shape.Count.Corners; }
         // All of it is here only for a moment, and must not stay with .NET.
-        var room = (byte*)NativeMemory.Alloc((nuint)Math.Max((long)points * Vertex.Size + (long)corners * sizeof(int), (long)WritingSize * WritingSize * 4));
+        var room = (byte*)NativeMemory.Alloc((nuint)Math.Max((long)points * Vertex.Size + (long)corners * sizeof(int), (long)writing.Size * writing.Size * 4));
         ID3D11Buffer? pointsThere = null, cornersThere = null;
         try
         {
@@ -521,7 +521,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
             cornersThere = _device.CreateBuffer(new ReadOnlySpan<int>((void*)c, corners), BindFlags.IndexBuffer, ResourceUsage.Immutable);
             writing.CopyTo(room);
             return new(this, [.. shapes], corners / 3, pointsThere, cornersThere,
-                _device.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm_SRgb, WritingSize, WritingSize, 1, 1, BindFlags.ShaderResource, ResourceUsage.Immutable), new SubresourceData((nint)room, WritingSize * 4)));
+                _device.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm_SRgb, (uint)writing.Size, (uint)writing.Size, 1, 1, BindFlags.ShaderResource, ResourceUsage.Immutable), new SubresourceData((nint)room, (uint)writing.Size * 4)));
         }
         catch { pointsThere?.Dispose(); cornersThere?.Dispose(); throw; }
         finally { NativeMemory.Free(room); }
@@ -535,7 +535,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         (_points, _corners, _triangles) = (l.PointsThere, l.CornersThere, l.Triangles);
         _shapes.Clear();
         _shapes.AddRange(l.Shapes);
-        using (l.Writing) Writing(t => _context.CopySubresourceRegion(t, 0, 0, 0, 0, l.Writing, 0));
+        using (l.Writing) Writing(l.Writing.Description.Width, t => _context.CopySubresourceRegion(t, 0, 0, 0, 0, l.Writing, 0));
     }
 
     /// <summary>What of a shape is drawn in one step: most of it, what is seen through, such as writing, and both of what only its room can draw.</summary>
@@ -544,10 +544,10 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
     public int Triangles => _triangles;
 
     /// <summary>All small writing in the room, on one sheet. Premultiplied.</summary>
-    private void Writing(Action<ID3D11Texture2D> fill)
+    private void Writing(uint size, Action<ID3D11Texture2D> fill)
     {
         _writing?.Dispose();
-        using var t = _device.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm_SRgb, WritingSize, WritingSize, 1, 0, BindFlags.ShaderResource | BindFlags.RenderTarget, miscFlags: ResourceOptionFlags.GenerateMips));
+        using var t = _device.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm_SRgb, size, size, 1, 0, BindFlags.ShaderResource | BindFlags.RenderTarget, miscFlags: ResourceOptionFlags.GenerateMips));
         fill(t);
         _writing = _device.CreateShaderResourceView(t);
         _context.GenerateMips(_writing);

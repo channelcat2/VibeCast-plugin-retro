@@ -84,13 +84,14 @@ internal sealed class Models
     private static readonly Lock Door = new();
     private static Task<Models>? _made;
 
-    private readonly Ink _ink = new();
+    private readonly Ink _ink;
     private readonly Dictionary<int, (int, int)> _bays;
 
     /// <summary>Takes a moment, so not on the interface thread. Needs a thread that WPF can draw on.</summary>
     /// <param name="first">Only this look, see <see cref="Others"/>. Null for all.</param>
     public Models(Skin? first = null)
     {
+        _ink = new();
         int Take(Mesh m) { _all.Add(m.Press()); return _all.Count - 1; }
         (Shell, Table, Lamp, Side, Sign) = (Take(Furniture.Shell()), Take(Furniture.Table()), Take(Furniture.Lamp()), Take(Furniture.Side()), Take(Furniture.Sign()));
         Tv = Take(Furniture.Television(_ink));
@@ -108,13 +109,16 @@ internal sealed class Models
     public static Task<Models> One(Kit kit)
     {
         var done = new TaskCompletionSource<Models>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var t = new Thread(() => { try { done.SetResult(new Models(kit)); } catch (Exception e) { done.SetException(e); } }) { IsBackground = true, Name = "Room models" };
+        // The writing of one console mostly fits on a quarter of the sheet, which is there much sooner.
+        static Models Made(Kit kit) { try { return new(kit, new(Renderer.WritingSize / 2)); } catch (InvalidOperationException) { return new(kit, new()); } }
+        var t = new Thread(() => { try { done.SetResult(Made(kit)); } catch (Exception e) { done.SetException(e); } }) { IsBackground = true, Name = "Room models" };
         t.SetApartmentState(ApartmentState.STA); // For painting the words on things.
         t.Start();
         return done.Task;
     }
-    private Models(Kit kit)
+    private Models(Kit kit, Ink ink)
     {
+        _ink = ink;
         (Fillers, _bays, Leaf) = ([], [], Take(Mesh.Paper()));
         Kits[kit.Id] = Of(kit, Take, false);
         _writing = _ink.Press();
