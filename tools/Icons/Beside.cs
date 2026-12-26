@@ -22,6 +22,9 @@ internal static class Beside
         using var hint = new Hint(device, plain);
         using var cords = new CordPainter(device);
 
+        // As in the room, where it is made ahead: what is left when a game starts.
+        if (Environment.GetEnvironmentVariable("BESIDE_AHEAD") == "1") Task.WaitAll([.. ids.Select(id => PadSketch.Ahead(GameSystem.Of(id)!))]);
+
         // The controllers in their hands, large.
         const int near = 520, row = 5;
         using (var sheet = Target(near * row, near * ((ids.Length + row - 1) / row)))

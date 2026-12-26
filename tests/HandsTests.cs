@@ -28,6 +28,20 @@ public class HandsTests
         device.Dispose();
     }
 
+    /// <summary>Made ahead by several at once, each controller is there and stays the same one.</summary>
+    [Fact]
+    public async Task ControllersAreMadeAheadOfAGame()
+    {
+        await AvatarPainter.Warm("fox");
+        await Task.WhenAll(GameSystem.All.Concat(GameSystem.All).Select(PadSketch.Ahead));
+        foreach (var console in GameSystem.All)
+        {
+            var pad = PadSketch.InHand(console);
+            Assert.Same(pad, PadSketch.InHand(console));
+            Assert.True(AvatarPainter.Made(new("fox", 0) { Pad = pad }), console.Id);
+        }
+    }
+
     [Fact]
     public void EveryCharacterHasAnIconForOlderVersions()
     {

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -299,7 +300,7 @@ internal static class PadSketch
     public sealed record Part(Button Button, Geometry Shape, Color Colour, bool Knob = false);
 
     private static readonly Color Plain = Look.Rgb(0xE8EAF0);
-    private static readonly Dictionary<string, List<Part>> Made = [];
+    private static readonly ConcurrentDictionary<string, List<Part>> Made = [];
 
     public static IReadOnlyList<Part> Of(GameSystem console)
     {
@@ -354,20 +355,23 @@ internal static class PadSketch
         return Made[console.Id] = all;
     }
 
-    private static readonly Dictionary<string, AvatarPad> Held = [];
+    private static readonly ConcurrentDictionary<string, Lazy<AvatarPad>> Held = [];
 
     /// <summary>The same controller for the hands of a character, in the colours it had.</summary>
-    public static AvatarPad InHand(GameSystem console)
+    public static AvatarPad InHand(GameSystem console) => Held.GetOrAdd(console.Id, _ => new(() => Drawn.Contains(console.Id) ? Exact(console) : Simple(console))).Value;
+
+    /// <summary>Makes it away from the screen, before anybody takes it in their hands.</summary>
+    public static Task Ahead(GameSystem console) => Task.Run(() => AvatarPainter.Warm("", InHand(console)));
+
+    private static AvatarPad Simple(GameSystem console)
     {
-        if (Held.TryGetValue(console.Id, out var made)) return made;
-        if (Drawn.Contains(console.Id)) return Held[console.Id] = Exact(console);
         var body = console.Id switch
         {
             "nes" => 0xB4B1AAu, "gb" or "gbc" => 0xC2BFB6u, "gba" => 0x6A5FB8u, "sms" or "gg" => 0x30323Au, "arcade" => 0x5A3B78u, _ => 0x3A3E49u,
         };
         var light = (body >> 8 & 255) > 0x90;
         // Sticks come first, for a character has only so many buttons in its hands.
-        return Held[console.Id] = new(Outline(console), Look.Rgb(body), [.. Of(console).OrderByDescending(p => p.Knob).Select(p => new AvatarButton((int)p.Button, p.Shape, p.Colour == Plain && light ? Look.Rgb(0x34363F) : p.Colour, p.Knob, p.Button == Button.R3 && p.Knob, p.Shape.Bounds.Top < 10))]);
+        return new(Outline(console), Look.Rgb(body), [.. Of(console).OrderByDescending(p => p.Knob).Select(p => new AvatarButton((int)p.Button, p.Shape, p.Colour == Plain && light ? Look.Rgb(0x34363F) : p.Colour, p.Knob, p.Button == Button.R3 && p.Knob, p.Shape.Bounds.Top < 10))]);
     }
 
     /// <summary>Those that are held in the shape of <see cref="PadPlan"/>. The others are too flat or too tall for hands, and have the simpler ones above.</summary>

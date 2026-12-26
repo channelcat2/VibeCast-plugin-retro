@@ -121,6 +121,7 @@ internal sealed class RoomScreen : Screen
         var all = _retro.Settings.Walkers ? Together(server.Me, server.People, server.Party, server.BrowsingOf) : [];
         if (all.SequenceEqual(_guests)) return;
         scene.Guests = _guests = all;
+        Ready();
         if (_play is not null) Hands();
     }
 
@@ -139,6 +140,8 @@ internal sealed class RoomScreen : Screen
 
     /// <summary>What the characters hold while they play.</summary>
     private void Hands() { if (_guests.Count > 0 && _focus is { } played && _scene is { } scene) scene.Pad = PadSketch.InHand(played.Game.Console); }
+    /// <summary>The controller of the console in focus is made while one looks around, so that it is there when a game starts.</summary>
+    private void Ready() { if (_guests.Count > 0 && _focus is { } at) _ = PadSketch.Ahead(at.Game.Console); }
     private List<Guest> _guests = [];
     private void Looks(string person) { if (_guests.Any(g => !g.Me && g.Key == person)) Invite(); }
 
@@ -278,6 +281,7 @@ internal sealed class RoomScreen : Screen
             if (_bar is not null) { _bar = null; scene.Bar(null); }
             _consoles = Browse.Consoles(_shelf, _focus);
             scene.Fill(_shelf, _focus);
+            Ready();
         }
         if (!playing) Tell();
     }
@@ -601,6 +605,7 @@ internal sealed class RoomScreen : Screen
         if (_shelf?.Places.Contains(p) == false && _shelf.Again(p) is { } now) p = now;
         _focus = p;
         _scene?.Look(p);
+        Ready();
         Tell();
     }
 
