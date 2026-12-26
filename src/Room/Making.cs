@@ -13,11 +13,13 @@ internal sealed class Body
     /// <param name="seed">Whose rings they are. The same thing always has the same ones.</param>
     /// <param name="low">The lowest pitch, and how long it takes until it is a thousandth.</param>
     /// <param name="fall">How much weaker each octave is than the one below, in dB.</param>
-    public Body(int seed, int count, (float Pitch, float Seconds) low, (float Pitch, float Seconds) high, float fall, float bare)
+    /// <param name="hollow">What is empty inside sounds hollow: the air in it, and its large sides. Low, and longer than the rest.</param>
+    public Body(int seed, int count, (float Pitch, float Seconds) low, (float Pitch, float Seconds) high, float fall, float bare, params (float Pitch, float Seconds, float Much)[] hollow)
     {
         var chance = new Random(seed);
         _bare = bare;
-        _rings = new (float, float, float)[count];
+        _rings = new (float, float, float)[count + hollow.Length];
+        hollow.CopyTo(_rings, count);
         for (var i = 0; i < count; i++)
         {
             var u = count == 1 ? 0 : Math.Clamp((i + 0.75f * ((float)chance.NextDouble() - 0.5f)) / (count - 1), 0, 1.05f);
@@ -93,15 +95,32 @@ internal sealed class Making
         /// <param name="ms">How long each one is. Long ones are dull.</param>
         public Touch Rub(float from, float to, float often, float ms, float much, float peak = 0.5f)
         {
-            float a = 0, b = 0;
-            var k = 1 - MathF.Exp(-MathF.Tau * Math.Min(700 / ms, 15000) / Rate);
+            float a = 0, b = 0, grip = m.Any(0.5f, 1.2f), next = grip, part = 1, step = 0;
+            var bright = MathF.Tau * Math.Min(1500 / ms, 15000) / Rate;
             var strong = much * 0.75f * MathF.Sqrt(often / Rate);
             for (var i = (int)(from * Rate); i < Math.Min(Force.Length, (int)(to * Rate)); i++)
             {
-                var fast = MathF.Sin(MathF.PI * MathF.Pow((i / (float)Rate - from) / (to - from), MathF.Log(0.5f) / MathF.Log(peak)));
+                var fast = Math.Max(0, MathF.Sin(MathF.PI * MathF.Pow((i / (float)Rate - from) / (to - from), MathF.Log(0.5f) / MathF.Log(peak))));
+                // No hand is steady: every few hundredths of a second it presses a little more or less, and goes over from one to the other without a jump.
+                if ((part += step) >= 1) (grip, next, part, step) = (next, m.Any(0.35f, 1.35f), 0, 1 / (m.Any(0.020f, 0.050f) * Rate));
+                var press = grip + (next - grip) * part * part * (3 - 2 * part);
+                // What goes slowly is duller.
+                var x = bright * (0.35f + 0.65f * fast);
+                var k = x / (1 + x);
                 a += k * (m.Any(-1, 1) - a);
                 b += k * (a - b);
-                Force[i] += b * strong * MathF.Pow(Math.Max(0, fast), 1.5f);
+                Force[i] += b * strong * press * MathF.Pow(fast, 1.5f);
+            }
+            return this;
+        }
+
+        /// <summary>It comes to rest: not with one touch, but with a few that nobody can count, for no two things are quite even. Most and the strongest come first.</summary>
+        public Touch Settle(float at, float seconds, int times, float ms, float much)
+        {
+            for (var i = 0; i < times; i++)
+            {
+                var u = i == 0 ? 0 : MathF.Pow(m.Chance, 1.5f);
+                Knock(at + seconds * u, ms * 0.4f * m.Any(0.6f, 1.3f), much * (i == 0 ? 1 : 0.7f * MathF.Pow(1 - u, 1.4f) * m.Any(0.25f, 1)));
             }
             return this;
         }
