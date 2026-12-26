@@ -22,6 +22,28 @@ internal static class Beside
         using var hint = new Hint(device, plain);
         using var cords = new CordPainter(device);
 
+        // The controllers in their hands, large.
+        const int near = 520, row = 5;
+        using (var sheet = Target(near * row, near * ((ids.Length + row - 1) / row)))
+        {
+            context.ClearRenderTargetView(sheet.View, new(0.2f, 0.2f, 0.23f, 1));
+            for (var i = 0; i < ids.Length; i++)
+            {
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                var pad = PadSketch.InHand(GameSystem.Of(ids[i])!);
+                var plan = clock.ElapsedMilliseconds;
+                var who = new Avatar(Avatar.All[i % Avatar.All.Count].Id, i) { Act = AvatarAct.Play, Pad = pad };
+                AvatarPainter.Warm(who.Id, who.Pad).Wait();
+                Console.WriteLine($"{ids[i]} in hand: {plan} ms, with its shape {clock.ElapsedMilliseconds} ms");
+                var shot = new AvatarShot(who, 0, 0, 1100, 1100, AvatarFrame.Bust, 0, 0.35f);
+                for (var t = 0; t < 40; t++) people.Draw([shot], 1100, 1100, t / 30.0);
+                hint.Begin(context, sheet.View);
+                hint.Put(context, people.Picture, 1100, 1100, i % row * near, i / row * near, new(290, 500, near, near), false, 80);
+                hint.End(context);
+            }
+            Save(sheet, Path.Combine(folder, "held.png"));
+        }
+
         // Each beside a character with its controller, twice as large as on a screen of 1080 lines, on black and on grey.
         const int wide = 480, high = 300, across = 7;
         var (w, h) = (wide * across, high * ((ids.Length + across - 1) / across));

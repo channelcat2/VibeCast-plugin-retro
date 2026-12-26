@@ -321,43 +321,16 @@ internal static class PadSketch
         var shoulders = true;
         switch (console.Id)
         {
-            case "genesis": // Six in two rows, with the three it began with below.
-                Round(Button.Y, 136, 78); Round(Button.B, 160, 72); Round(Button.A, 184, 66);
-                Round(Button.L, 131, 53, null, 8.5); Round(Button.X, 153, 47, null, 8.5); Round(Button.R, 175, 41, null, 8.5);
-                shoulders = false;
-                break;
             case "arcade": // Two rows of three.
                 Round(Button.Y, 141, 48, red, 9); Round(Button.X, 164, 43, yellow, 9); Round(Button.L, 187, 43, blue, 9);
                 Round(Button.B, 141, 72, red, 9); Round(Button.A, 164, 67, yellow, 9); Round(Button.R, 187, 67, blue, 9);
                 Add(Button.L2, Bar(14, 1, 32, 15, 7)); Add(Button.R2, Bar(162, 1, 32, 15, 7));
                 shoulders = false;
                 break;
-            case "n64": // The four yellow ones are a second cross.
-                Round(Button.X, 172, 26, yellow, 8); Round(Button.L3, 156, 42, yellow, 8); Round(Button.R3, 188, 42, yellow, 8); Round(Button.A, 172, 58, yellow, 8);
-                Round(Button.B, 150, 78, blue); Round(Button.Y, 130, 58, green);
-                break;
-            case "gc":
-                Round(Button.B, 162, 52, green, 14); Round(Button.Y, 138, 66, red, 8.5);
-                Add(Button.A, Bar(180, 39, 13, 28, 6.5)); Add(Button.X, Bar(147, 22, 28, 13, 6.5));
-                break;
-            case "wii": // The large one of the remote, and the two small ones below it.
-                Round(Button.B, 162, 40, Plain, 12); Round(Button.R2, 187, 40, Plain, 8); Round(Button.Y, 138, 40, blue, 7);
-                Round(Button.L3, 150, 64, Plain, 7); Round(Button.A, 172, 64, Plain, 7); Round(Button.X, 190, 62, blue, 7);
-                Add(Button.L, Bar(18, 1, 32, 15, 7)); Add(Button.L2, Bar(54, 1, 32, 15, 7)); Add(Button.R, Bar(132, 1, 32, 15, 7));
-                shoulders = false;
-                break;
             default:
                 if (console.Has(Button.X))
                 {
-                    var (up, right, down, left) = console.Id switch
-                    {
-                        "snes" => (blue, red, yellow, green), // As they were in Europe and Japan.
-                        "xbox" or "x360" => (yellow, red, green, blue),
-                        "dc" => (green, blue, red, yellow),
-                        WiiU.Id => (Plain, Plain, Plain, Plain),
-                        _ => (green, red, blue, Look.Rgb(0xE58BC6)), // The four signs of a PlayStation.
-                    };
-                    Round(Button.X, face.X, face.Y - 19, up); Round(Button.A, face.X + 19, face.Y, right); Round(Button.B, face.X, face.Y + 19, down); Round(Button.Y, face.X - 19, face.Y, left);
+                    Round(Button.X, face.X, face.Y - 19, green); Round(Button.A, face.X + 19, face.Y, red); Round(Button.B, face.X, face.Y + 19, blue); Round(Button.Y, face.X - 19, face.Y, yellow);
                 }
                 else { Round(Button.B, 147, 68, red, 12.5); Round(Button.A, 177, 58, red, 12.5); }
                 break;
@@ -375,8 +348,8 @@ internal static class PadSketch
         if (console.Sticks)
         {
             void Stick(Button b, double x) { var g = new EllipseGeometry(new Point(x, 86), 10, 10); g.Freeze(); all.Add(new(b, g, Plain, Knob: true)); }
-            if (console.Id != "wii") Stick(Button.L3, console.Id switch { "n64" or "dc" or "arcade" => 104, "gc" => 70, _ => 79 });
-            if (console.Id is not ("n64" or "dc" or "arcade")) Stick(Button.R3, console.Id == "gc" ? 113 : 129);
+            Stick(Button.L3, console.Id == "arcade" ? 104 : 79);
+            if (console.Id != "arcade") Stick(Button.R3, 129);
         }
         return Made[console.Id] = all;
     }
@@ -387,13 +360,54 @@ internal static class PadSketch
     public static AvatarPad InHand(GameSystem console)
     {
         if (Held.TryGetValue(console.Id, out var made)) return made;
+        if (Drawn.Contains(console.Id)) return Held[console.Id] = Exact(console);
         var body = console.Id switch
         {
-            "snes" => 0xC4C2CCu, "nes" => 0xB4B1AAu, "n64" => 0x9DA0A8u, "gb" or "gbc" => 0xC2BFB6u, "gba" or "gc" => 0x6A5FB8u, "wii" => 0xE4E6EAu, "psx" or "dc" => 0xBFC1C7u, "ps2" or "ps3" => 0x34363Eu, "x360" => 0xD9DBDDu, "genesis" or "sms" or "gg" or "xbox" => 0x30323Au, "arcade" => 0x5A3B78u, WiiU.Id => 0x2A2B31u, _ => 0x3A3E49u,
+            "nes" => 0xB4B1AAu, "gb" or "gbc" => 0xC2BFB6u, "gba" => 0x6A5FB8u, "sms" or "gg" => 0x30323Au, "arcade" => 0x5A3B78u, _ => 0x3A3E49u,
         };
         var light = (body >> 8 & 255) > 0x90;
         // Sticks come first, for a character has only so many buttons in its hands.
         return Held[console.Id] = new(Outline(console), Look.Rgb(body), [.. Of(console).OrderByDescending(p => p.Knob).Select(p => new AvatarButton((int)p.Button, p.Shape, p.Colour == Plain && light ? Look.Rgb(0x34363F) : p.Colour, p.Knob, p.Button == Button.R3 && p.Knob, p.Shape.Bounds.Top < 10))]);
+    }
+
+    /// <summary>Those that are held in the shape of <see cref="PadPlan"/>. The others are too flat or too tall for hands, and have the simpler ones above.</summary>
+    internal static readonly HashSet<string> Drawn = ["snes", "genesis", "psx", "ps2", "ps3", "n64", "gc", "xbox", "x360", "dc", "wii", WiiU.Id];
+
+    /// <summary>In the very shape it has on the page for assigning buttons, with keys that are a little larger, for they are small in such hands. The remote of the Wii is held sideways.</summary>
+    private static AvatarPad Exact(GameSystem console)
+    {
+        var plan = PadPlan.Of(console);
+        var (line, body) = plan.Shape!.Value;
+        static Geometry By(Geometry g, Matrix m) { var made = Geometry.Combine(g, Geometry.Empty, GeometryCombineMode.Union, new MatrixTransform(m)); made.Freeze(); return made; }
+        static Point Middle(Geometry g) => new(g.Bounds.X + g.Bounds.Width / 2, g.Bounds.Y + g.Bounds.Height / 2);
+        // The tall one would reach into a face.
+        var (press, turn) = (Matrix.Identity, Matrix.Identity);
+        if (console.Id == "dc") press.Scale(1, 0.80);
+        if (console.Id == "wii") turn.RotateAt(-90, PadPlan.Remote.X + PadPlan.Remote.Width / 2, PadPlan.Remote.Y + PadPlan.Remote.Height / 2);
+        Geometry Placed(Geometry g, double grown)
+        {
+            var (from, to) = (Middle(g), press.Transform(Middle(g)));
+            var m = Matrix.Identity;
+            m.ScaleAt(grown, grown, from.X, from.Y);
+            m.Translate(to.X - from.X, to.Y - from.Y);
+            m.Append(turn);
+            return By(g, m);
+        }
+        // On a dark one they are a little lighter than they are, to be seen at all.
+        var dark = body.R + body.G + body.B < 0x130;
+        Color Seen(Color c) => dark && c.R + c.G + c.B < 0x130 ? Color.FromRgb((byte)(c.R + 70), (byte)(c.G + 70), (byte)(c.B + 74)) : c;
+        var (parts, sticks) = (plan.Parts, plan.Sticks);
+        if (console.Id == "wii") (line, parts, sticks) = (new RectangleGeometry(PadPlan.Remote, 22, 22), [.. parts.Where(p => !p.Behind && PadPlan.Remote.Contains(p.Shape.Bounds))], []);
+        var keys = sticks.Select(s => new AvatarButton((int)(s.Other ? Button.R3 : Button.L3), Placed(new EllipseGeometry(s.Middle, s.Size, s.Size), 1), Seen(s.Colour), Knob: true, s.Other)).ToList();
+        for (var i = 0; i < parts.Count; i++)
+        {
+            var p = parts[i];
+            var shape = p.Shape;
+            // Of two behind it, one before the other, only what is seen of the farther one.
+            if (p.Behind) foreach (var over in parts.Skip(i + 1).Where(o => o.Behind)) shape = Geometry.Combine(shape, over.Shape, GeometryCombineMode.Exclude, null);
+            keys.Add(new((int)p.Button, Placed(shape, p.Behind || p.Arm ? 1 : 1.15), Seen(p.Colour), Shoulder: p.Behind));
+        }
+        return new(By(line, press * turn), body, keys);
     }
 
     /// <summary>The body, by which one tells whose controller it is.</summary>
@@ -401,10 +415,6 @@ internal static class PadSketch
     {
         "nes" or "sms" or "arcade" => new RectangleGeometry(new Rect(4, 16, 200, 90), 7, 7),
         "gb" or "gbc" or "gba" or "gg" => new RectangleGeometry(new Rect(3, 15, 202, 92), 30, 30),
-        WiiU.Id => new RectangleGeometry(new Rect(2, 15, 204, 94), 32, 32),
-        "genesis" => Geometry.Parse("M48 17H160C190 17 206 40 206 66C206 92 190 108 168 108C150 108 142 98 128 97H80C66 98 58 108 40 108C18 108 2 92 2 66C2 40 18 17 48 17Z"),
-        "n64" => Geometry.Parse("M44 17C66 12 142 12 164 17C192 21 204 38 206 64C208 92 203 110 193 111C183 111 178 100 174 88C160 92 142 92 128 89C126 104 116 117 104 117C92 117 82 104 80 89C66 92 48 92 34 88C30 100 25 111 15 111C5 110 0 92 2 64C4 38 16 21 44 17Z"),
-        "psx" or "ps2" or "ps3" or "gc" or "wii" or "xbox" or "x360" or "dc" => Geometry.Parse("M44 17C58 13 78 13 86 17H122C130 13 150 13 164 17C188 21 200 48 205 84C207 102 202 111 193 111C181 110 174 98 166 88C154 100 142 108 129 106H79C66 108 54 100 42 88C34 98 27 110 15 111C6 111 1 102 3 84C8 48 20 21 44 17Z"),
         _ => new CombinedGeometry(GeometryCombineMode.Union, new RectangleGeometry(new Rect(46, 20, 116, 72), 14, 14),
             new CombinedGeometry(GeometryCombineMode.Union, new EllipseGeometry(new Point(48, 62), 45, 45), new EllipseGeometry(new Point(160, 62), 45, 45))),
     };

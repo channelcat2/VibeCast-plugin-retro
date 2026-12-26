@@ -26,6 +26,10 @@ internal sealed class PadPlan
 {
     public Rect Frame { get; private init; }
     public List<Action<DrawingContext>> Body { get; } = [];
+    /// <summary>The line around its body, and the colour of that.</summary>
+    public (Geometry Line, Color Colour)? Shape { get; private set; }
+    /// <summary>Where the remote of the Wii lies in its picture.</summary>
+    public static Rect Remote { get; } = new(400, -26, 130, 556);
     public List<PadPart> Parts { get; } = [];
     public List<PadStick> Sticks { get; } = [];
 
@@ -132,6 +136,7 @@ internal sealed class PadPlan
     private void Shell(Geometry g, Color colour)
     {
         g.Freeze();
+        Shape ??= (g, colour);
         var face = new LinearGradientBrush([new(Mix(colour, White, 0.2), 0), new(colour, 0.4), new(Mix(colour, Black, 0.3), 1)], 90);
         var rim = new LinearGradientBrush([new(Lit(0.42), 0), new(Lit(0.1), 0.45), new(Dark(0.3), 1)], 90);
         face.Freeze();
@@ -484,12 +489,11 @@ internal sealed class PadPlan
         Trace("M96 176C120 260 172 320 224 372", Dark(0.5), 3, both: true);
         Trace("M97 172C122 254 174 314 226 366", Lit(0.12), 2, both: true);
         Trace("M284 6C296 62 306 80 318 92", Dark(0.5), 3, both: true);
-        // Something green and round, as everybody remembers it.
+        // The dark jewel with a green star in it.
         Well(Disc(380, 140, 62), well);
-        var gem = new RadialGradientBrush([new(Look.Rgb(0xB6F25E), 0), new(Look.Rgb(0x5FA024), 0.45), new(Look.Rgb(0x1D3A10), 1)]) { GradientOrigin = new(0.42, 0.3) };
-        gem.Freeze();
-        Body.Add(dc => dc.DrawEllipse(gem, null, new(380, 140), 53, 53));
-        Fill(new EllipseGeometry(new Point(380, 112), 34, 17), Lit(0.4), Lit(0));
+        Fill(Disc(380, 140, 54), Look.Rgb(0x2A2D2B), Look.Rgb(0x0C0E0D));
+        foreach (var turn in new[] { 35.0, -35.0 }) Fill(Turned(Cut(1, (342, 140), (374, 134), (386, 134), (418, 140), (386, 146), (374, 146)), turn, 380, 140), Look.Rgb(0xA6E84E), Look.Rgb(0x5FA024));
+        Fill(new EllipseGeometry(new Point(380, 112), 34, 17), Lit(0.22), Lit(0));
         Stick(false, 170, 142, 40, part, well, "L3");
         Stick(true, 490, 252, 40, part, well, "R3");
         Well(Disc(270, 252, 66), well);
@@ -522,7 +526,6 @@ internal sealed class PadPlan
             Put(l ? Button.L : Button.R, Turned(Cut(18, (x - 76, 4), (x + 76, 4), (x + 84, 80), (x - 84, 80)), a, x, 40), Mix(shell, Black, 0.12), ink, 20, new(x + a * 0.4, 19), behind: true);
         }
         Shell(Sides(Geometry.Parse("M382 50C340 50 318 44 286 40C236 34 176 38 142 62C104 92 84 160 68 240C50 330 38 410 44 462C50 510 92 528 130 502C168 476 194 420 232 388C262 364 320 362 382 362Z")), shell);
-        Trace("M66 262C96 312 150 356 218 398", Dark(0.18), 3, both: true);
         // The silver one in the middle, and its ring with the light of the first player.
         Well(Disc(380, 124, 46), shell);
         Fill(Disc(380, 124, 42), Look.Rgb(0xB9BCC3), Look.Rgb(0x8E929B));
@@ -619,10 +622,10 @@ internal sealed class PadPlan
         var (shell, part, well) = (Look.Rgb(0x6456BE), Look.Rgb(0xC2C4CE), Look.Rgb(0x4A3F94));
         Put(Button.L2, Cut(24, (108, -44), (222, -44), (238, 60), (92, 60)), part, Night, 24, new(166, -14), true);
         Put(Button.R2, Cut(24, (538, -44), (652, -44), (668, 60), (522, 60)), part, Night, 24, new(594, -28), true);
-        Put(Button.R, Cut(14, (516, -8), (660, -8), (672, 60), (506, 60)), Look.Rgb(0x3F35A0), White, 18, new(592, 5), true);
+        Put(Button.R, Cut(14, (516, -8), (660, -8), (672, 60), (506, 60)), Look.Rgb(0x2F6FD0), White, 18, new(592, 5), true);
         Shell(Sides(Disc(170, 122, 106), Disc(270, 264, 74), Geometry.Parse("M382 10C300 10 238 18 176 30L236 206H296C318 194 346 188 382 188Z"),
-            Geometry.Parse("M66 140C62 210 40 304 34 398C28 474 52 534 92 536C132 536 152 480 170 432C184 392 200 356 222 324L262 200Z")), shell);
-        Trace("M66 150C76 206 140 238 200 226C196 262 200 304 222 324", Dark(0.22), 3, both: true);
+            Geometry.Parse("M66 130C56 200 42 290 46 370C50 440 72 536 112 536C150 536 156 470 170 424C182 384 202 350 226 320L262 200Z")), shell);
+        Trace("M64 150C76 206 140 238 200 226C196 262 202 300 226 320", Dark(0.22), 3, both: true);
         Well(Disc(170, 122, 80), Mix(shell, White, 0.12));
         Stick(false, 170, 122, 42, part, well, eight: true, rings: true);
         Well(Disc(270, 264, 56), Mix(shell, White, 0.05));
@@ -646,7 +649,7 @@ internal sealed class PadPlan
         Stick(false, 180, 116, 44, part, Look.Rgb(0xA9AEB6), eight: true, rings: true);
         Trace("M180 390C180 440 220 470 300 470C380 470 380 500 398 505", Look.Rgb(0xA9AEB6), 9);
         Put(Button.R2, Bar(520, 96, 74, 86, 18), Look.Rgb(0xB9BEC6), ink, 30, new(565, 139), true);
-        Shell(Bar(400, -26, 130, 556, 22), shell);
+        Shell(new RectangleGeometry(Remote, 22, 22), shell);
         Cross(465, 46, 27, 25, part, Look.Rgb(0xA9AEB6));
         Well(Disc(465, 146, 34), shell);
         Put(Button.B, Disc(465, 146, 30), part, ink, 30);
