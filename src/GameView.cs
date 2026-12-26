@@ -54,6 +54,9 @@ internal sealed class GameView : HwndHost
         SetWindowPos(Handle, 0, (int)Math.Round(from.X), (int)Math.Round(from.Y), (int)Math.Round(to.X - from.X), (int)Math.Round(to.Y - from.Y), 0x4 | 0x10); // Not in front of anything, and not to the front.
     }
 
+    /// <summary>Before the other pictures of its page: two of them can lie on each other.</summary>
+    public void ToFront() { if (Handle != 0) SetWindowPos(Handle, 0, 0, 0, 0, 0, 0x1 | 0x2 | 0x10); }
+
     /// <summary>How far the mouse itself moves, also at the edge of the screen.</summary>
     public void TakeMouse(bool on)
     {

@@ -100,12 +100,30 @@ internal sealed class Models
         Fillers = [.. Dressing.Fillers(_ink).Select(Take)];
         _bays = Bays(Furniture.Bay, Furniture.BayEnd, Take);
         foreach (var e in first?.Rooms ?? Era.All) Rooms[e] = Build(e, _all, 0, _own);
-        foreach (var k in Kit.All.Values)
-        {
-            var (body, doors) = Boxmaker.Open(k, _ink);
-            Kits[k.Id] = new(k, Take(Boxmaker.Closed(k)), Take(body), [.. doors.Select(d => (Take(d.Shape), d.Moves))], k.Forms.ToDictionary(f => f, f => (Take(k.Media(_ink, f, true)), Take(k.Media(_ink, f, false)))), [.. k.Console(_ink).Select(p => (p, Take(p.Shape)))], k.Shutters ? (Take(Carts.Floppy(_ink, true, false)), Take(Carts.Shutter())) : null);
-        }
+        foreach (var k in Kit.All.Values) Kits[k.Id] = Of(k, Take, true);
         _writing = _ink.Press();
+    }
+
+    /// <summary>Only what belongs to the box of one console, for holding it over a game that runs. Makes them on a thread of its own.</summary>
+    public static Task<Models> One(Kit kit)
+    {
+        var done = new TaskCompletionSource<Models>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var t = new Thread(() => { try { done.SetResult(new Models(kit)); } catch (Exception e) { done.SetException(e); } }) { IsBackground = true, Name = "Room models" };
+        t.SetApartmentState(ApartmentState.STA); // For painting the words on things.
+        t.Start();
+        return done.Task;
+    }
+    private Models(Kit kit)
+    {
+        (Fillers, _bays, Leaf) = ([], [], Take(Mesh.Paper()));
+        Kits[kit.Id] = Of(kit, Take, false);
+        _writing = _ink.Press();
+        int Take(Mesh m) { _all.Add(m.Press()); return _all.Count - 1; }
+    }
+    private Set Of(Kit k, Func<Mesh, int> take, bool console)
+    {
+        var (body, doors) = Boxmaker.Open(k, _ink);
+        return new(k, take(Boxmaker.Closed(k)), take(body), [.. doors.Select(d => (take(d.Shape), d.Moves))], k.Forms.ToDictionary(f => f, f => (take(k.Media(_ink, f, true)), take(k.Media(_ink, f, false)))), console ? [.. k.Console(_ink).Select(p => (p, take(p.Shape)))] : [], k.Shutters ? (take(Carts.Floppy(_ink, true, false)), take(Carts.Shutter())) : null);
     }
 
     // Only those with as many boards as a console asks for.
@@ -245,6 +263,8 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
     /// </summary>
     public const float Near = 0.55f, Down = Near, Cut = 0.65f, Up = 0.82f, Again = 0.92f, Away = 0.90f, Done = 1.50f;
 
+    /// <summary>There is nothing but what is held, with the picture of a game that runs behind it. The light is that of the room, so that it looks as it does there.</summary>
+    public bool Afloat { get; init; }
     public Shelf Shelf { get; private set; } = shelf;
     public Models Models => models;
     public Place? Focus { get; private set; }
@@ -567,9 +587,10 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
     private bool Crossing => _change < 1 && (_was.Own ?? "") != (_is.Own ?? "");
     private float _change = 1, _asked;
     /// <summary>Where the bookcase ends.</summary>
-    private float Ends => EndOf(Shelf, Aspect);
+    private float Ends => Afloat ? EndOf(Slots(Aspect), Aspect) : EndOf(Shelf, Aspect);
     /// <summary>Where the bookcase ends, which says how long the room is.</summary>
-    public static float EndOf(Shelf shelf, float aspect) => Plan.ShelfX + Math.Min(shelf.Bays.Count, Slots(aspect)) * Plan.BayStep + Plan.BayPost;
+    public static float EndOf(Shelf shelf, float aspect) => EndOf(shelf.Bays.Count, aspect);
+    public static float EndOf(int bays, float aspect) => Plan.ShelfX + Math.Min(bays, Slots(aspect)) * Plan.BayStep + Plan.BayPost;
     public Look Room => new(_was, _is, _change, Ends, Now, Crossing, Curl, Hub);
     /// <summary>What the lights do at this moment.</summary>
     private Live Now
@@ -869,6 +890,13 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
     private float Bulge => Station is { Brings: true } k ? k.Bulge : Plan.TvBulge;
     public Glass Screen()
     {
+        if (Afloat)
+        {
+            // The game fills the screen, point for point, wherever that looks.
+            const float far = 1.1f;
+            var from = Before(Camera(), far, 0, 0);
+            return new() { At = from.At, X = Vector3.Transform(Vector3.UnitX, from.Turn) * (Lens * Aspect * far), Y = Vector3.Transform(Vector3.UnitY, from.Turn) * (Lens * far), Z = Vector3.Transform(Vector3.UnitZ, from.Turn), Bright = 1, Wide = 1, High = 1 };
+        }
         var g = Glass;
         if (Taped)
         {
@@ -893,7 +921,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
         };
     }
     /// <summary>Around the picture it gets dark at the very end.</summary>
-    public float Dark => Math.Max(Fade, Ease.Soft(Z, 0.80f, 1));
+    public float Dark => Afloat ? 1 : Math.Max(Fade, Ease.Soft(Z, 0.80f, 1));
 
     // ---- Everything that is there ----
 
@@ -903,6 +931,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
         things.Clear();
         motes.Clear();
         var eye = Camera();
+        if (Afloat) { if (Focus is { } its) { if (!Over && H > 0) ShowOut(things, motes, its, _out[its], eye); ShowBook(things, its, eye); } return; }
         var one = Matrix4x4.Identity;
         static Matrix4x4 At(float x, float y, float z, float turn = 0) => Matrix4x4.CreateRotationY(turn) * Matrix4x4.CreateTranslation(x, y, z);
         var (was, now) = (models.Rooms[_was], models.Rooms[_is]);
@@ -1052,25 +1081,7 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
         foreach (var (p, s) in _out)
         {
             _off = Aside(p);
-            var set = models.Kits[p.Kit.Id];
-            var active = p == Focus && T > 0;
-            var held = p == Focus && !active && H > 0;
-            var pose = active ? BoxWay(p, T) : held ? Grip(p, eye) : Leaned(p, Math.Min(1, s.Now));
-            var open = active ? Lid(p.Kit, T) : held ? Lids : 0;
-            if (!active && !held) pose = pose with { At = pose.At + new Vector3(Aside(p, Math.Min(1, s.Now)), 0, 0) };
-            var body = new Thing(set.Body, pose.Matrix) { Pitch = Shelf.Bays[p.Bay].Pitch, Lit = active ? 1 - Ease.Soft(T, 0, 0.35f) : 1, Picked = active ? 1 - Ease.Soft(T, Out, OverSlot) : Math.Clamp(s.Now, 0, 1), Leaf = Made(p.Kit, true) };
-            if (held) (body.Lit, body.Held) = (1 - Ease.Soft(H), new(Sheets?.Side(0) ?? 0, Sheets?.Side(1) ?? 0, Sheets?.Side(2) ?? 0, p.Kit.Kind == BoxKind.Case ? 2 : 1 + 0.49f * (Sheets?.Side(3) ?? 0)));
-            covers.Dress(ref body, p, true);
-            things.Add(body);
-            // The booklet in the lid of a jewel case is the manual, once that is seen.
-            var bare = held && p.Kit.Style == BoxStyle.Jewel && open > 0.8f && (M > 0 || _held.Manual);
-            foreach (var (shape, moves) in bare ? set.Doors[1..] : set.Doors) things.Add(body with { Shape = shape, At = moves(open) * pose.Matrix });
-            covers.Label(ref body, p);
-            // Behind the box it would be seen from the other side.
-            if (held ? H < 0.4f : !active || T <= Tucked) things.Add(set.Of(body, p.Game, true) with { At = Beside(p, Math.Min(1, s.Now)).In(pose).Matrix });
-            if (held) ShowLoose(things, p, set.Of(body, p.Game, true), p.Kit.Shutters ? set.Slides : null, eye);
-            if (active && T > Tucked) things.Add(set.Of(body, p.Game, true) with { At = MediaAt(p, T).Matrix });
-            if (active) Dust(motes, MediaAt(p, T), p.Kit);
+            ShowOut(things, motes, p, s, eye);
         }
         _off = 0;
         if (Focus is { } mine) ShowBook(things, mine, eye);
@@ -1082,6 +1093,30 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
             var top = new Vector3(Stands - held_.Kit.MediaSize.X * 0.38f, _y.Now + 0.075f + 0.016f + held_.Kit.Box.Y / 2 + 0.10f * (1 - Ease.Soft(s)) + 0.8f * up, Plan.ShelfFront + 0.215f - 0.09f * (1 - Ease.Soft(s)));
             if (up < 1) Both(was.Claw, now.Claw, new(0, Matrix4x4.CreateRotationZ(0.05f * Life * MathF.Sin(Time * 1.9f)) * Matrix4x4.CreateTranslation(top)) { NoShadow = true });
         }
+    }
+
+    /// <summary>A box that is out of the shelf, or on its way, with what comes out of it.</summary>
+    private void ShowOut(List<Thing> things, List<Mote> motes, Place p, Spring s, in Eye eye)
+    {
+        var set = models.Kits[p.Kit.Id];
+        var active = p == Focus && T > 0;
+        var held = p == Focus && !active && H > 0;
+        var pose = active ? BoxWay(p, T) : held ? Grip(p, eye) : Leaned(p, Math.Min(1, s.Now));
+        var open = active ? Lid(p.Kit, T) : held ? Lids : 0;
+        if (!active && !held) pose = pose with { At = pose.At + new Vector3(Aside(p, Math.Min(1, s.Now)), 0, 0) };
+        var body = new Thing(set.Body, pose.Matrix) { Pitch = Shelf.Bays[p.Bay].Pitch, Lit = active ? 1 - Ease.Soft(T, 0, 0.35f) : 1, Picked = active ? 1 - Ease.Soft(T, Out, OverSlot) : Math.Clamp(s.Now, 0, 1), Leaf = Made(p.Kit, true) };
+        if (held) (body.Lit, body.Held) = (1 - Ease.Soft(H), new(Sheets?.Side(0) ?? 0, Sheets?.Side(1) ?? 0, Sheets?.Side(2) ?? 0, p.Kit.Kind == BoxKind.Case ? 2 : 1 + 0.49f * (Sheets?.Side(3) ?? 0)));
+        covers.Dress(ref body, p, true);
+        things.Add(body);
+        // The booklet in the lid of a jewel case is the manual, once that is seen.
+        var bare = held && p.Kit.Style == BoxStyle.Jewel && open > 0.8f && (M > 0 || _held.Manual);
+        foreach (var (shape, moves) in bare ? set.Doors[1..] : set.Doors) things.Add(body with { Shape = shape, At = moves(open) * pose.Matrix });
+        covers.Label(ref body, p);
+        // Behind the box it would be seen from the other side.
+        if (held ? H < 0.4f : !active || T <= Tucked) things.Add(set.Of(body, p.Game, true) with { At = Beside(p, Math.Min(1, s.Now)).In(pose).Matrix });
+        if (held) ShowLoose(things, p, set.Of(body, p.Game, true), p.Kit.Shutters ? set.Slides : null, eye);
+        if (active && T > Tucked) things.Add(set.Of(body, p.Game, true) with { At = MediaAt(p, T).Matrix });
+        if (active) Dust(motes, MediaAt(p, T), p.Kit);
     }
 
     /// <summary>What a box is made of, for its shine and its worn edges: 1 cardboard, 2 paper under film, 3 a jewel case, 4 one whose lid is really there. And its size.</summary>

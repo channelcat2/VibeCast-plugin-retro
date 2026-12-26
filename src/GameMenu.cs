@@ -245,19 +245,20 @@ internal static class GameMenu
 
     public const string Map = "M9 4L3 6.5V20L9 17.5L15 20L21 17.5V4L15 6.5Z M9 4V17.5 M15 6.5V20";
     /// <summary>What there is to read and look at about a game that runs: one button, with a card of its own when there is more than the guide.</summary>
-    /// <param name="manual">Opens the manual in place of a page, as the game room does.</param>
-    public static MenuItem Books(Retro r, Game g, Action? manual = null)
+    /// <param name="over">Holds it over the game, see <see cref="HeldOver"/>: the box, the manual, or a file with a guide.</param>
+    public static MenuItem Books(Retro r, Game g, Action<Wish, string?> over)
     {
+        void Look(Wish what) { if (HeldOver.Can(g)) over(what, null); else r.Host.Open(new BoxScreen(r, g, what, tells: false)); }
         List<MenuItem> all = [];
-        if (r.Papers.HasManual(g)) all.Add(new("Manual", manual ?? (() => r.Host.Open(new BoxScreen(r, g, Wish.Manual, tells: false))), Then.Leave) { Icon = Book, Help = "The original manual, at the page you last read." });
-        if (Room.Kit.All.ContainsKey(g.Console.Id)) all.Add(new("Box", () => r.Host.Open(new BoxScreen(r, g, Wish.Box, tells: false)), Then.Leave) { Icon = Box, Help = "See the box from every side." });
-        all.Add(Guide(r, g));
+        if (r.Papers.HasManual(g)) all.Add(new("Manual", () => Look(Wish.Manual), Then.Leave) { Icon = Book, Help = "The original manual, at the page you last read." });
+        if (Room.Kit.All.ContainsKey(g.Console.Id)) all.Add(new("Box", () => Look(Wish.Box), Then.Leave) { Icon = Box, Help = "See the box from every side." });
+        all.Add(Guide(r, g, over));
         // From the pages of a PDF there is no way to the web.
         if (GuideScreen.IsPdf(Papers.OwnGuide(g))) all.Add(new(GuideScreen.Site, () => GuideScreen.Open(r, g, site: true), Then.Leave) { Icon = Map, Help = "The guide on the web, at the page you last read." });
         return all.Count == 1 ? all[0] : new(r.Papers.HasManual(g) ? "Manual & guide" : "Box & guide", () => { }) { Icon = Book, Help = "The manual, the box and a game guide.", Sub = () => all };
     }
     /// <summary>The guide, at the place where somebody last was in it.</summary>
-    public static MenuItem Guide(Retro r, Game g) => new("Game guide", () => GuideScreen.Open(r, g), Then.Leave) { Icon = Map, Help = Papers.OwnGuide(g) is null ? $"Opens {GuideScreen.Site} at the page you last read." : "Opens your guide at the page you last read." };
+    public static MenuItem Guide(Retro r, Game g, Action<Wish, string?>? over = null) => new("Game guide", () => GuideScreen.Open(r, g, over: over), Then.Leave) { Icon = Map, Help = Papers.OwnGuide(g) is null ? $"Opens {GuideScreen.Site} at the page you last read." : "Opens your guide at the page you last read." };
 
     /// <summary>What all consoles with the screen of this one are called.</summary>
     internal static string Screens(GameSystem s) => s.Computer ? "All computers" : s.Handheld ? "All handhelds" : s.Flat ? "All HD consoles" : "All CRT consoles";

@@ -379,7 +379,7 @@ internal sealed class RoomScreen : Screen
         return v;
     }
 
-    private static DrawingVisual Note(double unit, string text)
+    internal static DrawingVisual Note(double unit, string text)
     {
         var v = new DrawingVisual();
         using var d = v.RenderOpen();
@@ -896,7 +896,7 @@ internal sealed class RoomScreen : Screen
         var dusty = at.Kit.Blown && Dusty(_retro.Settings.Games.GetValueOrDefault(at.Game.Id)?.Played, DateTime.UtcNow);
         Run(scene, PlayScreen.ShowingOf(_retro, at.Game), dusty, lent =>
         {
-            var play = new PlayScreen(_retro, at.Game, slot, (_window, lent, Leave, Reach, () => Take(Wish.Manual)));
+            var play = new PlayScreen(_retro, at.Game, slot, (_window, lent, Leave, Reach));
             play.Failed += why => { if (_play != play) return; SayNote(why); Leave(); };
             play.Next = next => { _after = (next, true); Leave(); };
             play.Waiting += () => { if (_play == play) Tells(play); };
