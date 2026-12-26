@@ -99,33 +99,7 @@ internal sealed class Dreamcast : Kit
         }, new(0, 0.0053f, far + 0.0260f), X, -Z, 0.0260f);
         lid.Put(new Mesh().Turned(Matter.PsxDark, true, false, 30, (0.0150f, 0), (0.0150f, 0.0014f), (0.0130f, 0.0018f)), Matrix4x4.CreateRotationX(MathF.PI / 2) * Move(0, -0.0010f, far));
         yield return new(lid, a => Matrix4x4.CreateRotationX(-1.15f * a.Lid) * Move(0, Roof + 0.0004f, Hinge));
-        foreach (var part in Wired(Pad(ink), -0.20f, new(0.262f, 0.0180f, 0.085f), W / 2, new(-0.0555f, 0.0260f, f + 0.004f))) yield return part;
+        foreach (var part in Wired(Grips.Shield(ink), -0.20f, new(0.262f, 0, 0.064f), W / 2, new(-0.0555f, 0.0260f, f + 0.004f))) yield return part;
         yield return new(new Mesh().Put(new Mesh().Plate(Mesh.Round(0.0190f, 0.0095f, 0.0030f), 0.0180f, 0.0020f, Matter.DmgGrey), -0.0555f, 0.0260f, f + 0.0100f));
-    }
-
-    /// <summary>Its controller: wide and white, with a stick over the cross, and a window for the small screen of its memory.</summary>
-    private static Mesh Pad(Ink ink)
-    {
-        Vector2[] half = [new(0.0150f, -0.0250f), new(0.0360f, -0.0290f), new(0.0560f, -0.0560f), new(0.0730f, -0.0540f), new(0.0800f, -0.0300f), new(0.0760f, 0.0180f), new(0.0600f, 0.0360f), new(0.0300f, 0.0400f)];
-        Vector2[] line = [.. half, .. half.Reverse().Select(p => new Vector2(-p.X, p.Y))];
-        var m = new Mesh().Plate(Soften(line, 0.018f, 6), 0.0320f, 0.0105f, Matter.White, 5);
-        const float top = 0.0160f;
-        // The window between the hands, with the memory behind it.
-        m.Put(new Mesh().Plate(Mesh.Round(0.0420f, 0.0340f, 0.0050f), 0.0024f, 0.0008f, Matter.DmgGrey), 0, 0.0160f, top);
-        m.Put(new Mesh().Plate(Mesh.Round(0.0340f, 0.0240f, 0.0030f), 0.0010f, 0.0004f, Matter.DmgGlass), 0, 0.0170f, top + 0.0012f);
-        // The stick at the left with four dots, and the cross below.
-        m.Put(new Mesh().Turned(Matter.DmgGrey, true, false, 40, (0.0150f, 0), (0.0150f, 0.0010f), (0.0132f, 0.0016f), (0.0115f, 0.0004f)), -0.0490f, 0.0160f, top);
-        m.Put(new Mesh().Turned(Matter.CaseWhite, true, false, 32, (0.0040f, 0), (0.0040f, 0.0070f), (0.0090f, 0.0080f), (0.0098f, 0.0096f), (0.0086f, 0.0108f), (0.0060f, 0.0102f)), -0.0490f, 0.0160f, top);
-        m.Put(new Mesh().Plate(CrossLine(0.0230f, 0.0080f, 0.0016f), 0.0060f, 0.0016f, Matter.PsxGrey), -0.0490f, -0.0160f, top + 0.0008f);
-        foreach (var (x, y, n, c) in new[] { (0f, -0.0115f, "A", 0xCC3A32u), (0.0115f, 0f, "B", 0x2F62CFu), (-0.0115f, 0f, "X", 0xD9A81Eu), (0f, 0.0115f, "Y", 0x2E9A55u) })
-        {
-            m.Put(Knob(0.0056f, 0.0050f, Matter.CaseWhite, 0.0003f), 0.0490f + x, 0.0080f + y, top);
-            ink.Write(m, n, c, new(0.0490f + x, 0.0080f + y, top + 0.0052f), X, Y, 0.0064f, true, "Arial", true);
-        }
-        m.Put(new Mesh().Plate(Soften([new(0.0056f, -0.0036f), new(0, 0.0058f), new(-0.0056f, -0.0036f)], 0.0012f), 0.0030f, 0.0008f, Matter.PsxGrey), 0, -0.0130f, top);
-        ink.Write(m, "START", 0x77757A, new(0, -0.0208f, top + 0.0001f), X, Y, 0.0034f);
-        // Its triggers.
-        foreach (var s in new[] { -1, 1 }) m.Block(new(s * 0.0500f, 0.0360f, -0.0060f), new(0.0200f, 0.0140f, 0.0150f), 0.0040f, Matter.DmgGrey, 3);
-        return new Mesh().Put(m, Mesh.Lying);
     }
 }

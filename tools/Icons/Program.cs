@@ -2,6 +2,8 @@
 // dotnet run --project tools/Icons -c Release -- src/Room/icons [rays] [console ...]
 // dotnet run --project tools/Icons -c Release -- <folder> beside [console ...]
 //   the same consoles as they stand beside the characters of a shared game, and how one is thrown to somebody else.
+// dotnet run --project tools/Icons -c Release -- <folder> pads [rays] [console ...]
+//   only the controllers, from in front, from the side, from behind and from below, for working on them.
 // Run it again when a model changes, or for a new console, which needs a line in View (src/Room/Showpiece.cs) when it should not be seen from the usual side.
 using System.IO;
 using System.Numerics;
@@ -20,6 +22,7 @@ internal static class Icons
         System.Diagnostics.Process.GetCurrentProcess().PriorityClass = System.Diagnostics.ProcessPriorityClass.BelowNormal;
         var folder = Directory.CreateDirectory(args[0]).FullName;
         if (args.Length > 1 && args[1] == "beside") { Beside.Draw(folder, args[2..]); return; }
+        if (args.Length > 1 && args[1] == "pads") { Pads(folder, args.Length > 2 ? int.Parse(args[2]) : 60, [.. args.Skip(3)]); return; }
         var rays = args.Length > 1 ? int.Parse(args[1]) : 600;
         var only = args.Skip(2).ToHashSet();
         foreach (var id in Kit.All.Keys.Append("lately").Append("favourites"))
@@ -36,6 +39,40 @@ internal static class Icons
             png.Frames.Add(BitmapFrame.Create(BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, pixels, w * 4)));
             using (var f = File.Create(Path.Combine(folder, id + ".png"))) png.Save(f);
             Console.WriteLine($"{id}: {w} x {h}, {clock.Elapsed.TotalSeconds:0.0} s");
+        }
+    }
+
+    /// <summary>The controllers of each console on one sheet, each seen from several sides.</summary>
+    private static void Pads(string folder, int rays, HashSet<string> only)
+    {
+        foreach (var (id, kit) in Kit.All)
+        {
+            if (only.Count > 0 && !only.Contains(id)) continue;
+            var ink = new Ink();
+            var shapes = kit.Console(ink).Where(p => p.Pad).Select(p => p.Shape).ToList();
+            if (shapes.Count == 0) continue;
+            var writing = ink.Finish();
+            for (var i = 0; i < shapes.Count; i++)
+            {
+                const int w = 900, h = 640;
+                var v = new DrawingVisual();
+                using (var d = v.RenderOpen())
+                {
+                    d.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x70, 0x78, 0x84)), null, new(0, 0, w * 3, h * 2));
+                    foreach (var (n, yaw, pitch) in new[] { (0, 0f, 88f), (1, -32f, 38f), (2, 0f, 18f), (3, 90f, 4f), (4, 180f, 30f), (5, 0f, -88f) })
+                    {
+                        var trace = new Trace(writing, null);
+                        trace.Add(shapes[i], Matrix4x4.Identity, 0);
+                        var (pixels, pw, ph) = trace.Picture(yaw, pitch, w - 40, h - 40, rays, 1.15f);
+                        d.DrawImage(BitmapSource.Create(pw, ph, 96, 96, PixelFormats.Bgra32, null, pixels, pw * 4), new(n % 3 * w + (w - pw) / 2, n / 3 * h + (h - ph) / 2, pw, ph));
+                    }
+                }
+                var png = new PngBitmapEncoder();
+                png.Frames.Add(BitmapFrame.Create(BitmapSource.Create(w * 3, h * 2, 96, 96, PixelFormats.Bgr32, null, Ink.Pixels(v, w * 3, h * 2), w * 12)));
+                using var f = File.Create(Path.Combine(folder, $"pad_{id}{(i > 0 ? i + 1 : "")}.png"));
+                png.Save(f);
+                Console.WriteLine($"{id} {i + 1}: {shapes[i].Count.Corners / 3} triangles");
+            }
         }
     }
 

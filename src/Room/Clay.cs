@@ -30,6 +30,77 @@ internal static class Clay
         return p => { var t = Math.Clamp(Vector3.Dot(p - a, way) / length, 0, 1); t = t * t * (3 - 2 * t) * 0.4f + t * 0.6f; return Vector3.Distance(p, a + way * t) - (ra + (rb - ra) * t); };
     }
 
+    /// <summary>A handle: along a smooth curve through these places, each with a radius. It is that much deeper than wide, and smooth all along.</summary>
+    public static Form Horn(float deep, params (float X, float Y, float Z, float R)[] way)
+    {
+        const int each = 4;
+        var n = way.Length - 1;
+        Vector4 P(int i) { if (i < 0) return 2 * P(0) - P(1); if (i > n) return 2 * P(n) - P(n - 1); var (x, y, z, r) = way[i]; return new(x, y, z / deep, r); }
+        // Of each piece what stands before 1, t, t squared and t cubed.
+        var pieces = Enumerable.Range(0, n).Select(i => { var (a, b, c, d) = (P(i - 1), P(i), P(i + 1), P(i + 2)); return (A: b, B: 0.5f * (c - a), C: 0.5f * (2 * a - 5 * b + 4 * c - d), D: 0.5f * (3 * b - a - 3 * c + d)); }).ToArray();
+        (Vector4 At, Vector4 Way, Vector4 Bend) On(float t) { var i = Math.Clamp((int)t, 0, n - 1); t -= i; var (a, b, c, d) = pieces[i]; return (a + t * (b + t * (c + t * d)), b + t * (2 * c + 3 * t * d), 2 * c + 6 * t * d); }
+        var line = Enumerable.Range(0, n * each + 1).Select(i => On((float)i / each).At).ToArray();
+        return p =>
+        {
+            var q = p with { Z = p.Z / deep };
+            static Vector3 Of(Vector4 v) => new(v.X, v.Y, v.Z);
+            var (least, t) = (float.MaxValue, 0f);
+            for (var i = 0; i < line.Length; i++) if (Vector3.Distance(q, Of(line[i])) - line[i].W is var d && d < least) (least, t) = (d, (float)i / each);
+            // From the nearest of those to the nearest of all.
+            var (from, to) = (Math.Max(0, t - 1f / each), Math.Min(n, t + 1f / each));
+            var (away, far) = (Vector3.UnitZ, least);
+            for (var k = 0; ; k++)
+            {
+                var (at, on, bend) = On(t);
+                away = q - Of(at);
+                var l = Math.Max(1e-6f, away.Length());
+                (away, far) = (away / l, l - at.W);
+                if (k == 5) break;
+                var slope = -Vector3.Dot(away, Of(on)) - on.W;
+                var side = Vector3.Dot(away, Of(on));
+                var curve = (Of(on).LengthSquared() - side * side) / l - Vector3.Dot(away, Of(bend)) - bend.W;
+                t = Math.Clamp(curve > 1e-5f ? t - slope / curve : t - MathF.Sign(slope) * 0.05f, from, to);
+            }
+            // The steepness of what was pressed flat, so that it is a distance again.
+            return far / (away with { Z = away.Z / deep }).Length();
+        };
+    }
+
+    /// <summary>The line on the skin of a shape where its two halves meet: from its back once around it, and nothing where the cable is.</summary>
+    /// <param name="height">How high the seam is at a place.</param>
+    /// <param name="back">Somewhere behind it.</param>
+    public static Mesh Seam(Form f, Func<Vector2, float> height, float back, float wide, Matter m, float free = 0.005f)
+    {
+        float F(Vector2 q) => f(new(q, height(q)));
+        Vector2 Slope(Vector2 q) { const float e = 0.0004f; return new Vector2(F(q + new Vector2(e, 0)) - F(q - new Vector2(e, 0)), F(q + new Vector2(0, e)) - F(q - new Vector2(0, e))) / (2 * e); }
+        Vector2 Onto(Vector2 q) { for (var k = 0; k < 6; k++) { var g = Slope(q); q -= g * F(q) / Math.Max(0.05f, g.LengthSquared()); } return q; }
+        var at = new Vector2(0, back);
+        for (var k = 0; k < 200 && F(at) > 0.0001f; k++) at.Y -= F(at) * 0.6f;
+        var way = new List<(Vector3 At, Vector3 Out)>();
+        for (var i = 0; i < 900; i++)
+        {
+            at = Onto(at);
+            if (i > 20 && Math.Abs(at.X) < 0.0015f && at.Y > 0) break;
+            var p = new Vector3(at, height(at));
+            way.Add((p, Normal(f, p)));
+            var g = Vector2.Normalize(Slope(at));
+            at += new Vector2(-g.Y, g.X) * 0.0014f;
+        }
+        var mesh = new Mesh();
+        for (var i = 0; i < way.Count; i++)
+        {
+            var ((a, na), (b, nb)) = (way[i], way[(i + 1) % way.Count]);
+            if (a.Y > 0 && Math.Abs(a.X) < free || Vector3.Distance(a, b) is > 0.006f or < 1e-6f) continue;
+            // The skin itself is only as fine as its pieces, so this lies a little over it.
+            var up = Vector3.Normalize(Vector3.Cross(na + nb, b - a)) * wide / 2;
+            var first = mesh.Vertices.Count;
+            foreach (var (p, n) in new[] { (a - up, na), (b - up, nb), (b + up, nb), (a + up, na) }) mesh.Vertices.Add(new(p + n * 0.00012f, n, default, (int)m));
+            var turned = Vector3.Dot(Vector3.Cross(b - a, 2 * up), na) < 0;
+            mesh.Indices.AddRange(turned ? [first, first + 2, first + 1, first, first + 3, first + 2] : [first, first + 1, first + 2, first, first + 2, first + 3]);
+        }
+        return mesh;
+    }
+
     public static Form Block(Vector3 middle, Vector3 size, float round) => p =>
     {
         var q = Vector3.Abs(p - middle) - size / 2 + new Vector3(round);

@@ -173,7 +173,7 @@ internal sealed class Nintendo64 : Kit
         var reset = new Mesh().Plate(Mesh.Round(0.0170f, 0.0240f, 0.0080f), 0.0060f, 0.0020f, Matter.N64Shell, 4).Put(Word(ink, "RESET", 0x0C0C0E, 0.0032f), 0, 0, 0.0031f);
         yield return new(reset, a => On(SwitchX, SwitchZ + 0.0025f, 0.0010f - 0.0026f * a.Reset));
         yield return new(new Mesh().Plate([.. Mesh.Circle(1, 24).Select(p => new Vector2(p.X * 0.0062f, p.Y * 0.0017f))], 0.0008f, 0.0002f, Matter.Led), _ => Before(0, 0.0215f, 0.0002f)) { Led = true };
-        foreach (var part in Wired(Grips.Trident(ink), -0.24f, new(0.270f, 0.0250f, 0.078f), 0.134f, new(Port(3), Seam, Front(Port(3)) + 0.004f))) yield return part;
+        foreach (var part in Wired(Grips.Trident(ink), -0.24f, new(0.274f, 0, 0.064f), 0.134f, new(Port(3), Seam, Front(Port(3)) + 0.004f))) yield return part;
         yield return new(new Mesh().Put(new Mesh().Plate(Mesh.Round(0.0180f, 0.0165f, 0.0070f), 0.0220f, 0.0028f, Matter.N64Grey), Port(3), Seam, Front(Port(3)) + 0.012f));
     }
 
@@ -303,7 +303,7 @@ internal sealed class PlayStation : Kit
         ink.Draw(lid, 260, 70, d => { for (var i = 0; i < 4; i++) Grips.Sign(d, i, new[] { 0x2F9E7Du, 0xC8413Bu, 0x4A6CC0u, 0xC06AA4u }[i], 35 + i * 63, 35, 19, 7); }, new(0, 0.0037f, far + 0.0440f), X, -Z, 0.0100f);
         lid.Put(new Mesh().Turned(Matter.PsxDark, true, false, 30, (0.0150f, 0), (0.0150f, 0.0014f), (0.0130f, 0.0018f)), Matrix4x4.CreateRotationX(MathF.PI / 2) * Move(0, -0.0036f, far));
         yield return new(lid, a => Matrix4x4.CreateRotationX(-1.22f * a.Lid) * Move(0, Roof + 0.0040f, Hinge));
-        foreach (var part in Wired(Grips.Shock(ink, Matter.PsxGrey, Matter.PsxKey, Matter.PsxKey, 0x55555B, false), -0.22f, new(0.268f, 0.0170f, 0.075f), W / 2, new(0.0420f, 0.0150f, f + 0.003f))) yield return part;
+        foreach (var part in Wired(Grips.Shock(ink, Matter.PsxGrey, Matter.PsxKey, Matter.PsxKey, 0x55555B, false), -0.22f, new(0.268f, 0, 0.075f), W / 2, new(0.0420f, 0.0150f, f + 0.003f))) yield return part;
         yield return new(new Mesh().Put(new Mesh().Plate(Mesh.Round(0.0420f, 0.0110f, 0.0030f), 0.0200f, 0.0026f, Matter.PsxGrey), 0.0420f, 0.0150f, f + 0.0100f));
     }
 }

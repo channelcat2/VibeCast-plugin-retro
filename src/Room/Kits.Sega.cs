@@ -72,7 +72,7 @@ internal sealed class Genesis : Kit
         yield return new(new Mesh().Block(Vector3.Zero, new(0.0230f, 0.0055f, 0.0120f), 0.0016f, Matter.CaseWhite, 2), a => Move(side + 0.0130f, 0.0536f - 0.0020f * a.Reset, 0.0610f));
         yield return new(new Mesh().Block(Vector3.Zero, new(0.0100f, 0.0070f, 0.0120f), 0.0018f, Matter.MattBlack, 2).Block(new(0, 0.0035f, 0), new(0.0008f, 0.0006f, 0.0090f), 0, Matter.White), a => Move(side + 0.0070f + 0.0120f * a.On, 0.0556f, 0.0240f));
         yield return new(Furniture.Light(0.0022f), _ => Lay(DiscX - 0.0100f, 0.0624f, DiscZ + 0.0690f)) { Led = true };
-        foreach (var part in Wired(Grips.Boomerang(ink), -0.20f, new(0.262f, 0.0130f, 0.085f), w / 2, new(0.0420f, 0.0140f, f + 0.002f))) yield return part;
+        foreach (var part in Wired(Grips.Boomerang(ink), -0.20f, new(0.262f, 0, 0.085f), w / 2, new(0.0420f, 0.0140f, f + 0.002f))) yield return part;
         yield return new(new Mesh().Put(new Mesh().Plate(Mesh.Round(0.0320f, 0.0140f, 0.0040f), 0.0220f, 0.0026f, Matter.Rubber), 0.0420f, 0.0140f, f + 0.0110f));
     }
 }
@@ -148,7 +148,7 @@ internal sealed class MasterSystem : Kit
         yield return new(Bar("PAUSE"), _ => Move(SlotX + 0.0290f, Deck + 0.0026f, -0.0015f));
         yield return new(new Mesh().Block(Vector3.Zero, new(0.0280f, 0.0100f, 0.0060f), 0.0014f, Matter.SmsRed, 2), a => Move(-0.1360f, 0.0195f, f + 0.0018f - 0.0025f * a.On));
         yield return new(Furniture.Light(0.0022f), _ => Move(-0.1140f, 0.0195f, f + 0.0002f)) { Led = true };
-        foreach (var part in Wired(Grips.Plank(ink), -0.22f, new(0.292f, 0.0092f, 0.082f), w / 2, new(-0.0350f, 0.0180f, f + 0.002f))) yield return part;
+        foreach (var part in Wired(Grips.Plank(ink), -0.22f, new(0.292f, 0, 0.082f), w / 2, new(-0.0350f, 0.0180f, f + 0.002f))) yield return part;
         yield return new(new Mesh().Put(new Mesh().Plate(Mesh.Round(0.0310f, 0.0135f, 0.0036f), 0.0220f, 0.0026f, Matter.Rubber), -0.0350f, 0.0180f, f + 0.0110f));
     }
 }

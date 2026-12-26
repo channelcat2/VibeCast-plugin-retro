@@ -69,7 +69,7 @@ internal sealed class Snes : Kit
         yield return new(Slider(), a => Sloped(-0.0545f, 0.0630f - 0.0070f * a.On, 0.0026f));
         yield return new(Slider(), a => Sloped(0.0545f, 0.0630f - 0.0070f * a.Reset, 0.0026f));
         yield return new(Furniture.Light(0.0020f), _ => Move(-0.0870f, 0.0445f, f - 0.0008f)) { Led = true };
-        foreach (var part in Wired(Grips.Bone(ink), -0.22f, new(0.225f, 0.0110f, 0.078f), 0.100f, new(-0.0480f, 0.0205f, f + 0.002f))) yield return part;
+        foreach (var part in Wired(Grips.Bone(ink), -0.22f, new(0.225f, 0, 0.078f), 0.100f, new(-0.0480f, 0.0205f, f + 0.002f))) yield return part;
         yield return new(new Mesh().Put(new Mesh().Plate(Mesh.Round(0.0480f, 0.0130f, 0.0060f), 0.0220f, 0.0024f, Matter.SnesDark), -0.0480f, 0.0205f, f + 0.0120f));
     }
 
@@ -167,7 +167,7 @@ internal sealed class Nes : Kit
         ink.Write(flap, "NINTENDO", 0xC0342C, new(slotL + 0.0310f, -0.0205f, 0.0033f), X, Y, 0.0105f, true, "Arial");
         ink.Write(flap, "ENTERTAINMENT SYSTEM", 0xC0342C, new(slotL + 0.0385f, -0.0295f, 0.0033f), X, Y, 0.0064f, true, "Arial", true);
         yield return new(flap, a => Matrix4x4.CreateRotationX(-1.52f * a.Lid) * Move(0, 0.0815f, f - 0.0030f));
-        foreach (var part in Wired(Grips.Brick(ink), -0.16f, new(0.262f, 0.0094f, 0.075f), w / 2, new(0.0610f, 0.0230f, f + 0.002f))) yield return part;
+        foreach (var part in Wired(Grips.Brick(ink), -0.16f, new(0.262f, 0, 0.075f), w / 2, new(0.0610f, 0.0230f, f + 0.002f))) yield return part;
         yield return new(new Mesh().Block(new(0.0610f, 0.0230f, f + 0.0080f), new(0.0165f, 0.0260f, 0.0190f), 0.0020f, Matter.Rubber, 2));
     }
 }

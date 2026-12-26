@@ -77,7 +77,7 @@ internal sealed class PlayStation2 : Kit
         var tray = Tray(TrayZ, f - 0.0050f, bayR - bayL + 0.0004f, 0.0190f, Matter.NesBlack);
         foreach (var y in new[] { -0.0060f, 0.0040f }) tray.Block(new(0, y, f - 0.0030f), new(bayR - bayL - 0.0010f, 0.0080f, 0.0060f), 0.0008f, Matter.MattBlack, 2);
         yield return new(tray, a => Move(TrayX, TrayY, 0) * Matrix4x4.CreateTranslation(Slides * a.Lid));
-        foreach (var part in Wired(Grips.Shock(ink, Matter.PadBlack, Matter.GenGloss, Matter.Rubber, 0x9A9AA2, false), -0.22f, new(0.272f, 0.0170f, 0.085f), W / 2, new(-0.1080f, 0.0140f, f - 0.003f))) yield return part;
+        foreach (var part in Wired(Grips.Shock(ink, Matter.PadBlack, Matter.GenGloss, Matter.Rubber, 0x9A9AA2, false), -0.22f, new(0.272f, 0, 0.085f), W / 2, new(-0.1080f, 0.0140f, f - 0.003f))) yield return part;
         yield return new(new Mesh().Put(new Mesh().Plate(Mesh.Round(0.0420f, 0.0110f, 0.0030f), 0.0200f, 0.0026f, Matter.Rubber), -0.1080f, 0.0140f, f + 0.0030f));
     }
 
@@ -183,7 +183,7 @@ internal sealed class GameCube : Kit
         ink.Write(lid, "GAMECUBE", 0xC9CBD6, new(0, 0.0047f, far), X, -Z, 0.0095f, true, "Arial", true);
         lid.Put(new Mesh().Turned(Matter.PsxDark, true, false, 30, (0.0130f, 0), (0.0130f, 0.0014f), (0.0110f, 0.0018f)), Matrix4x4.CreateRotationX(MathF.PI / 2) * Move(0, -0.0036f, far));
         yield return new(lid, a => Matrix4x4.CreateRotationX(-1.25f * a.Lid) * Move(0, Roof + 0.0038f, Hinge));
-        foreach (var part in Wired(Grips.Cube(ink), -0.24f, new(0.205f, 0.0200f, 0.090f), W / 2, new(-0.0450f, 0.0660f, f + 0.004f))) yield return part;
+        foreach (var part in Wired(Grips.Cube(ink), -0.24f, new(0.205f, 0, 0.090f), W / 2, new(-0.0450f, 0.0660f, f + 0.004f))) yield return part;
         yield return new(new Mesh().Turned(Matter.GbaShell, true, false, 28, (0.0092f, 0), (0.0092f, 0.0110f), (0.0080f, 0.0145f), (0.0046f, 0.0160f), (0.0036f, 0.0200f)), _ => Move(-0.0450f, 0.0660f, f + 0.0024f));
     }
 }
@@ -253,9 +253,10 @@ internal sealed class Wii : Kit
         }
         yield return new(rim, a => Move(0, 0, a.On > 0.5f ? 0 : -0.0020f));
         // Its remote lies on the table, and the Nunchuk with its cable beside it.
-        var (wand, egg) = (Matrix4x4.CreateRotationY(-0.14f) * Move(0.2350f, 0.0156f, 0.0760f), Matrix4x4.CreateRotationY(0.34f) * Move(0.1560f, 0.0170f, 0.0580f));
-        yield return new(Grips.Wand(ink), _ => wand) { Pad = true };
-        yield return new(Grips.Egg(ink), _ => egg) { Pad = true };
+        var (held, other) = (Grips.Wand(ink), Grips.Egg(ink));
+        var (wand, egg) = (Rest(held) * Matrix4x4.CreateRotationY(-0.14f) * Move(0.2350f, 0, 0.0760f), Rest(other) * Matrix4x4.CreateRotationY(0.34f) * Move(0.1560f, 0, 0.0580f));
+        yield return new(held, _ => wand) { Pad = true };
+        yield return new(other, _ => egg) { Pad = true };
         Vector3 On(Matrix4x4 of, float z, float y = 0) => Vector3.Transform(new(0, y, z), of);
         yield return new(new Mesh().Block(new(0, -0.0020f, 0.0780f), new(0.0160f, 0.0080f, 0.0090f), 0.0016f, Matter.SteelGrey, 2), _ => wand) { Plug = true };
         yield return new(new Mesh().Cord(Mesh.Curve(10, [On(egg, 0.0560f, -0.004f), On(egg, 0.0660f, -0.0100f), On(egg, 0.0780f, -0.0132f), new(0.1560f, 0.0034f, 0.1460f), new(0.1850f, 0.0032f, 0.1560f), new(0.2080f, 0.0034f, 0.1620f), On(wand, 0.0930f, -0.0090f), On(wand, 0.0850f, -0.0040f), On(wand, 0.0815f, -0.0020f)]), 0.0020f, Matter.ButtonWhite, 10)) { Cable = true };
@@ -341,7 +342,7 @@ internal sealed class Xbox : Kit
         var tray = PlayStation2.Tray(TrayZ, f, bayR - bayL - 0.0006f, 0.0250f, Matter.MattBlack);
         ink.Write(tray, "XBOX", 0xB9BCC2, new(-0.0480f, 0.0030f, f + 0.0021f), X, Y, 0.0095f, true, "Bahnschrift");
         yield return new(tray, a_ => Move(TrayX, TrayY, 0) * Matrix4x4.CreateTranslation(Slides * a_.Lid));
-        foreach (var part in Wired(Grips.Crystal(ink), -0.22f, new(0.282f, 0.0210f, 0.085f), W / 2, new(Ports[3], 0.0240f, f))) yield return part;
+        foreach (var part in Wired(Grips.Crystal(ink), -0.22f, new(0.282f, 0, 0.085f), W / 2, new(Ports[3], 0.0240f, f))) yield return part;
         yield return new(new Mesh().Put(new Mesh().Plate(Mesh.Round(0.0230f, 0.0110f, 0.0034f), 0.0200f, 0.0024f, Matter.Rubber), Ports[3], 0.0240f, f + 0.0070f));
     }
 }
@@ -438,7 +439,7 @@ internal sealed class Xbox360 : Kit
         var tray = PlayStation2.Tray(TrayZ, f, 0.1480f, 0.0150f, Matter.SteelGrey);
         ink.Write(tray, "XBOX 360", 0x55585F, new(-0.0480f, 0.0013f, f + 0.0023f), X, Y, 0.0080f, false, "Bahnschrift");
         yield return new(tray, a => Move(TrayX, TrayY, 0) * Matrix4x4.CreateTranslation(Slides * a.Lid));
-        foreach (var part in Wired(Grips.Breath(ink), -0.22f, new(0.276f, 0.0210f, 0.085f), W / 2, new(Port, 0.0275f, f))) yield return part;
+        foreach (var part in Wired(Grips.Breath(ink), -0.22f, new(0.276f, 0, 0.085f), W / 2, new(Port, 0.0275f, f))) yield return part;
         yield return new(new Mesh().Put(new Mesh().Plate(Mesh.Round(0.0150f, 0.0080f, 0.0020f), 0.0200f, 0.0016f, Matter.PsxDark), Port, 0.0275f, f + 0.0090f));
     }
 
@@ -533,6 +534,8 @@ internal sealed class PlayStation3 : Kit
         yield return new(power, a => Move(0.1230f, 0.0700f, f + 0.0001f * a.On));
         yield return new(Furniture.Light(0.0011f, Matter.LedGreen), _ => Move(0.1120f, 0.0700f, f + 0.0002f)) { Led = true };
         // Its controller has no cable.
-        yield return new(Grips.Shock(ink, Matter.PadBlack, Matter.GenGloss, Matter.Rubber, 0x9A9AA2, true), _ => Matrix4x4.CreateRotationY(-0.22f) * Move(0.284f, 0.0170f, 0.085f));
+        var pad = Grips.Shock(ink, Matter.PadBlack, Matter.GenGloss, Matter.Rubber, 0x9A9AA2, true);
+        var there = Rest(pad) * Matrix4x4.CreateRotationY(-0.22f) * Move(0.284f, 0, 0.085f);
+        yield return new(pad, _ => there) { Pad = true };
     }
 }

@@ -247,25 +247,38 @@ internal abstract class Kit
     protected static Mesh Knob(float radius, float high, Matter m, float hollow = 0) =>
         new Mesh().Turned(m, true, false, 28, (radius, 0), (radius, high * 0.75f), (radius * 0.93f, high * 0.95f), (radius * 0.8f, high), (radius * 0.3f, high - hollow));
 
+    /// <summary>How something comes to lie that is put down on 0: it tips forwards or backwards until its middle is as low as it gets, and touches the table.</summary>
+    internal static Matrix4x4 Rest(Mesh what)
+    {
+        var points = what.Vertices.Select(v => new Vector2(v.At.Z, v.At.Y)).Distinct().ToArray();
+        var middle = points.Aggregate((a, b) => a + b) / points.Length;
+        var (best, lowest) = (0f, float.MaxValue);
+        float High(float tip) { var (sin, cos) = MathF.SinCos(tip); var foot = float.MaxValue; foreach (var p in points) foot = Math.Min(foot, p.Y * cos - p.X * sin); return middle.Y * cos - middle.X * sin - foot; }
+        for (var i = -30; i <= 30; i++) if (High(i * 0.01f) is var h && h < lowest - 1e-6f) (best, lowest) = (i * 0.01f, h);
+        var turn = Matrix4x4.CreateRotationX(best);
+        return turn * Matrix4x4.CreateTranslation(0, -what.Vertices.Min(v => Vector3.Transform(v.At, turn).Y), 0);
+    }
+
     /// <summary>
     /// A controller on the table, and its cable: out of its back, around its left end, between it and the console, and to its plug from the front.
     /// The way follows from the outline of the controller, so that it never lies under one.
     /// </summary>
     /// <param name="pad">Lying, its back to the television.</param>
+    /// <param name="at">Its middle on the table. How high it is follows from its shape.</param>
     /// <param name="side">The right side of the console.</param>
     protected static IEnumerable<Part> Wired(Mesh pad, float turn, Vector3 at, float side, Vector3 plug)
     {
         const float thick = 0.0022f, floor = 0.0025f;
-        var where = Matrix4x4.CreateRotationY(turn) * Matrix4x4.CreateTranslation(at);
+        var where = Rest(pad) * Matrix4x4.CreateRotationY(turn) * Matrix4x4.CreateTranslation(at);
         // Where its middle ends at the back.
-        var back = 0f;
+        var (back, high) = (0f, 0f);
         for (var i = 0; i < pad.Indices.Count; i += 3)
             for (var k = 0; k < 3; k++)
             {
                 var (a, b) = (pad.Vertices[(int)pad.Indices[i + k]].At, pad.Vertices[(int)pad.Indices[i + (k + 1) % 3]].At);
-                if (a.X < 0 != b.X < 0) back = Math.Min(back, a.Z + (b.Z - a.Z) * (0 - a.X) / (b.X - a.X));
+                if (a.X < 0 != b.X < 0 && Vector3.Lerp(a, b, (0 - a.X) / (b.X - a.X)) is var p && p.Z < back) (back, high) = (p.Z, p.Y);
             }
-        var (from, out1) = (Vector3.Transform(new(0, 0, back + 0.004f), where), Vector3.TransformNormal(-Z, where));
+        var (from, out1) = (Vector3.Transform(new(0, high, back + 0.004f), where), Vector3.TransformNormal(-Z, where));
         var lying = pad.Vertices.Select(v => Vector3.Transform(v.At, where)).ToList();
         var left = lying.Min(v => v.X);
         var far = lying.Where(v => v.X <= from.X + 0.02f).Min(v => v.Z);
@@ -277,6 +290,8 @@ internal abstract class Kit
             Flat(gap, far + 0.012f), Flat(gap - 0.001f, (far + plug.Z) / 2), Flat(gap - 0.004f, plug.Z + 0.006f), Flat(gap * 0.7f + plug.X * 0.3f, plug.Z + 0.034f), Flat(gap * 0.2f + plug.X * 0.8f, plug.Z + 0.044f),
             plug + new Vector3(0, (floor - plug.Y) * 0.35f, 0.028f), plug + new Vector3(0, 0, 0.012f), plug,
         ];
+        // Where it comes out, something soft keeps it from breaking.
+        pad.Put(new Mesh().Turned(Matter.Cable, true, false, 16, (0.0042f, -0.0030f), (0.0040f, 0.0020f), (0.0034f, 0.0024f), (0.0036f, 0.0042f), (0.0030f, 0.0046f), (0.0032f, 0.0064f), (0.0027f, 0.0068f), (0.0028f, 0.0086f), (0.0022f, 0.0090f)), Matrix4x4.CreateRotationY(MathF.PI) * Matrix4x4.CreateTranslation(0, high, back + 0.0010f));
         yield return new(pad, _ => where) { Pad = true };
         yield return new(new Mesh().Cord([.. Mesh.Curve(10, way).Select(v => v with { Y = Math.Max(v.Y, thick) })], thick, Matter.Cable)) { Cable = true };
     }
