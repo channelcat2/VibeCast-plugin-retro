@@ -822,8 +822,17 @@
         <member name="P:VibeCast.VideoFilter.Moves">
             <summary>Whether it changes with time, so that a paused picture goes on being drawn.</summary>
         </member>
+        <member name="P:VibeCast.VideoFilter.VideosOnly">
+            <summary>Only for films and online videos. Plugins with games never see it in <see cref="P:VibeCast.IPluginHost.Filters"/>. Since version 40.</summary>
+        </member>
         <member name="M:VibeCast.VideoFilter.Create(System.IntPtr)">
             <param name="device">An ID3D11Device of feature level 11.0 or higher. The filter adds its own reference if it keeps it.</param>
+        </member>
+        <member name="M:VibeCast.VideoFilter.ForWeb(VibeCast.FilterFrame@,System.Collections.Generic.IReadOnlyDictionary{System.String,System.Double})">
+            <summary>
+            The same filter for a video on a website, which the page draws itself with WebGL. The frame has all sizes and colours, but no Direct3D objects.
+            Asked for again with each new size and each change of the values. Null when the filter only works on films and games. Since version 38.
+            </summary>
         </member>
         <member name="M:VibeCast.VideoFilter.Values(VibeCast.FilterChoice)">
             <summary>The value of every setting: the filter's own, then the preset's, then what the person changed or saved.</summary>
@@ -836,6 +845,50 @@
             Draws the picture in Source, changed, onto Target. Everything outside Picture on the target becomes black. May leave the state of the context as it likes:
             whoever calls puts it back.
             </summary>
+        </member>
+        <member name="T:VibeCast.WebFilter">
+            <summary>
+            A filter as steps that a website's page carries out for each picture of its video. Since version 38. Each shader is a WebGL 2 fragment shader, with the
+            coordinates v_Uv from 0 to 1, a uniform block Frame that gets the constants, and Flip: the height of the screen in the last step, else 0, as the page
+            counts its lines from below. It reads the video as Src and layers as A and B, each with _at for smooth reading and _of for single texels.
+            </summary>
+            <param name="Turns">The steps of one picture. With two lists, pictures take turns between them.</param>
+            <param name="TimeAt">Where in the constants the page writes the seconds, a float.</param>
+            <param name="NumberAt">Where it writes the number of the picture, an unsigned integer.</param>
+        </member>
+        <member name="M:VibeCast.WebFilter.#ctor(System.Collections.Generic.IReadOnlyDictionary{System.String,System.String},System.Collections.Generic.IReadOnlyList{VibeCast.WebLayer},System.Collections.Generic.IReadOnlyList{System.Collections.Generic.IReadOnlyList{VibeCast.WebStep}},System.Int32,System.Int32)">
+            <summary>
+            A filter as steps that a website's page carries out for each picture of its video. Since version 38. Each shader is a WebGL 2 fragment shader, with the
+            coordinates v_Uv from 0 to 1, a uniform block Frame that gets the constants, and Flip: the height of the screen in the last step, else 0, as the page
+            counts its lines from below. It reads the video as Src and layers as A and B, each with _at for smooth reading and _of for single texels.
+            </summary>
+            <param name="Turns">The steps of one picture. With two lists, pictures take turns between them.</param>
+            <param name="TimeAt">Where in the constants the page writes the seconds, a float.</param>
+            <param name="NumberAt">Where it writes the number of the picture, an unsigned integer.</param>
+        </member>
+        <member name="P:VibeCast.WebFilter.Turns">
+            <summary>The steps of one picture. With two lists, pictures take turns between them.</summary>
+        </member>
+        <member name="P:VibeCast.WebFilter.TimeAt">
+            <summary>Where in the constants the page writes the seconds, a float.</summary>
+        </member>
+        <member name="P:VibeCast.WebFilter.NumberAt">
+            <summary>Where it writes the number of the picture, an unsigned integer.</summary>
+        </member>
+        <member name="T:VibeCast.WebLayer">
+            <summary>A texture between two steps, of half floats or full ones. Since version 38.</summary>
+        </member>
+        <member name="M:VibeCast.WebLayer.#ctor(System.Int32,System.Int32,System.Boolean)">
+            <summary>A texture between two steps, of half floats or full ones. Since version 38.</summary>
+        </member>
+        <member name="P:VibeCast.WebLayer.Sheets">
+            <summary>Up to four textures that a step writes at once. A shader reads the others as A1, A2, A3 and B1, B2, B3. Since version 40.</summary>
+        </member>
+        <member name="T:VibeCast.WebStep">
+            <summary>One shader over the whole of a layer, or over a part of the screen (x, y, width, height), with black around it. Layers go by their place in the list. Since version 38.</summary>
+        </member>
+        <member name="M:VibeCast.WebStep.#ctor(System.String,System.Int32,System.Int32,System.Int32,System.Int32,System.Single[],System.Byte[])">
+            <summary>One shader over the whole of a layer, or over a part of the screen (x, y, width, height), with black around it. Layers go by their place in the list. Since version 38.</summary>
         </member>
         <member name="F:VibeCast.FrameColour.Sdr">
             <summary>Ordinary colours, as an 8-bit screen takes them.</summary>
@@ -902,6 +955,21 @@
         </member>
         <member name="F:VibeCast.FilterFrame.Time">
             <summary>Seconds since the start, for what moves, and how many pictures came before.</summary>
+        </member>
+        <member name="F:VibeCast.FilterFrame.MadeWidth">
+            <summary>
+            The size a film was made in, as far as it is shown, when the source has it enlarged or shrunk for the screen already. Without subtitles, which come in the size
+            of the source. 0 when the source is as it was made. Since version 40.
+            </summary>
+        </member>
+        <member name="F:VibeCast.FilterFrame.MadeHeight">
+            <summary>
+            The size a film was made in, as far as it is shown, when the source has it enlarged or shrunk for the screen already. Without subtitles, which come in the size
+            of the source. 0 when the source is as it was made. Since version 40.
+            </summary>
+        </member>
+        <member name="F:VibeCast.FilterFrame.TooSlow">
+            <summary>For a website: how often the filter was too slow for this video. One that can take less time then should, a little more each time. Since version 40.</summary>
         </member>
         <member name="T:VibeCast.FilterChoice">
             <summary>What a person chose: a filter, one of its presets, and what they changed about that. Saved as it is.</summary>
@@ -979,6 +1047,18 @@
         <member name="M:VibeCast.FilterSteps.Undo">
             <summary>Back to what was chosen at the start.</summary>
         </member>
+        <member name="T:VibeCast.Glasslike">
+            <summary>
+            A window one can see through that Windows itself puts together with what is under it. A layered one, WPF's usual way, is copied from the graphics card to
+            the memory and back for each picture, which at 4K takes longer than the picture lasts.
+            </summary>
+        </member>
+        <member name="M:VibeCast.Glasslike.Make(System.Windows.Interop.HwndSource)">
+            <summary>For a window that isn't layered. Its background has to be clear.</summary>
+        </member>
+        <member name="M:VibeCast.Glasslike.Hide(System.IntPtr,System.Boolean)">
+            <summary>It is there for WPF, which draws in it, and Windows leaves it out.</summary>
+        </member>
         <member name="T:VibeCast.PickKind">
             <summary>What a <see cref="T:VibeCast.Pick"/> is. Since version 29.</summary>
         </member>
@@ -1029,6 +1109,89 @@
         <member name="P:VibeCast.Pick.Picture">
             <summary>Loads its picture about this many pixels wide, on any thread. Null when there is none.</summary>
         </member>
+        <member name="P:VibeCast.Pick.Quality">
+            <summary>The best copy of a film in their own library, such as "4K", "1080p" or "SD". Only from <see cref="M:VibeCast.IGuide.Owned(VibeCast.OwnedWish,System.Threading.CancellationToken)"/>, and empty when it is not known. Since version 32.</summary>
+        </member>
+        <member name="P:VibeCast.Pick.Bytes">
+            <summary>How large that copy is. 0 when it is not known. Since version 32.</summary>
+        </member>
+        <member name="T:VibeCast.OwnedWish">
+            <summary>Which of the films or series in their own library. What is not set does not matter. Since version 32.</summary>
+        </member>
+        <member name="P:VibeCast.OwnedWish.Person">
+            <summary>The full name of somebody who plays in it or directed it.</summary>
+        </member>
+        <member name="P:VibeCast.OwnedWish.Genre">
+            <summary>As the library calls it.</summary>
+        </member>
+        <member name="P:VibeCast.OwnedWish.Below4K">
+            <summary>Only films whose best copy is less than 4K.</summary>
+        </member>
+        <member name="T:VibeCast.DownloadOffer">
+            <summary>What the plugin that downloads can do about a title now. Since version 32.</summary>
+            <param name="Key">The same as <see cref="P:VibeCast.DownloadNow.Key"/> of its download.</param>
+            <param name="Options">Such as "Upgrade to 4K". Empty when there is nothing to do.</param>
+            <param name="Now">It is on its way already.</param>
+        </member>
+        <member name="M:VibeCast.DownloadOffer.#ctor(System.String,System.Collections.Generic.IReadOnlyList{System.ValueTuple{System.String,System.String}},VibeCast.DownloadNow)">
+            <summary>What the plugin that downloads can do about a title now. Since version 32.</summary>
+            <param name="Key">The same as <see cref="P:VibeCast.DownloadNow.Key"/> of its download.</param>
+            <param name="Options">Such as "Upgrade to 4K". Empty when there is nothing to do.</param>
+            <param name="Now">It is on its way already.</param>
+        </member>
+        <member name="P:VibeCast.DownloadOffer.Key">
+            <summary>The same as <see cref="P:VibeCast.DownloadNow.Key"/> of its download.</summary>
+        </member>
+        <member name="P:VibeCast.DownloadOffer.Options">
+            <summary>Such as "Upgrade to 4K". Empty when there is nothing to do.</summary>
+        </member>
+        <member name="P:VibeCast.DownloadOffer.Now">
+            <summary>It is on its way already.</summary>
+        </member>
+        <member name="T:VibeCast.DownloadNow">
+            <summary>A download that runs, or was finished lately. Since version 32.</summary>
+            <param name="Pick">Its page.</param>
+            <param name="Part">From 0 to 1. Null while there is nothing to measure, such as while it looks for a copy.</param>
+            <param name="Text">In words for the screen, such as "Downloading 42%".</param>
+            <param name="Done">It is in the library.</param>
+        </member>
+        <member name="M:VibeCast.DownloadNow.#ctor(System.String,VibeCast.Pick,System.Nullable{System.Double},System.String,System.Boolean)">
+            <summary>A download that runs, or was finished lately. Since version 32.</summary>
+            <param name="Pick">Its page.</param>
+            <param name="Part">From 0 to 1. Null while there is nothing to measure, such as while it looks for a copy.</param>
+            <param name="Text">In words for the screen, such as "Downloading 42%".</param>
+            <param name="Done">It is in the library.</param>
+        </member>
+        <member name="P:VibeCast.DownloadNow.Pick">
+            <summary>Its page.</summary>
+        </member>
+        <member name="P:VibeCast.DownloadNow.Part">
+            <summary>From 0 to 1. Null while there is nothing to measure, such as while it looks for a copy.</summary>
+        </member>
+        <member name="P:VibeCast.DownloadNow.Text">
+            <summary>In words for the screen, such as "Downloading 42%".</summary>
+        </member>
+        <member name="P:VibeCast.DownloadNow.Done">
+            <summary>It is in the library.</summary>
+        </member>
+        <member name="P:VibeCast.DownloadNow.Detail">
+            <summary>More of it, such as how long it takes and the quality. Empty when nothing is known.</summary>
+        </member>
+        <member name="T:VibeCast.SeenWish">
+            <summary>Which part of what was watched and played is wanted. What is not set does not matter. Since version 35.</summary>
+        </member>
+        <member name="P:VibeCast.SeenWish.Words">
+            <summary>A part of the title.</summary>
+        </member>
+        <member name="P:VibeCast.SeenWish.Where">
+            <summary>The app, as people call it, such as Netflix or Plex.</summary>
+        </member>
+        <member name="P:VibeCast.SeenWish.Since">
+            <summary>Last watched so many days ago or later.</summary>
+        </member>
+        <member name="P:VibeCast.SeenWish.Until">
+            <summary>Last watched so many days ago or earlier.</summary>
+        </member>
         <member name="T:VibeCast.PickWish">
             <summary>What somebody is in the mood for. What is not set does not matter. Since version 29.</summary>
         </member>
@@ -1063,6 +1226,65 @@
         <member name="P:VibeCast.ScreenNow.Title">
             <summary>What plays, or whose page is open. Null when it is neither.</summary>
         </member>
+        <member name="T:VibeCast.ScreenStory">
+            <summary>More about what is on the screen, for questions such as "who is that" and "what did they just say". Since version 30.</summary>
+        </member>
+        <member name="P:VibeCast.ScreenStory.Detail">
+            <summary>What the service says beside the title, such as the season and episode. Empty when it says nothing.</summary>
+        </member>
+        <member name="P:VibeCast.ScreenStory.Cast">
+            <summary>Who plays in it, the most important first. The character is empty when it is not known.</summary>
+        </member>
+        <member name="P:VibeCast.ScreenStory.Lines">
+            <summary>What was said until now, from the subtitles, and never what comes later. Empty without subtitles that can be read.</summary>
+        </member>
+        <member name="P:VibeCast.ScreenStory.Whole">
+            <summary>The lines are the whole of it from the beginning, and not only those that were on the screen.</summary>
+        </member>
+        <member name="T:VibeCast.AheadScript">
+            <summary>What is known of something before it is open. Since version 34.</summary>
+            <param name="Whole">Nothing is missing in the lines.</param>
+            <param name="Lines">What is said, from the subtitles. Empty without any that can be read.</param>
+        </member>
+        <member name="M:VibeCast.AheadScript.#ctor(System.Boolean,System.Collections.Generic.IReadOnlyList{System.ValueTuple{System.TimeSpan,System.String}},System.Collections.Generic.IReadOnlyList{System.ValueTuple{System.TimeSpan,System.String}},System.TimeSpan)">
+            <summary>What is known of something before it is open. Since version 34.</summary>
+            <param name="Whole">Nothing is missing in the lines.</param>
+            <param name="Lines">What is said, from the subtitles. Empty without any that can be read.</param>
+        </member>
+        <member name="P:VibeCast.AheadScript.Whole">
+            <summary>Nothing is missing in the lines.</summary>
+        </member>
+        <member name="P:VibeCast.AheadScript.Lines">
+            <summary>What is said, from the subtitles. Empty without any that can be read.</summary>
+        </member>
+        <member name="T:VibeCast.PlayerChoice">
+            <summary>Something that can be chosen about what plays, by the names its menu has too. Since version 31.</summary>
+            <param name="Name">"Quality", "Subtitles", "Audio" or "Speed".</param>
+            <param name="Now">What it is. Empty when that is not known.</param>
+        </member>
+        <member name="M:VibeCast.PlayerChoice.#ctor(System.String,System.String,System.Collections.Generic.IReadOnlyList{System.String})">
+            <summary>Something that can be chosen about what plays, by the names its menu has too. Since version 31.</summary>
+            <param name="Name">"Quality", "Subtitles", "Audio" or "Speed".</param>
+            <param name="Now">What it is. Empty when that is not known.</param>
+        </member>
+        <member name="P:VibeCast.PlayerChoice.Name">
+            <summary>"Quality", "Subtitles", "Audio" or "Speed".</summary>
+        </member>
+        <member name="P:VibeCast.PlayerChoice.Now">
+            <summary>What it is. Empty when that is not known.</summary>
+        </member>
+        <member name="T:VibeCast.PlayerInfo">
+            <summary>What the player that is on can do, and what it does. Since version 31.</summary>
+        </member>
+        <member name="P:VibeCast.PlayerInfo.Moves">
+            <summary>It goes to other places of the film. Not so for something live, or while the host of a party decides.</summary>
+        </member>
+        <member name="P:VibeCast.PlayerInfo.Best">
+            <summary>It takes the best there is by itself, so that nothing can be raised: the untouched file of a library, or a service that adapts to the connection.</summary>
+        </member>
+        <member name="P:VibeCast.PlayerInfo.Facts">
+            <summary>What its page of details says, such as "Picture" and "3840 × 1600".</summary>
+        </member>
         <member name="T:VibeCast.IGuide">
             <summary>
             Finds what there is to watch and play, everywhere VibeCast looks: Plex, the streaming services, videos and the games of other plugins. Opening
@@ -1072,8 +1294,17 @@
         <member name="M:VibeCast.IGuide.Find(System.String,System.Nullable{VibeCast.PickKind},System.Int32,System.Threading.CancellationToken)">
             <summary>By name, or for videos by any words.</summary>
         </member>
+        <member name="M:VibeCast.IGuide.Videos(VibeCast.Core.VideoWish,System.Threading.CancellationToken)">
+            <summary>
+            Videos of YouTube, by any words, and by how new, how long or how well known they are. The detail says who made it, how often it was watched and how
+            long ago it came out, and about is the beginning of its description. Throws when YouTube does not answer. Since version 36.
+            </summary>
+        </member>
         <member name="M:VibeCast.IGuide.Suggest(VibeCast.PickWish,System.Threading.CancellationToken)">
             <summary>Films and series that fit a mood. All of it is worked out on this PC.</summary>
+        </member>
+        <member name="M:VibeCast.IGuide.Episode(VibeCast.Pick,System.Int32,System.Int32,System.Threading.CancellationToken)">
+            <summary>One episode of a series in their own library. Null when the series isn't there or has no such episode. Since version 33.</summary>
         </member>
         <member name="P:VibeCast.IGuide.Genres">
             <summary>The words that a <see cref="P:VibeCast.PickWish.Genre"/> can be.</summary>
@@ -1081,8 +1312,57 @@
         <member name="M:VibeCast.IGuide.Seen(System.Int32,System.Threading.CancellationToken)">
             <summary>What was watched or played last, the latest first.</summary>
         </member>
+        <member name="M:VibeCast.IGuide.Seen(VibeCast.SeenWish,System.Threading.CancellationToken)">
+            <summary>
+            Looks through all that was watched and played, in Plex, the apps and the games. The latest first, and last what was watched at an unknown time, which
+            only comes when no time is asked for. A series is there once, with the time it was watched last. Since version 35.
+            </summary>
+        </member>
         <member name="M:VibeCast.IGuide.Started(System.Int32,System.Threading.CancellationToken)">
             <summary>What was begun and can go on.</summary>
+        </member>
+        <member name="M:VibeCast.IGuide.Story(System.Threading.CancellationToken)">
+            <summary>More about the title of <see cref="M:VibeCast.IGuide.Now"/>, which may take a moment to fetch. Since version 30.</summary>
+        </member>
+        <member name="M:VibeCast.IGuide.Player(System.Threading.CancellationToken)">
+            <summary>The player of what is on, or null when nothing plays. Since version 31.</summary>
+        </member>
+        <member name="M:VibeCast.IGuide.Script(System.Threading.CancellationToken)">
+            <summary>
+            What is said in all of it, also later, to find a scene somebody asks for. That is more than they may want to know. Whole says that nothing is
+            missing. Since version 31.
+            </summary>
+        </member>
+        <member name="M:VibeCast.IGuide.Ahead(VibeCast.Pick,System.Threading.CancellationToken)">
+            <summary>
+            What is said in something that isn't open, and its chapters, to find a part of it before it starts. Null when that can't be read ahead, as in a
+            streaming app. The person may not want to know what is in it. Since version 34.
+            </summary>
+        </member>
+        <member name="M:VibeCast.IGuide.Seek(System.TimeSpan,System.Boolean)">
+            <summary>Goes to this place, as with the timeline. Says what is wrong, or null. Since version 31.</summary>
+            <param name="plays">It goes on from there. Otherwise it stays paused if it was.</param>
+        </member>
+        <member name="M:VibeCast.IGuide.Choose(System.String,System.String)">
+            <summary>Picks one of the <see cref="P:VibeCast.PlayerInfo.Choices"/>, for what is on now. Says what is wrong, or null. Since version 31.</summary>
+        </member>
+        <member name="M:VibeCast.IGuide.Owned(VibeCast.OwnedWish,System.Threading.CancellationToken)">
+            <summary>All films or series of their own library that fit, the newest first. Throws when the library does not answer. Since version 32.</summary>
+        </member>
+        <member name="P:VibeCast.IGuide.Downloader">
+            <summary>The name of the plugin that downloads, such as "Reelhound", when it is connected. Since version 32.</summary>
+        </member>
+        <member name="M:VibeCast.IGuide.Offers(VibeCast.Pick,System.Threading.CancellationToken)">
+            <summary>What can be downloaded for a film or series, asked now. Null when it isn't one that the plugin knows. Since version 32.</summary>
+        </member>
+        <member name="M:VibeCast.IGuide.Download(VibeCast.Pick,System.String,System.Threading.CancellationToken)">
+            <summary>
+            Does one of the <see cref="P:VibeCast.DownloadOffer.Options"/>. It takes time and space, and an upgrade can take the place of the copy that is there, so only do it once the
+            person has said yes to exactly this. Says what is wrong, or null. Since version 32.
+            </summary>
+        </member>
+        <member name="M:VibeCast.IGuide.Downloading(System.Threading.CancellationToken)">
+            <summary>Everything on its way, and what came lately. Since version 32.</summary>
         </member>
         <member name="P:VibeCast.IGuide.HasQueue">
             <summary>There is a party with a queue that the person may add to.</summary>
@@ -1093,11 +1373,19 @@
         <member name="M:VibeCast.IGuide.Play(VibeCast.Pick)">
             <summary>Starts it, or opens its page when it does not start by itself.</summary>
         </member>
+        <member name="M:VibeCast.IGuide.Play(VibeCast.Pick,System.Nullable{System.TimeSpan},System.Threading.Tasks.Task)">
+            <summary>Starts it at a part of it. Says what is wrong, or null. Since version 34.</summary>
+            <param name="at">Null to begin where it would by itself. Some streaming apps can't begin elsewhere: <see cref="M:VibeCast.IGuide.Seek(System.TimeSpan,System.Boolean)"/> has to do that then.</param>
+            <param name="ready">In a streaming app the picture and the sound wait for this, so that nobody sees another part first, but not for longer than some seconds.</param>
+        </member>
         <member name="M:VibeCast.IGuide.Queue(VibeCast.Pick)">
             <summary>Adds it to the queue of the party. Says what is wrong, or null.</summary>
         </member>
         <member name="M:VibeCast.IGuide.Search(System.String)">
             <summary>The plain search, with these words.</summary>
+        </member>
+        <member name="M:VibeCast.IGuide.Search(System.String,System.String)">
+            <summary>The same in this app, such as "youtube". Null for the one in use. Since version 35.</summary>
         </member>
         <member name="T:VibeCast.AppGame">
             <summary>One of the games of a plugin, for <see cref="P:VibeCast.PluginApp.Games"/>. Since version 29.</summary>
@@ -1121,18 +1409,30 @@
         <member name="P:VibeCast.AppGame.Played">
             <summary>When it was played last.</summary>
         </member>
+        <member name="P:VibeCast.AppGame.Players">
+            <summary>How many can play it at once, or null when that isn't known. Since version 42.</summary>
+        </member>
+        <member name="P:VibeCast.AppGame.Credit">
+            <summary>Whom to thank for <see cref="P:VibeCast.AppGame.About"/>, such as "Wikipedia, CC BY-SA 4.0". It is shown below it. Since version 42.</summary>
+        </member>
+        <member name="P:VibeCast.AppGame.Rating">
+            <summary>
+            What helps to choose it, such as "9/10 in Edge", or null when nothing is known. It may ask a service on the internet, so VibeCast calls it only for a
+            single game that somebody looks at. The plugin has to keep the answers. Since version 42.
+            </summary>
+        </member>
         <member name="T:VibeCast.Assistant">
             <summary>
-            Answers what somebody says into the remote when it is more than a title or a command. VibeCast understands commands and searches itself, and only
-            asks this for the rest. Since version 29.
+            Answers what somebody says into the remote. VibeCast does commands such as "pause" and "open Netflix" itself, and what is said into a box to type in
+            is written there. Everything else is offered to this first, and is a plain search when it isn't taken. Since version 29.
             </summary>
             <param name="Takes">Whether these words are for it. Must answer at once.</param>
             <param name="Ask">They were said. What played waits, and goes on once the second is called. That is null when nothing did.</param>
         </member>
         <member name="M:VibeCast.Assistant.#ctor(System.Func{System.String,System.Boolean},System.Action{System.String,System.Action})">
             <summary>
-            Answers what somebody says into the remote when it is more than a title or a command. VibeCast understands commands and searches itself, and only
-            asks this for the rest. Since version 29.
+            Answers what somebody says into the remote. VibeCast does commands such as "pause" and "open Netflix" itself, and what is said into a box to type in
+            is written there. Everything else is offered to this first, and is a plain search when it isn't taken. Since version 29.
             </summary>
             <param name="Takes">Whether these words are for it. Must answer at once.</param>
             <param name="Ask">They were said. What played waits, and goes on once the second is called. That is null when nothing did.</param>
@@ -1149,6 +1449,111 @@
         <member name="P:VibeCast.Assistant.Hush">
             <summary>The microphone button was pressed, so it stops talking.</summary>
         </member>
+        <member name="P:VibeCast.Assistant.Listens">
+            <summary>It would rather hear the recording itself. Asked for each time, when the words are for it. Since version 30.</summary>
+        </member>
+        <member name="P:VibeCast.Assistant.Hear">
+            <summary>
+            In place of Ask while <see cref="P:VibeCast.Assistant.Listens"/> says yes: what VibeCast understood, and the recording as a WAV file. It is only kept in memory.
+            Since version 30.
+            </summary>
+        </member>
+        <member name="P:VibeCast.Assistant.Suggest">
+            <summary>
+            Names films and series for a wish, for the packs and games of Discover. It says nothing and shows nothing by itself. Null for an assistant that
+            can only be talked to. Since version 37.
+            </summary>
+        </member>
+        <member name="P:VibeCast.Assistant.CanSuggest">
+            <summary>Whether <see cref="P:VibeCast.Assistant.Suggest"/> would answer now. Must know at once. Since version 37.</summary>
+        </member>
+        <member name="P:VibeCast.Assistant.Plan">
+            <summary>
+            Understands what somebody wants to play for: names titles, writes searches for videos and picks games, whichever the words mean. It says nothing and
+            shows nothing by itself. Null when it can't. Since version 39.
+            </summary>
+        </member>
+        <member name="P:VibeCast.Assistant.Check">
+            <summary>Looks through what a search found, and gives the places of those that are what was meant, the best first. Null when it can't. Since version 39.</summary>
+        </member>
+        <member name="T:VibeCast.PlanWish">
+            <summary>What somebody wants to play for. Since version 39.</summary>
+            <param name="Words">As somebody said it, or the name of what they chose.</param>
+            <param name="Most">How many prizes are of use.</param>
+        </member>
+        <member name="M:VibeCast.PlanWish.#ctor(System.String,System.Int32)">
+            <summary>What somebody wants to play for. Since version 39.</summary>
+            <param name="Words">As somebody said it, or the name of what they chose.</param>
+            <param name="Most">How many prizes are of use.</param>
+        </member>
+        <member name="P:VibeCast.PlanWish.Words">
+            <summary>As somebody said it, or the name of what they chose.</summary>
+        </member>
+        <member name="P:VibeCast.PlanWish.Most">
+            <summary>How many prizes are of use.</summary>
+        </member>
+        <member name="P:VibeCast.PlanWish.Titles">
+            <summary>Films and series can be won.</summary>
+        </member>
+        <member name="P:VibeCast.PlanWish.Series">
+            <summary>Only series, only films, or either.</summary>
+        </member>
+        <member name="P:VibeCast.PlanWish.Videos">
+            <summary>Videos of YouTube can be won.</summary>
+        </member>
+        <member name="P:VibeCast.PlanWish.Games">
+            <summary>The games that can be won, each with its console.</summary>
+        </member>
+        <member name="T:VibeCast.WishPlan">
+            <summary>What an <see cref="T:VibeCast.Assistant"/> makes of a wish. What the words don't mean stays empty. Since version 39.</summary>
+        </member>
+        <member name="P:VibeCast.WishPlan.Name">
+            <summary>A short name for it, such as "YouTube Poop classics".</summary>
+        </member>
+        <member name="P:VibeCast.WishPlan.Games">
+            <summary>Places in <see cref="P:VibeCast.PlanWish.Games"/>.</summary>
+        </member>
+        <member name="T:VibeCast.CheckWish">
+            <summary>What was found for a wish. Since version 39.</summary>
+            <param name="Found">Each with its title and channel.</param>
+        </member>
+        <member name="M:VibeCast.CheckWish.#ctor(System.String,System.Collections.Generic.IReadOnlyList{System.String})">
+            <summary>What was found for a wish. Since version 39.</summary>
+            <param name="Found">Each with its title and channel.</param>
+        </member>
+        <member name="P:VibeCast.CheckWish.Found">
+            <summary>Each with its title and channel.</summary>
+        </member>
+        <member name="T:VibeCast.SuggestWish">
+            <summary>What titles are wanted for. Since version 37.</summary>
+            <param name="Words">As somebody said it, or the name of what they chose.</param>
+            <param name="Most">How many are of use.</param>
+        </member>
+        <member name="M:VibeCast.SuggestWish.#ctor(System.String,System.Int32)">
+            <summary>What titles are wanted for. Since version 37.</summary>
+            <param name="Words">As somebody said it, or the name of what they chose.</param>
+            <param name="Most">How many are of use.</param>
+        </member>
+        <member name="P:VibeCast.SuggestWish.Words">
+            <summary>As somebody said it, or the name of what they chose.</summary>
+        </member>
+        <member name="P:VibeCast.SuggestWish.Most">
+            <summary>How many are of use.</summary>
+        </member>
+        <member name="P:VibeCast.SuggestWish.Series">
+            <summary>Only series, only films, or either.</summary>
+        </member>
+        <member name="T:VibeCast.Suggestion">
+            <summary>A title that an assistant names. VibeCast looks it up, and leaves it out when there is no such title. Since version 37.</summary>
+            <param name="Why">A few words for whoever gets it.</param>
+        </member>
+        <member name="M:VibeCast.Suggestion.#ctor(System.String,System.Nullable{System.Int32},System.Boolean,System.String)">
+            <summary>A title that an assistant names. VibeCast looks it up, and leaves it out when there is no such title. Since version 37.</summary>
+            <param name="Why">A few words for whoever gets it.</param>
+        </member>
+        <member name="P:VibeCast.Suggestion.Why">
+            <summary>A few words for whoever gets it.</summary>
+        </member>
         <member name="T:VibeCast.InHand">
             <summary>What was used last: a keyboard, a remote, a controller or the mouse. Everything that names a button asks here. Since version 6.</summary>
         </member>
@@ -1156,7 +1561,7 @@
             <summary>The controller, while it is one.</summary>
         </member>
         <member name="P:VibeCast.InHand.Holds">
-            <summary>A remote without a Menu button, where OK is held for that.</summary>
+            <summary>A remote without a Menu button, where Input opens the menu.</summary>
         </member>
         <member name="M:VibeCast.InHand.Name(VibeCast.Nav)">
             <summary>What the button for this is called, such as "Enter", "OK" or "✕". Null when what is used has none.</summary>
@@ -1240,6 +1645,9 @@
         <member name="P:VibeCast.MenuItem.Relists">
             <summary>With Then.Stay: the list has other lines once it is done, or the same ones in another order.</summary>
         </member>
+        <member name="P:VibeCast.MenuItem.Faint">
+            <summary>It has no effect now, and is only there to be seen.</summary>
+        </member>
         <member name="T:VibeCast.MenuWriting">
             <summary>What a line of a menu asks for. Start is offered: OK takes it, and the first letter replaces it. Done says what is wrong with the text, or null.</summary>
         </member>
@@ -1312,6 +1720,10 @@
             It is hidden while a film plays, so Windows has only the video to compose.
             </summary>
         </member>
+        <member name="M:VibeCast.OverlayWindow.#ctor(System.Windows.Window,System.Windows.FrameworkElement,System.Boolean)">
+            <param name="glass">Windows puts it together with what is under it, which is much faster while something moves in it. Clicks don't fall through where nothing
+            is, and it needs a graphics card.</param>
+        </member>
         <member name="M:VibeCast.OverlayWindow.ShowAt(System.Windows.Point,System.Double,System.Double,System.Double)">
             <summary>Place and size in screen units. The scale matches the main window's.</summary>
         </member>
@@ -1320,6 +1732,12 @@
         </member>
         <member name="M:VibeCast.OverlayWindow.Vanish(System.Int32)">
             <summary>Fades out, and is hidden once nothing of it is left. Shown again meanwhile, it stays.</summary>
+        </member>
+        <member name="M:VibeCast.OverlayWindow.Release">
+            <summary>Gives its content back, for another window.</summary>
+        </member>
+        <member name="M:VibeCast.OverlayWindow.Park">
+            <summary>Off the screen without waiting for anything, so that no click lands on it. It is still shown as far as WPF knows, and comes back at once.</summary>
         </member>
         <member name="P:VibeCast.OverlayWindow.AppearAfter">
             <summary>How long it waits, in milliseconds, before it fades in the next time it is shown.</summary>
@@ -1387,6 +1805,9 @@
         </member>
         <member name="P:VibeCast.Option.Of">
             <summary>The apps it is about, by their ids. It is among their own settings too.</summary>
+        </member>
+        <member name="P:VibeCast.Option.Faint">
+            <summary>It has no effect now, for its plugin is off.</summary>
         </member>
         <member name="P:VibeCast.Option.Picture">
             <summary>Shown above the explanation in place of the icon, and drawn again after each change.</summary>
