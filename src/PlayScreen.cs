@@ -543,7 +543,7 @@ internal sealed class PlayScreen : Room.Running
         _retro.Pads.Taken = !on;
         r.Paused = on;
         if (_sharing is { } s) s.Paused = on;
-        if (on) Tidy.Soon(600, () => r.Paused && _hands is not { Stand: not Far.Stand.Here }); // Nothing stands still while the game moves to another PC.
+        if (on) Tidy.WhilePaused(() => r.Paused && _hands is not { Stand: not Far.Stand.Here }, () => _retro.Host.Idle); // Nothing stands still while the game moves to another PC.
     }
 
     /// <summary>Adds the time since it went on to what was played.</summary>

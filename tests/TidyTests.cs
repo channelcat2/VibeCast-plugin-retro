@@ -15,6 +15,19 @@ public class TidyTests
         Assert.False(Tidy.Short(default)); // Windows did not say.
     }
 
+    [Theory]
+    [InlineData(70, 60_000, 60_000, 1e9, false)] // There is plenty.
+    [InlineData(85, 1_600, 1_600, 1e9, false)] // The menu has only just come up.
+    [InlineData(85, 11_000, 300, 1e9, false)] // Somebody moves in it.
+    [InlineData(85, 11_000, 2_000, 1e9, true)]
+    [InlineData(85, 11_000, 2_000, 300_000, false)] // It was done five minutes ago.
+    [InlineData(97, 1_600, 1_600, 1e9, true)] // Programs are about to crash.
+    [InlineData(97, 2_000, 300, 1e9, false)]
+    [InlineData(97, 6_000, 300, 1e9, true)]
+    [InlineData(97, 6_000, 6_000, 30_000, false)]
+    public void EverythingStandsStillOnlyWhileNobodyMovesInTheMenu(long used, double paused, double idle, double since, bool now) =>
+        Assert.Equal(now, Tidy.Thorough((used, 100), paused, idle, since));
+
     [Fact]
     public void ALargeDiskKeepsMorePictures()
     {
