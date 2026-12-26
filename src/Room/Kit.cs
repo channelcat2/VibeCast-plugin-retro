@@ -250,8 +250,16 @@ internal abstract class Kit
     /// <summary>How something comes to lie that is put down on 0: it tips forwards or backwards until its middle is as low as it gets, and touches the table.</summary>
     internal static Matrix4x4 Rest(Mesh what)
     {
-        var points = what.Vertices.Select(v => new Vector2(v.At.Z, v.At.Y)).Distinct().ToArray();
-        var middle = points.Aggregate((a, b) => a + b) / points.Length;
+        // Only what is lowest at each half millimetre of its length can touch the table.
+        var (under, sum) = (new Dictionary<int, Vector2>(), Vector2.Zero);
+        foreach (var v in what.Vertices)
+        {
+            var (p, at) = (new Vector2(v.At.Z, v.At.Y), (int)MathF.Floor(v.At.Z * 2000));
+            sum += p;
+            if (!under.TryGetValue(at, out var was) || p.Y < was.Y) under[at] = p;
+        }
+        var points = under.Values.ToArray();
+        var middle = sum / what.Vertices.Count;
         var (best, lowest) = (0f, float.MaxValue);
         float High(float tip) { var (sin, cos) = MathF.SinCos(tip); var foot = float.MaxValue; foreach (var p in points) foot = Math.Min(foot, p.Y * cos - p.X * sin); return middle.Y * cos - middle.X * sin - foot; }
         for (var i = -30; i <= 30; i++) if (High(i * 0.01f) is var h && h < lowest - 1e-6f) (best, lowest) = (i * 0.01f, h);
@@ -291,7 +299,7 @@ internal abstract class Kit
             plug + new Vector3(0, (floor - plug.Y) * 0.35f, 0.028f), plug + new Vector3(0, 0, 0.012f), plug,
         ];
         // Where it comes out, something soft keeps it from breaking.
-        pad.Put(new Mesh().Turned(Matter.Cable, true, false, 16, (0.0042f, -0.0030f), (0.0040f, 0.0020f), (0.0034f, 0.0024f), (0.0036f, 0.0042f), (0.0030f, 0.0046f), (0.0032f, 0.0064f), (0.0027f, 0.0068f), (0.0028f, 0.0086f), (0.0022f, 0.0090f)), Matrix4x4.CreateRotationY(MathF.PI) * Matrix4x4.CreateTranslation(0, high, back + 0.0010f));
+        pad.Put(new Mesh().Turned(Matter.Cable, true, false, 16, (0.0042f, -0.0030f), (0.0040f, 0.0020f), (0.0034f, 0.0024f), (0.0036f, 0.0042f), (0.0030f, 0.0045f), (0.0031f, 0.0060f), (0.0023f, 0.0064f)), Matrix4x4.CreateRotationY(MathF.PI) * Matrix4x4.CreateTranslation(0, high, back + 0.0010f));
         yield return new(pad, _ => where) { Pad = true };
         yield return new(new Mesh().Cord([.. Mesh.Curve(10, way).Select(v => v with { Y = Math.Max(v.Y, thick) })], thick, Matter.Cable)) { Cable = true };
     }

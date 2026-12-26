@@ -3,7 +3,7 @@
 // dotnet run --project tools/Icons -c Release -- <folder> beside [console ...]
 //   the same consoles as they stand beside the characters of a shared game, and how one is thrown to somebody else.
 // dotnet run --project tools/Icons -c Release -- <folder> pads [rays] [console ...]
-//   only the controllers, from in front, from the side, from behind and from below, for working on them.
+//   only the controllers, or with 0 rays how long they take to make, from in front, from the side, from behind and from below, for working on them.
 // Run it again when a model changes, or for a new console, which needs a line in View (src/Room/Showpiece.cs) when it should not be seen from the usual side.
 using System.IO;
 using System.Numerics;
@@ -45,6 +45,13 @@ internal static class Icons
     /// <summary>The controllers of each console on one sheet, each seen from several sides.</summary>
     private static void Pads(string folder, int rays, HashSet<string> only)
     {
+        if (rays == 0)
+        {
+            // No pictures, only how long each takes to make, the best of five.
+            foreach (var m in typeof(Grips).GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static).Where(m => m.ReturnType == typeof(Mesh) && m.GetParameters() is [{ ParameterType: var t }] && t == typeof(Ink)))
+                Console.WriteLine($"{m.Name}: {Enumerable.Range(0, 5).Min(_ => { var c = System.Diagnostics.Stopwatch.StartNew(); m.Invoke(null, [new Ink()]); return c.Elapsed.TotalMilliseconds; }):0} ms");
+            return;
+        }
         foreach (var (id, kit) in Kit.All)
         {
             if (only.Count > 0 && !only.Contains(id)) continue;

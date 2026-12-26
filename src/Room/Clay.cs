@@ -46,6 +46,8 @@ internal static class Clay
             static Vector3 Of(Vector4 v) => new(v.X, v.Y, v.Z);
             var (least, t) = (float.MaxValue, 0f);
             for (var i = 0; i < line.Length; i++) if (Vector3.Distance(q, Of(line[i])) - line[i].W is var d && d < least) (least, t) = (d, (float)i / each);
+            // Far from its skin that is near enough.
+            if (least > 0.02f) return least * 0.9f;
             // From the nearest of those to the nearest of all.
             var (from, to) = (Math.Max(0, t - 1f / each), Math.Min(n, t + 1f / each));
             var (away, far) = (Vector3.UnitZ, least);
@@ -55,7 +57,7 @@ internal static class Clay
                 away = q - Of(at);
                 var l = Math.Max(1e-6f, away.Length());
                 (away, far) = (away / l, l - at.W);
-                if (k == 5) break;
+                if (k == 3) break;
                 var slope = -Vector3.Dot(away, Of(on)) - on.W;
                 var side = Vector3.Dot(away, Of(on));
                 var curve = (Of(on).LengthSquared() - side * side) / l - Vector3.Dot(away, Of(bend)) - bend.W;
@@ -72,19 +74,19 @@ internal static class Clay
     public static Mesh Seam(Form f, Func<Vector2, float> height, float back, float wide, Matter m, float free = 0.005f)
     {
         float F(Vector2 q) => f(new(q, height(q)));
-        Vector2 Slope(Vector2 q) { const float e = 0.0004f; return new Vector2(F(q + new Vector2(e, 0)) - F(q - new Vector2(e, 0)), F(q + new Vector2(0, e)) - F(q - new Vector2(0, e))) / (2 * e); }
-        Vector2 Onto(Vector2 q) { for (var k = 0; k < 6; k++) { var g = Slope(q); q -= g * F(q) / Math.Max(0.05f, g.LengthSquared()); } return q; }
+        (float Far, Vector2 Slope) Skin(Vector2 q) { const float e = 0.0003f; var far = F(q); return (far, new Vector2(F(q + new Vector2(e, 0)) - far, F(q + new Vector2(0, e)) - far) / e); }
+        Vector2 Onto(Vector2 q, int times) { for (var k = 0; k < times; k++) { var (far, g) = Skin(q); q -= g * far / Math.Max(0.05f, g.LengthSquared()); } return q; }
         var at = new Vector2(0, back);
         for (var k = 0; k < 200 && F(at) > 0.0001f; k++) at.Y -= F(at) * 0.6f;
         var way = new List<(Vector3 At, Vector3 Out)>();
-        for (var i = 0; i < 900; i++)
+        for (var i = 0; i < 700; i++)
         {
-            at = Onto(at);
-            if (i > 20 && Math.Abs(at.X) < 0.0015f && at.Y > 0) break;
+            at = Onto(at, i == 0 ? 6 : 2);
+            if (i > 14 && Math.Abs(at.X) < 0.0010f && at.Y > 0) break;
             var p = new Vector3(at, height(at));
             way.Add((p, Normal(f, p)));
-            var g = Vector2.Normalize(Slope(at));
-            at += new Vector2(-g.Y, g.X) * 0.0014f;
+            var g = Vector2.Normalize(Skin(at).Slope);
+            at += new Vector2(-g.Y, g.X) * 0.0018f;
         }
         var mesh = new Mesh();
         for (var i = 0; i < way.Count; i++)
@@ -226,7 +228,16 @@ internal static class Clay
                     var far = f(P(x + b / 2f, y + b / 2f, z + b / 2f));
                     var skip = Math.Abs(far) > grid * b * 1.25f;
                     near[(layer * by + y / b) * bx + x / b] = !skip;
-                    for (var k = z; k < Math.Min(nz, z + b); k++) for (var j = y; j < Math.Min(ny, y + b); j++) for (var i = x; i < Math.Min(nx, x + b); i++) d[At(i, j, k)] = skip ? far : f(P(i, j, k));
+                    if (skip) { for (var k = z; k < Math.Min(nz, z + b); k++) for (var j = y; j < Math.Min(ny, y + b); j++) for (var i = x; i < Math.Min(nx, x + b); i++) d[At(i, j, k)] = far; continue; }
+                    // The same once more in the pieces that are near.
+                    for (var k = z; k < Math.Min(nz, z + b); k += 2)
+                        for (var j = y; j < Math.Min(ny, y + b); j += 2)
+                            for (var i = x; i < Math.Min(nx, x + b); i += 2)
+                            {
+                                far = f(P(i + 0.5f, j + 0.5f, k + 0.5f));
+                                skip = Math.Abs(far) > grid * 2;
+                                for (var w = k; w < Math.Min(nz, k + 2); w++) for (var v = j; v < Math.Min(ny, j + 2); v++) for (var u = i; u < Math.Min(nx, i + 2); u++) d[At(u, v, w)] = skip ? far : f(P(u, v, w));
+                            }
                 }
         });
         var m = new Mesh();

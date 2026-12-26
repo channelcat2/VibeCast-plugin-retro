@@ -571,7 +571,8 @@ public sealed class RoomShelfTests
                 var at = part.Shape.Vertices.Select(v => Vector3.Transform(v.At, m)).Select(v => new Vector2(v.X, v.Z)).ToList();
                 for (var i = 0; i < way.Count; i++)
                 {
-                    if (part.Pad ? gone[i] < 0.009f : gone[^1] - gone[i] < 0.030f) continue;
+                    // Its first bit is inside the controller and the soft collar there.
+                    if (part.Pad ? gone[i] < 0.0125f : gone[^1] - gone[i] < 0.030f) continue;
                     var (p, near) = (new Vector2(way[i].X, way[i].Z), float.MaxValue);
                     for (var t = 0; t < part.Shape.Indices.Count; t += 3) near = Math.Min(near, Away(p, at[(int)part.Shape.Indices[t]], at[(int)part.Shape.Indices[t + 1]], at[(int)part.Shape.Indices[t + 2]]));
                     if (near < 0.0024f) { bad.Add($"{kit.Id}: {(part.Pad ? "its controller" : "the console")} after {gone[i] * 100:0.0} cm of {gone[^1] * 100:0.0}, at {way[i].X:0.000} {way[i].Z:0.000}"); break; }

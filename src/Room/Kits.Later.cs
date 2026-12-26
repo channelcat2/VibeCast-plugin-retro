@@ -173,7 +173,7 @@ internal sealed class Nintendo64 : Kit
         var reset = new Mesh().Plate(Mesh.Round(0.0170f, 0.0240f, 0.0080f), 0.0060f, 0.0020f, Matter.N64Shell, 4).Put(Word(ink, "RESET", 0x0C0C0E, 0.0032f), 0, 0, 0.0031f);
         yield return new(reset, a => On(SwitchX, SwitchZ + 0.0025f, 0.0010f - 0.0026f * a.Reset));
         yield return new(new Mesh().Plate([.. Mesh.Circle(1, 24).Select(p => new Vector2(p.X * 0.0062f, p.Y * 0.0017f))], 0.0008f, 0.0002f, Matter.Led), _ => Before(0, 0.0215f, 0.0002f)) { Led = true };
-        foreach (var part in Wired(Grips.Trident(ink), -0.24f, new(0.274f, 0, 0.064f), 0.134f, new(Port(3), Seam, Front(Port(3)) + 0.004f))) yield return part;
+        foreach (var part in Wired(Grips.Trident(ink), -0.24f, new(0.256f, 0, 0.076f), 0.134f, new(Port(3), Seam, Front(Port(3)) + 0.004f))) yield return part;
         yield return new(new Mesh().Put(new Mesh().Plate(Mesh.Round(0.0180f, 0.0165f, 0.0070f), 0.0220f, 0.0028f, Matter.N64Grey), Port(3), Seam, Front(Port(3)) + 0.012f));
     }
 
@@ -379,6 +379,8 @@ internal sealed class WiiUKit : Kit
         yield return new(power, a => Move(ButtonsX, Foot + 0.0135f, f - 0.0006f * a.On));
         yield return new(Furniture.Light(0.0009f, Matter.GlowBlue), _ => Move(ButtonsX, Foot + 0.0205f, f + 0.0002f)) { Led = true };
         // Its controller has no cable.
-        yield return new(Grips.Slate(ink), _ => Matrix4x4.CreateRotationY(-0.16f) * Move(0.262f, 0.0140f, 0.105f)) { Pad = true };
+        var pad = Grips.Slate(ink);
+        var there = Rest(pad) * Matrix4x4.CreateRotationY(-0.16f) * Move(0.262f, 0, 0.105f);
+        yield return new(pad, _ => there) { Pad = true };
     }
 }
