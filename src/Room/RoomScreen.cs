@@ -379,7 +379,7 @@ internal sealed class RoomScreen : Screen
         return v;
     }
 
-    private static DrawingVisual Note(double unit, string text)
+    internal static DrawingVisual Note(double unit, string text)
     {
         var v = new DrawingVisual();
         using var d = v.RenderOpen();
@@ -747,13 +747,13 @@ internal sealed class RoomScreen : Screen
     public bool Holds => _held is not null || _letting;
     private CancellationTokenSource? _fetch;
 
-    /// <summary>Takes the box in focus from the shelf, or only wants its manual. While a game runs, that comes from below.</summary>
+    /// <summary>Takes the box in focus from the shelf, or only wants its manual. While a game runs, <see cref="HeldOver"/> does that.</summary>
     private void Take(Wish what)
     {
-        if (_closed || _held is not null || _letting || _scene is null || _focus is null || _play is not null && (!_arrived || _coming)) return;
+        if (_closed || _held is not null || _letting || _scene is null || _focus is null || _play is not null) return;
         _notes++;
         _scene.Say("note", null);
-        _held = new Holding(what, _focus.Kit.Loose) { Opens = what == Wish.Box && _play is null, Manual = _retro.Papers.HasManual(_focus.Game) };
+        _held = new Holding(what, _focus.Kit.Loose) { Opens = what == Wish.Box, Manual = _retro.Papers.HasManual(_focus.Game) };
         if (_retro.Settings.RoomSound == Foley.None) Sounds.Play(Cue.Select);
         Show();
         if (what == Wish.Manual) Fetch();
@@ -765,7 +765,7 @@ internal sealed class RoomScreen : Screen
         if (_window.ActualHeight > 0) h.Aspect = _window.ActualWidth / _window.ActualHeight;
         scene.Hold(h.Now);
         Say();
-        if (_play is null && _sayed is { } g) Say(g);
+        if (_sayed is { } g) Say(g);
     }
 
     /// <summary>What it is, and which button does what.</summary>
@@ -822,7 +822,7 @@ internal sealed class RoomScreen : Screen
         _scene?.Say("note", null);
         _scene?.Say("held", null);
         _scene?.Hold(null);
-        if (_play is null && _sayed is { } g) Say(g);
+        if (_sayed is { } g) Say(g);
     }
 
     /// <summary>It is back where it belongs.</summary>
@@ -830,7 +830,6 @@ internal sealed class RoomScreen : Screen
     {
         _letting = false;
         if (_closed) return;
-        if (_play is { } play) { if (_arrived && !_coming) play.OnShown(); return; }
         Fill();
         if (_want is not null) { _then = null; Wanted(); return; }
         Unfollow();
@@ -847,7 +846,7 @@ internal sealed class RoomScreen : Screen
         void Without(string why)
         {
             h.Without();
-            if (_play is null) Show(); else LetGo();
+            Show();
             if (_sees is not null && Follows) { _lacks = h; why = $"{_retro.Host.Server.People.FirstOrDefault(p => p.Id == _retro.Host.Server.Party?.Host)?.Name ?? "The host"} is reading the manual.\n{(_retro.Papers.HasManual(p.Game) ? why : "It isn't available on this PC.")}"; _notes++; _scene?.Say("note", why, NoteSize(why), unit => Note(unit, why)); return; } // For as long as they read.
             SayNote(why);
         }
@@ -896,7 +895,7 @@ internal sealed class RoomScreen : Screen
         var dusty = at.Kit.Blown && Dusty(_retro.Settings.Games.GetValueOrDefault(at.Game.Id)?.Played, DateTime.UtcNow);
         Run(scene, PlayScreen.ShowingOf(_retro, at.Game), dusty, lent =>
         {
-            var play = new PlayScreen(_retro, at.Game, slot, (_window, lent, Leave, Reach, () => Take(Wish.Manual)));
+            var play = new PlayScreen(_retro, at.Game, slot, (_window, lent, Leave, Reach));
             play.Failed += why => { if (_play != play) return; SayNote(why); Leave(); };
             play.Next = next => { _after = (next, true); Leave(); };
             play.Waiting += () => { if (_play == play) Tells(play); };

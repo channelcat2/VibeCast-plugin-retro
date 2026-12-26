@@ -5,6 +5,20 @@ using Vortice.DXGI;
 
 namespace VibeCast.Retro;
 
+/// <summary>A picture as it was on the screen: four bytes for each point, blue first, or ten bits for each colour in HDR, red first.</summary>
+internal sealed record Still(byte[] Pixels, int Width, int Height, bool Hdr)
+{
+    /// <summary>The same on a screen that is wider: with black beside it, as the page of a game has there.</summary>
+    public Still Wide(float aspect)
+    {
+        var wide = (int)MathF.Round(Height * aspect);
+        if (wide <= Width + 2) return this;
+        var all = new byte[wide * Height * 4];
+        for (var y = 0; y < Height; y++) Pixels.AsSpan(y * Width * 4, Width * 4).CopyTo(all.AsSpan((y * wide + (wide - Width) / 2) * 4));
+        return new(all, wide, Height, Hdr);
+    }
+}
+
 /// <summary>How a picture of a game is put on the screen.</summary>
 internal sealed record Showing(VideoFilter Filter, IReadOnlyDictionary<string, double> Values, string Shape, int White)
 {
@@ -244,7 +258,30 @@ internal sealed unsafe class Stage : IDisposable
         if (Sides.View?.Sheet != _sides?.Of) { _sides?.Dispose(); _sides = Sides.View is { } v ? new Hint(_device, v.Sheet) : null; }
         if (_sides is not null) Beside(Sides.View!, how.White, people, back);
         _done?.Mark();
+        if (Wanted is { } wanted) { Wanted = null; wanted.TrySetResult(Copy()); }
         return Present(refreshes);
+    }
+
+    /// <summary>Somebody wants the next picture as it is on the screen, with all that is over it and beside it.</summary>
+    public TaskCompletionSource<Still?>? Wanted { get; set; }
+    private Still? Copy()
+    {
+        try
+        {
+            using var from = _target!.Resource.QueryInterface<ID3D11Texture2D>();
+            var d = from.Description;
+            using var read = _device.CreateTexture2D(new Texture2DDescription(d.Format, d.Width, d.Height, 1, 1, BindFlags.None, ResourceUsage.Staging, CpuAccessFlags.Read));
+            _context.CopyResource(read, from);
+            var map = _context.Map(read, 0, MapMode.Read);
+            try
+            {
+                var all = GC.AllocateUninitializedArray<byte>((int)(d.Width * d.Height * 4));
+                for (var y = 0; y < d.Height; y++) new ReadOnlySpan<byte>((byte*)map.DataPointer + y * map.RowPitch, (int)d.Width * 4).CopyTo(all.AsSpan(y * (int)d.Width * 4));
+                return new(all, (int)d.Width, (int)d.Height, _hdr);
+            }
+            finally { _context.Unmap(read, 0); }
+        }
+        catch (SharpGen.Runtime.SharpGenException) { return null; }
     }
 
     private readonly Done? _done;
