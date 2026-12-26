@@ -54,7 +54,7 @@ public sealed class RetroPlugin : IPlugin
     private static List<AppGame> Offered(Retro retro) =>
         [.. retro.Games.Where(g => !g.Theirs).Select(g => new AppGame(g.Id, g.Title, () => new GamesScreen(retro, new("", PartyItem.Game, g.Id, g.Title, null, "")))
         {
-            Detail = g.Console.Name, About = g.About.Text ?? "", Genre = g.Fact?.Genre ?? "", Year = g.Fact?.Year, Played = retro.Settings.Games.GetValueOrDefault(g.Id)?.Played,
+            Detail = g.Console.Name, About = g.Fact is null ? "" : g.About.Text ?? "", Credit = g.About.Article is null ? "" : "Wikipedia, CC BY-SA 4.0", Players = g.Fact?.Players, Rating = ct => retro.Ratings.Of(g.Console.Id, g.About.Article, ct), Genre = g.Fact?.Genre ?? "", Year = g.Fact?.Year, Played = retro.Settings.Games.GetValueOrDefault(g.Id)?.Played,
             Picture = async (width, ct) =>
             {
                 try { return await retro.Boxes.Load(g, width, ct); }
@@ -113,7 +113,7 @@ public sealed class RetroPlugin : IPlugin
             Value = () => Room.Themes.All[Room.Themes.Of(s)].Name, Choices = () => [.. Room.Themes.All.Select(k => k.Name)],
             At = () => Room.Themes.Of(s), Pick = i => Room.Themes.Keep(s, Room.Themes.All[i]),
         };
-        yield return new("Games", MenuIcons.Film, "Download artwork", () => "Downloads box art and screenshots from libretro on GitHub (about 250 MB for 800 games), and labels and disc art from the LaunchBox Games Database. To use your own picture, put it next to the game with the same name. If you use a VibeCast server, artwork is shared through it.")
+        yield return new("Games", MenuIcons.Film, "Download artwork", () => "Downloads box art and screenshots from libretro on GitHub (about 250 MB for 800 games), labels and disc art from the LaunchBox Games Database, and ratings of games you win in Play for it from Wikidata. To use your own picture, put it next to the game with the same name. If you use a VibeCast server, artwork is shared through it.")
             { On = () => s.Covers, Do = () => { s.Covers = !s.Covers; s.Save(); r.Boxes.Again(); } };
         yield return new("Games", MenuIcons.People, "Party games", () => Far.ShareMenu.Ways[s.Netplay ? 1 : 0].Help)
         {

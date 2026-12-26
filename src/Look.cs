@@ -28,6 +28,8 @@ internal sealed record Retro(IPluginHost Host, RetroSettings Settings, Library L
     public Far.Borrowed Borrowed => field ??= new(Host.Server, Host.Data, Unpacked.Forget, Host.Log);
     /// <summary>The pictures of games as they came, also those that the server keeps.</summary>
     public ArtShelf Shelf { get; } = new(Host.Server, Host.Data, () => Settings.Covers, () => Pads.Taken || Host.Playing, Host.Log, new ArtSites(Host.Log, null, Archive).Fetch);
+    /// <summary>What magazines gave to games, and how known they are.</summary>
+    public Ratings Ratings { get; } = new(Host.Data, () => Settings.Covers, Host.Log);
     /// <summary>The Internet Archive, where everything from here takes turns.</summary>
     private static readonly Archive Archive = new();
     public Art Art => field ??= new(Host, Settings, Shelf, Archive);
