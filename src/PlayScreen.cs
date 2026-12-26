@@ -580,16 +580,30 @@ internal sealed class PlayScreen : Room.Running
     private IEnumerable<MenuItem> Items()
     {
         List<MenuItem> all = [new("Resume", () => { }) { Icon = MenuIcons.Play }];
+        all.Add(ExitItem());
         if (_hands is { Stand: not Far.Stand.Here } hands) all.Add(new("Take back", hands.Back) { Icon = MenuIcons.Pad, Value = () => NameOf(hands.Person ?? ""), Help = "The game continues on your PC." });
         all.Add(SaveItem());
         all.Add(GameMenu.Filters(_retro, _game, Refresh, TryFilters, GameMenu.Sound(_retro, _game, Refresh, _runner?.Speakers ?? 0, IsDos ? GameMenu.Card(_retro, _game, () => _card, () => _ = Rebuild(_retro.Settings.Of(_game).Settings.Card)) : null)));
         all.Add(PlayersMenu.Item(_retro, _game.Console, _sharing, PartyLines));
         all.Add(GameMenu.Books(_retro, _game, Look));
-        var room = Math.Max(0, GameMenu.Most - 2 - all.Count);
+        var room = Math.Max(0, GameMenu.Most - 1 - all.Count);
         all.AddRange(Special().Take(room));
         all.Add(new("Game settings", () => { }) { Icon = MenuIcons.Settings, Sub = () => Special().Skip(room).Concat(GameMenu.Settings(_retro, _game, Apply)) });
-        all.Add(new("Exit game", () => { if (_leave is null) _retro.Host.CloseScreen(); else _leave(); }, _leave is null ? Then.Leave : Then.Close) { Icon = MenuIcons.Leave, Help = IsMyst ? "Your progress is saved. Next time, you continue at the linking book of the Age you're in." : _game.Console.Moments ? "You can continue from here next time." : "Save in the game first. Save states aren't available for this console." });
         return all;
+    }
+
+    /// <summary>Right beside Resume. Consoles without save states ask first, for there a press by mistake would cost what wasn't saved in the game.</summary>
+    private MenuItem ExitItem()
+    {
+        void Exit() { if (_leave is null) _retro.Host.CloseScreen(); else _leave(); }
+        var then = _leave is null ? Then.Leave : Then.Close;
+        if (IsMyst || _game.Console.Moments) return new("Exit game", Exit, then) { Icon = MenuIcons.Leave, Help = IsMyst ? "Your progress is saved. Next time, you continue at the linking book of the Age you're in." : "You can continue from here next time." };
+        const string help = "Save in the game first. Save states aren't available for this console.";
+        return new("Exit game", () => { }) { Icon = MenuIcons.Leave, Help = help, Sub = () =>
+        [
+            new("Cancel", () => { }) { Icon = MenuIcons.Previous, Help = "Continue playing." },
+            new("Exit game", Exit, then) { Icon = MenuIcons.Leave, Help = help },
+        ] };
     }
 
     /// <summary>Saving, loading and the reset button. The reset asks first: at the console in the game room, and here otherwise.</summary>

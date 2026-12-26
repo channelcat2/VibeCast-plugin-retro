@@ -491,13 +491,13 @@ internal sealed class FarScreen : Room.Running
     private IEnumerable<MenuItem> Items()
     {
         yield return new("Resume", () => { }) { Icon = MenuIcons.Play, Help = Runs ? "The game is paused for everyone while this menu is open." : "The game keeps running while this menu is open." };
+        yield return new("Leave game", Out, _leave is null ? Then.Leave : Then.Close) { Icon = MenuIcons.Leave, Help = "You stay in the party and can rejoin from Party." };
         if (Runs) yield return new("Give back", () => _side!.Back()) { Icon = MenuIcons.Screen, Help = $"The game continues on {Host}'s PC." };
         else if (_taking || _side is { Coming: true }) yield return new("Cancel take over", () => { _trying?.Cancel(); _side!.Back(); }) { Icon = MenuIcons.Leave };
         else if (_far?.Info is { Takes: not null, Net: null }) yield return new("Take over", TakeOver) { Icon = MenuIcons.Pad, Help = "The game continues on your PC, so your buttons have almost no input lag. Everyone else sees your stream." };
         yield return GameMenu.Filters(_retro, _game, Refresh, null, GameMenu.Sound(_retro, _game, Refresh));
         yield return new("Players", () => { }) { Icon = MenuIcons.People, Value = () => _far is { } f ? Mine(f) : "", Sub = Players, Help = "Who plays, your controller, and the party." };
         yield return GameMenu.Books(_retro, _game, Look);
-        yield return new("Leave game", Out, _leave is null ? Then.Leave : Then.Close) { Icon = MenuIcons.Leave, Help = "You stay in the party and can rejoin from Party." };
     }
 
     private IEnumerable<MenuItem> Players()
