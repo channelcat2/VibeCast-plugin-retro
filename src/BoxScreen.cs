@@ -45,14 +45,26 @@ internal sealed class BoxScreen : Screen
     /// <summary>Puts it away. Null when this is a page of its own.</summary>
     private readonly Action? _away;
     private readonly Teller? _teller;
+    private readonly string? _guide;
+    private string Paper => _guide is null ? "manual" : "guide";
+    /// <summary>Where it is open, for the next time. Whoever only follows somebody else keeps their own place.</summary>
+    private void Keep()
+    {
+        if (_away is not null || _held.Pages == 0) return;
+        var record = _retro.Settings.Of(_game);
+        if ((_guide is null ? record.ManualLeaf : record.GuideLeaf) == _held.Leaf) return;
+        if (_guide is null) record.ManualLeaf = _held.Leaf; else record.GuideLeaf = _held.Leaf;
+        _retro.Settings.Save();
+    }
     public Game Game => _game;
     public Wish What => _held.What;
 
     /// <param name="away">Given when it lies over the list, held as somebody else in the party holds it.</param>
     /// <param name="tells">Those who follow along see it too. Not over a game that runs.</param>
-    public BoxScreen(Retro retro, Game game, Wish what, Action? away = null, bool tells = true)
+    /// <param name="guide">A guide as a PDF file, which is read in place of the manual.</param>
+    public BoxScreen(Retro retro, Game game, Wish what, Action? away = null, bool tells = true, string? guide = null)
     {
-        _away = away;
+        (_away, _guide) = (away, guide);
         if (away is null && tells) _teller = new(retro.Host.Server.Browses);
         (_retro, _game, _kit, _held) = (retro, game, Kit.Of(game), new Holding(what, Kit.Of(game)?.Loose ?? default));
         _grasp = new(() => retro.Pads.Holds(Nav.Forward), () => !_closed && _held.Slid, () => Handle(_held.Let()));
@@ -439,21 +451,23 @@ internal sealed class BoxScreen : Screen
             Note(why, _away is null);
             Show();
         }
-        if (!_retro.Papers.HasManual(_game)) { Without("No manual is available for this game.\nTo add one, put a PDF with the same name next to the game file."); return; }
+        if (_guide is null && !_retro.Papers.HasManual(_game)) { Without("No manual is available for this game.\nTo add one, put a PDF with the same name next to the game file."); return; }
         var stop = _fetch = CancellationTokenSource.CreateLinkedTokenSource(_gone.Token);
         try
         {
-            var got = _retro.Papers.Manual(_game, part => _retro.Host.Later(() => { if (_pages is null && !stop.IsCancellationRequested) Note($"Loading manual… {part * 100:0} %"); }), stop.Token);
-            if (await Task.WhenAny(got, Task.Delay(350)) != got && !stop.IsCancellationRequested) Note("Loading manual…");
+            var got = _guide is not null ? Task.FromResult(_guide) : _retro.Papers.Manual(_game, part => _retro.Host.Later(() => { if (_pages is null && !stop.IsCancellationRequested) Note($"Loading manual… {part * 100:0} %"); }), stop.Token);
+            if (await Task.WhenAny(got, Task.Delay(350)) != got && !stop.IsCancellationRequested) Note($"Loading {Paper}…");
             var book = await Booklet.Open(await got);
             if (_closed || stop.IsCancellationRequested) return;
             _pages = book;
             var (w, h) = Sheets.SizeOf(book.Shape);
             book.Ahead(w, h);
-            _held.Bring(book.Count, book.Shape);
+            var record = _retro.Settings.Of(_game);
+            _held.Bring(book.Count, book.Shape, _away is not null ? 0 : (_guide is null ? record.ManualLeaf : record.GuideLeaf) ?? 0);
             if (_away is not null && _sees is { Reading: true } at) _held.Follow(at);
             Note(null);
             Lay();
+            _leafShown = _held.Leaf; // It opens there at once.
             Leaf();
             Show();
         }
@@ -461,7 +475,7 @@ internal sealed class BoxScreen : Screen
         catch (Exception e) when (e is IOException or System.Runtime.InteropServices.COMException or ArgumentException or InvalidOperationException or UnauthorizedAccessException)
         {
             _retro.Host.Log($"the manual of {_game.Title}: {e.Message}");
-            if (!_closed) Without(e is IOException ? e.Message : "Couldn't open this manual.");
+            if (!_closed) Without(e is IOException ? e.Message : $"Couldn't open this {Paper}.");
         }
     }
 
@@ -498,7 +512,7 @@ internal sealed class BoxScreen : Screen
             case Holding.Did.Taken: _fetch?.Cancel(); To(_spin, AxisAngleRotation3D.AngleProperty, 0, true); break;
             case Holding.Did.Shut: _fetch?.Cancel(); break;
             case Holding.Did.Manual when _held.Pages == 0: Fetch(); break;
-            case Holding.Did.Leafed: Leaf(); break;
+            case Holding.Did.Leafed: Leaf(); Keep(); break;
         }
         if (did != Holding.Did.Nothing) Sounds.Play(Cue.Move);
         Show();

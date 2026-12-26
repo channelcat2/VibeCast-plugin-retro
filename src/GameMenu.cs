@@ -6,6 +6,8 @@ namespace VibeCast.Retro;
 internal static class GameMenu
 {
     public const string Box = "M3 7L12 3L21 7V17L12 21L3 17Z M3 7L12 11L21 7 M12 11V21", Book = "M12 6C10 4.5 6.5 4 3 4.5V19C6.5 18.5 10 19 12 20.5C14 19 17.5 18.5 21 19V4.5C17.5 4 14 4.5 12 6Z M12 6V20.5";
+    /// <summary>As many buttons as the card of a running game has room for.</summary>
+    public const int Most = 8;
     public const string Star = "M12 2.5L15 9L22 9.8L16.8 14.6L18.2 21.5L12 18L5.8 21.5L7.2 14.6L2 9.8L9 9Z";
 
     private const string Disc = "M12 2.5A9.5 9.5 0 1 0 12 21.5A9.5 9.5 0 1 0 12 2.5Z M12 9A3 3 0 1 0 12 15A3 3 0 1 0 12 9Z", Cartridge = "M4 3H20V17H18V21H6V17H4Z M7.5 6.5H16.5V12.5H7.5Z";
@@ -43,6 +45,7 @@ internal static class GameMenu
         // OK plays it, and goes on where they left off. Only the way back to the beginning needs a line.
         if (saves.When("auto") is not null || saves.Shared) yield return new("Start over", () => { Anew(r, g); play(null); }, then) { Icon = MenuIcons.Restart, Help = "Starts from the title screen. In-game saves are kept." };
         foreach (var i in Papers()) yield return i;
+        yield return Guide(r, g);
         if (swap is not null) yield return swap;
         if (r.Theirs.Turn is { } theirs) yield return theirs;
         if (HasSaves(r, g)) yield return new("Saves", () => r.Host.Open(SavesScreen.Before(r, g, play)), Then.Leave)
@@ -233,6 +236,28 @@ internal static class GameMenu
             .Concat(FilterMenu.Build(r.Filters, () => FilterOf(r, g), c => SetFilter(r, g, c, changed), "Off"))
             .Concat(Reach(r, g, changed)),
     };
+
+    /// <summary>Everything that changes how a running game looks and sounds, as one button of its menu.</summary>
+    public static MenuItem Filters(Retro r, Game g, Action? changed, Action? live, MenuItem sound) => Filter(r, g, changed, live) is var picture ? picture with
+    {
+        Label = "Filters", Help = "Picture and sound filters.", Sub = () => [.. picture.Sub!(), MenuItem.Heading("Sound"), sound],
+    } : picture;
+
+    public const string Map = "M9 4L3 6.5V20L9 17.5L15 20L21 17.5V4L15 6.5Z M9 4V17.5 M15 6.5V20";
+    /// <summary>What there is to read and look at about a game that runs: one button, with a card of its own when there is more than the guide.</summary>
+    /// <param name="manual">Opens the manual in place of a page, as the game room does.</param>
+    public static MenuItem Books(Retro r, Game g, Action? manual = null)
+    {
+        List<MenuItem> all = [];
+        if (r.Papers.HasManual(g)) all.Add(new("Manual", manual ?? (() => r.Host.Open(new BoxScreen(r, g, Wish.Manual, tells: false))), Then.Leave) { Icon = Book, Help = "The original manual, at the page you last read." });
+        if (Room.Kit.All.ContainsKey(g.Console.Id)) all.Add(new("Box", () => r.Host.Open(new BoxScreen(r, g, Wish.Box, tells: false)), Then.Leave) { Icon = Box, Help = "See the box from every side." });
+        all.Add(Guide(r, g));
+        // From the pages of a PDF there is no way to the web.
+        if (GuideScreen.IsPdf(Papers.OwnGuide(g))) all.Add(new(GuideScreen.Site, () => GuideScreen.Open(r, g, site: true), Then.Leave) { Icon = Map, Help = "The guide on the web, at the page you last read." });
+        return all.Count == 1 ? all[0] : new(r.Papers.HasManual(g) ? "Manual & guide" : "Box & guide", () => { }) { Icon = Book, Help = "The manual, the box and a game guide.", Sub = () => all };
+    }
+    /// <summary>The guide, at the place where somebody last was in it.</summary>
+    public static MenuItem Guide(Retro r, Game g) => new("Game guide", () => GuideScreen.Open(r, g), Then.Leave) { Icon = Map, Help = Papers.OwnGuide(g) is null ? $"Opens {GuideScreen.Site} at the page you last read." : "Opens your guide at the page you last read." };
 
     /// <summary>What all consoles with the screen of this one are called.</summary>
     internal static string Screens(GameSystem s) => s.Computer ? "All computers" : s.Handheld ? "All handhelds" : s.Flat ? "All HD consoles" : "All CRT consoles";

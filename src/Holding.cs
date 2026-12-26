@@ -83,7 +83,8 @@ internal sealed class Holding(Wish what, Medium kind = default)
     public Hands Now => new(Reading, Quarter, Near ? 0 : Tilt, Near, Reading ? Near && Both ? X : 0 : Near ? X : 0, Near ? Y : 0, Leaf, Pages, (float)Shape, (float)Got) { Loose = Loose, Spin = Spin, Open = Open, Manual = Manual, Slid = Slid };
 
     /// <summary>The manual is there.</summary>
-    public void Bring(int pages, double shape) => (Pages, Shape, Leaf) = (pages, shape, Math.Min(Leaf, pages / 2));
+    /// <param name="from">Where it was open the last time. It counts when nobody has turned a page yet.</param>
+    public void Bring(int pages, double shape, int from = 0) => (Pages, Shape, Leaf) = (pages, shape, Math.Clamp(Leaf > 0 ? Leaf : from, 0, pages / 2));
     /// <summary>It can't be had: the box is held again.</summary>
     public void Without() => (Reading, Near, Got, Slow) = (false, false, 0, false);
 

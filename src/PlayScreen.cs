@@ -562,37 +562,59 @@ internal sealed class PlayScreen : Room.Running
         _retro.Host.ShowMenu(Items, "Paused", LibraryScreen.CardOf(_retro, _game), () => { if (OnTop) Pause(false); });
     }
 
+    /// <summary>
+    /// Each line is a button of VibeCast's bar, which shows up to eight of them at once. What only some games have comes after the others as long as there is
+    /// room, and else is at the top of the game's settings.
+    /// </summary>
     private IEnumerable<MenuItem> Items()
     {
-        yield return new("Resume", () => { }) { Icon = MenuIcons.Play };
-        if (_hands is { Stand: not Far.Stand.Here } hands) yield return new("Take back", hands.Back) { Icon = MenuIcons.Pad, Value = () => NameOf(hands.Person ?? ""), Help = "The game continues on your PC." };
-        yield return new("Exit game", () => { if (_leave is null) _retro.Host.CloseScreen(); else _leave(); }, _leave is null ? Then.Leave : Then.Close) { Icon = MenuIcons.Leave, Help = IsMyst ? "Your progress is saved. Next time, you continue at the linking book of the Age you're in." : _game.Console.Moments ? "You can continue from here next time." : "Save in the game first. Save states aren't available for this console." };
-        if (_game.Console.Moments) yield return new("Save", () => _retro.Host.Open(new SavesScreen(_retro, _game, SaveTo, Resume)), Then.Leave) { Icon = MenuIcons.Save, Help = IsMyst ? "Saves your progress. Loading it takes you to the linking book of the Age you were in. Not available during videos." : "Saves your exact position." };
-        if (_game.Console.Moments) yield return new("Load", () => _retro.Host.Open(new SavesScreen(_retro, _game, GoTo, running: true)), Then.Leave) { Icon = MenuIcons.Update, Help = _retro.Saves.Shareable(_game) ? "Your saves and shared saves." : "Loads a saved position." };
-        if (_retro.Papers.HasManual(_game)) yield return new("View manual", () =>
+        List<MenuItem> all = [new("Resume", () => { }) { Icon = MenuIcons.Play }];
+        if (_hands is { Stand: not Far.Stand.Here } hands) all.Add(new("Take back", hands.Back) { Icon = MenuIcons.Pad, Value = () => NameOf(hands.Person ?? ""), Help = "The game continues on your PC." });
+        all.Add(SaveItem());
+        all.Add(GameMenu.Filters(_retro, _game, Refresh, TryFilters, GameMenu.Sound(_retro, _game, Refresh, _runner?.Speakers ?? 0, IsDos ? GameMenu.Card(_retro, _game, () => _card, () => _ = Rebuild(_retro.Settings.Of(_game).Settings.Card)) : null)));
+        all.Add(PlayersMenu.Item(_retro, _game.Console, _sharing, PartyLines));
+        all.Add(GameMenu.Books(_retro, _game, _read is null ? null : () => { _away = true; _read(); }));
+        var room = Math.Max(0, GameMenu.Most - 2 - all.Count);
+        all.AddRange(Special().Take(room));
+        all.Add(new("Game settings", () => { }) { Icon = MenuIcons.Settings, Sub = () => Special().Skip(room).Concat(GameMenu.Settings(_retro, _game, Apply)) });
+        all.Add(new("Exit game", () => { if (_leave is null) _retro.Host.CloseScreen(); else _leave(); }, _leave is null ? Then.Leave : Then.Close) { Icon = MenuIcons.Leave, Help = IsMyst ? "Your progress is saved. Next time, you continue at the linking book of the Age you're in." : _game.Console.Moments ? "You can continue from here next time." : "Save in the game first. Save states aren't available for this console." });
+        return all;
+    }
+
+    /// <summary>Saving, loading and the reset button. The reset asks first: at the console in the game room, and here otherwise.</summary>
+    private MenuItem SaveItem()
+    {
+        const string kept = "Unsaved progress will be lost.";
+        var reset = _reach is not null ? new MenuItem("Reset", Reach, Then.Leave) { Icon = MenuIcons.Restart, Help = "Opens the console view, where you can press Reset or cancel. " + kept }
+            : new("Reset", () => { }) { Icon = MenuIcons.Restart, Help = "Restarts the game. Asks first.", Sub = () =>
+            [
+                new("Cancel", () => { }) { Icon = MenuIcons.Previous, Help = "Continue playing." },
+                new("Reset game", Reset) { Icon = MenuIcons.Restart, Help = "Restarts the game, like the console's Reset button. " + kept },
+            ] };
+        if (!_game.Console.Moments) return reset;
+        return new("Save, load, reset", () => { })
         {
-            if (_read is null) _retro.Host.Open(new BoxScreen(_retro, _game, Wish.Manual, tells: false));
-            else { _away = true; _read(); }
-        }, Then.Leave) { Icon = GameMenu.Book, Help = "The game is paused while the manual is open." };
+            Icon = MenuIcons.Save, Help = "Save or load your position, or restart the game.", Sub = () =>
+            [
+                new("Save", () => _retro.Host.Open(new SavesScreen(_retro, _game, SaveTo, Resume)), Then.Leave) { Icon = MenuIcons.Save, Help = IsMyst ? "Saves your progress. Loading it takes you to the linking book of the Age you were in. Not available during videos." : "Saves your exact position." },
+                new("Load", () => _retro.Host.Open(new SavesScreen(_retro, _game, GoTo, running: true)), Then.Leave) { Icon = MenuIcons.Update, Help = _retro.Saves.Shareable(_game) ? "Your saves and shared saves." : "Loads a saved position." },
+                reset,
+            ],
+        };
+    }
+
+    /// <summary>What only some games have, the most wanted first.</summary>
+    private IEnumerable<MenuItem> Special()
+    {
+        if (_runner?.Discs > 1) yield return new("Change disc", () => { }) { Icon = MenuIcons.Update, Value = () => $"{_runner?.Disc + 1} of {_runner?.Discs}", Help = "Use this when the game asks for another disc.",
+            Sub = () => Enumerable.Range(0, _runner?.Discs ?? 0).Select(i => new MenuItem($"Disc {i + 1}", async () => { await Home(); _ = _runner?.Insert(i); }, Then.Close, _runner?.Disc == i) { Radio = true }) };
         if (IsDos)
         {
             yield return new("On-screen keyboard", () => Pulse(Button.L3), Then.Close) { Icon = MenuIcons.Rows, Help = "Type without a keyboard and change disks. On a controller, press the left stick." };
             yield return new("Start other program", () => _runner?.Choose(), Then.Close) { Icon = MenuIcons.Update, Help = "Restarts the PC and lists its programs, such as the sound setup." };
         }
         if (IsMyst) yield return new("Controls", () => { }) { Icon = MenuIcons.Pad, Help = "What the buttons do in Myst.", Sub = Myst.Controls };
-        if (IsMac)
-        {
-            yield return new("Type text", Write, Then.Leave) { Icon = MenuIcons.Rows, Help = "Opens the on-screen keyboard." };
-        }
-        yield return GameMenu.Filter(_retro, _game, Refresh, TryFilters);
-        yield return GameMenu.Sound(_retro, _game, Refresh, _runner?.Speakers ?? 0, IsDos ? GameMenu.Card(_retro, _game, () => _card, () => _ = Rebuild(_retro.Settings.Of(_game).Settings.Card)) : null);
-        yield return new("Game settings", () => { }) { Icon = MenuIcons.Settings, Sub = () => GameMenu.Settings(_retro, _game, Apply) };
-        if (_runner?.Discs > 1) yield return new("Change disc", () => { }) { Icon = MenuIcons.Update, Value = () => $"{_runner?.Disc + 1} of {_runner?.Discs}", Help = "Use this when the game asks for another disc.",
-            Sub = () => Enumerable.Range(0, _runner?.Discs ?? 0).Select(i => new MenuItem($"Disc {i + 1}", async () => { await Home(); _ = _runner?.Insert(i); }, Then.Close, _runner?.Disc == i) { Radio = true }) };
-        yield return new("Controllers", () => { }) { Icon = MenuIcons.Pad, Value = () => _retro.Pads.All.Count.ToString(), Sub = () => GameMenu.Controllers(_retro, _game.Console, _sharing) };
-        const string kept = "Unsaved progress will be lost.";
-        if (_reach is not null) yield return new("Reset", Reach, Then.Leave) { Icon = MenuIcons.Restart, Help = "Opens the console view, where you can press Reset or cancel. " + kept };
-        else yield return new("Reset", () => { }) { Icon = MenuIcons.Restart, Sub = () => [new("Reset", Reset) { Icon = MenuIcons.Restart, Help = "Restarts the game, like the console's Reset button. " + kept }] };
+        if (IsMac) yield return new("Type text", Write, Then.Leave) { Icon = MenuIcons.Rows, Help = "Opens the on-screen keyboard." };
     }
 
     // ---- For others ----

@@ -117,6 +117,20 @@ internal sealed class Papers(string data, RetroSettings settings, ArtShelf shelf
         return null;
     }
 
+    /// <summary>The kinds of files a guide of one's own can be.</summary>
+    private static readonly string[] Guides = [".pdf", ".txt", ".html", ".htm"];
+    /// <summary>A guide of one's own: a file beside the game with the same name and " guide" behind it, or one called "guide" in the folder of a game.</summary>
+    public static string? OwnGuide(Game g)
+    {
+        if (g.Theirs) return null;
+        try
+        {
+            var name = Directory.Exists(g.Path) ? Path.Combine(g.Path, "guide") : Path.ChangeExtension(g.Path, null) + " guide";
+            return Guides.Select(e => name + e).FirstOrDefault(File.Exists);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return null; }
+    }
+
     /// <summary>There is a manual to read.</summary>
     public bool HasManual(Game g) => settings.Covers && Scanned(g) is not null || !g.Theirs && Own(g) is not null;
 

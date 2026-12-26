@@ -483,17 +483,26 @@ internal sealed class FarScreen : Room.Running
         if (Runs) yield return new("Give back", () => _side!.Back()) { Icon = MenuIcons.Screen, Help = $"The game continues on {Host}'s PC." };
         else if (_taking || _side is { Coming: true }) yield return new("Cancel take over", () => { _trying?.Cancel(); _side!.Back(); }) { Icon = MenuIcons.Leave };
         else if (_far?.Info is { Takes: not null, Net: null }) yield return new("Take over", TakeOver) { Icon = MenuIcons.Pad, Help = "The game continues on your PC, so your buttons have almost no input lag. Everyone else sees your stream." };
+        yield return GameMenu.Filters(_retro, _game, Refresh, null, GameMenu.Sound(_retro, _game, Refresh));
+        yield return new("Players", () => { }) { Icon = MenuIcons.People, Value = () => _far is { } f ? Mine(f) : "", Sub = Players, Help = "Who plays, your controller, and the party." };
+        yield return GameMenu.Books(_retro, _game);
         yield return new("Leave game", Out, _leave is null ? Then.Leave : Then.Close) { Icon = MenuIcons.Leave, Help = "You stay in the party and can rejoin from Party." };
-        yield return new("Leave party", () => { ShareMenu.Ask(_retro, new(PartyDo.Leave)); Out(); }, _leave is null ? Then.Leave : Then.Close) { Icon = MenuIcons.Leave, Help = "You also leave the game." };
+    }
+
+    private IEnumerable<MenuItem> Players()
+    {
         if (_far is { } f)
         {
             yield return new("You are", () => { }, Then.Stay) { Icon = MenuIcons.Pad, Value = () => Mine(f), Help = $"{Host} assigns the players." };
-            yield return new("Players", () => { }) { Icon = MenuIcons.People, Sub = () => Everybody(f), Value = () => $"{f.Info?.Seats.Count(s => s.Player >= 0) ?? 0}" };
+            foreach (var who in Everybody(f)) yield return who;
         }
-        yield return ShareMenu.Beside(_retro, Beside);
-        yield return GameMenu.Filter(_retro, _game, Refresh);
-        yield return GameMenu.Sound(_retro, _game, Refresh);
         yield return new("Assign buttons", () => _retro.Host.Open(new PadsScreen(_retro, _game.Console)), Then.Leave) { Icon = MenuIcons.Settings };
+        yield return ShareMenu.Beside(_retro, Beside);
+        yield return MenuItem.Heading("Party");
+        foreach (var i in PlayersMenu.Invite(_retro)) yield return i;
+        yield return new("Leave party", () => { ShareMenu.Ask(_retro, new(PartyDo.Leave)); Out(); }, _leave is null ? Then.Leave : Then.Close) { Icon = MenuIcons.Leave, Help = "You also leave the game." };
+        if (_runner is null && _net is null && !Runs && _far is not { Delay: > 0 }) yield break;
+        yield return MenuItem.Heading("Connection");
         if (_runner is not null) yield return new("Netplay", () => { }, Then.Stay) { Icon = MenuIcons.About, Value = () => "On", Help = $"The game runs on both PCs. Only button presses are sent." };
         else if (_net is not null && _why is { } why) yield return new("Netplay", () => { }, Then.Stay) { Icon = MenuIcons.About, Value = () => _part < 0 ? "Streamed" : $"Downloading, {Math.Floor(_part * 100):0} %", Help = _part < 0 ? $"The game is streamed from {Host} because {why}." : _served ? $"The game is downloading from the VibeCast server. You see {Host}'s stream until it's ready." : $"The game is downloading from {Host}. You see {Host}'s stream until it's ready. The download is deleted when the party ends." };
         if (Runs) yield return new("Game runs on", () => { }, Then.Stay) { Icon = MenuIcons.About, Value = () => "Your PC", Help = "Your buttons work without any delay from the connection." };

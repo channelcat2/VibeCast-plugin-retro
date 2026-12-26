@@ -805,6 +805,7 @@ internal sealed class RoomScreen : Screen
         if (_held is not { } h) return;
         if (did is Holding.Did.Moved or Holding.Did.Turned or Holding.Did.Leafed) Tick();
         if (did == Holding.Did.Away) { LetGo(); return; }
+        if (did == Holding.Did.Leafed && !Follows && _focus is { } at) { _retro.Settings.Of(at.Game).ManualLeaf = h.Leaf; _retro.Settings.Save(); }
         // Whoever goes on has read that there is no manual.
         if (!h.Reading && did != Holding.Did.Nothing) { _notes++; _scene?.Say("note", null); }
         if (did is Holding.Did.Shut or Holding.Did.Taken) _fetch?.Cancel();
@@ -862,7 +863,7 @@ internal sealed class RoomScreen : Screen
             var book = await Booklet.Open(await got);
             if (_closed || _held != h || stop.IsCancellationRequested) return;
             _scene?.Read(book);
-            h.Bring(book.Count, book.Shape);
+            h.Bring(book.Count, book.Shape, Follows ? 0 : _retro.Settings.Of(p.Game).ManualLeaf ?? 0);
             if (_sees is { } sees && Follows && HeldThere.Read(sees.Place) is { Reading: true } at) h.Follow(at); // They are pages ahead by now.
             Show();
         }

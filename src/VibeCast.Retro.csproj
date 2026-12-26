@@ -20,6 +20,9 @@
     <PackageReference Include="System.IO.Hashing" Version="10.0.0" />
     <PackageReference Include="SharpCompress" Version="0.50.12" />
     <PackageReference Include="ppy.SDL3-CS" Version="2026.1217.0" />
+    <!-- Shows game guides. -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+    <EmbeddedResource Include="guide\guide.js" LogicalName="guide.js" />
     <Content Include="..\plugin.json" Link="plugin.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- The picture of its tile. tools/tile.js draws it. -->
     <Content Include="tile\*" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
@@ -75,6 +78,6 @@
   </Target>
   <!-- VibeCast has these itself, for the Windows APIs that read a manual. -->
   <Target Name="Theirs" AfterTargets="Build">
-    <Delete Files="$(OutDir)Microsoft.Windows.SDK.NET.dll;$(OutDir)WinRT.Runtime.dll" />
+    <Delete Files="$(OutDir)Microsoft.Windows.SDK.NET.dll;$(OutDir)WinRT.Runtime.dll;$(OutDir)Microsoft.Web.WebView2.WinForms.dll;$(OutDir)Microsoft.Web.WebView2.WinForms.xml;$(OutDir)Microsoft.Web.WebView2.Wpf.xml;$(OutDir)Microsoft.Web.WebView2.Core.xml" />
   </Target>
 </Project>

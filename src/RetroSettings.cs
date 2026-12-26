@@ -65,6 +65,14 @@ internal sealed class GameRecord
     public GameSettings Settings { get; set; } = new();
     /// <summary>The black edges of its picture, see <see cref="Retro.Edges"/>. Null while they aren't known.</summary>
     public float[]? Edges { get; set; }
+    /// <summary>How many leaves of its manual lay at the left when somebody last read it, and the same for a guide of their own that is a PDF.</summary>
+    public int? ManualLeaf { get; set; }
+    public int? GuideLeaf { get; set; }
+    /// <summary>Where they last were in the guide on the web, and in one of their own.</summary>
+    public GuidePlace? Guide { get; set; }
+    public GuidePlace? OwnGuide { get; set; }
+    /// <summary>The guide on the web was read last, and not the one beside the game.</summary>
+    public bool? GuideOnline { get; set; }
     /// <summary>It goes on with the saves of everybody on the VibeCast server. Null for what counts for all games.</summary>
     public bool? Together { get; set; }
     /// <summary>The shared save it goes on with: the id of the server, a slash and its own. Null for one's own saves.</summary>
@@ -119,6 +127,8 @@ internal sealed class RetroSettings
     [Personal] public bool Shakes { get; set; } = true;
     /// <summary>One of <see cref="MenuButton.Ways"/>: what opens the menu in a game, besides the button in the middle and Start with Select.</summary>
     [Personal] public string MenuWith { get; set; } = MenuButton.Back;
+    /// <summary>How large the letters of game guides are, in percent.</summary>
+    [Personal] public int GuideSize { get; set; } = 100;
     /// <summary>The first game since VibeCast was opened says how its menu opens.</summary>
     [Personal] public bool MenuHint { get; set; } = true;
     private bool _hinted;
