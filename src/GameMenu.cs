@@ -119,7 +119,7 @@ internal static class GameMenu
     public static MenuItem Sound(Retro r, Game g, Action? changed, int speakers = 0, MenuItem? card = null)
     {
         void Done() { r.Settings.Save(); changed?.Invoke(); }
-        GameSettings? Own() => r.Settings.Games.GetValueOrDefault(g.Id)?.Settings;
+        bool OwnSound() => r.Settings.Games.GetValueOrDefault(g.Id)?.Settings is { } own && (own.Sound is not null || own.Mode is not null);
         return new("Sound", () => { })
         {
             Icon = MenuIcons.Sound, Value = () => SoundSaid(SoundNow(r, g)?.Name, ModeOf(r, g)),
@@ -127,15 +127,21 @@ internal static class GameMenu
             Sub = () => SoundLines(() => SoundOf(r, g), id => { r.Settings.Of(g).Settings.Sound = id; Done(); }, () => FilterOf(r, g),
                     () => ModeOf(r, g), c => { r.Settings.Of(g).Settings.Mode = c; Done(); }, speakers)
                 .Concat(card is null ? [] : [card])
-                .Append(MenuItem.Heading("Apply to"))
-                .Append(new("All games", () =>
+                .Append(new("Applies to", () => { }, Then.Stay)
                 {
-                    (r.Settings.Sound, r.Settings.Mode) = (SoundOf(r, g), ModeOf(r, g));
-                    var own = r.Settings.Of(g).Settings;
-                    (own.Sound, own.Mode) = (null, null);
-                    Done();
-                }, Then.Stay)
-                    { Icon = MenuIcons.Check, Help = "Uses this sound filter and mode for all games, except games with their own.", Value = () => Own() is null or { Sound: null, Mode: null } ? "In use" : "" }),
+                    Icon = MenuIcons.Pad, Value = () => OwnSound() ? "This game" : "All games", Help = "Which games use this sound filter and mode. OK shows how to use them for more or fewer games.",
+                    Sub = () =>
+                    [
+                        new("This game", () => { var own = r.Settings.Of(g).Settings; (own.Sound, own.Mode) = (SoundOf(r, g), ModeOf(r, g)); Done(); }, Then.Stay, OwnSound()) { Radio = true, Help = "Other games keep their sound." },
+                        new("All games", () =>
+                        {
+                            (r.Settings.Sound, r.Settings.Mode) = (SoundOf(r, g), ModeOf(r, g));
+                            var own = r.Settings.Of(g).Settings;
+                            (own.Sound, own.Mode) = (null, null);
+                            Done();
+                        }, Then.Stay, !OwnSound()) { Radio = true, Help = "Games with their own sound filter or mode keep it." },
+                    ],
+                }),
         };
     }
 
@@ -231,7 +237,7 @@ internal static class GameMenu
     /// <param name="live">Tries them while the game goes on. Null when none runs.</param>
     public static MenuItem Filter(Retro r, Game g, Action? changed, Action? live = null) => new("Picture filter", () => { })
     {
-        Icon = FilterMenu.Icon, Value = () => FilterName(r.Filters, FilterOf(r, g), only: true), Help = "Changes how the picture looks. Applies to this game, or to more games under Apply to.",
+        Icon = FilterMenu.Icon, Value = () => FilterName(r.Filters, FilterOf(r, g), only: true), Help = "Changes how the picture looks. Applies to this game, or to more games under Applies to.",
         Sub = () => (live is null ? [] : new[] { new MenuItem("Live preview", live) { Icon = MenuIcons.Play, Help = "Try filters while you play. Up and Down change the filter, Left and Right the preset." } })
             .Concat(FilterMenu.Build(r.Filters, () => FilterOf(r, g), c => SetFilter(r, g, c, changed), "Off"))
             .Concat(Reach(r, g, changed)),
@@ -268,22 +274,28 @@ internal static class GameMenu
         var s = r.Settings;
         void Done() { s.Save(); changed?.Invoke(); }
         string Name(FilterChoice c) => FilterName(r.Filters, Shown(c), only: true);
-        MenuItem To(string label, string icon, FilterScope scope, string help) => new(label, () => { s.SpreadFilter(g, scope); Done(); }, Then.Stay)
+        string Said(FilterScope scope) => scope switch { FilterScope.Game => "This game", FilterScope.Console => $"All {g.Console.Name} games", _ => Screens(g.Console) };
+        MenuItem To(FilterScope scope, string help) => new(Said(scope), () => { s.SpreadFilter(g, scope); Done(); }, Then.Stay, s.ScopeOf(g) == scope)
         {
-            Icon = icon, Help = help,
+            Radio = true, Help = help,
             // The others say what they have, so that it is clear what choosing them replaces.
-            Value = () => s.ScopeOf(g) == scope ? "In use" : scope == FilterScope.Screen ? Name(s.ScreenFilter(g.Console)) : scope == FilterScope.Console && s.ConsoleFilters.GetValueOrDefault(g.Console.Id) is { } c ? Name(c) : "",
+            Value = () => s.ScopeOf(g) == scope ? "" : scope == FilterScope.Screen ? Name(s.ScreenFilter(g.Console)) : scope == FilterScope.Console && s.ConsoleFilters.GetValueOrDefault(g.Console.Id) is { } c ? Name(c) : "",
         };
-        yield return MenuItem.Heading("Apply to");
-        yield return To("This game only", MenuIcons.Pad, FilterScope.Game, "Other games keep their filter.");
-        yield return To($"All {g.Console.Name} games", MenuIcons.Chip, FilterScope.Console, "Includes games you add later. Games with a custom filter keep it.");
-        if (GameSystem.All.Count(o => RetroSettings.SameScreen(o, g.Console)) > 1)
-            yield return To(Screens(g.Console), MenuIcons.Screen, FilterScope.Screen, "Applies to these consoles, unless they have a custom filter: " + string.Join(", ", GameSystem.All.Where(o => RetroSettings.SameScreen(o, g.Console)).Select(o => o.Name)) + ".");
-        yield return new("Custom filters", () => { }) { Icon = MenuIcons.Rows, Value = () => Count(s.Apart(g, r.Games)), Help = "Consoles and games with a different filter.", Sub = () => Followers(r, g, Name, Done) };
-        yield return new("Reset to default", () => { s.DropFilter(g); Done(); }, Then.Stay)
+        yield return new("Applies to", () => { }, Then.Stay)
         {
-            Icon = MenuIcons.Restart, Help = "Removes this custom filter and uses the default.",
-            Value = () => s.ScopeOf(g) switch { FilterScope.Game => Name(s.FilterFor(g, FilterScope.Console)), FilterScope.Console => Name(s.ScreenFilter(g.Console)), _ => "Default" },
+            Icon = MenuIcons.Pad, Value = () => Said(s.ScopeOf(g)), Help = "Which games use this filter. OK shows how to use it for more or fewer games.",
+            Sub = () => new[]
+            {
+                To(FilterScope.Game, "Other games keep their filter."),
+                To(FilterScope.Console, "Includes games you add later. Games with a custom filter keep it."),
+                To(FilterScope.Screen, "Applies to these consoles, unless they have a custom filter: " + string.Join(", ", GameSystem.All.Where(o => RetroSettings.SameScreen(o, g.Console)).Select(o => o.Name)) + "."),
+            }.Take(GameSystem.All.Count(o => RetroSettings.SameScreen(o, g.Console)) > 1 ? 3 : 2),
+        };
+        yield return new("Custom filters", () => { }) { Icon = MenuIcons.Rows, Value = () => Count(s.Apart(g, r.Games)), Help = "Consoles and games with a different filter.", Sub = () => Followers(r, g, Name, Done) };
+        yield return new("Reset filter", () => { s.DropFilter(g); Done(); }, Then.Stay)
+        {
+            Icon = MenuIcons.Restart, Help = "Removes this choice. The filter set for the console or for all consoles like it is used instead.",
+            Value = () => s.ScopeOf(g) switch { FilterScope.Game => $"To {Name(s.FilterFor(g, FilterScope.Console))}", FilterScope.Console => $"To {Name(s.ScreenFilter(g.Console))}", _ => "–" },
         };
     }
 
