@@ -14,7 +14,7 @@ namespace VibeCast.Retro.Room;
 /// </summary>
 internal sealed class Scene : IDisposable
 {
-    private enum Way { Shelf, Going, Playing, Again, Reading, Coming }
+    private enum Way { Shelf, Going, Playing, Again, Coming }
 
     private readonly nint _window;
     private readonly string _data;
@@ -202,7 +202,7 @@ internal sealed class Scene : IDisposable
     public void Spare() => Do(() => (_spared, _touched) = (!_sure, Environment.TickCount64));
     private bool _sure, _spared;
     /// <summary>
-    /// The box in focus is held in the hand like this, or its manual is, which a game that runs waits for. Null puts all of it back, and <see cref="Put"/>
+    /// The box in focus is held in the hand like this, or its manual is. Null puts all of it back, and <see cref="Put"/>
     /// says when it is there.
     /// </summary>
     public void Hold(Hands? hands) => Do(() =>
@@ -210,9 +210,8 @@ internal sealed class Scene : IDisposable
         _touched = Environment.TickCount64;
         if (hands is { } h)
         {
-            if (_way == Way.Playing) { _lent?.Ask(); _way = Way.Reading; }
-            if (_way is not (Way.Shelf or Way.Reading) || _world is null) return;
-            if (!_holds) _sheets.Open(_way == Way.Shelf ? _focus!.Game : null, _focus!.Kit);
+            if (_way != Way.Shelf || _world is null) return;
+            if (!_holds) _sheets.Open(_focus!.Game, _focus.Kit);
             _holds = true;
             _ears?.Turned(_world.Hands, h);
             _world.Hold(h);
@@ -233,7 +232,6 @@ internal sealed class Scene : IDisposable
         _holds = false;
         _sheets.Open(null, null);
         _touched = Environment.TickCount64;
-        if (_way == Way.Reading) { _way = Way.Playing; ToGame(_lent!); }
         Put?.Invoke();
     }
 
@@ -547,7 +545,7 @@ internal sealed class Scene : IDisposable
             if (Renderer.Known(_world.Room)) foreach (var e in _world.Showing && _world.Focus is { } its ? Near(its.Kit) : _skin.Rooms) if (!Baker.For(e, _world.Room.End, true).IsCompleted) break;
             if (Now() - looked > 3) { looked = Now(); hz = Stage.RefreshOf(_window); }
             // Nobody is there: everything stands still, and the graphics card rests.
-            var idle = Environment.TickCount64 - _touched > Patience && (_way is Way.Shelf or Way.Reading || _way == Way.Again && !_sure && !_spared && _world.R >= World.Near);
+            var idle = Environment.TickCount64 - _touched > Patience && (_way == Way.Shelf || _way == Way.Again && !_sure && !_spared && _world.R >= World.Near);
             if (idle && still > 30) { _wake.WaitOne(250); last = Now(); if (Environment.TickCount64 - _touched > Patience && _orders.IsEmpty && _painted.IsEmpty && _pictures!.Settled && _sheets.Rests) continue; still = 0; }
             if (_under && opened && _revealed && _way == Way.Shelf && _world.Still && _orders.IsEmpty && Said && _sheets.Rests) { _wake.WaitOne(30); last = Now(); still = 0; continue; }
             // Without its light there is nothing to draw, and the computer has enough to do.

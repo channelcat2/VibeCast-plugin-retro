@@ -125,6 +125,7 @@ internal sealed class FarScreen : Room.Running
     {
         if (_leaving) return;
         _leaving = true;
+        _held?.Dispose();
         _watch.Stop();
         _crowd.Gone();
         _retro.Pads.Taken = false;
@@ -395,6 +396,8 @@ internal sealed class FarScreen : Room.Running
         if (_closed || _gone || !_retro.Host.Server.Online) return;
         if (_retro.Host.Server.Party?.Now?.Item.Id == _item.Id) return;
         _gone = true;
+        _held?.Dispose();
+        _held = null;
         _end.Cancel();
         _crowd.Gone();
         if (_leave is not null) { _leave(); return; } // There it is seen that it is over.
@@ -458,7 +461,7 @@ internal sealed class FarScreen : Room.Running
 
     // ---- The menu ----
 
-    private bool OnTop => !_closed && !_leaving && (_lent is null || _arrived) && IsVisible;
+    private bool OnTop => !_closed && !_leaving && _held is null && (_lent is null || _arrived) && IsVisible;
     private void Out() { if (_leave is null) _retro.Host.CloseScreen(); else _leave(); }
 
     private void OpenMenu()
@@ -477,16 +480,24 @@ internal sealed class FarScreen : Room.Running
         });
     }
 
+    private HeldOver? _held;
+    /// <summary>Holds the box, the manual or a guide over the game, as <see cref="PlayScreen"/> does. The game of the host may go on meanwhile, and is seen again after that.</summary>
+    private void Look(Wish what, string? guide)
+    {
+        if (_closed || _gone || _leaving || _held is not null || _far is not { } f) return;
+        _held = new(_retro, this, _game, what, guide, (_runner ?? (Runs ? _own : null))?.Still() ?? f.Still(), () => { _held = null; OnShown(); });
+    }
+
     private IEnumerable<MenuItem> Items()
     {
         yield return new("Resume", () => { }) { Icon = MenuIcons.Play, Help = Runs ? "The game is paused for everyone while this menu is open." : "The game keeps running while this menu is open." };
+        yield return new("Leave game", Out, _leave is null ? Then.Leave : Then.Close) { Icon = MenuIcons.Leave, Help = "You stay in the party and can rejoin from Party." };
         if (Runs) yield return new("Give back", () => _side!.Back()) { Icon = MenuIcons.Screen, Help = $"The game continues on {Host}'s PC." };
         else if (_taking || _side is { Coming: true }) yield return new("Cancel take over", () => { _trying?.Cancel(); _side!.Back(); }) { Icon = MenuIcons.Leave };
         else if (_far?.Info is { Takes: not null, Net: null }) yield return new("Take over", TakeOver) { Icon = MenuIcons.Pad, Help = "The game continues on your PC, so your buttons have almost no input lag. Everyone else sees your stream." };
         yield return GameMenu.Filters(_retro, _game, Refresh, null, GameMenu.Sound(_retro, _game, Refresh));
         yield return new("Players", () => { }) { Icon = MenuIcons.People, Value = () => _far is { } f ? Mine(f) : "", Sub = Players, Help = "Who plays, your controller, and the party." };
-        yield return GameMenu.Books(_retro, _game);
-        yield return new("Leave game", Out, _leave is null ? Then.Leave : Then.Close) { Icon = MenuIcons.Leave, Help = "You stay in the party and can rejoin from Party." };
+        yield return GameMenu.Books(_retro, _game, Look);
     }
 
     private IEnumerable<MenuItem> Players()
@@ -520,6 +531,7 @@ internal sealed class FarScreen : Room.Running
 
     public override void OnShown()
     {
+        if (_held is not null) return; // That is still over the game.
         if (_far is not { } f || _closed || _gone || _leaving) return;
         _retro.Host.Later(Settle);
         _retro.Pads.For = _game.Console.Id;
@@ -554,6 +566,8 @@ internal sealed class FarScreen : Room.Running
     {
         if (_closed) return;
         _closed = true;
+        _held?.Dispose();
+        Room.HeldScene.Forget();
         _watch.Stop();
         _crowd.Gone();
         _retro.Host.Server.Changed -= OnParty;
@@ -576,6 +590,7 @@ internal sealed class FarScreen : Room.Running
 
     public override bool OnKey(Key key, bool down, bool repeat)
     {
+        if (_held is { } held) return held.OnKey(key, down, repeat);
         if (_gone || _far is not { Deaf: false } f || !PlayScreen.Keyboard.TryGetValue(key, out var b)) return false;
         _keys = down ? _keys | 1 << (int)b : _keys & ~(1 << (int)b);
         f.Keys = _keys;
@@ -583,10 +598,11 @@ internal sealed class FarScreen : Room.Running
         return true;
     }
 
-    public override bool OnEscape() { if (_gone || _far is null) return false; OpenMenu(); return true; }
+    public override bool OnEscape() { if (_held is { } held) return held.OnNav(Nav.Back); if (_gone || _far is null) return false; OpenMenu(); return true; }
 
     public override bool OnNav(Nav key)
     {
+        if (_held is { } held) return held.OnNav(key);
         if (_lent is not null && !_arrived) return false;
         if (_gone) return key != Nav.Back && key != Nav.Menu;
         if (_far is null) return key != Nav.Back;

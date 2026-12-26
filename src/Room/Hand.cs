@@ -36,7 +36,9 @@ internal sealed partial class World
     internal const float Opened = 0.62f, Taken = 1.75f, Risen = 0.70f;
     private Spring _yaw, _tilt, _near, _panX, _panY, _leaf, _rise, _form;
     private Hands _held;
-    private bool Over => T > 0;
+    /// <summary>What is wanted is read by itself, with no box that it comes out of: such as a guide.</summary>
+    public bool Alone { get; init; }
+    private bool Over => T > 0 || Alone;
     /// <summary>As far as it goes for now.</summary>
     private float Full => _held.Pages > 0 ? Over ? Risen : Taken : Over ? Risen * (0.17f + 0.11f * _rise.Now) : Opened;
 
@@ -164,7 +166,12 @@ internal sealed partial class World
     {
         // The cartridge has a shorter way out than the manual, so the box opens and leaves sooner for it.
         var hand = Parted(p.Kit, eye, Apart, Math.Max(GoneOf(M), Sunk(p.Kit, C)));
-        return H >= 1 ? hand : Pose.Between(Leaned(p, 1), hand, Ease.Soft(H));
+        if (H >= 1) return hand;
+        if (!Afloat) return Pose.Between(Leaned(p, 1), hand, Ease.Soft(H));
+        // There is no shelf: it comes up from below into the hand, turning its front to the eyes, and goes down again.
+        var (far, away) = (Vector3.Distance(hand.At, eye.At), 1 - Ease.Soft(H));
+        var up = Before(eye, 1, 0, 1).At - Before(eye, 1, 0, 0).At;
+        return new Pose(Vector3.Zero, Pose.Turned(26 * away, -34 * away)).In(hand with { At = hand.At - up * ((Lens * far * 1.05f + Math.Max(p.Kit.Box.Y, p.Kit.Box.X) * 0.75f) * away) });
     }
 
     private static float OpenOf(float m) => Ease.Soft(m, 0, 0.56f);

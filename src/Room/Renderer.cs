@@ -180,6 +180,9 @@ internal interface IPlaces
 internal sealed unsafe class Renderer : IPlaces, IDisposable
 {
     public const int CoverSize = 512, CoverSlots = 24, FrontSlots = 512, LabelSlots = 112, SpineW = 128, SpineH = 512, SpineSlots = 320, WritingSize = 4096;
+    /// <summary>How many places there are for pictures of each kind. The labels come after the fronts.</summary>
+    /// <param name="one">Only one game is there.</param>
+    public static (int Fronts, int Covers, int Spines, int Labels) Places(bool one) => one ? (2, 2, 3, 3) : (FrontSlots, CoverSlots, SpineSlots, LabelSlots);
     private const int CastSize = 1536, MostThings = 4096;
     private static readonly ConcurrentDictionary<string, byte[]> Code = [];
 
@@ -228,8 +231,10 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
     /// <summary>How long it waited for the screen, or for another program, before the last step.</summary>
     public double Waited { get; private set; }
 
-    public Renderer(ID3D11Device device, ID3D11DeviceContext context)
+    /// <param name="one">Only for one game that is held in the hand, so that it takes little of the graphics card.</param>
+    public Renderer(ID3D11Device device, ID3D11DeviceContext context, bool one = false)
     {
+        var places = Places(one);
         (_device, _context) = (device, context);
         var code = Bytes("Place");
         _place = device.CreateVertexShader(code);
@@ -272,9 +277,9 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         _add = Blend(Vortice.Direct3D11.Blend.One, Vortice.Direct3D11.Blend.One, ColorWriteEnable.Red | ColorWriteEnable.Green | ColorWriteEnable.Blue);
         _panelOver = Blend(Vortice.Direct3D11.Blend.One, Vortice.Direct3D11.Blend.InverseSourceAlpha, ColorWriteEnable.All);
         _ownOver = Blend(Vortice.Direct3D11.Blend.One, Vortice.Direct3D11.Blend.InverseSourceAlpha, ColorWriteEnable.Red | ColorWriteEnable.Green | ColorWriteEnable.Blue);
-        _covers = device.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm_SRgb, CoverSize, CoverSize, CoverSlots, 0, BindFlags.ShaderResource));
-        _spines = device.CreateTexture2D(new Texture2DDescription(Format.BC1_UNorm_SRgb, SpineW, SpineH, SpineSlots, 0, BindFlags.ShaderResource));
-        _fronts = device.CreateTexture2D(new Texture2DDescription(Format.BC1_UNorm_SRgb, CoverSize, CoverSize, FrontSlots + LabelSlots, 0, BindFlags.ShaderResource));
+        _covers = device.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm_SRgb, CoverSize, CoverSize, (uint)places.Covers, 0, BindFlags.ShaderResource));
+        _spines = device.CreateTexture2D(new Texture2DDescription(Format.BC1_UNorm_SRgb, SpineW, SpineH, (uint)places.Spines, 0, BindFlags.ShaderResource));
+        _fronts = device.CreateTexture2D(new Texture2DDescription(Format.BC1_UNorm_SRgb, CoverSize, CoverSize, (uint)(places.Fronts + places.Labels), 0, BindFlags.ShaderResource));
         (_coversView, _spinesView, _frontsView) = (device.CreateShaderResourceView(_covers), device.CreateShaderResourceView(_spines), device.CreateShaderResourceView(_fronts));
         for (var i = 0; i < _clocks.Length; i++) _clocks[i] = (device.CreateQuery(QueryType.TimestampDisjoint), device.CreateQuery(QueryType.Timestamp), device.CreateQuery(QueryType.Timestamp), device.CreateQuery(QueryType.Timestamp), device.CreateQuery(QueryType.Timestamp), false);
         _mirrors = [new(device), new(device)];
@@ -505,7 +510,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         var (points, corners) = (0, 0);
         for (var i = 0; i < at.Length; i++) { at[i] = (points, corners); points += all[i].Shape.Count.Points; corners += all[i].Shape.Count.Corners; }
         // All of it is here only for a moment, and must not stay with .NET.
-        var room = (byte*)NativeMemory.Alloc((nuint)Math.Max((long)points * Vertex.Size + (long)corners * sizeof(int), (long)WritingSize * WritingSize * 4));
+        var room = (byte*)NativeMemory.Alloc((nuint)Math.Max((long)points * Vertex.Size + (long)corners * sizeof(int), (long)writing.Size * writing.Size * 4));
         ID3D11Buffer? pointsThere = null, cornersThere = null;
         try
         {
@@ -516,7 +521,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
             cornersThere = _device.CreateBuffer(new ReadOnlySpan<int>((void*)c, corners), BindFlags.IndexBuffer, ResourceUsage.Immutable);
             writing.CopyTo(room);
             return new(this, [.. shapes], corners / 3, pointsThere, cornersThere,
-                _device.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm_SRgb, WritingSize, WritingSize, 1, 1, BindFlags.ShaderResource, ResourceUsage.Immutable), new SubresourceData((nint)room, WritingSize * 4)));
+                _device.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm_SRgb, (uint)writing.Size, (uint)writing.Size, 1, 1, BindFlags.ShaderResource, ResourceUsage.Immutable), new SubresourceData((nint)room, (uint)writing.Size * 4)));
         }
         catch { pointsThere?.Dispose(); cornersThere?.Dispose(); throw; }
         finally { NativeMemory.Free(room); }
@@ -530,7 +535,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         (_points, _corners, _triangles) = (l.PointsThere, l.CornersThere, l.Triangles);
         _shapes.Clear();
         _shapes.AddRange(l.Shapes);
-        using (l.Writing) Writing(t => _context.CopySubresourceRegion(t, 0, 0, 0, 0, l.Writing, 0));
+        using (l.Writing) Writing(l.Writing.Description.Width, t => _context.CopySubresourceRegion(t, 0, 0, 0, 0, l.Writing, 0));
     }
 
     /// <summary>What of a shape is drawn in one step: most of it, what is seen through, such as writing, and both of what only its room can draw.</summary>
@@ -539,10 +544,10 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
     public int Triangles => _triangles;
 
     /// <summary>All small writing in the room, on one sheet. Premultiplied.</summary>
-    private void Writing(Action<ID3D11Texture2D> fill)
+    private void Writing(uint size, Action<ID3D11Texture2D> fill)
     {
         _writing?.Dispose();
-        using var t = _device.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm_SRgb, WritingSize, WritingSize, 1, 0, BindFlags.ShaderResource | BindFlags.RenderTarget, miscFlags: ResourceOptionFlags.GenerateMips));
+        using var t = _device.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm_SRgb, size, size, 1, 0, BindFlags.ShaderResource | BindFlags.RenderTarget, miscFlags: ResourceOptionFlags.GenerateMips));
         fill(t);
         _writing = _device.CreateShaderResourceView(t);
         _context.GenerateMips(_writing);
@@ -625,8 +630,9 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
     /// <param name="scale">How many points are drawn for each of the screen, in each direction.</param>
     /// <param name="dim">How much darker everything is but what is held in the hand.</param>
     /// <param name="game">The picture on the glass, as light with all its smaller sizes. Null for none.</param>
+    /// <param name="soft">How far the picture on the glass is out of focus, from 0 to 1.</param>
     public void Draw(ID3D11RenderTargetView target, int width, int height, float scale, in Eye eye, in Glass glass, float dark, List<Thing> things, List<Mote> motes, List<Panel> panels,
-        ID3D11ShaderResourceView? game, bool pq, float white, double time, in Look look, float seconds, float dim = 0)
+        ID3D11ShaderResourceView? game, bool pq, float white, double time, in Look look, float seconds, float dim = 0, float soft = 0)
     {
         Room(look, seconds);
         Fit(Math.Max(16, (int)(width * scale) & ~1), Math.Max(16, (int)(height * scale) & ~1));
@@ -731,7 +737,7 @@ internal sealed unsafe class Renderer : IPlaces, IDisposable
         _f.Size = new(width, height, 1f / width, 1f / height);
         // The graphics card may have to wait here until the screen lets go of an earlier picture. What is sent off before that does not wait with it.
         if (!clock.Asked) { _context.End(clock.To); _context.Flush(); _context.End(clock.Again); }
-        Step("Final", target, width, height, _flatScene.View!, _shine.Count > 0 ? _shine[0].View : null, default);
+        Step("Final", target, width, height, _flatScene.View!, _shine.Count > 0 ? _shine[0].View : null, new(soft, 0, 0, 0));
         _context.OMSetBlendState(_panelOver);
         _context.VSSetShader(_panelPlace);
         _context.PSSetShader(_pixel["PanelShow"]);

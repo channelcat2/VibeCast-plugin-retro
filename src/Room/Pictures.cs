@@ -61,8 +61,9 @@ internal sealed class Pictures : ICovers, IDisposable
     private readonly HashSet<(string, What)> _lost = [];
     /// <summary>Goes up when the graphics card has nothing any more. What was begun before that is not for the new one.</summary>
     private int _round;
-    private readonly Queue<int>[] _free = Empty();
-    private static Queue<int>[] Empty() => [new(Enumerable.Range(0, Renderer.FrontSlots)), new(Enumerable.Range(0, Renderer.CoverSlots)), new(Enumerable.Range(0, Renderer.SpineSlots)), new(Enumerable.Range(Renderer.FrontSlots, Renderer.LabelSlots))];
+    private readonly bool _one;
+    private readonly Queue<int>[] _free;
+    private Queue<int>[] Empty() => Renderer.Places(_one) is var (fronts, covers, spines, labels) ? [new(Enumerable.Range(0, fronts)), new(Enumerable.Range(0, covers)), new(Enumerable.Range(0, spines)), new(Enumerable.Range(fronts, labels))] : [];
     private volatile bool _end;
     private long _clock;
     private Place? _around;
@@ -72,20 +73,24 @@ internal sealed class Pictures : ICovers, IDisposable
     /// <param name="wait">Something runs that must not be disturbed.</param>
     /// <param name="scan">The label of its cartridge or the print of its disc.</param>
     /// <param name="side">The scan of a side of its box.</param>
-    public Pictures(string data, Func<Game, Task<BitmapSource?>> load, Func<bool> wait, Action<string> log, Func<Game, Task<BitmapSource?>>? scan = null, Func<Game, BoxSide, Task<BitmapSource?>>? side = null)
+    /// <param name="one">Only one game is there, see <see cref="Renderer.Places"/>.</param>
+    public Pictures(string data, Func<Game, Task<BitmapSource?>> load, Func<bool> wait, Action<string> log, Func<Game, Task<BitmapSource?>>? scan = null, Func<Game, BoxSide, Task<BitmapSource?>>? side = null, bool one = false)
     {
+        _one = one;
+        _free = Empty();
         _side = side;
         _scan = scan ?? (_ => Task.FromResult<BitmapSource?>(null));
         (_folder, _load, _wait, _log) = (Directory.CreateDirectory(Path.Combine(data, "room")).FullName, load, wait, log);
         // The first ones never wait for the internet. The others mostly do nothing else.
-        var painters = Math.Clamp(Environment.ProcessorCount / 4, 2, 4);
-        for (var i = 0; i < painters + 4; i++)
+        var painters = one ? 2 : Math.Clamp(Environment.ProcessorCount / 4, 2, 4);
+        for (var i = 0; i < painters + (one ? 2 : 4); i++)
         {
             var fetches = i >= painters;
             var t = new Thread(() => Work(fetches)) { IsBackground = true, Name = "Room pictures", Priority = ThreadPriority.BelowNormal };
             t.SetApartmentState(ApartmentState.STA);
             t.Start();
         }
+        if (one) return;
         var ahead = new Thread(Ahead) { IsBackground = true, Name = "Room labels ahead", Priority = ThreadPriority.Lowest };
         ahead.SetApartmentState(ApartmentState.STA);
         ahead.Start();

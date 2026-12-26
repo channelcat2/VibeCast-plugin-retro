@@ -44,11 +44,13 @@ internal sealed class GuideScreen : Screen
 
     /// <summary>Opens the guide of a game where somebody last was in it.</summary>
     /// <param name="site">The one on the web, though there is one of their own.</param>
-    public static void Open(Retro r, Game g, bool site = false)
+    /// <param name="over">Holds a file with a guide over the game that runs.</param>
+    public static void Open(Retro r, Game g, bool site = false, Action<Wish, string?>? over = null)
     {
         var own = Papers.OwnGuide(g);
         // Windows draws the pages of a PDF, and those are turned as those of a manual are.
-        r.Host.Open(IsPdf(own) && !site ? new BoxScreen(r, g, Wish.Manual, tells: false, guide: own) : new GuideScreen(r, g, IsPdf(own) ? null : own));
+        if (over is not null && IsPdf(own) && !site && HeldOver.Can(g)) over(Wish.Manual, own);
+        else r.Host.Open(IsPdf(own) && !site ? new BoxScreen(r, g, Wish.Manual, tells: false, guide: own) : new GuideScreen(r, g, IsPdf(own) ? null : own));
     }
     public static bool IsPdf(string? file) => file?.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) == true;
 

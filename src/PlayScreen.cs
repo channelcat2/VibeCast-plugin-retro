@@ -21,9 +21,9 @@ internal sealed class PlayScreen : Room.Running
     private Saves In(string slot) => slot == "auto" ? _saves : _own;
     private readonly GameView _view;
     private readonly Room.Lent? _lent;
-    /// <summary>Shows its manual in the room.</summary>
-    private readonly Action? _read;
-    /// <summary>The room shows something else for a moment, with the game waiting: the manual, or its console before the button is pressed.</summary>
+    /// <summary>What is held over the game while that waits, such as its manual.</summary>
+    private HeldOver? _held;
+    /// <summary>Something else has the buttons for a moment, with the game waiting: what is held over it, or in the room its console before the button is pressed.</summary>
     private bool _away;
     private readonly Action? _leave, _reach;
     private Task<(byte[] State, BitmapSource? Picture)>? _last;
@@ -37,10 +37,10 @@ internal sealed class PlayScreen : Room.Running
     private DateTime _since = DateTime.UtcNow;
 
     /// <param name="slot">The saved place to go to, or null for the beginning.</param>
-    /// <param name="room">The game room, when the game starts there: its window, the screen that it lends, the way back, what goes to its console to start it again, and what shows its manual. Null for a page of its own.</param>
-    public PlayScreen(Retro retro, Game game, string? slot, (GameView View, Room.Lent Lent, Action Leave, Action Reach, Action Read)? room = null)
+    /// <param name="room">The game room, when the game starts there: its window, the screen that it lends, the way back, and what goes to its console to start it again. Null for a page of its own.</param>
+    public PlayScreen(Retro retro, Game game, string? slot, (GameView View, Room.Lent Lent, Action Leave, Action Reach)? room = null)
     {
-        (_view, _lent, _leave, _reach, _read) = (room?.View ?? new(), room?.Lent, room?.Leave, room?.Reach, room?.Read);
+        (_view, _lent, _leave, _reach) = (room?.View ?? new(), room?.Lent, room?.Leave, room?.Reach);
         (_retro, _game, _slot, _saves, _own) = (retro, game, slot, retro.Saves.Of(game), retro.Saves.Own(game));
         if (room is null) Background = Brushes.Transparent; // Until the game is there: see GamesScreen.
         if (room is null)
@@ -390,6 +390,7 @@ internal sealed class PlayScreen : Room.Running
     {
         if (_leaving) return;
         _leaving = true;
+        _held?.Dispose();
         if (_runner is { } now) _last = Now(now, _hands, 1500);
         Unshare(true);
         _watch.Stop();
@@ -542,7 +543,7 @@ internal sealed class PlayScreen : Room.Running
         _retro.Pads.Taken = !on;
         r.Paused = on;
         if (_sharing is { } s) s.Paused = on;
-        if (on) Tidy.Soon(600, () => r.Paused && _hands is not { Stand: not Far.Stand.Here }); // Nothing stands still while the game moves to another PC.
+        if (on) Tidy.WhilePaused(() => r.Paused && _hands is not { Stand: not Far.Stand.Here }, () => _retro.Host.Idle); // Nothing stands still while the game moves to another PC.
     }
 
     /// <summary>Adds the time since it went on to what was played.</summary>
@@ -559,7 +560,17 @@ internal sealed class PlayScreen : Room.Running
     {
         if (!OnTop || _over || _wait || _runner is null || _retro.Host.MenuOpen) return;
         Pause(true);
+        HeldOver.Prepare(_retro, _game);
         _retro.Host.ShowMenu(Items, "Paused", LibraryScreen.CardOf(_retro, _game), () => { if (OnTop) Pause(false); });
+    }
+
+    /// <summary>Holds the box, the manual or a guide over the game. The menu is there again when that is away.</summary>
+    private void Look(Wish what, string? guide)
+    {
+        if (_closed || _leaving || _held is not null || _runner is not { } r) return;
+        _away = true;
+        _view.TakeMouse(false);
+        _held = new(_retro, this, _game, what, guide, r.Still(), () => { _held = null; if (!_closed && !_leaving) OnShown(); });
     }
 
     /// <summary>
@@ -569,16 +580,30 @@ internal sealed class PlayScreen : Room.Running
     private IEnumerable<MenuItem> Items()
     {
         List<MenuItem> all = [new("Resume", () => { }) { Icon = MenuIcons.Play }];
+        all.Add(ExitItem());
         if (_hands is { Stand: not Far.Stand.Here } hands) all.Add(new("Take back", hands.Back) { Icon = MenuIcons.Pad, Value = () => NameOf(hands.Person ?? ""), Help = "The game continues on your PC." });
         all.Add(SaveItem());
         all.Add(GameMenu.Filters(_retro, _game, Refresh, TryFilters, GameMenu.Sound(_retro, _game, Refresh, _runner?.Speakers ?? 0, IsDos ? GameMenu.Card(_retro, _game, () => _card, () => _ = Rebuild(_retro.Settings.Of(_game).Settings.Card)) : null)));
         all.Add(PlayersMenu.Item(_retro, _game.Console, _sharing, PartyLines));
-        all.Add(GameMenu.Books(_retro, _game, _read is null ? null : () => { _away = true; _read(); }));
-        var room = Math.Max(0, GameMenu.Most - 2 - all.Count);
+        all.Add(GameMenu.Books(_retro, _game, Look));
+        var room = Math.Max(0, GameMenu.Most - 1 - all.Count);
         all.AddRange(Special().Take(room));
         all.Add(new("Game settings", () => { }) { Icon = MenuIcons.Settings, Sub = () => Special().Skip(room).Concat(GameMenu.Settings(_retro, _game, Apply)) });
-        all.Add(new("Exit game", () => { if (_leave is null) _retro.Host.CloseScreen(); else _leave(); }, _leave is null ? Then.Leave : Then.Close) { Icon = MenuIcons.Leave, Help = IsMyst ? "Your progress is saved. Next time, you continue at the linking book of the Age you're in." : _game.Console.Moments ? "You can continue from here next time." : "Save in the game first. Save states aren't available for this console." });
         return all;
+    }
+
+    /// <summary>Right beside Resume. Consoles without save states ask first, for there a press by mistake would cost what wasn't saved in the game.</summary>
+    private MenuItem ExitItem()
+    {
+        void Exit() { if (_leave is null) _retro.Host.CloseScreen(); else _leave(); }
+        var then = _leave is null ? Then.Leave : Then.Close;
+        if (IsMyst || _game.Console.Moments) return new("Exit game", Exit, then) { Icon = MenuIcons.Leave, Help = IsMyst ? "Your progress is saved. Next time, you continue at the linking book of the Age you're in." : "You can continue from here next time." };
+        const string help = "Save in the game first. Save states aren't available for this console.";
+        return new("Exit game", () => { }) { Icon = MenuIcons.Leave, Help = help, Sub = () =>
+        [
+            new("Cancel", () => { }) { Icon = MenuIcons.Previous, Help = "Continue playing." },
+            new("Exit game", Exit, then) { Icon = MenuIcons.Leave, Help = help },
+        ] };
     }
 
     /// <summary>Saving, loading and the reset button. The reset asks first: at the console in the game room, and here otherwise.</summary>
@@ -954,6 +979,7 @@ internal sealed class PlayScreen : Room.Running
     /// <summary>A page over the game was closed.</summary>
     public override void OnShown()
     {
+        if (_held is not null) return; // That is still over the game.
         _away = false;
         if (_switch is { } to) { _switch = null; _retro.Host.Later(() => { if (!_closed && !_leaving) Switch(to); }); return; }
         if (_runner is null) return;
@@ -995,6 +1021,8 @@ internal sealed class PlayScreen : Room.Running
     {
         if (_closed) return;
         _closed = true;
+        _held?.Dispose();
+        Room.HeldScene.Forget();
         _retro.Host.Server.Changed -= ForAll;
         if (_retro.PartyLines == PartyLines) _retro.PartyLines = null;
         if (_began && _hands is { Stand: not Far.Stand.Here } far && _runner is { } at) _last ??= Now(at, far, 1500);
@@ -1037,6 +1065,7 @@ internal sealed class PlayScreen : Room.Running
 
     public override bool OnKey(Key key, bool down, bool repeat)
     {
+        if (_held is { } held) return held.OnKey(key, down, repeat);
         if (_game.Console.Computer) return Type(key, down, repeat);
         if (_over || _runner is not { Paused: false } r || !Keyboard.TryGetValue(key, out var b)) return false;
         _keys = down ? _keys | 1 << (int)b : _keys & ~(1 << (int)b);
@@ -1211,11 +1240,12 @@ internal sealed class PlayScreen : Room.Running
         return row;
     }
 
-    public override bool OnEscape() { if (_over || _wait) return false; OpenMenu(); return _runner is not null; }
+    public override bool OnEscape() { if (_held is { } held) return held.OnNav(Nav.Back); if (_over || _wait) return false; OpenMenu(); return _runner is not null; }
 
     /// <summary>A remote can only tell that a button was pressed, so the game sees a short press.</summary>
     public override bool OnNav(Nav key)
     {
+        if (_held is { } held) return held.OnNav(key);
         if (_lent is not null && !_arrived) return false;
         if (_over) return key != Nav.Back && key != Nav.Menu;
         if (_runner is null || _wait) return key != Nav.Back;

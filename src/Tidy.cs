@@ -26,6 +26,39 @@ internal static class Tidy
         }
     }
 
+    private static int _pauses;
+    private static long _thorough = long.MinValue / 2;
+
+    /// <summary>
+    /// A game was paused. When the computer is short of memory, what is easy to find goes beside everything else once the menu has come up. The thorough way,
+    /// for which everything stands still for up to a quarter of a second, waits until nobody moves in the menu.
+    /// </summary>
+    /// <param name="paused">It still is, and nothing else needs to go on.</param>
+    /// <param name="idle">For how long nobody has pressed anything.</param>
+    public static async void WhilePaused(Func<bool> paused, Func<TimeSpan> idle)
+    {
+        var (turn, began) = (Interlocked.Increment(ref _pauses), Environment.TickCount64);
+        await Task.Delay(1500).ConfigureAwait(false);
+        if (turn != Volatile.Read(ref _pauses) || !paused() || !Short(Promised())) return;
+        GC.Collect(2, GCCollectionMode.Forced, blocking: false, compacting: false);
+        for (; turn == Volatile.Read(ref _pauses) && paused(); await Task.Delay(250).ConfigureAwait(false))
+        {
+            var now = Environment.TickCount64;
+            if (!Thorough(Promised(), now - began, idle().TotalMilliseconds, now - Volatile.Read(ref _thorough))) continue;
+            Volatile.Write(ref _thorough, now);
+            GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+            return;
+        }
+    }
+
+    /// <summary>Whether everything may stand still now. All times are in milliseconds.</summary>
+    /// <param name="paused">How long the game has been.</param>
+    /// <param name="idle">Since somebody last pressed something.</param>
+    /// <param name="since">The last time.</param>
+    internal static bool Thorough((long Used, long All) promised, double paused, double idle, double since) =>
+        promised.All > 0 && promised.Used > promised.All * 0.95 ? since > 60_000 && (idle > 1000 || paused > 5000) // Programs are about to crash, which is worse than a short stop.
+        : Short(promised) && paused > 10_000 && idle > 1500 && since > 600_000;
+
     /// <summary>Windows gives no more memory to any program once it has promised all that it has, however much of it is free. Then programs crash.</summary>
     internal static bool Short((long Used, long All) promised) => promised.All > 0 && promised.Used > promised.All * 0.8;
 

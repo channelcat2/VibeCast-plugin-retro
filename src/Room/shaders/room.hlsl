@@ -1199,6 +1199,24 @@ float3 ToPq(float3 nits) { float3 y = pow(saturate(nits / 10000), PqM1); return 
 static const float3x3 To2020 = { 0.6274, 0.3293, 0.0433, 0.0691, 0.9195, 0.0114, 0.0164, 0.0880, 0.8956 };
 float3 Out(float3 light) { return Output.x > 0.5 ? ToPq(mul(To2020, max(light, 0)) * Output.y) : pow(saturate(light), 1 / 2.2); }
 
+/// The picture on the glass out of focus. Its smaller sizes alone would show their corners, so several places of them are put together.
+float3 Softly(float2 pixel, float much)
+{
+    float2 c = OnGlass(pixel), uv = float2(0.5 + c.x * 0.5, 0.5 - c.y * 0.5), size;
+    Game.GetDimensions(size.x, size.y);
+    float wide = 0.0105 * much; // of the height of the picture
+    float lod = max(0, log2(wide * size.y * 0.75));
+    float3 sum = 0;
+    float all = 0;
+    [unroll] for (int y = -2; y <= 2; y++) [unroll] for (int x = -2; x <= 2; x++)
+    {
+        float weight = exp(-0.4 * (x * x + y * y));
+        sum += Game.SampleLevel(Smooth, uv + float2(x * size.y / size.x, y) * wide * 0.7, lod).rgb * weight;
+        all += weight;
+    }
+    return sum / all * Picture.x;
+}
+
 float4 Final(W v) : SV_Target
 {
     float4 c = A.SampleLevel(Smooth, v.Uv, 0);
@@ -1206,7 +1224,12 @@ float4 Final(W v) : SV_Target
     float dark = Glass.z * (1 - saturate(-c.a));
     float3 room = Tone(c.rgb) * (1 - 0.30 * dot(g, g) * 0.5) * (1 - dark);
     float3 light = room + B.SampleLevel(Smooth, v.Uv, 0).rgb * 0.16 * (1 - dark);
-    if (Picture.x + Picture.w + Glass.w > 0) light += OnTube(v.Pos.xy) * max(saturate(c.a), dark) * (1 - Glass.x); // The frame around the glass gives way at the very end.
+    if (Picture.x + Picture.w + Glass.w > 0) 
+    {
+        float3 tube = OnTube(v.Pos.xy);
+        [branch] if (Way.x > 0.01) tube = lerp(tube, Softly(v.Pos.xy, Way.x), saturate(Way.x * 4));
+        light += tube * max(saturate(c.a), dark) * (1 - Glass.x);
+    } // The frame around the glass gives way at the very end.
     float n = Hash(float3(v.Pos.xy, Output.w % 64)) - Hash(float3(v.Pos.xy + 71.7, Output.w % 64 + 3));
     return float4(Out(light) + n / (Output.x > 0.5 ? 1023 : 255), 1);
 }

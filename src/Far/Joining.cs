@@ -131,6 +131,15 @@ internal sealed class Joining : IDisposable
     private volatile Passing? _passing;
 
     private volatile Words? _says;
+    /// <summary>What is on the screen now, or null when that can't be had.</summary>
+    public Task<Still?> Still()
+    {
+        var wants = new TaskCompletionSource<Still?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        (_still, _redraw) = (wants, true);
+        _wake.Set();
+        return wants.Task;
+    }
+    private volatile TaskCompletionSource<Still?>? _still;
     /// <summary>Words over the picture, for as long as they are true.</summary>
     public Words? Says { set { _says = value; _redraw = true; _wake.Set(); } }
     public string Describe() => $"{_distant.Pictures} pictures from afar, {_wire.Ways}, {_distant.Delay} ms from a button to its picture, {_distant.Behind} pictures not shown in time";
@@ -203,6 +212,7 @@ internal sealed class Joining : IDisposable
                 }
                 (stage.Say, stage.Sides) = ((_says, 1), (_sides, _distant.Holds));
                 stage.Passing = _passing;
+                if (_still is { } still) (stage.Wanted, _still) = (still, null);
                 stage.Wait();
                 if (!stage.Show(how, aspect, clock.Elapsed.TotalSeconds, 0))
                 {

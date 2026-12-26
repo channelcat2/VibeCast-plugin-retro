@@ -665,6 +665,16 @@ internal sealed unsafe class Runner : IDisposable
     public int Finer { get => _finer; set => _finer = value; }
     private volatile int _finer;
 
+    /// <summary>What is on the screen now, or null when that can't be had.</summary>
+    public Task<Still?> Still()
+    {
+        var wants = new TaskCompletionSource<Still?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        (_still, _redraw) = (wants, true);
+        _wake.Set();
+        return wants.Task;
+    }
+    private volatile TaskCompletionSource<Still?>? _still;
+
     private void Give(Core core) { if (_frameSize.W > 0 && Bytes(core) is { } data) _lent!.Give(data, _frameSize.W, _frameSize.H, Aspect(core), Lines(core), _edges.Now); }
 
     private void Draw(Core core, ref Stage stage, Showing how, double time, int refreshes)
@@ -691,6 +701,7 @@ internal sealed unsafe class Runner : IDisposable
         stage.Sides = (_sides, _paused ? null : _holds);
         stage.Passing = _passing;
         _drawnAt = stage.Size;
+        if (_still is { } still) (stage.Wanted, _still) = (still, null);
         if (stage.Show(how, Aspect(core), time, refreshes)) return;
         _log("the graphics card was lost, starting it again");
         stage.Dispose();

@@ -81,6 +81,8 @@ internal sealed class Ears(World world, Action<Heard> play, Random? chance = nul
     /// <summary>These are always needed, for the next console along the shelf may have another kind of box.</summary>
     private static readonly string[] Shelves = [.. Enumerable.Range(Tunes.Low, Tunes.High - Tunes.Low + 1).Select(n => "note:" + n), .. new[] { "carton", "case", "jewel" }.SelectMany(b => new[] { "home." + b, "grab." + b, "turn." + b, "open." + b, "shut." + b }), "slide", "leaf"];
 
+    /// <summary>What is needed for its box in the hand, and for what comes out of that.</summary>
+    public static IEnumerable<string> InHand(Kit k) => [.. new[] { "grab.", "home.", "turn.", "open.", "shut." }.Select(n => n + Voice.Of(k).Box), "slide", "leaf", "shutter.open", "shutter.shut"];
     /// <summary>All that is needed for a console, so that it can be made before.</summary>
     public static IEnumerable<string> Needed(Kit k, World w)
     {
@@ -113,7 +115,7 @@ internal sealed class Ears(World world, Action<Heard> play, Random? chance = nul
         if (Up(h0, h1, 0.0001f)) Say("grab." + box, 1, Spot.Box);
         if (Up(h1, h0, 0.18f)) Say("home." + box, 1.2f, Spot.Box);
         // Over a game that runs, there is only the manual.
-        if (world.T > 0) { if (Up(m0, m1, 0.0001f) || Up(m1, m0, 0.5f)) play(new("slide", 1, 0, 1, 0, Paper())); return; }
+        if (world.T > 0 || world.Alone) { if (Up(m0, m1, 0.0001f) || Up(m1, m0, 0.5f)) play(new("slide", 1, 0, 1, 0, Paper())); return; }
         if (Up(m0, m1, World.Opened + 0.06f) || Up(m1, m0, World.Opened + 0.50f)) play(new("slide", 1, 0, 1, 0, Paper()));
         // Its cover lies down again when it is there.
         if (Up(m0, m1, World.Taken - 0.45f)) play(new("leaf", 0.6f, 0, 1, 0, Paper(1)));
@@ -131,7 +133,7 @@ internal sealed class Ears(World world, Action<Heard> play, Random? chance = nul
     /// <summary>The lid of the box went up or down, whatever that was for.</summary>
     public void Opened(float from, float to)
     {
-        if (world.Focus is not { } p || from == to || world.T > 0) return;
+        if (world.Focus is not { } p || from == to || world.T > 0 || world.Alone) return;
         if (from <= 0 && to > 0) play(new("open." + Voice.Of(p.Kit).Box, 1, 0, 1, 0, Of(p)));
         if (from > 0.35f && to <= 0.35f) play(new("shut." + Voice.Of(p.Kit).Box, 1, 0, 1, 0, Of(p)));
     }
