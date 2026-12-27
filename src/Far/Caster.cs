@@ -10,7 +10,7 @@ internal interface IShares
     /// <summary>Which player the keyboard and the remote here are.</summary>
     int Keys { get; }
     /// <summary>Adds what the others hold to what is held here.</summary>
-    void Read(Span<int> held, (float X, float Y, float OtherX, float OtherY)[] sticks, int? frame = null);
+    void Read(Span<int> held, (float X, float Y, float OtherX, float OtherY)[] sticks, int? frame = null, (float L, float R)[]? triggers = null);
     /// <summary>Tells the others what each player holds.</summary>
     void Show(ReadOnlySpan<Held> players);
     void Heard(ReadOnlySpan<short> sound, int rate);

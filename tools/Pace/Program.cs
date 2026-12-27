@@ -10,7 +10,7 @@ using VibeCast.Retro;
 //   seconds=60      of the console
 //   real=1          at the pace of the console, as in VibeCast. Without it, as fast as it goes. With 2, only from 3 seconds before first= on.
 //   play="..."      what is pressed: the second, a button of Button or a stick (X-1, Y0.5, the right one U and V), and how long, such as "5 Start 0.2; 9 B 20; 9 X-0.5 3".
-//                   B@3 is the button of the third player, and =name:value another setting from then on. T0.5,0.8 touches the screen there, in parts of the whole picture.
+//                   R2:0.4 presses a trigger only that far. B@3 is the button of the third player, and =name:value another setting from then on. T0.5,0.8 touches the screen there, in parts of the whole picture.
 //                   Without it, Start and the lower button in turn, and then the lower button held with the stick moving.
 //   set:<option>=<value>     another setting of the emulator
 //   saves=folder    what the games keep, such as the shaders they made. Without it, each run is the first one.
@@ -248,6 +248,7 @@ unsafe
     {
         Array.Clear(core.Held);
         core.Sticks[0] = default;
+        core.Triggers[0] = default;
         if (core.Finger is { } finger) core.Finger = (finger.X, finger.Y, false);
         if (play is null)
         {
@@ -267,6 +268,13 @@ unsafe
                     // B@3 is the button of the third player.
                     if (what.IndexOf('@') is > 0 and var of && Enum.TryParse<Button>(what[..of], out var theirs)) { core.Held[what[of + 1] - '1'] = 1 << (int)theirs; continue; }
                     if (what[0] == 'T' && what.Split(',') is [var tx, var ty]) { core.Finger = (float.Parse(tx[1..]), float.Parse(ty), true); continue; }
+                    if (what.Split(':') is ["L2" or "R2", var part])
+                    {
+                        var (t, far) = (core.Triggers[0], float.Parse(part));
+                        core.Triggers[0] = what[0] == 'L' ? (far, t.R) : (t.L, far);
+                        if (far > 0.305f) core.Held[0] |= 1 << (int)(what[0] == 'L' ? Button.L2 : Button.R2); // As a controller says it.
+                        continue;
+                    }
                     if (Enum.TryParse<Button>(what, out var b)) { core.Held[0] |= 1 << (int)b; continue; }
                     var s = core.Sticks[0];
                     var v = float.Parse(what[1..]);

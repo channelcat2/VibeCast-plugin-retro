@@ -601,7 +601,7 @@ internal sealed class GuestSide : IShares, IDisposable
     public int Keys => _far.KeysOf;
     public List<Side> Sides => _far.Info?.People ?? [];
 
-    public void Read(Span<int> held, (float X, float Y, float OtherX, float OtherY)[] sticks, int? frame = null)
+    public void Read(Span<int> held, (float X, float Y, float OtherX, float OtherY)[] sticks, int? frame = null, (float L, float R)[]? triggers = null)
     {
         if (_others is not { } o || Environment.TickCount64 - _heard > 1500) return;
         for (var i = 0; i < Math.Min(held.Length, o.Held.Length); i++)
@@ -609,6 +609,7 @@ internal sealed class GuestSide : IShares, IDisposable
             var h = o.Held[i];
             var s = sticks[i];
             held[i] |= h.Buttons;
+            if (triggers is not null) triggers[i] = (Math.Max(triggers[i].L, h.L), Math.Max(triggers[i].R, h.R));
             if (_far.Info?.Sticks == true) sticks[i] = (Netplay.More(s.X, h.X), Netplay.More(s.Y, h.Y), Netplay.More(s.OtherX, h.OtherX), Netplay.More(s.OtherY, h.OtherY));
         }
     }

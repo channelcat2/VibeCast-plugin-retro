@@ -40,6 +40,7 @@ struct Head
     int32_t held[Players];
     float sticks[Players][4];
     float points[Players][2]; // Where each points at the screen, from -1 to 1.
+    float triggers[Players][2]; // How far L2 and R2 are pressed, from 0 to 1. At 0 only the bits of "held" count.
     int32_t fast, blind; // Nobody looks at this picture.
     int32_t onCard; // The picture can stay on the graphics card, where the plugin takes it from.
     int32_t devices[Players];
@@ -574,6 +575,8 @@ static int16_t Input(unsigned port, unsigned kind, unsigned index, unsigned id)
     if ((kind & 0xFF) == RETRO_DEVICE_POINTER && head->mouse[3] == Touch) return id == RETRO_DEVICE_ID_POINTER_COUNT ? port == 0 && head->mouse[2] : id < 3 && port == 0 && index == 0 ? (int16_t)std::clamp(head->mouse[id], -32767, 32767) : 0;
     if ((kind & 0xFF) == RETRO_DEVICE_POINTER) return index > 0 ? 0 : id < 2 ? (int16_t)(std::clamp(head->points[port][id], -1.0f, 1.0f) * 32767) : id == RETRO_DEVICE_ID_POINTER_PRESSED;
     if ((kind & 0xFF) != RETRO_DEVICE_ANALOG) return 0;
+    if (index == RETRO_DEVICE_INDEX_ANALOG_BUTTON && (id == RETRO_DEVICE_ID_JOYPAD_L2 || id == RETRO_DEVICE_ID_JOYPAD_R2))
+        if (float much = head->triggers[port][id == RETRO_DEVICE_ID_JOYPAD_R2]; much > 0) return (int16_t)(std::min(much, 1.0f) * 32767);
     if (index == RETRO_DEVICE_INDEX_ANALOG_BUTTON) return id < 16 && (head->held[port] >> id & 1) ? 32767 : 0; // How far a button is pressed.
     return index < 2 && id < 2 ? (int16_t)(std::clamp(head->sticks[port][index * 2 + id], -1.0f, 1.0f) * 32767) : 0;
 }

@@ -111,6 +111,17 @@ internal abstract class Pad
     }
     /// <summary>The right stick stays four buttons on the Nintendo 64.</summary>
     private bool IsStick(int input) => input >= StickLeft && input <= (Is64 ? StickDown : OtherDown);
+    /// <summary>How far a button is pressed, from 0 to 1, for those that are more than on and off. The two triggers are on most controllers, and anything else is all or nothing.</summary>
+    public float Far(Button b)
+    {
+        var most = 0f;
+        foreach (var i in InputsOf(b)) most = Math.Max(most, Far(i) is var f && f >= Loose ? f : 0);
+        return most;
+    }
+    /// <summary>A trigger that nobody touches does not always rest at 0.</summary>
+    private const float Loose = 0.06f;
+    /// <summary>How far one of its inputs is pressed, from 0 to 1.</summary>
+    protected virtual float Far(int input) => Holds(input) ? 1 : 0;
     public bool Holds(Button b) { foreach (var i in InputsOf(b)) if (Holds(i)) return true; return false; }
     /// <summary>A bit for each <see cref="Button"/> that is held.</summary>
     public int Buttons
@@ -388,6 +399,16 @@ internal sealed unsafe class Pads : IDisposable
             return input % 2 == 0 ? moved < -16000 : moved > 16000;
         }
 
+        protected override float Far(int input)
+        {
+            if (Known && input is LeftTrigger or RightTrigger) return Math.Clamp(SDL_GetGamepadAxis(_pad, (SDL_GamepadAxis)((input - 100) / 2)) / 32767f, 0, 1);
+            if (Known || input < 3000 || (input - 3000) / 2 is var axis && axis >= _rest.Length) return base.Far(input);
+            // From where it rests to the end on that side.
+            var (rest, moved) = ((int)_rest[axis], SDL_GetJoystickAxis(_stick, axis) - _rest[axis]);
+            var way = input % 2 == 0 ? rest + 32768 : 32767 - rest;
+            return way < 16000 ? 0 : Math.Clamp((input % 2 == 0 ? -moved : moved) / (float)way, 0, 1);
+        }
+
         private bool _shakes;
         public override void Shake(float strong, float weak)
         {
@@ -404,6 +425,9 @@ internal sealed unsafe class Pads : IDisposable
     internal sealed class Pretended(int number) : Pad
     {
         public HashSet<int> Down1 { get; } = [];
+        /// <summary>Triggers that are pressed only this far.</summary>
+        public Dictionary<int, float> Partly { get; } = [];
+        protected override float Far(int input) => Partly.TryGetValue(input, out var f) ? f : base.Far(input);
         public override string Name => new[] { "Xbox Wireless Controller", "DualSense Wireless Controller", "Nintendo Switch Pro Controller", "SNES Controller", "8BitDo Pro 2" }[number % 5];
         public override string Kind => $"pretended{number}";
         protected override PadStyle Says => (number % 5) switch { 0 => PadStyle.Xbox, 1 => PadStyle.PlayStation5, 2 => PadStyle.Switch, _ => PadStyle.Other };
@@ -424,7 +448,7 @@ internal sealed unsafe class Pads : IDisposable
                 }
                 catch (System.IO.IOException) { } // It is being written.
             }
-            return Down1.Contains(input);
+            return Down1.Contains(input) || Partly.TryGetValue(input, out var far) && far > 0.305f; // As a real one says it.
         }
         /// <summary>A stick is pushed all the way when one of its ends is held.</summary>
         public override float Axis(int axis) => (Holds(StickRight + axis * 2) ? 1 : 0) - (Holds(StickLeft + axis * 2) ? 1 : 0);

@@ -130,7 +130,7 @@ public sealed class TakeOverTests(ITestOutputHelper output) : IDisposable
     internal sealed record Told(bool Ready, bool Runs, bool Afar, long Pictures, bool Plays, string? Refused, uint One, uint Two, uint Own, string[] Log);
 
     private static Pads PadsOf(Pad pad, GameSystem console, Action<string> say) { var p = new Pads(new(), () => false, a => a(), say, 0); p.Add(pad); p.For = console.Id; p.Sticks = console.Sticks; return p; }
-    private static Showing Plain => new(new Clear(), new Dictionary<string, double>(), "tv", 200);
+    internal static Showing Plain => new(new Clear(), new Dictionary<string, double>(), "tv", 200);
     private static Session SessionOf(Game game, string rom, string folder) => new(game.Console, null, 0, Path.Combine(AppContext.BaseDirectory, game.Console.Library), rom, Directory.CreateDirectory(folder).FullName, AppContext.BaseDirectory, Fit.Options(game, new()), Device.Controller, Device.Controller, false, 0, null);
     /// <summary>What the console itself read of its first two controllers, and a number that only this test writes.</summary>
     private static Task<(uint One, uint Two, uint Own)> Look(Runner r) => r.Do(c => { var m = MemoryMarshal.Cast<byte, uint>(c.Memory(2)); return m.Length == 0 ? default : (m[0x380000 / 4], m[0x380004 / 4], m[0x3A0000 / 4]); });

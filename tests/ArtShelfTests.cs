@@ -209,7 +209,8 @@ public sealed class ArtShelfTests : IDisposable
             return null;
         };
         var fill = one.Fill();
-        await Task.Delay(300);
+        for (var i = 0; i < 2000 && wall.Art.Count < ArtShelf.Of(Zelda).Count; i++) await Task.Delay(10);
+        await Task.Delay(100);
         Assert.Equal((0, ArtShelf.Of(Zelda).Count), (asked, wall.Art.Count)); // A film plays.
         (quiet, idle) = (true, TimeSpan.FromSeconds(1));
         await Task.Delay(200);

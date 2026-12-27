@@ -12,7 +12,16 @@ public sealed class RetroPlugin : IPlugin
         settings.Use(host.Profile is null ? null : host.ProfileData, host.Log);
         // The settings show whether there are headphones, and Windows takes a moment to say it the first time.
         _ = Task.Run(Room.Output.Ask);
-        Core.OnTrouble = said => host.Log($"the emulator says: {said}");
+        // Some say the same again and again, up to a few times a second. Once in ten minutes is enough.
+        var told = new System.Collections.Concurrent.ConcurrentDictionary<string, long>();
+        Core.OnTrouble = said =>
+        {
+            var (what, now) = (Core.Untimed(said), Environment.TickCount64);
+            if (told.TryGetValue(what, out var last) && now - last < 600_000) return;
+            if (told.Count > 1000) told.Clear();
+            told[what] = now;
+            host.Log($"the emulator says: {said}");
+        };
         var pads = new Pads(settings, () => host.InFront, host.Later, host.Log);
         pads.Pressed += host.Press;
         var retro = _retro = new Retro(host, settings, new Library(host.Data, host.Log), pads);

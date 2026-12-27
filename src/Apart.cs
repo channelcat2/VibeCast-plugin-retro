@@ -23,6 +23,7 @@ internal sealed unsafe class Apart : Core
         public fixed int Held[Players];
         public fixed float Sticks[Players * 4];
         public fixed float Points[Players * 2];
+        public fixed float Triggers[Players * 2];
         public int Fast, Blind, OnCard;
         public fixed int Devices[Players];
         public fixed int Mouse[4];
@@ -101,6 +102,7 @@ internal sealed unsafe class Apart : Core
             if (_seats) _head->Devices[i] = Plugged >> i & 1;
             var s = Sticks[i];
             (_head->Points[i * 2], _head->Points[i * 2 + 1]) = Points[i];
+            (_head->Triggers[i * 2], _head->Triggers[i * 2 + 1]) = Triggers[i];
             (_head->Sticks[i * 4], _head->Sticks[i * 4 + 1], _head->Sticks[i * 4 + 2], _head->Sticks[i * 4 + 3]) = (s.X, s.Y, s.OtherX, s.OtherY);
         }
     }
