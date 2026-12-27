@@ -172,7 +172,7 @@ internal sealed unsafe class Pads : IDisposable
             for (var i = 0; i < fake; i++) Add(new Pretended(i));
             return;
         }
-        _thread = new Thread(Watch) { IsBackground = true, Name = "Controllers" };
+        _thread = new Thread(Watch) { IsBackground = true, Name = "Controllers", Priority = ThreadPriority.Highest }; // A short tap is lost when a busy PC lets it wait. It sleeps nearly all the time.
         _thread.Start();
     }
 
