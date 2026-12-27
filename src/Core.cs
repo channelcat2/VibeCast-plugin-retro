@@ -48,6 +48,11 @@ internal unsafe class Core
     /// <summary>Sound, left and right in turn, at <see cref="SampleRate"/>.</summary>
     public delegate void Sound(short* data, int frames);
     public Sound? OnSound;
+    /// <summary>
+    /// The same sound for six speakers, from emulators whose console has real surround: front left and right, middle, bass, rear left and right. It comes
+    /// right before the stereo in <see cref="OnSound"/>, and only while somebody listens there.
+    /// </summary>
+    public Sound? OnWide;
     /// <summary>The buttons each of five players holds, a bit for each <see cref="Button"/>.</summary>
     public readonly int[] Held = new int[5];
     /// <summary>The two sticks of each player, from -1 to 1: left and right, up and down, and the same of the other.</summary>

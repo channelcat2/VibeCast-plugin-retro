@@ -4,11 +4,11 @@ namespace VibeCast.Retro;
 /// Goes on with a sound where the game has none yet, by repeating its last wave over and over and softer and softer. So a picture that took too long
 /// is a slightly longer note and not a crackle. And joins sounds that don't belong together without a click.
 /// </summary>
-internal sealed class Mend(int rate)
+internal sealed class Mend(int rate, int sides = 2)
 {
     /// <summary>Frames in which one sound turns into another.</summary>
     public int Soft { get; } = rate / 200;
-    private readonly short[] _last = new short[rate / 16 * 2]; // What was heard last, the newest at the end.
+    private readonly short[] _last = new short[rate / 16 * sides]; // What was heard last, the newest at the end.
     private int _wave, _at;
 
     /// <summary>Seconds that were made up since the game last had something.</summary>
@@ -27,20 +27,20 @@ internal sealed class Mend(int rate)
     public void Go(Span<short> to)
     {
         if (_wave == 0) _wave = Wave();
-        var frames = _last.Length / 2;
+        var frames = _last.Length / sides;
         var (from, soft) = (frames - _wave, _wave / 4);
-        for (var i = 0; i < to.Length / 2; i++, _at++)
+        for (var i = 0; i < to.Length / sides; i++, _at++)
         {
             // Softer from 0.03 seconds on, and silent at 0.15.
             var loud = Math.Clamp(1 - ((double)_at / rate - 0.03) / 0.12, 0, 1);
             var at = _at % _wave;
             // The end of the wave turns into what comes before its beginning, so that it joins with the next round.
             var other = Math.Clamp((at - (_wave - soft) + 1) / (double)(soft + 1), 0, 1);
-            for (var side = 0; side < 2; side++)
+            for (var side = 0; side < sides; side++)
             {
-                double v = _last[(from + at) * 2 + side];
-                if (other > 0) v = v * (1 - other) + _last[(from + at - _wave) * 2 + side] * other;
-                to[i * 2 + side] = (short)(v * loud);
+                double v = _last[(from + at) * sides + side];
+                if (other > 0) v = v * (1 - other) + _last[(from + at - _wave) * sides + side] * other;
+                to[i * sides + side] = (short)(v * loud);
             }
         }
     }
@@ -48,22 +48,22 @@ internal sealed class Mend(int rate)
     /// <summary>Lets the beginning of a sound come out of what would have followed, if the game hadn't waited.</summary>
     public void Join(Span<short> sound)
     {
-        Span<short> old = new short[Math.Min(sound.Length, Soft * 2)];
+        Span<short> old = new short[Math.Min(sound.Length, Soft * sides)];
         Go(old);
-        Blend(old, sound);
+        Blend(old, sound, sides);
     }
 
     /// <summary>The beginning of a sound comes out of another.</summary>
-    public static void Blend(ReadOnlySpan<short> old, Span<short> sound)
+    public static void Blend(ReadOnlySpan<short> old, Span<short> sound, int sides)
     {
-        var n = Math.Min(old.Length, sound.Length) / 2;
-        for (var i = 0; i < n * 2; i++) sound[i] = (short)(old[i] + (sound[i] - old[i]) * ((i / 2 + 1.0) / (n + 1)));
+        var n = Math.Min(old.Length, sound.Length) / sides;
+        for (var i = 0; i < n * sides; i++) sound[i] = (short)(old[i] + (sound[i] - old[i]) * ((i / sides + 1.0) / (n + 1)));
     }
 
     /// <summary>Frames after which the sound is most like itself, between 1/400 and 1/40 of a second.</summary>
     private int Wave()
     {
-        var frames = _last.Length / 2;
+        var frames = _last.Length / sides;
         const int Step = 4;
         var (least, most) = (rate / 400, rate / 40);
         double Like(int lag)
@@ -71,7 +71,7 @@ internal sealed class Mend(int rate)
             double same = 0, one = 1, two = 1;
             for (var i = frames - most; i < frames; i += Step)
             {
-                double a = _last[i * 2] + _last[i * 2 + 1], b = _last[(i - lag) * 2] + _last[(i - lag) * 2 + 1];
+                double a = _last[i * sides] + _last[i * sides + 1], b = _last[(i - lag) * sides] + _last[(i - lag) * sides + 1];
                 (same, one, two) = (same + a * b, one + a * a, two + b * b);
             }
             return same / Math.Sqrt(one * two);

@@ -24,10 +24,15 @@ internal sealed unsafe class Audio : IDisposable
     private SoundChoice _mode = new();
     private Spread? _spread;
     private short[] _work = [];
-    private readonly short[] _last; // The last seconds as the game made them, to try a filter on.
+    private short[] _last; // The last seconds as the game made them, to try a filter on.
     private long _heard;
     private bool _playing, _trying;
-    private readonly Mend _mend;
+    private Mend _mend;
+    private int _from = 2; // How many speakers the game itself has sound for.
+    private Hidden _hidden;
+    private Unmatrix? _ear;
+    private float[] _listened = [];
+    private double _behind; // Seconds of sound with something clearly behind.
     private readonly Lock _gate = new();
     private readonly Thread? _guard;
     private volatile bool _over;
@@ -55,6 +60,17 @@ internal sealed unsafe class Audio : IDisposable
     /// <summary>How many speakers Windows has for this sound. 2 also when that isn't known.</summary>
     public int Speakers { get; private set; } = 2;
 
+    /// <summary>How many there are now, asked before a game starts.</summary>
+    public static int There()
+    {
+        if (!SDL_InitSubSystem(SDL_InitFlags.SDL_INIT_AUDIO)) return 2;
+        SDL_AudioSpec there;
+        int samples;
+        var known = SDL_GetAudioDeviceFormat(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &there, &samples);
+        SDL_QuitSubSystem(SDL_InitFlags.SDL_INIT_AUDIO);
+        return known ? there.channels : 2;
+    }
+
     /// <summary>Seconds of sound that wait, and how much faster than usual it plays.</summary>
     public (double Waiting, double Ratio) State => (_level, _ratio);
     /// <summary>How often the game had no sound in time, and how often some had to be left out because there was too much.</summary>
@@ -65,19 +81,74 @@ internal sealed unsafe class Audio : IDisposable
 
     private double Waiting => (double)SDL_GetAudioStreamQueued(_stream) / _second;
 
-    public void Add(short* data, int frames)
+    /// <summary>Whether surround is looked for in the stereo of a game, and taken out of it.</summary>
+    public enum Hidden { No, Look, Yes }
+    /// <summary>For <see cref="Hidden.Look"/>: some was found. From then on it is taken out. Called on the thread that adds the sound.</summary>
+    public Action? Found { get; set; }
+    /// <summary>What leaves the speakers now: 6 when the game has real surround, 2 when it hides some in stereo that is taken out, or else 0.</summary>
+    public int Surround => _from == 6 && Speakers > 2 ? 6 : _spread is { Decodes: true } ? 2 : 0;
+
+    public void Hide(Hidden hidden)
+    {
+        lock (_gate)
+        {
+            if (hidden == _hidden) return;
+            (_hidden, _behind) = (hidden, 0);
+            _ear = hidden == Hidden.Look ? new(_rate) : null;
+            if (_stream is null) return;
+            Look();
+            if ((_spread?.Decodes ?? false) == Decodes) return;
+            Spreads();
+            Again();
+        }
+    }
+    private bool Decodes => _hidden == Hidden.Yes && _filter is null && _from == 2 && Spread.Usable(Speakers) > 2;
+
+    /// <summary>
+    /// Games that hide surround have sounds that are quite the opposite left and right, again and again. Measured with Pace: twelve games in plain stereo
+    /// stay at 0 to 8 % behind, but for 16 % at the start of Star Fox. Rogue Squadron for the Nintendo 64 comes to 72 %, and Super Mario Sunshine to 71 % once
+    /// Surround is chosen in its options.
+    /// </summary>
+    private bool Hears(ReadOnlySpan<short> sound)
+    {
+        if (_ear is null) return false;
+        if (_listened.Length < sound.Length) _listened = new float[sound.Length];
+        for (var i = 0; i < sound.Length; i++) _listened[i] = sound[i] / 32768f;
+        _ear.Listen(_listened.AsSpan(0, sound.Length));
+        if (_ear.Seconds < 0.5) return false;
+        // Half a second at a time, and silence doesn't count.
+        // What was heard long ago fades, so that single sounds never add up over hours.
+        // In Super Mario Sunshine it is one sound now and then, but that is nearly all behind.
+        if (_ear.Loud) _behind = _ear.Behind > _ear.All * 0.25 ? _behind + 1.5 : _ear.Behind > _ear.All * 0.12 ? _behind + 0.5 : Math.Max(0, _behind - 0.01);
+        _ear.Forget();
+        return _behind >= 4;
+    }
+
+    /// <param name="from">2, or 6 for real surround.</param>
+    public void Add(short* data, int frames, int from = 2)
     {
         _came = Environment.TickCount64;
         if (_stream is null || frames == 0) return;
         lock (_gate)
         {
-            if (_trying) { _trying = false; SDL_ClearAudioStream(_stream); _mend.Heard(new short[_rate]); }
-            var sound = new ReadOnlySpan<short>(data, frames * 2);
+            if (from != _from)
+            {
+                (_from, _last, _heard, _cut, _mend) = (from, new short[_rate * from * 3], 0, null, new(_rate, from));
+                Spreads();
+            }
+            if (_trying) { _trying = false; SDL_ClearAudioStream(_stream); _mend.Heard(new short[_rate * _from]); }
+            var sound = new ReadOnlySpan<short>(data, frames * _from);
+            if (Hears(sound))
+            {
+                (_hidden, _ear) = (Hidden.Yes, null);
+                if (Decodes) Spreads();
+                Found?.Invoke();
+            }
             var waiting = Waiting;
             if (waiting > _wanted * 3)
             {
                 // Fast forward, or a long wait. What comes next begins as this does, so that nobody hears where something is missing.
-                if (_cut is null) { _cut = sound[..Math.Min(sound.Length, _mend.Soft * 2)].ToArray(); _left++; }
+                if (_cut is null) { _cut = sound[..Math.Min(sound.Length, _mend.Soft * _from)].ToArray(); _left++; }
                 return;
             }
             // Once some is left out, enough of it is that it doesn't happen again at once.
@@ -86,8 +157,8 @@ internal sealed unsafe class Audio : IDisposable
             if (_work.Length < sound.Length) _work = new short[sound.Length];
             var work = _work.AsSpan(0, sound.Length);
             sound.CopyTo(work);
-            if (_cut is not null) { Mend.Blend(_cut, work); _cut = null; }
-            _run?.Work(work);
+            if (_cut is not null) { Mend.Blend(_cut, work, _from); _cut = null; }
+            if (_from == 2) _run?.Work(work);
             if (_mend.Made > 0 || waiting < 0.002)
             {
                 // It ran dry, or nearly. A little more is made up first, so that it doesn't at once again.
@@ -103,7 +174,7 @@ internal sealed unsafe class Audio : IDisposable
 
     private void Fill(int frames)
     {
-        var made = new short[frames * 2]; // Not on the stack: some emulators call from one of their own, which is far too small for it.
+        var made = new short[frames * _from]; // Not on the stack: some emulators call from one of their own, which is far too small for it.
         _mend.Go(made);
         Put(made, _spread);
     }
@@ -122,7 +193,7 @@ internal sealed unsafe class Audio : IDisposable
                     looked = Environment.TickCount64;
                     Look();
                     // Windows was set to another number of speakers while the game runs.
-                    if (_spread is not null && _spread.Channels != Spread.Usable(Speakers)) Spreads();
+                    if (_spread is not null ? _spread.Channels != Spread.Usable(Speakers) || _spread.Decodes != Decodes : Decodes) Spreads();
                 }
                 if (_over || !_playing || _trying || _heard == 0 || _mend.Made > 0.15) continue;
                 // Between two pictures little may wait. Only when the next is overdue, the sound card must not come too near to the end.
@@ -170,10 +241,11 @@ internal sealed unsafe class Audio : IDisposable
     private void Change(SoundChoice mode)
     {
         if (mode == _mode) return;
+        var before = _mode.Active;
         _mode = mode;
         if (_stream is null) return;
         Look(); // Another output may have been chosen in Windows since.
-        if (!mode.Active || _spread?.Channels != Spread.Usable(Speakers)) Spreads();
+        if (!mode.Active || !before || _spread?.Channels != Spread.Usable(Speakers)) Spreads();
         else _spread.Choice = mode;
         Again();
     }
@@ -182,7 +254,7 @@ internal sealed unsafe class Audio : IDisposable
     private void Spreads()
     {
         var mode = _mode;
-        _spread = mode.Active ? new(_rate, Speakers, mode) : null;
+        _spread = mode.Active || Decodes || _from != 2 ? new(_rate, Speakers, mode, _from, Decodes) : null;
         var spec = new SDL_AudioSpec { format = _spread is null ? SDL_AudioFormat.SDL_AUDIO_S16LE : SDL_AudioFormat.SDL_AUDIO_F32LE, channels = _spread?.Channels ?? 2, freq = _rate };
         // What waits was counted in the old way, so it goes.
         SDL_ClearAudioStream(_stream);
@@ -198,6 +270,8 @@ internal sealed unsafe class Audio : IDisposable
         {
             _filter = filter;
             _run = filter is null ? null : new(filter, _rate);
+            // An old speaker has only its own sound, so nothing is taken out of it.
+            if (_stream is not null && (_spread?.Decodes ?? false) != Decodes) Spreads();
             Again();
         }
     }
@@ -207,16 +281,16 @@ internal sealed unsafe class Audio : IDisposable
     {
         if (_stream is null || _playing) return;
         var count = (int)Math.Min(_heard, _last.Length);
-        if (count < _rate) return;
+        if (count < _rate * _from / 2) return;
         var again = new short[count];
         for (var i = 0; i < count; i++) again[i] = _last[(_heard - count + i) % _last.Length];
-        if (_filter is not null) new SoundRun(_filter, _rate).Work(again);
+        if (_filter is not null && _from == 2) new SoundRun(_filter, _rate).Work(again);
         // In and out softly, for it begins and ends in the middle of something.
-        var soft = _rate / 20 * 2;
+        var soft = _rate / 20 * _from;
         for (var i = 0; i < soft; i++) { again[i] = (short)(again[i] * (long)i / soft); again[^(i + 1)] = (short)(again[^(i + 1)] * (long)i / soft); }
         SDL_ClearAudioStream(_stream);
         SDL_SetAudioStreamFrequencyRatio(_stream, 1);
-        Put(again, _spread is null ? null : new(_rate, _spread.Channels, _mode));
+        Put(again, _spread is null ? null : new(_rate, Speakers, _mode, _from, Decodes));
         _trying = true;
         SDL_ResumeAudioStreamDevice(_stream);
     }

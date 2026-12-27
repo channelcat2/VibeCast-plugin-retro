@@ -155,7 +155,7 @@ public sealed class RetroPlugin : IPlugin
         yield return new("Sound", MenuIcons.Sound, "Sound for all games", () => "The sound filter simulates old speakers. The sound mode plays games on your surround speakers, if Windows is set up for 5.1 or 7.1. You can choose a different sound for each game in its menu.")
         {
             Value = () => GameMenu.SoundSaid(s.Sound == SoundFilter.Off ? null : GameMenu.SoundName(s.Sound), s.Mode),
-            Do = () => r.Host.ShowMenu(() => GameMenu.SoundLines(() => s.Sound, id => { s.Sound = id; s.Save(); }, null, () => s.Mode, c => { s.Mode = c; s.Save(); }), "Sound for all games"),
+            Do = () => r.Host.ShowMenu(() => GameMenu.SoundLines(() => s.Sound, id => { s.Sound = id; s.Save(); }, null, () => s.Mode, c => { s.Mode = c; s.Save(); }, around: Around.Line(() => s.Surround, c => { s.Surround = c; s.Save(); }, null)), "Sound for all games"),
         };
         yield return new("Sound", MenuIcons.Sound, "Game room sounds", () => "Plays sound effects and quiet background sounds in the game room.")
         {

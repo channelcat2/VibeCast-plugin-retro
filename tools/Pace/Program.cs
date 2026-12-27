@@ -99,6 +99,8 @@ unsafe
         var sound = new List<short>();
         var got = 0;
         core.OnSound = (data, frames) => { got += frames; for (var n = 0; n < frames * 2; n++) sound.Add(data[n]); };
+        var wide = new List<short>();
+        core.OnWide = (data, frames) => { for (var n = 0; n < frames * 6; n++) wide.Add(data[n]); };
         if (given.TryGetValue("state", out var place))
         {
             using var z = new System.IO.Compression.ZLibStream(File.OpenRead(place), System.IO.Compression.CompressionMode.Decompress);
@@ -182,8 +184,25 @@ unsafe
         File.WriteAllLines(Path.Combine(folder, name + ".csv"), Enumerable.Range(0, n).Select(k => $"{k},{took[k]:0.00},{heard[k]},{(news.Contains(k) ? 1 : 0)}{(see ? $",{other.GetValueOrDefault(k):0.00}" : "")}"));
         if (sums is not null) File.WriteAllLines(Path.Combine(folder, name + ".sums"), sums);
         Wave(Path.Combine(folder, name + ".wav"), sound, core.SampleRate);
+        Surround(name, sound, wide, core.SampleRate);
         core.Close();
         if (keep is null) try { Directory.Delete(saves, true); } catch (IOException) { }
+    }
+
+    // Whether the game has surround: for each half second with sound, how much of it comes from behind, and how loud each of six channels is.
+    void Surround(string name, List<short> stereo, List<short> wide, int rate)
+    {
+        var ear = new Unmatrix(rate);
+        var parts = new List<int>();
+        for (var at = 0; at + rate <= stereo.Count; at += rate)
+        {
+            ear.Listen([.. stereo.Skip(at).Take(rate).Select(v => v / 32768f)]);
+            parts.Add(ear.Loud ? (int)(100 * ear.Behind / ear.All) : -1);
+            ear.Forget();
+        }
+        Console.WriteLine($"{name}: % behind for each half second: {string.Join(" ", parts.Select(v => v < 0 ? "-" : v.ToString()))}; over the limit {parts.Count(v => v >= 12) / 2.0} s of {parts.Count(v => v >= 0) / 2.0} s");
+        if (wide.Count == 0) return;
+        Console.WriteLine($"{name}: six channels, {wide.Count / 6.0 / rate:0.0} s, dB: " + string.Join(" ", Enumerable.Range(0, 6).Select(c => { var sum = 0.0; for (var k = c; k < wide.Count; k += 6) sum += (double)wide[k] * wide[k]; return (10 * Math.Log10(sum / (wide.Count / 6) / 1073741824 + 1e-12)).ToString("0"); })));
     }
 
     // How many pictures pass until one is different because of a press. Some emulators never do the same twice, so the difference without a press is told as well.

@@ -14,6 +14,8 @@ internal sealed class GameSettings
     public string? Sound { get; set; }
     /// <summary>How its sound is spread over the speakers.</summary>
     public SoundChoice? Mode { get; set; }
+    /// <summary>The surround of the game itself: one of those in <see cref="Around"/>.</summary>
+    public string? Surround { get; set; }
     /// <summary>"tv", "square" or "whole".</summary>
     public string? Shape { get; set; }
     public bool? AllLines { get; set; }
@@ -50,7 +52,7 @@ internal sealed class GameSettings
     /// <summary>For the Wii U, which of its two screens are shown: one of <see cref="WiiU.Screens"/>.</summary>
     public string? Screens { get; set; }
 
-    [JsonIgnore] public bool Empty => Filter is null && Sound is null && Mode is null && Shape is null && AllLines is null && Port1 is null && Port2 is null && Ahead is null && Sharper is null && Faster is null && NoFlicker is null && Blend is null && Shades is null && Vivid is null && Pak is null && Volume is null && Intro is null && Program is null && Card is null && Speed is null && Machine is null && System is null && Remote is null && Pointer is null && Screens is null && Aim is null;
+    [JsonIgnore] public bool Empty => Filter is null && Sound is null && Mode is null && Surround is null && Shape is null && AllLines is null && Port1 is null && Port2 is null && Ahead is null && Sharper is null && Faster is null && NoFlicker is null && Blend is null && Shades is null && Vivid is null && Pak is null && Volume is null && Intro is null && Program is null && Card is null && Speed is null && Machine is null && System is null && Remote is null && Pointer is null && Screens is null && Aim is null;
 }
 
 /// <summary>How far a picture filter reaches.</summary>
@@ -62,6 +64,8 @@ internal sealed class GameRecord
     public DateTime? Played { get; set; }
     public long Seconds { get; set; }
     public bool Favourite { get; set; }
+    /// <summary>It was heard that this game hides surround in its stereo sound, see <see cref="Around"/>.</summary>
+    public bool? Surround { get; set; }
     public GameSettings Settings { get; set; } = new();
     /// <summary>The black edges of its picture, see <see cref="Retro.Edges"/>. Null while they aren't known.</summary>
     public float[]? Edges { get; set; }
@@ -204,6 +208,7 @@ internal sealed class RetroSettings
     [Personal] public string RoomSkin { get; set; } = Room.Skin.All[0].Id;
     [Personal] public string Sound { get; set; } = SoundFilter.Off;
     [Personal] public SoundChoice Mode { get; set; } = new();
+    [Personal] public string Surround { get; set; } = Around.Auto;
     /// <summary>By the kind of controller. For one console only, its id follows after a slash.</summary>
     public Dictionary<string, Dictionary<Button, int[]>> Bindings { get; set; } = [];
     /// <summary>By <see cref="Game.Id"/>.</summary>

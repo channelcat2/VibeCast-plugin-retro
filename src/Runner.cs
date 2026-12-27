@@ -285,6 +285,18 @@ internal sealed unsafe class Runner : IDisposable
     private int _rate, _volume;
     private IReadOnlyDictionary<string, string> _options = new Dictionary<string, string>();
     private SoundFilter? _sound;
+    /// <summary>Whether surround is looked for in the stereo of the game.</summary>
+    public Task<bool> Hidden(Audio.Hidden hidden) => Do(_ => { _hidden = hidden; _audio?.Hide(hidden); return true; });
+    private Audio.Hidden _hidden;
+    /// <summary>Some was found, for the first time. Called on another thread.</summary>
+    public event Action? Surrounds;
+    private void Hides()
+    {
+        _audio!.Found = () => { _hidden = Audio.Hidden.Yes; _log("this game has surround in its stereo sound"); Surrounds?.Invoke(); };
+        _audio.Hide(_hidden);
+    }
+    /// <summary>See <see cref="Audio.Surround"/>.</summary>
+    public int Surround => _audio?.Surround ?? 0;
     /// <summary>How the sound is spread over the speakers.</summary>
     public Task<bool> Mode(SoundChoice mode) => Do(_ => { _audio?.Mode(_mode = mode); return true; });
     private SoundChoice _mode = new();
@@ -351,6 +363,14 @@ internal sealed unsafe class Runner : IDisposable
         for (var i = 0; i < fits; i++) _new[_fresh + i] = data[i];
         _fresh += fits;
     }
+    private void HearWide(short* data, int frames)
+    {
+        var fits = Math.Min(frames * 6, _newWide.Length - _freshWide);
+        for (var i = 0; i < fits; i++) _newWide[_freshWide + i] = data[i];
+        _freshWide += fits;
+    }
+    private readonly short[] _newWide = new short[3 << 17];
+    private int _freshWide;
     private readonly short[] _new = new short[1 << 17]; // More than half a second, where a picture has a sixtieth.
     private int _fresh;
 
@@ -359,8 +379,10 @@ internal sealed unsafe class Runner : IDisposable
     {
         if (_fresh == 0) return;
         _shares?.Heard(_new.AsSpan(0, _fresh), _rate);
-        fixed (short* s = _new) _audio?.Add(s, _fresh / 2);
-        _fresh = 0;
+        // An old speaker, which a sound filter is, takes both sides and not six.
+        if (_freshWide > 0 && _sound is null) fixed (short* s = _newWide) _audio?.Add(s, _freshWide / 6, 6);
+        else fixed (short* s = _new) _audio?.Add(s, _fresh / 2);
+        (_fresh, _freshWide) = (0, 0);
     }
 
     private void Run()
@@ -385,6 +407,8 @@ internal sealed unsafe class Runner : IDisposable
             _audio.Volume(_volume = _session.Volume);
             _audio.Filter(_sound = _session.Sound);
             core.OnSound = Hear;
+            core.OnWide = HearWide;
+            Hides();
             // How others shake comes from where the game is run.
             if (_follow is null) core.OnShake = (player, strong, weak) => { var s = _shares; for (var i = 0; i < 5; i++) if ((s?.Mine(i) ?? i) == player) _pads.Shake(i, strong, weak); _shares?.Shake(player, strong, weak); };
             var rim = _session.Console.Id == "n64" && _session.Unswept is null ? new Rim() : null;
@@ -592,6 +616,7 @@ internal sealed unsafe class Runner : IDisposable
                 _audio.Volume(_volume);
                 _audio.Filter(_sound);
                 _audio.Mode(_mode);
+                Hides();
                 sounding = false;
             }
             if (_lent is not null && !away) stage.Ahead = 1;

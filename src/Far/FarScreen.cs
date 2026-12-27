@@ -75,7 +75,7 @@ internal sealed class FarScreen : Room.Running
         Sounds.Stop();
         _retro.Pads.Taken = _lent is null;
         if (_lent is null && _retro.Settings.Hdr && _retro.Host.Hdr is { Supported: true, On: false }) { _hdr = true; await _retro.Host.UseHdr(true); }
-        if (!_closed) await _retro.Host.UseSurround(GameMenu.ModeOf(_retro, _game).Surround);
+        if (!_closed) await _retro.Host.UseSurround(AllSpeakers(GameMenu.AroundOf(_retro, _game)));
         if (_closed) return;
         UpdateLayout();
         Settle();
@@ -85,6 +85,7 @@ internal sealed class FarScreen : Room.Running
         side.Refused += why => _retro.Host.Later(() => Refused(why));
         side.Offered += () => _retro.Host.Later(() => { _offers = true; TakeOver(); });
         side.Stays += why => _retro.Host.Later(() => { if (!_closed && !_gone && !_leaving) _retro.Host.Tell($"The game stays on {Host}'s PC", $"{char.ToUpper(why[0])}{why[1..]}.", MenuIcons.About); });
+        far.Distant.Surrounds += () => _retro.Host.Later(Surrounds);
         Refresh();
         far.Started += () => _retro.Host.Later(Begin);
         far.Changed += () => _retro.Host.Later(OnFar);
@@ -446,17 +447,30 @@ internal sealed class FarScreen : Room.Running
         if (player >= 0) Sounds.Play(Cue.Open);
     }
 
+    /// <summary>What comes over the line is stereo, so only surround hidden in that needs all speakers.</summary>
+    private bool AllSpeakers(Around.Plan plan) => plan.Hidden == Audio.Hidden.Yes || GameMenu.ModeOf(_retro, _game).Surround;
+    private void Surrounds()
+    {
+        if (_closed) return;
+        _retro.Settings.Of(_game).Surround = true;
+        _retro.Settings.Save();
+        Refresh();
+    }
+
     private void Refresh()
     {
         if (_far is not { } f) return;
         f.Showing = Showing();
         (f.Filter, f.Mode) = (GameMenu.SoundNow(_retro, _game), GameMenu.ModeOf(_retro, _game));
-        if (!_closed) _ = _retro.Host.UseSurround(f.Mode.Surround);
-        if (_own is { } o) { o.Showing = f.Showing; _ = o.Sound(f.Filter); _ = o.Mode(f.Mode); }
+        var around = GameMenu.AroundOf(_retro, _game);
+        f.Distant.Hidden = around.Hidden;
+        if (!_closed) _ = _retro.Host.UseSurround(AllSpeakers(around));
+        if (_own is { } o) { o.Showing = f.Showing; _ = o.Sound(f.Filter); _ = o.Mode(f.Mode); _ = o.Hidden(around.Hidden); }
         if (_runner is not { } r) return;
         r.Showing = f.Showing;
         _ = r.Sound(f.Filter);
         _ = r.Mode(f.Mode);
+        _ = r.Hidden(around.Hidden);
     }
 
     // ---- The menu ----

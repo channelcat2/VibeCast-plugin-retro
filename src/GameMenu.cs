@@ -112,6 +112,9 @@ internal static class GameMenu
     public static SoundFilter? SoundNow(Retro r, Game g) => SoundFilter.Of(SoundOf(r, g), FilterOf(r, g));
     public static string SoundName(string chosen) => chosen == SoundFilter.Match ? "Match picture filter" : SoundFilter.All.FirstOrDefault(f => f.Id == chosen)?.Name ?? "Off";
 
+    /// <summary>What to do about the surround this game has itself.</summary>
+    public static Around.Plan AroundOf(Retro r, Game g) => Around.For(r.Settings, g, ModeOf(r, g), SoundNow(r, g) is not null);
+
     /// <summary>How this game is spread over the speakers.</summary>
     public static SoundChoice ModeOf(Retro r, Game g) => r.Settings.Games.GetValueOrDefault(g.Id)?.Settings.Mode ?? r.Settings.Mode;
 
@@ -121,24 +124,25 @@ internal static class GameMenu
     public static MenuItem Sound(Retro r, Game g, Action? changed, int speakers = 0)
     {
         void Done() { r.Settings.Save(); changed?.Invoke(); }
-        bool OwnSound() => r.Settings.Games.GetValueOrDefault(g.Id)?.Settings is { } own && (own.Sound is not null || own.Mode is not null);
+        bool OwnSound() => r.Settings.Games.GetValueOrDefault(g.Id)?.Settings is { } own && (own.Sound is not null || own.Mode is not null || own.Surround is not null);
         return new("Sound", () => { })
         {
             Icon = MenuIcons.Sound, Value = () => SoundSaid(SoundNow(r, g)?.Name, ModeOf(r, g)),
             Help = "Sound filter and surround mode. " + (changed is null ? "Changes apply only to this game." : "After a change, the last few seconds play again."),
             Sub = () => SoundLines(() => SoundOf(r, g), id => { r.Settings.Of(g).Settings.Sound = id; Done(); }, () => FilterOf(r, g),
-                    () => ModeOf(r, g), c => { r.Settings.Of(g).Settings.Mode = c; Done(); }, speakers)
+                    () => ModeOf(r, g), c => { r.Settings.Of(g).Settings.Mode = c; Done(); }, speakers,
+                    Around.Possible(g.Console) ? Around.Line(() => Around.Of(r.Settings, g), c => { r.Settings.Of(g).Settings.Surround = c; Done(); }, Around.IsReal(g.Console)) : null)
                 .Append(new("Applies to", () => { }, Then.Stay)
                 {
                     Icon = MenuIcons.Pad, Value = () => OwnSound() ? "This game" : "All games", Help = "Which games use this sound filter and mode. OK shows how to use them for more or fewer games.",
                     Sub = () =>
                     [
-                        new("This game", () => { var own = r.Settings.Of(g).Settings; (own.Sound, own.Mode) = (SoundOf(r, g), ModeOf(r, g)); Done(); }, Then.Stay, OwnSound()) { Radio = true, Help = "Other games keep their sound." },
+                        new("This game", () => { var own = r.Settings.Of(g).Settings; (own.Sound, own.Mode, own.Surround) = (SoundOf(r, g), ModeOf(r, g), Around.Of(r.Settings, g)); Done(); }, Then.Stay, OwnSound()) { Radio = true, Help = "Other games keep their sound." },
                         new("All games", () =>
                         {
-                            (r.Settings.Sound, r.Settings.Mode) = (SoundOf(r, g), ModeOf(r, g));
+                            (r.Settings.Sound, r.Settings.Mode, r.Settings.Surround) = (SoundOf(r, g), ModeOf(r, g), Around.Of(r.Settings, g));
                             var own = r.Settings.Of(g).Settings;
-                            (own.Sound, own.Mode) = (null, null);
+                            (own.Sound, own.Mode, own.Surround) = (null, null, null);
                             Done();
                         }, Then.Stay, !OwnSound()) { Radio = true, Help = "Games with their own sound filter or mode keep it." },
                     ],
@@ -198,7 +202,7 @@ internal static class GameMenu
     /// <param name="get">"off", "match" or the name of a sound filter.</param>
     /// <param name="picture">The picture filter that "match" goes with. Null where every game has its own.</param>
     /// <param name="speakers">How many Windows has for it, or 0 when that isn't known.</param>
-    public static IEnumerable<MenuItem> SoundLines(Func<string> get, Action<string> set, Func<FilterChoice>? picture, Func<SoundChoice> mode, Action<SoundChoice> setMode, int speakers = 0)
+    public static IEnumerable<MenuItem> SoundLines(Func<string> get, Action<string> set, Func<FilterChoice>? picture, Func<SoundChoice> mode, Action<SoundChoice> setMode, int speakers = 0, MenuItem? around = null)
     {
         string[] all = [SoundFilter.Off, SoundFilter.Match, .. SoundFilter.All.Select(f => f.Id)];
         yield return new("Sound filter", () => { })
@@ -212,6 +216,7 @@ internal static class GameMenu
                 Help = id == SoundFilter.Off ? "Plays the original sound." : id == SoundFilter.Match ? "Follows the picture filter. A television picture gets television sound." : SoundFilter.All.First(f => f.Id == id).Help,
             }),
         };
+        if (around is not null) yield return around;
         // The mode is the first of them.
         foreach (var (at, line) in SoundMenu.Short(mode, setMode).Index())
             yield return at > 0 ? line : line with

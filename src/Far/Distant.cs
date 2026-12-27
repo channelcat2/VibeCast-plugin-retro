@@ -14,6 +14,10 @@ internal sealed class Distant(Func<byte?> number, Action whole, Action<string> l
     private int _rate;
     private SoundFilter? _filter;
     private SoundChoice? _mode;
+    private Audio.Hidden _hidden;
+    /// <summary>Whether surround is looked for in the stereo that comes, and what happens when some is found.</summary>
+    public Audio.Hidden Hidden { get; set; }
+    public event Action? Surrounds;
     private long _wished;
     private volatile Held[] _holds = [];
     private volatile Action? _wake;
@@ -63,11 +67,13 @@ internal sealed class Distant(Func<byte?> number, Action whole, Action<string> l
                 {
                     _audio?.Dispose();
                     _audio = new Audio(_rate = of, log, 0.07);
-                    (_filter, _mode, _volume) = (null, null, 100);
+                    (_filter, _mode, _volume, _hidden) = (null, null, 100, Audio.Hidden.No);
+                    _audio.Found = () => { Hidden = _hidden = Audio.Hidden.Yes; Surrounds?.Invoke(); };
                     _audio.Play(true);
                 }
                 if (filter != _filter) _audio.Filter(_filter = filter);
                 if (mode != _mode) _audio.Mode(_mode = mode);
+                if (Hidden is var hidden && hidden != _hidden) _audio.Hide(_hidden = hidden);
                 if (volume != _volume) _audio.Volume(_volume = volume);
                 unsafe { fixed (short* s = sound) _audio.Add(s, sound.Length / 2); }
                 _audio.Steer(1);

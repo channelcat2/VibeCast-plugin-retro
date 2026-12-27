@@ -38,6 +38,7 @@ internal sealed unsafe class Apart : Core
         public long Read;
         public int Sounds;
         public fixed short Sound[SoundRoom];
+        public int Channels;
         public fixed byte Log[LogRoom];
     }
 
@@ -53,6 +54,7 @@ internal sealed unsafe class Apart : Core
     private readonly (int One, int Two) _devices;
     private readonly bool _seats; // It is told who has a controller.
     private readonly Dictionary<string, string> _options;
+    private short[] _stereo = [];
     private readonly (float, float)[] _shaken = new (float, float)[Players];
 
     /// <summary>The program that runs them, beside the emulators.</summary>
@@ -186,7 +188,17 @@ internal sealed unsafe class Apart : Core
             if (_head->Stays != 0) OnCard?.Invoke((nint)_head->Place, _head->Width, _head->Height);
             else OnPicture?.Invoke((nint)_data, _head->Width, _head->Height, _head->Width * 4);
         }
-        if (_head->Sounds > 0) OnSound?.Invoke(_head->Sound, _head->Sounds);
+        if (_head->Sounds > 0 && OnSound is { } heard)
+        {
+            if (_head->Channels != 6) heard(_head->Sound, _head->Sounds);
+            else
+            {
+                OnWide?.Invoke(_head->Sound, _head->Sounds);
+                if (_stereo.Length < _head->Sounds * 2) _stereo = new short[_head->Sounds * 2];
+                Spread.Down(new(_head->Sound, _head->Sounds * 6), _stereo);
+                fixed (short* s = _stereo) heard(s, _head->Sounds);
+            }
+        }
         for (var i = 0; i < Players; i++)
             if ((_head->Shakes[i * 2], _head->Shakes[i * 2 + 1]) is var now && now != _shaken[i]) { _shaken[i] = now; OnShake?.Invoke(i, now.Item1, now.Item2); }
         if (_head->Ended != 0) Ended = true;

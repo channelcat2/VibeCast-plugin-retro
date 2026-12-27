@@ -154,7 +154,9 @@ internal sealed class PlayScreen : Room.Running
             if (Program is not null) settings.Program = Program;
             _retro.Pads.Sticks = Fit.Sticks(_game, settings);
             if (_lent is null && _retro.Settings.Hdr && _retro.Host.Hdr is { Supported: true, On: false }) { _hdr = true; await _retro.Host.UseHdr(true); }
-            if (!_closed) await _retro.Host.UseSurround(GameMenu.ModeOf(_retro, _game).Surround); // Before the sound starts.
+            var around = GameMenu.AroundOf(_retro, _game);
+            if (!_closed) await _retro.Host.UseSurround(around.Speakers); // Before the sound starts.
+            _six = around.Six && await Task.Run(Audio.There) > 2;
             await _retro.Shared.Programs(_game.Console, _gone.Token);
             if (await Task.Run(() => ConsoleFiles.Missing(_retro, _game.Console) ?? Arcade.Missing(_game) ?? WiiU.Missing(_retro, _game)) is { } missing)
             {
@@ -207,11 +209,13 @@ internal sealed class PlayScreen : Room.Running
             var library = Path.Combine(_retro.Host.Folder, mac?.Library ?? (IsMyst ? Myst.Library : _game.Console.Library));
             var system = IsMyst ? Myst.Folder(_retro) : ConsoleFiles.Folder(_retro, _game.Console); // First, since the intro is in what this brings there.
             var intro = state is null && Intro;
-            var session = new Session(_game.Console, _game.Console.Hands ? Path.Combine(saves, Path.GetFileNameWithoutExtension(rom)) : null, Fit.Ahead(_game, settings), library, rom, saves, system, mac is null ? Shaders.Named(_game.Console, Fit.Options(_game, settings, _retro.Pads.All.Count, intro), _retro.Host.Data, _retro.Host.Folder) : Mac.Options(_game, settings, _retro.Host.Data, mac.Second, opens), Fit.First(_game, settings), Fit.Second(_game, settings, _retro.Pads.All.Count), _retro.Host.Hdr.On, settings.Volume ?? 100, GameMenu.SoundNow(_retro, _game), Fit.Finer(_game, settings), _retro.Settings.Of(_game).Edges, Fit.Unswept(_game));
+            var session = new Session(_game.Console, _game.Console.Hands ? Path.Combine(saves, Path.GetFileNameWithoutExtension(rom)) : null, Fit.Ahead(_game, settings), library, rom, saves, system, mac is null ? Shaders.Named(_game.Console, Around.Asked(Fit.Options(_game, settings, _retro.Pads.All.Count, intro), _game, _six), _retro.Host.Data, _retro.Host.Folder) : Mac.Options(_game, settings, _retro.Host.Data, mac.Second, opens), Fit.First(_game, settings), Fit.Second(_game, settings, _retro.Pads.All.Count), _retro.Host.Hdr.On, settings.Volume ?? 100, GameMenu.SoundNow(_retro, _game), Fit.Finer(_game, settings), _retro.Settings.Of(_game).Edges, Fit.Unswept(_game));
             _core = await Task.Run(() => Far.Netplay.Mark(library));
             if (_closed) return;
             var runner = _runner = new Runner(session, _view.Handle, _retro.Pads, Showing(), _retro.Host.Log, _lent) { Deaf = _lent is not null, Taken = () => _retro.Host.ButtonsTaken };
             _ = runner.Mode(GameMenu.ModeOf(_retro, _game));
+            _ = runner.Hidden(around.Hidden);
+            runner.Surrounds += () => _retro.Host.Later(() => { if (!_closed && _runner == runner) Surrounds(); });
             runner.Shares = _sharing;
             if (_sharing?.Net is not null) Apply();
             runner.Failed += why => _retro.Host.Later(() => Fail(_game.Console.Id == Arcade.Id && why == Runner.Refused ? Arcade.Refused(_game) : why));
@@ -453,7 +457,7 @@ internal sealed class PlayScreen : Room.Running
         var s = Settings();
         // The game asks anew which card is there.
         await Task.Run(() => Dos.Listed(_game, _retro.Host.Data, s));
-        await r.Rebuild(Fit.Options(_game, s, Playing, Intro));
+        await r.Rebuild(Around.Asked(Fit.Options(_game, s, Playing, Intro), _game, _six));
     }
 
     private bool IsDos => _game.Console.Id == Dos.Id && !IsMyst;
@@ -892,7 +896,20 @@ internal sealed class PlayScreen : Room.Running
         _ = r.Sound(GameMenu.SoundNow(_retro, _game));
         var mode = GameMenu.ModeOf(_retro, _game);
         _ = r.Mode(mode); // At once. The sound finds out by itself when there are more speakers.
-        _ = _retro.Host.UseSurround(mode.Surround);
+        var around = GameMenu.AroundOf(_retro, _game);
+        _ = r.Hidden(around.Hidden);
+        _ = _retro.Host.UseSurround(around.Speakers);
+    }
+
+    /// <summary>The emulator was asked for six channels when it started. Some can't change that later.</summary>
+    private bool _six;
+
+    /// <summary>Surround was found in the stereo of this game. The next time it begins that way.</summary>
+    private void Surrounds()
+    {
+        _retro.Settings.Of(_game).Surround = true;
+        _retro.Settings.Save();
+        _ = _retro.Host.UseSurround(GameMenu.AroundOf(_retro, _game).Speakers);
     }
 
     /// <summary>For the Wii U: from the picture of the television to that of its controller, and back.</summary>
@@ -912,7 +929,7 @@ internal sealed class PlayScreen : Room.Running
     {
         if (_runner is not { } r) return;
         var s = Settings();
-        var (options, one, two) = (Fit.Options(_game, s, Playing, Intro), Fit.First(_game, s), Fit.Second(_game, s, Playing));
+        var (options, one, two) = (Around.Asked(Fit.Options(_game, s, Playing, Intro), _game, _six), Fit.First(_game, s), Fit.Second(_game, s, Playing));
         if (_sharing?.Net is not null)
         {
             if (Far.Netplay.Plugs(one, two)) options = Far.Netplay.Options(_game.Console, options);

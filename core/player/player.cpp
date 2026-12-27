@@ -57,6 +57,7 @@ struct Head
     int64_t read; // When the game last asked for the buttons of the first player.
     int32_t sounds; // In pairs.
     int16_t sound[SoundRoom];
+    int32_t channels; // 2, or 6 from an emulator with real surround: front left and right, middle, bass, rear left and right.
     char log[LogRoom];
 };
 constexpr size_t DataAt = 1 << 20;
@@ -68,6 +69,7 @@ static size_t room;
 static std::mutex lock_; // Some of the emulators call from other threads.
 static std::string said;
 static std::vector<int16_t> heard;
+static unsigned channels = 2; // Of what was heard.
 static std::map<std::string, std::string> options;
 static std::string saves, systems;
 static bool optionsNew;
@@ -263,6 +265,45 @@ static bool FromGl(unsigned w, unsigned h)
     return from != nullptr;
 }
 
+// ---- Sound for more than two speakers, as RetroArch takes it since 2026 ----
+
+constexpr unsigned AudioMulti = 94 | RETRO_ENVIRONMENT_EXPERIMENTAL;
+struct Multi
+{
+    size_t(RETRO_CALLCONV* whole)(const int16_t* data, size_t frames, unsigned channels, unsigned layout);
+    size_t(RETRO_CALLCONV* real)(const float* data, size_t frames, unsigned channels, unsigned layout);
+};
+
+static int16_t Sample(int16_t v) { return v; }
+static int16_t Sample(float v) { return (int16_t)std::clamp(v * 32767.f, -32768.f, 32767.f); }
+
+/// The bits of "layout" say which speakers there are, in the order of Windows. What goes to more than one pair at the rear becomes one pair.
+template <class T> static size_t RETRO_CALLCONV Wide(const T* data, size_t frames, unsigned count, unsigned layout)
+{
+    std::lock_guard g(lock_);
+    if (channels == 2)
+    {
+        // What came before this was stereo.
+        std::vector<int16_t> before;
+        for (size_t i = 0; i + 1 < heard.size(); i += 2) before.insert(before.end(), { heard[i], heard[i + 1], 0, 0, 0, 0 });
+        heard.swap(before);
+        channels = 6;
+    }
+    if (heard.size() + frames * 6 > SoundRoom) return frames;
+    int place[32];
+    unsigned known = 0;
+    for (int bit = 0; bit < 32 && known < std::min(count, 32u); bit++) if (layout >> bit & 1)
+        place[known++] = bit < 4 ? bit : bit == 4 || bit == 9 ? 4 : bit == 5 || bit == 10 ? 5 : -1;
+    bool four = (layout & 0x630) == 0x630;
+    for (size_t i = 0; i < frames; i++, data += count)
+    {
+        int all[6] = {};
+        for (unsigned c = 0; c < known; c++) if (place[c] >= 0) all[place[c]] += four && place[c] >= 4 ? Sample(data[c]) * 7 / 10 : Sample(data[c]);
+        for (int v : all) heard.push_back((int16_t)std::clamp(v, -32768, 32767));
+    }
+    return frames;
+}
+
 static bool Environment(unsigned what, void* data)
 {
     switch (what)
@@ -301,6 +342,7 @@ static bool Environment(unsigned what, void* data)
             shown.D3DCompile = D3DCompile;
             *(void**)data = &shown;
             return true;
+        case AudioMulti: *(Multi*)data = { Wide<int16_t>, Wide<float> }; return true;
         case RETRO_ENVIRONMENT_GET_VARIABLE:
         {
             auto v = (retro_variable*)data;
@@ -511,9 +553,12 @@ static void Video(const void* data, unsigned w, unsigned h, size_t pitch)
 static size_t Audio(const int16_t* data, size_t frames)
 {
     std::lock_guard g(lock_);
-    if (heard.size() + frames * 2 <= SoundRoom) heard.insert(heard.end(), data, data + frames * 2);
+    if (heard.size() + frames * channels > SoundRoom) return frames;
+    if (channels == 2) heard.insert(heard.end(), data, data + frames * 2);
+    else for (size_t i = 0; i < frames; i++) heard.insert(heard.end(), { data[i * 2], data[i * 2 + 1], 0, 0, 0, 0 });
     return frames;
 }
+
 static void AudioOne(int16_t left, int16_t right) { int16_t both[] = { left, right }; Audio(both, 1); }
 static void Poll() {}
 
@@ -684,7 +729,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR line, int)
         if (order != Close && order != Load) { head->discs = changer.get_num_images ? changer.get_num_images() : 0; head->disc = changer.get_image_index ? changer.get_image_index() : 0; }
         {
             std::lock_guard g(lock_);
-            head->sounds = (int)heard.size() / 2;
+            head->sounds = (int)(heard.size() / channels);
+            head->channels = (int32_t)channels;
             memcpy(head->sound, heard.data(), heard.size() * 2);
             heard.clear();
             memcpy(head->log, said.c_str(), said.size() + 1);
