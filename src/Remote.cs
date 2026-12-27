@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.IO;
 using System.Text;
 
@@ -153,5 +154,60 @@ internal static class Remote
         var file = Path.Combine(saves, "User", "Config", "WiimoteNew.ini");
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         File.WriteAllText(file, Write(options[Kind], options.GetValueOrDefault(Stick, Point)));
+        if (options.TryGetValue(Heard, out var sound)) Speak(Path.Combine(saves, "User", "Wii", "shared2", "sys", "SYSCONF"), sound == "surround");
+    }
+
+    /// <summary>The setting "Sound" of the console itself, which its games go by. Most have none of their own.</summary>
+    public const string Heard = "vibecast_sound";
+    private const int Room = 0x4000;
+
+    /// <summary>Sets the console to surround or to stereo, in the file where it keeps its settings. Without one it gets what the emulator gives a new console.</summary>
+    internal static void Speak(string file, bool surround)
+    {
+        var all = File.Exists(file) ? File.ReadAllBytes(file) : [];
+        if (all.Length != Room || !all.AsSpan().StartsWith("SCv0"u8)) all = Fresh();
+        var at = all.AsSpan().IndexOf("IPL.SND"u8);
+        if (at < 1 || all[at - 1] != (3 << 5 | 6)) return; // It isn't one byte with this name.
+        var now = (byte)(surround ? 2 : 1);
+        if (all[at + 7] == now && File.Exists(file)) return;
+        all[at + 7] = now;
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllBytes(file, all);
+    }
+
+    /// <summary>The settings of a console that is new, as Dolphin has them (SysConf.cpp): where each begins, then its kind, its name and what it holds.</summary>
+    private static byte[] Fresh()
+    {
+        const int large = 1, small = 2, one = 3, four = 5, yes = 7;
+        static byte[] Of(int size, params (int At, byte Is)[] known) { var b = new byte[size]; foreach (var (at, v) in known) b[at] = v; return b; }
+        var name = new byte[22];
+        Encoding.BigEndianUnicode.GetBytes("dolphin").CopyTo(name, 0);
+        name[21] = 7;
+        (int Kind, string Name, byte[] Data)[] parts =
+        [
+            (large, "BT.DINF", new byte[0x461]), (large, "BT.CDIF", new byte[0x205]), (four, "BT.SENS", [0, 0, 0, 3]), (one, "BT.BAR", [1]), (one, "BT.SPKV", [0x58]), (one, "BT.MOT", [1]),
+            (small, "IPL.NIK", name), (one, "IPL.LNG", [1]), (large, "IPL.SADR", Of(0x1008, (0, 0x6C))), (small, "IPL.PC", Of(0x4A, (1, 4), (2, 0x14))), (four, "IPL.CB", new byte[4]),
+            (one, "IPL.AR", [1]), (one, "IPL.SSV", [1]), (yes, "IPL.CD", [0]), (yes, "IPL.CD2", [0]), (yes, "IPL.EULA", [1]), (one, "IPL.UPT", [2]), (one, "IPL.PGS", [0]), (one, "IPL.E60", [1]),
+            (one, "IPL.DH", [0]), (four, "IPL.INC", [0, 0, 0, 8]), (four, "IPL.FRC", [0, 0, 0, 0x28]), (small, "IPL.IDL", [0, 1]), (four, "NET.WCFG", [0, 0, 0, 1]), (four, "NET.CTPC", new byte[4]),
+            (one, "WWW.RST", [0]), (yes, "MPLS.MOVIE", [1]), (one, "IPL.SND", [1]),
+        ];
+        var all = new byte[Room];
+        "SCv0"u8.CopyTo(all);
+        BinaryPrimitives.WriteUInt16BigEndian(all.AsSpan(4), (ushort)parts.Length);
+        var at = 6 + 2 * (parts.Length + 1);
+        for (var i = 0; i < parts.Length; i++)
+        {
+            var (kind, called, data) = parts[i];
+            BinaryPrimitives.WriteUInt16BigEndian(all.AsSpan(6 + 2 * i), (ushort)at);
+            all[at++] = (byte)(kind << 5 | called.Length - 1);
+            at += Encoding.ASCII.GetBytes(called, all.AsSpan(at));
+            if (kind == large) { BinaryPrimitives.WriteUInt16BigEndian(all.AsSpan(at), (ushort)(data.Length - 1)); at += 2; }
+            if (kind == small) all[at++] = (byte)(data.Length - 1);
+            data.CopyTo(all, at);
+            at += data.Length;
+        }
+        BinaryPrimitives.WriteUInt16BigEndian(all.AsSpan(6 + 2 * parts.Length), (ushort)at);
+        "SCed"u8.CopyTo(all.AsSpan(Room - 4));
+        return all;
     }
 }

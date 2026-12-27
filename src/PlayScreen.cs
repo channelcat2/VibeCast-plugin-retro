@@ -156,7 +156,7 @@ internal sealed class PlayScreen : Room.Running
             if (_lent is null && _retro.Settings.Hdr && _retro.Host.Hdr is { Supported: true, On: false }) { _hdr = true; await _retro.Host.UseHdr(true); }
             var around = GameMenu.AroundOf(_retro, _game);
             if (!_closed) await _retro.Host.UseSurround(around.Speakers); // Before the sound starts.
-            _six = around.Six && await Task.Run(Audio.There) > 2;
+            _six = around.Six && (!Around.IsReal(_game.Console) || await Task.Run(Audio.There) > 2);
             await _retro.Shared.Programs(_game.Console, _gone.Token);
             if (await Task.Run(() => ConsoleFiles.Missing(_retro, _game.Console) ?? Arcade.Missing(_game) ?? WiiU.Missing(_retro, _game)) is { } missing)
             {

@@ -185,6 +185,7 @@ unsafe
         if (sums is not null) File.WriteAllLines(Path.Combine(folder, name + ".sums"), sums);
         Wave(Path.Combine(folder, name + ".wav"), sound, core.SampleRate);
         Surround(name, sound, wide, core.SampleRate);
+        if (wide.Count > 0) File.WriteAllBytes(Path.Combine(folder, name + ".six"), MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(wide)).ToArray()); // Bare numbers: left, right, center, bass, left and right behind.
         core.Close();
         if (keep is null) try { Directory.Delete(saves, true); } catch (IOException) { }
     }

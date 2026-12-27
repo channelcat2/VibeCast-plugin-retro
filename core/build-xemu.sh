@@ -108,7 +108,7 @@ bool six_there;
 int16_t six_frame[256][6];
 #define SIX_AT 0x10000
 #define SIX_HALF 0x400
-#define SIX_MOST_CYCLES 3000000 /* More than three times what the EP has for one block */
+#define SIX_MOST_RUNS 3000 /* Of 1000 cycles: more than three times what the EP has for one block */
 static uint32_t six_blocks[2][12][256];
 """),
     ('static uint32_t circular_scatter_gather_rw(', """static void six_take(MCPXAPUState *d)
@@ -149,8 +149,11 @@ static uint32_t circular_scatter_gather_rw("""),
             six_take(d);
         } else if (d->ep_frame_div % 8 == 0) {
 """),
-    ('                dsp_run(d->ep.dsp, 1000);\n', """                dsp_run(d->ep.dsp, 1000);
-                if (dsp_get_cycle_count(d->ep.dsp) > SIX_MOST_CYCLES) {
+    ('            dsp_set_cycle_count(d->ep.dsp, 0);\n            do {\n                dsp_run(d->ep.dsp, 1000);\n', """            dsp_set_cycle_count(d->ep.dsp, 0);
+            int runs = 0;
+            do {
+                dsp_run(d->ep.dsp, 1000);
+                if (++runs > SIX_MOST_RUNS) {
                     six_there = true;
                     break;
                 }

@@ -28,7 +28,7 @@ internal static class Around
 
     /// <summary>What to do about the sound of a game.</summary>
     /// <param name="Speakers">All speakers are needed, so Windows has to be set to them.</param>
-    /// <param name="Six">The emulator is asked for six channels.</param>
+    /// <param name="Six">The emulator is asked for six channels, or the Wii is set to surround.</param>
     public readonly record struct Plan(bool Speakers, bool Six, Audio.Hidden Hidden);
 
     /// <param name="mode">The sound mode of the game.</param>
@@ -41,13 +41,14 @@ internal static class Around
         if (filter) return new(mode.Surround, false, Audio.Hidden.No);
         // Until some was heard, the game goes out as it came. Then it is remembered, and the next time it begins in surround.
         var known = chosen == On || s.Games.GetValueOrDefault(g.Id)?.Surround == true;
-        return new(mode.Surround || known, false, known ? Audio.Hidden.Yes : Audio.Hidden.Look);
+        return new(mode.Surround || known, g.Console.Id == Remote.Id, known ? Audio.Hidden.Yes : Audio.Hidden.Look);
     }
 
-    /// <summary>Asks the emulator for six channels, or for two.</summary>
+    /// <summary>Asks the emulator for six channels, or for two. The games of a Wii go by the setting of the console.</summary>
     public static Dictionary<string, string> Asked(Dictionary<string, string> options, Game g, bool six)
     {
         if (Real.TryGetValue(g.Console.Id, out var how)) options[how.Option] = six ? how.Value : "stereo";
+        if (g.Console.Id == Remote.Id) options[Remote.Heard] = six ? "surround" : "stereo";
         return options;
     }
 
