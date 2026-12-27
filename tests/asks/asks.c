@@ -1,5 +1,5 @@
 // An emulator that emulates nothing. Its sound is what it was told about the buttons: at the left all of the first player at once, as the emulator of the
-// PlayStation 2 asks for them, and at the right the same, asked for one by one. ControllerTests looks whether they agree.
+// PlayStation 2 asks for them, and at the right the same, asked for one by one. After them, how far L2 and R2 are pressed. ControllerTests looks whether they agree.
 // Built with: cl /O1 /GS- /LD asks.c /link /NODEFAULTLIB /NOENTRY /OUT:asks_libretro.dll
 #include <stddef.h>
 #include <stdint.h>
@@ -49,5 +49,7 @@ API void retro_run(void)
     all = state(0, 1, 0, 256);
     for (i = 0; i < 16; i++) if (state(0, 1, 0, i)) each |= (int16_t)(1 << i);
     for (i = 0; i < 1600; i += 2) { sound[i] = all; sound[i + 1] = each; }
+    sound[2] = state(0, 5, 2, 12);
+    sound[3] = state(0, 5, 2, 13);
     batch(sound, 800);
 }

@@ -29,7 +29,9 @@ internal sealed record Info(string Title, string Console, bool Sticks, bool Paus
 internal sealed record Hello(string Who, List<string> Pads, bool Net = false, string? Why = null);
 
 /// <summary>What a controller holds.</summary>
-internal readonly record struct Held(int Buttons, float X, float Y, float OtherX, float OtherY);
+/// <param name="L">How far L2 is pressed, from 0 to 1, on consoles that ask for it. At 0 only <paramref name="Buttons"/> counts.</param>
+/// <param name="R">The same of R2.</param>
+internal readonly record struct Held(int Buttons, float X, float Y, float OtherX, float OtherY, float L = 0, float R = 0);
 
 /// <summary>
 /// What goes between who runs a game and those who joined it. The first byte says what it is; the server knows 1, 2, 10 and 255. Whatever comes
@@ -104,7 +106,7 @@ internal static class Msg
         for (var i = 0; i < pads.Length; i++)
         {
             var (at, p) = (8 + i * 8, pads[i]);
-            BinaryPrimitives.WriteInt32LittleEndian(m.AsSpan(at), p.Buttons);
+            BinaryPrimitives.WriteInt32LittleEndian(m.AsSpan(at), p.Buttons & 0xFFFF | Part8(p.L) << 16 | Part8(p.R) << 24); // Versions before 1.97 leave out the upper half.
             (m[at + 4], m[at + 5], m[at + 6], m[at + 7]) = (Small(p.X), Small(p.Y), Small(p.OtherX), Small(p.OtherY));
         }
         return m;
@@ -119,7 +121,7 @@ internal static class Msg
         for (var i = 0; i < pads.Length; i++)
         {
             var p = m[(8 + i * 8)..];
-            pads[i] = new(BinaryPrimitives.ReadInt32LittleEndian(p) & 0xFFFF, Large(p[4]), Large(p[5]), Large(p[6]), Large(p[7]));
+            pads[i] = new(BinaryPrimitives.ReadInt32LittleEndian(p) & 0xFFFF, Large(p[4]), Large(p[5]), Large(p[6]), Large(p[7]), p[2] / 255f, p[3] / 255f);
         }
         return true;
     }
@@ -129,6 +131,7 @@ internal static class Msg
 
     // ---- Netplay ----
 
+    private static int Part8(float v) => (int)Math.Round(Math.Clamp(v, 0, 1) * 255);
     private static byte Small(float v) => (byte)(sbyte)Math.Round(Math.Clamp(v, -1, 1) * 127);
     private static float Large(byte v) => Math.Max(-1, (sbyte)v / 127f);
     /// <summary>As it arrives elsewhere, for it must be the same everywhere.</summary>

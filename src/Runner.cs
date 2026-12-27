@@ -741,6 +741,8 @@ internal sealed unsafe class Runner : IDisposable
         var keys = shares?.Keys ?? 0; // Below 0 while somebody here only watches.
         if (keys >= 0) now[keys] = Keys;
         core.Sticks.AsSpan().Clear();
+        core.Triggers.AsSpan().Clear();
+        var pressed = _session.Console.Triggers;
         var tick = Environment.TickCount64;
         var (menu, fast, stick, firing) = (false, false, (X: 0f, Y: 0f), (Fire: false, Cursor: false, Turbo: false, Pause: false));
         fixed (int* n = now)
@@ -762,6 +764,7 @@ internal sealed unsafe class Runner : IDisposable
                     if (player < 0) continue;
                     to[player] |= b;
                     if (Sticks) core.Sticks[player] = (Dead(p.Axis(0)), Dead(p.Axis(1)), Dead(p.Axis(2)), Dead(p.Axis(3)));
+                    if (pressed) core.Triggers[player] = (Math.Max(core.Triggers[player].L, p.Far(Button.L2)), Math.Max(core.Triggers[player].R, p.Far(Button.R2)));
                     fast |= p.Holds(Button.Fast);
                     if (player != 0) continue;
                     stick = (Dead(p.Axis(0)) + Way(b, Button.Right) - Way(b, Button.Left), Dead(p.Axis(1)) + Way(b, Button.Down) - Way(b, Button.Up));
@@ -770,14 +773,14 @@ internal sealed unsafe class Runner : IDisposable
         }
         if (shares is not null)
         {
-            shares.Read(now, core.Sticks, lead?.Frame);
+            shares.Read(now, core.Sticks, lead?.Frame, pressed ? core.Triggers : null);
             if (_afar is not null)
             {
                 // Whoever runs the game gets it as it would be given to the emulator here.
                 if (menu) MenuAsked?.Invoke();
                 if (_ignored == 1) { for (var i = 0; i < 5; i++) _held[i] = now[i]; _ignored = 2; }
                 var all = new Far.Held[5];
-                for (var i = 0; i < 5; i++) { _held[i] &= now[i]; all[i] = new(now[i] & ~_held[i], core.Sticks[i].X, core.Sticks[i].Y, core.Sticks[i].OtherX, core.Sticks[i].OtherY); }
+                for (var i = 0; i < 5; i++) { _held[i] &= now[i]; LetGo(core, i); all[i] = new(now[i] & ~_held[i], core.Sticks[i].X, core.Sticks[i].Y, core.Sticks[i].OtherX, core.Sticks[i].OtherY, core.Triggers[i].L, core.Triggers[i].R); }
                 if (_session.Console.Id == "n64" && (Keys & Cross) != 0 && keys >= 0) all[keys] = new(all[keys].Buttons & ~Cross, Full(all[keys].Buttons, Button.Right) - Full(all[keys].Buttons, Button.Left), Full(all[keys].Buttons, Button.Down) - Full(all[keys].Buttons, Button.Up), all[keys].OtherX, all[keys].OtherY);
                 Relays?.Invoke(all);
                 return;
@@ -800,6 +803,7 @@ internal sealed unsafe class Runner : IDisposable
         for (var i = 0; i < 5; i++)
         {
             _held[i] &= now[i];
+            LetGo(core, i);
             core.Held[i] = wii ? Remote.Wire(now[i] & ~_held[i], kind) : _session.Console.Wire(now[i] & ~_held[i]);
         }
         if (wii)
@@ -864,6 +868,13 @@ internal sealed unsafe class Runner : IDisposable
             core.Aim = (Math.Clamp(a.X + m.X / 1400f + stick.X * 0.014f, 0, 1), Math.Clamp(a.Y + m.Y / 1050f + stick.Y * 0.016f, 0, 1),
                 m.Left || Has(Button.B) || Has(Button.R), m.Right || Has(Button.A) || Has(Button.L), Has(Button.X), Has(Button.Start));
         }
+    }
+
+    /// <summary>A trigger that is still held from the menu does nothing, as any other button, until it was let go.</summary>
+    private void LetGo(Core core, int player)
+    {
+        var (t, was) = (core.Triggers[player], _held[player]);
+        core.Triggers[player] = ((was >> (int)Button.L2 & 1) != 0 ? 0 : t.L, (was >> (int)Button.R2 & 1) != 0 ? 0 : t.R);
     }
 
     private string? Setting(string name) => (_options.Count > 0 ? _options : _session.Options).GetValueOrDefault(name);

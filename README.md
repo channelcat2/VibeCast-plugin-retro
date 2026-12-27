@@ -170,9 +170,9 @@ The games are shown as a list or in the game room. The room is what one sees at 
 | L, R | Shoulders | Q, W |
 | Nintendo 64 | Left stick is the stick, right stick the four C buttons. A is the lower button, B the left one, Z the left trigger, L the left shoulder, R the right shoulder and the right trigger. The right and the upper button are C down and C up as well | Arrows are the stick |
 | PlayStation, PlayStation 2 | Each button in its place, with both sticks in games that know them | |
-| Dreamcast | Each button in its place, L and R are the triggers | |
+| Dreamcast | Each button in its place, L and R are the triggers, and how far they are pressed counts | |
 | Arcade | 1, 2, 3 and 4 are the lower, right, left and upper button, 5 and 6 the shoulders, the triggers gas and brake. Select is a coin | |
-| GameCube | A is the lower button, B the left one, X the right one, Y the upper one, Z the right shoulder, right stick the C stick | |
+| GameCube | A is the lower button, B the left one, X the right one, Y the upper one, Z the right shoulder, right stick the C stick. L and R are the triggers, and how far they are pressed counts (`GameSystem.Triggers`) | |
 | Wii | With a Nunchuk: A is the lower button, B the right trigger, Z and C the left trigger and the left shoulder, 2 the right button, 1 the left stick pressed in, Home the right stick pressed in, + and − are Start and Back. The left button shakes the Wii Remote, the upper one the Nunchuk. Held sideways: 2 is the lower button, 1 the left one, A the right one, B the upper one, and a shoulder or trigger shakes it | The mouse is the pointer |
 | Xbox | Each button in its place. White is the left shoulder, Black the right one | |
 | Xbox 360 | Each button in its place | |

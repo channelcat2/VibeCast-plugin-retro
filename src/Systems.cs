@@ -19,6 +19,8 @@ internal sealed record GameSystem(string Id, string Name, string Emulator, strin
     public bool Hands { get; init; } = true;
     /// <summary>Its controllers have sticks, so that those don't stand for the cross.</summary>
     public bool Sticks { get; init; }
+    /// <summary>Its triggers tell how far they are pressed, and the emulator asks for that. The PlayStation 2 is not among them: there the lightest touch already counts as a press.</summary>
+    public bool Triggers { get; init; }
     /// <summary>Its games come on discs. The emulator reads the file by itself.</summary>
     public bool Discs { get; init; }
     /// <summary>What it draws is made of surfaces in space, which can be drawn finer than it did.</summary>
@@ -115,7 +117,7 @@ internal sealed record GameSystem(string Id, string Name, string Emulator, strin
         // The emulator has a free starting program of its own. A disc is packed, or it is a few files that a .gdi lists.
         new("dc", "Dreamcast", "flycast", "Sega - Dreamcast", ".gdi", ".chd", ".cdi", ".cue", ".m3u")
         {
-            Players = 4, Sticks = true, Discs = true, Solid = true, Hands = false, Apart = true, Largest = 2L << 30, Colour = Look.Rgb(0xD9702E),
+            Players = 4, Sticks = true, Triggers = true, Discs = true, Solid = true, Hands = false, Apart = true, Largest = 2L << 30, Colour = Look.Rgb(0xD9702E),
             Buttons = Cross((Button.B, "A"), (Button.A, "B"), (Button.Y, "X"), (Button.X, "Y"), (Button.L2, "L"), (Button.R2, "R"), (Button.Start, "Start")),
         },
         new("ps2", "PlayStation 2", "pcsx2", "Sony - PlayStation 2", ".iso", ".cso", ".zso", ".elf", ".chd", ".cue", ".m3u")
@@ -125,7 +127,7 @@ internal sealed record GameSystem(string Id, string Name, string Emulator, strin
         },
         new("xbox", "Xbox", "xemu", "Microsoft - Xbox", ".iso", ".xiso")
         {
-            Players = 4, Sticks = true, Discs = true, Solid = true, Hands = false, Apart = true, Largest = 9L << 30, Colour = Look.Rgb(0x5FA024),
+            Players = 4, Sticks = true, Triggers = true, Discs = true, Solid = true, Hands = false, Apart = true, Largest = 9L << 30, Colour = Look.Rgb(0x5FA024),
             Buttons = Cross((Button.B, "A"), (Button.A, "B"), (Button.Y, "X"), (Button.X, "Y"), (Button.L, "White"), (Button.R, "Black"), (Button.L2, "L"), (Button.R2, "R"), (Button.L3, "L3"), (Button.R3, "R3"), (Button.Start, "Start"), (Button.Select, "Back")),
         },
         new("ps3", "PlayStation 3", "rpcs3", "Sony - PlayStation 3", ".iso", ".sfb", ".sfo")
@@ -147,14 +149,14 @@ internal sealed record GameSystem(string Id, string Name, string Emulator, strin
         },
         new("gc", "GameCube", "dolphin", "Nintendo - GameCube", ".rvz", ".iso", ".gcm", ".ciso", ".gcz", ".dol", ".m3u")
         {
-            Players = 4, Sticks = true, Discs = true, Solid = true, Hands = false, Apart = true, Largest = 2L << 30, Colour = Look.Rgb(0x6A5ACD),
+            Players = 4, Sticks = true, Triggers = true, Discs = true, Solid = true, Hands = false, Apart = true, Largest = 2L << 30, Colour = Look.Rgb(0x6A5ACD),
             Buttons = Cross((Button.B, "A"), (Button.Y, "B"), (Button.A, "X"), (Button.X, "Y"), (Button.L2, "L"), (Button.R2, "R"), (Button.R, "Z"), (Button.Start, "Start")),
             // A is the large one that the thumb lies on, with B at its left, X at its right and Y above. The emulator goes by the letters.
             Wires = new Dictionary<Button, Button> { [Button.B] = Button.A, [Button.Y] = Button.B, [Button.A] = Button.X, [Button.X] = Button.Y },
         },
         new(Remote.Id, "Wii", "dolphin", "Nintendo - Wii", ".wbfs", ".rvz", ".iso", ".wia", ".wad", ".ciso", ".gcz", ".dol", ".m3u")
         {
-            Players = 4, Sticks = true, Discs = true, Solid = true, Hands = false, Apart = true, Largest = 9L << 30, Colour = Look.Rgb(0x35B4DC),
+            Players = 4, Sticks = true, Triggers = true, Discs = true, Solid = true, Hands = false, Apart = true, Largest = 9L << 30, Colour = Look.Rgb(0x35B4DC),
             // Of the remote with the Nunchuk. What they are on the others is in Remote.
             Buttons = Cross((Button.B, "A"), (Button.R2, "B"), (Button.L2, "Z"), (Button.L, "C"), (Button.Y, "Shake"), (Button.X, "Shake Nunchuk"), (Button.A, "2"), (Button.L3, "1"), (Button.R, "Tilt"), (Button.R3, "Home"), (Button.Start, "+"), (Button.Select, "−")),
         },

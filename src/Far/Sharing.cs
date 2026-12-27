@@ -337,7 +337,7 @@ internal sealed class Sharing : IShares, IDisposable
 
     /// <summary>Adds what the others hold to what is held here.</summary>
     /// <param name="frame">The number of the picture, while others run the game too.</param>
-    public void Read(Span<int> held, (float X, float Y, float OtherX, float OtherY)[] sticks, int? frame = null)
+    public void Read(Span<int> held, (float X, float Y, float OtherX, float OtherY)[] sticks, int? frame = null, (float L, float R)[]? triggers = null)
     {
         var now = Environment.TickCount64;
         lock (_gate)
@@ -357,6 +357,7 @@ internal sealed class Sharing : IShares, IDisposable
                 if (_runs is { } r && _guests.TryGetValue(r, out var runs) && runs.Who == p.Who) continue; // Their game has them already.
                 if (!_guests.Values.Any(g => g.Who == p.Who && now - g.Heard < Silence)) continue;
                 held[p.Player] |= p.Held.Buttons;
+                if (triggers is not null) triggers[p.Player] = (Math.Max(triggers[p.Player].L, p.Held.L), Math.Max(triggers[p.Player].R, p.Held.R));
                 if (!_sticks) continue;
                 var (mine, far) = (sticks[p.Player], p.Held);
                 sticks[p.Player] = (Netplay.More(mine.X, far.X), Netplay.More(mine.Y, far.Y), Netplay.More(mine.OtherX, far.OtherX), Netplay.More(mine.OtherY, far.OtherY));
