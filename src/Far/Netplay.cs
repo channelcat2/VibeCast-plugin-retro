@@ -127,7 +127,7 @@ internal static class Netplay
     }
 
     /// <summary>What one holds on top of what another does, when both are the same player.</summary>
-    public static Held Both(Held a, Held b, bool sticks) => new(a.Buttons | b.Buttons, sticks ? More(a.X, b.X) : a.X, sticks ? More(a.Y, b.Y) : a.Y, sticks ? More(a.OtherX, b.OtherX) : a.OtherX, sticks ? More(a.OtherY, b.OtherY) : a.OtherY);
+    public static Held Both(Held a, Held b, bool sticks) => new(a.Buttons | b.Buttons, sticks ? More(a.X, b.X) : a.X, sticks ? More(a.Y, b.Y) : a.Y, sticks ? More(a.OtherX, b.OtherX) : a.OtherX, sticks ? More(a.OtherY, b.OtherY) : a.OtherY, Math.Max(a.L, b.L), Math.Max(a.R, b.R));
     public static float More(float a, float b) => Math.Abs(b) > Math.Abs(a) ? b : a;
 }
 

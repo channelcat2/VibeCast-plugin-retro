@@ -278,7 +278,7 @@ internal sealed class Joining : IDisposable
                         var (p, b) = (pads[i], pads[i].Buttons);
                         if (!_menus.TryGetValue(p, out var asks)) _menus[p] = asks = new();
                         menu |= !deaf && asks.Look(p, ref b, MenuWith, console, tick);
-                        if (!deaf && _slots.Of(p.Player) is >= 0 and var n) held[n] = new(b, Runner.Dead(p.Axis(0)), Runner.Dead(p.Axis(1)), Runner.Dead(p.Axis(2)), Runner.Dead(p.Axis(3)));
+                        if (!deaf && _slots.Of(p.Player) is >= 0 and var n) held[n] = new(b, Runner.Dead(p.Axis(0)), Runner.Dead(p.Axis(1)), Runner.Dead(p.Axis(2)), Runner.Dead(p.Axis(3)), console.Triggers ? p.Far(Button.L2) : 0, console.Triggers ? p.Far(Button.R2) : 0);
                     }
                 });
                 if (menu) MenuAsked?.Invoke();

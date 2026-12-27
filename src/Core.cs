@@ -52,6 +52,8 @@ internal unsafe class Core
     public readonly int[] Held = new int[5];
     /// <summary>The two sticks of each player, from -1 to 1: left and right, up and down, and the same of the other.</summary>
     public readonly (float X, float Y, float OtherX, float OtherY)[] Sticks = new (float, float, float, float)[5];
+    /// <summary>How far each player presses L2 and R2, from 0 to 1. At 0 only <see cref="Held"/> counts, for whatever can't tell.</summary>
+    public readonly (float L, float R)[] Triggers = new (float, float)[5];
     /// <summary>Where the remote of each player points, see <see cref="Remote.Aim"/>.</summary>
     public readonly (float X, float Y)[] Points = new (float, float)[5];
     /// <summary>A player's controller shakes this much, from 0 to 1: the strong motor and the weak one.</summary>
@@ -560,6 +562,8 @@ internal unsafe class Core
 
     /// <summary>What the emulators complain about, for the log.</summary>
     public static Action<string>? OnTrouble;
+    /// <summary>What an emulator said, without the time that some put in front, such as 56:46:035.</summary>
+    internal static string Untimed(string said) => System.Text.RegularExpressions.Regex.Replace(said, @"^\s*\d+:\d+:\d+\s+", "");
     /// <summary>From how grave on: 0 for everything, 2 for warnings, 3 for errors.</summary>
     public static int Least = 2;
 
@@ -598,7 +602,8 @@ internal unsafe class Core
                 if (port >= c.Sticks.Length) return 0;
                 var s = c.Sticks[port];
                 // The third is how far a button is pressed.
-                return index switch { 0 => Far(id == 0 ? s.X : s.Y), 1 => Far(id == 0 ? s.OtherX : s.OtherY), _ => (short)(id < 16 && (c.Held[port] >> (int)id & 1) != 0 ? 32767 : 0) };
+                return index switch { 0 => Far(id == 0 ? s.X : s.Y), 1 => Far(id == 0 ? s.OtherX : s.OtherY), _ => id switch { (uint)Button.L2 => c.Triggers[port].L, (uint)Button.R2 => c.Triggers[port].R, _ => 0 } is > 0 and var far ? Far(far)
+                    : (short)(id < 16 && (c.Held[port] >> (int)id & 1) != 0 ? 32767 : 0) };
             case Mouse:
                 var m = c.MouseMove;
                 switch (id)

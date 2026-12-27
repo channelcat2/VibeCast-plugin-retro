@@ -102,9 +102,10 @@ internal static class Remote
             yield return ("Classic/Buttons/-", B(Button.Select));
             yield return ("Classic/Buttons/+", B(Button.Start));
             yield return ("Classic/Buttons/Home", B(Button.R3));
-            foreach (var (t, b, a) in new[] { ("L", Button.L2, "Trigger0+"), ("R", Button.R2, "Trigger1+") })
+            // How far they are pressed counts, and all the way is the click at the end, as on the GameCube.
+            foreach (var (t, a) in new[] { ("L", "Trigger0+"), ("R", "Trigger1+") })
             {
-                yield return ("Classic/Triggers/" + t, B(b));
+                yield return ("Classic/Triggers/" + t, A(a));
                 yield return ($"Classic/Triggers/{t}-Analog", A(a));
             }
             foreach (var d in new[] { "Up", "Down", "Left", "Right" }) yield return ("Classic/D-Pad/" + d, $"`{d}`");
