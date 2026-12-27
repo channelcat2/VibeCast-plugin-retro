@@ -21,6 +21,8 @@ internal enum Device { None = 0, Controller = 1, WiiUPro = 1 | (2 << 8), Mouse =
 internal unsafe class Core
 {
     private const uint Joypad = 1, Mouse = 2, Keyboard = 3, Analog = 5, Pointer = 6;
+    /// <summary>Asked for in place of one button: all of them, a bit for each.</summary>
+    private const uint AllButtons = 256;
     private static readonly Lock One = new();
     private static readonly Dictionary<string, nint> Libraries = [];
     private static nint _library; // Of the game that runs.
@@ -589,6 +591,7 @@ internal unsafe class Core
         if (_now is not { } c) return 0;
         switch (device & 0xFF)
         {
+            case Joypad when id == AllButtons: return (short)(port < c.Held.Length ? c.Held[port] & 0xFFFF : 0);
             case Joypad: return (short)(port < c.Held.Length && id < 16 ? (c.Held[port] >> (int)id) & 1 : 0);
             case Keyboard: return (short)(c._down.Contains(id) ? 1 : 0);
             case Analog:

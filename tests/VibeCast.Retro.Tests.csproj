@@ -12,6 +12,7 @@
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2" />
     <Content Include="archives\*" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="asks\*.dll" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\core\bsnes_libretro.dll" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="..\src\VibeCast.Retro.csproj" />
     <Reference Include="VibeCast.Sdk" HintPath="..\lib\VibeCast.Sdk.dll" />

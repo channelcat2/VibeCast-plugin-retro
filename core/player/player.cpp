@@ -522,6 +522,7 @@ static int16_t Input(unsigned port, unsigned kind, unsigned index, unsigned id)
 {
     if (port >= Players) return 0;
     if (port == 0 && (kind & 0xFF) == RETRO_DEVICE_JOYPAD) { LARGE_INTEGER now; QueryPerformanceCounter(&now); head->read = now.QuadPart; }
+    if ((kind & 0xFF) == RETRO_DEVICE_JOYPAD && id == RETRO_DEVICE_ID_JOYPAD_MASK) return (int16_t)(head->held[port] & 0xFFFF); // All at once. The PlayStation 2 asks for Start, Select, L3 and R3 only like this.
     if ((kind & 0xFF) == RETRO_DEVICE_JOYPAD) return id < 16 ? head->held[port] >> id & 1 : 0;
     if ((kind & 0xFF) == RETRO_DEVICE_KEYBOARD) return id < KeyRoom ? head->keys[id / 32] >> id % 32 & 1 : 0;
     if ((kind & 0xFF) == RETRO_DEVICE_MOUSE) return id < 4 && port == 0 ? (int16_t)std::clamp(head->mouse[id], -32767, 32767) : 0;

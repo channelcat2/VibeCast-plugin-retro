@@ -7,6 +7,6 @@ TakeOverTests.
 DosTests.AGame DosTests.Discs
 DosTests.
 DirectTests.Everything
-MystTests. DirectTests.
+MystTests. DirectTests. ControllerTests.
 CoreTests.
 SharedTests. FarTests. NetplayTests. DreamcastTests. ArcadeTests.
