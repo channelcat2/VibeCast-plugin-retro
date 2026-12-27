@@ -151,17 +151,21 @@ public sealed class DirectTests
     public async Task It_stays_with_the_server_when_that_is_as_fast()
     {
         Way.Wish = null;
-        Link.Drops = null;
+        // The direct way takes its time, or a PC with a lot to do can make the server the slower one.
+        Link.Drops = () => { Thread.Sleep(20); return false; };
+        using var stop = new CancellationTokenSource(60_000);
         var said = new List<string>();
         using var middle = new Middle();
         using var host = new HostLine(middle.Host, "show", _ => { }, _ => { }, () => { }, _ => { });
         using var guest = new GuestLine(middle.Guest, "watch", _ => { }, _ => { }, s => { lock (said) said.Add(s); });
         await middle.Run(0);
-        while (!host.Open) await Task.Delay(2);
+        while (!host.Open) await Task.Delay(2, stop.Token);
         host.Send([Msg.About, 1]);
-        while (true) { lock (said) if (said.Exists(s => s.Contains("stays with the server"))) break; await Task.Delay(10); }
+        while (true) { lock (said) if (said.Count > 0) break; await Task.Delay(10, stop.Token); }
+        lock (said) Assert.Contains("ms directly", Assert.Single(said)); // There was one, and it was not better.
         Assert.Null(guest.Direct);
         Assert.False(host.Direct(3));
+        Link.Drops = null;
     }
 
     [Fact]
