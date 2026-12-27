@@ -22,6 +22,7 @@ using VibeCast.Retro;
 //   shots=6         pictures of the run
 //   whole=1         those as large as they were drawn, in .png
 //   blind=1         no pictures are fetched: what the emulator alone needs. With 2 they are, but nothing is done with them here
+//   sound=gm        the sound card of a PC, as in SoundCard. For gm, system= is the folder where its instruments are made
 //   seats=2         so many players have a controller. All of them press the same. Only the PlayStation 3 is told who is there.
 //   card=1          pictures stay on the graphics card, as in VibeCast while nobody else looks at them
 //   system=folder   where the emulator finds the console's own files, such as pcsx2/bios
@@ -60,9 +61,11 @@ unsafe
         var dos = rom.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ? Dos.Zip(rom) : null;
         if (dos is not null) game = Game.Of(rom, null, dos.Sum, dos.Length, null, null, GameSystem.Of(Dos.Id), Path.GetFileNameWithoutExtension(rom)) with { Programs = dos.Programs, Cards = dos.Cards };
         var saves = given.TryGetValue("saves", out var keep) ? Directory.CreateDirectory(Path.Combine(Path.GetFullPath(keep), name)).FullName : Directory.CreateTempSubdirectory("pace").FullName;
-        if (dos is not null) rom = Dos.Prepare(game, folder, saves, new());
-        var options = Fit.Options(game, new());
+        if (dos is not null) rom = Dos.Prepare(game, folder, saves, new() { Card = given.GetValueOrDefault("sound") });
+        var options = Fit.Options(game, new() { Card = given.GetValueOrDefault("sound") });
+        if (given.TryGetValue("sound", out var sc) && given.TryGetValue("system", out var there0)) SoundCard.Prepare(sc, Path.GetFullPath(there0), Console.WriteLine);
         foreach (var (k, v) in given) if (k.StartsWith("set:")) options[k[4..]] = v;
+        if (dos is not null) Console.WriteLine($"    asks for: {string.Join(", ", dos.Cards)}");
         Core.Patience = 60;
         var core = Core.Load(Path.Combine(AppContext.BaseDirectory, game.Console.Library), rom, saves, given.TryGetValue("system", out var own) ? Path.GetFullPath(own) : AppContext.BaseDirectory, options, Fit.First(game, new()), Fit.Second(game, new(), 1));
         if (core is null) { Console.WriteLine($"{name}: does not start"); return; }

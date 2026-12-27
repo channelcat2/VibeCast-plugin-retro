@@ -28,6 +28,16 @@ internal sealed record SoundCard(string Id, string Name, string Help, params (st
     public static IEnumerable<(string Key, string Value)> For(string? id, bool asked = false) =>
         new[] { ("midi", "disabled"), ("sblaster_type", "sb16"), ("sblaster_adlib_mode", "auto"), ("gus", "false"), ("tandysound", "auto") }.Select(o => ("dosbox_pure_" + o.Item1, (asked && id == "adlib" ? null : Of(id))?.Options.FirstOrDefault(c => c.Key == o.Item1).Value ?? o.Item2));
 
+    /// <summary>
+    /// How loud the music of a Sound Blaster is, which the emulator squares: 2 is four times as loud. Duke Nukem 3D turns it down in the card by 14 dB, on a Sound Blaster Pro by less, and its shots and voices not at all:
+    /// it then was a tenth as loud as through a synthesizer, and nobody heard it. In the other games for DOS that were measured it is as loud as it should be.
+    /// </summary>
+    public static string Music(Game g, string? card) => !IsDuke(g) ? "1.0" : card == "sbpro" ? "1.2" : "2.0";
+    private static bool IsDuke(Game g) => g.Title.Contains("Duke Nukem 3D", StringComparison.OrdinalIgnoreCase) || g.Programs.Any(p => Path.GetFileNameWithoutExtension(p).Equals("DUKE3D", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Whether a game runs with a card. Duke Nukem 3D freezes at its start with a Gravis Ultrasound, though it offers one, and ends at once without a Sound Blaster.</summary>
+    public static bool Works(Game g, string id) => !IsDuke(g) || id is "sb" or "sbpro" or "gm";
+
     /// <summary>Whether everything for it is here. The MT-32 is a computer of its own, whose two files nobody may hand on.</summary>
     /// <param name="folder">Where the emulator looks for such files.</param>
     public static bool Ready(string id, string folder) => id switch

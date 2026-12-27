@@ -126,8 +126,10 @@ internal sealed class GameScreen : Screen
         if (GameMenu.HasSaves(_retro, _game)) Chip("load", "Saves", () => _retro.Host.Open(SavesScreen.Before(_retro, _game, Open)));
         Papers();
         if (GameMenu.Whose(_retro, _game, Paint) is { Value: { } whose, Sub: { } choose }) Chip("saves", $"Saves: {whose().ToLowerInvariant()}", () => _retro.Host.ShowMenu(choose, "Saves", LibraryScreen.CardOf(_retro, _game)));
-        Chip("filters", "Filters", () => _retro.Host.ShowMenu(() => [GameMenu.Filter(_retro, _game, Paint), GameMenu.Sound(_retro, _game, null, card: _game.Console.Id == Dos.Id && !Myst.Is(_game) ? GameMenu.Card(_retro, _game) : null)], "Filters", LibraryScreen.CardOf(_retro, _game)));
-        Chip("settings", "Settings", () => _retro.Host.ShowMenu(() => GameMenu.Settings(_retro, _game, null), "Game settings", LibraryScreen.CardOf(_retro, _game)));
+        Chip("filters", "Filters", () => _retro.Host.ShowMenu(() => [GameMenu.Filter(_retro, _game, Paint), GameMenu.Sound(_retro, _game, null)], "Filters", LibraryScreen.CardOf(_retro, _game)));
+        var card = _game.Console.Id == Dos.Id && !Myst.Is(_game) ? GameMenu.Card(_retro, _game) : null;
+        if (card is { Sub: { } cards }) Chip("card", "Sound card", () => _retro.Host.ShowMenu(cards, "Sound card", LibraryScreen.CardOf(_retro, _game)));
+        Chip("settings", "Settings", () => _retro.Host.ShowMenu(() => GameMenu.Settings(_retro, _game, null, card), "Game settings", LibraryScreen.CardOf(_retro, _game)));
         Chip("star", record?.Favourite == true ? "★" : "☆", () => { var r = _retro.Settings.Of(_game); r.Favourite = !r.Favourite; _retro.Settings.Save(); Paint(); });
         if (GameMenu.FromServer(_retro, _game, Paint) is { Icon: MenuIcons.Update } fetch) Chip("fetch", fetch.Label, fetch.Do);
         _chips.Focus(Math.Max(0, was is null ? 0 : _names.IndexOf(was)));

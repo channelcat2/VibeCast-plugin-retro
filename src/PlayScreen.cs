@@ -583,12 +583,12 @@ internal sealed class PlayScreen : Room.Running
         all.Add(ExitItem());
         if (_hands is { Stand: not Far.Stand.Here } hands) all.Add(new("Take back", hands.Back) { Icon = MenuIcons.Pad, Value = () => NameOf(hands.Person ?? ""), Help = "The game continues on your PC." });
         all.Add(SaveItem());
-        all.Add(GameMenu.Filters(_retro, _game, Refresh, TryFilters, GameMenu.Sound(_retro, _game, Refresh, _runner?.Speakers ?? 0, IsDos ? GameMenu.Card(_retro, _game, () => _card, () => _ = Rebuild(_retro.Settings.Of(_game).Settings.Card)) : null)));
+        all.Add(GameMenu.Filters(_retro, _game, Refresh, TryFilters, GameMenu.Sound(_retro, _game, Refresh, _runner?.Speakers ?? 0)));
         all.Add(PlayersMenu.Item(_retro, _game.Console, _sharing, PartyLines));
         all.Add(GameMenu.Books(_retro, _game, Look));
         var room = Math.Max(0, GameMenu.Most - 1 - all.Count);
         all.AddRange(Special().Take(room));
-        all.Add(new("Game settings", () => { }) { Icon = MenuIcons.Settings, Sub = () => Special().Skip(room).Concat(GameMenu.Settings(_retro, _game, Apply)) });
+        all.Add(new("Game settings", () => { }) { Icon = MenuIcons.Settings, Sub = () => Special().Skip(room).Concat(GameMenu.Settings(_retro, _game, Apply, IsDos ? GameMenu.Card(_retro, _game, () => _card, () => _ = Rebuild(_retro.Settings.Of(_game).Settings.Card)) : null)) });
         return all;
     }
 

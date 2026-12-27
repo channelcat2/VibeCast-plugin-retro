@@ -602,6 +602,7 @@ internal static class Fit
             ["dosbox_pure_savestate"] = "on", ["dosbox_pure_menu_time"] = "3", ["dosbox_pure_on_screen_keyboard"] = "keyboard", ["dosbox_pure_auto_mapping"] = "true", ["dosbox_pure_mouse_input"] = "true", ["dosbox_pure_cycles"] = s.Speed ?? "auto",
             // In software: the other way draws with the graphics card, which only few games are worth.
             ["dosbox_pure_voodoo_perf"] = "1", ["dosbox_pure_aspect_correction"] = "doublescan", ["dosbox_pure_audiorate"] = "48000", ["dosbox_pure_perfstats"] = "none",
+            ["dosbox_pure_volume_adlib"] = SoundCard.Music(g, s.Card),
         },
         "minivmac_ii" => Mac.Options(g, s),
         "mesen" => new()

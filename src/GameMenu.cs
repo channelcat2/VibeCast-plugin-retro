@@ -52,7 +52,9 @@ internal static class GameMenu
             { Icon = MenuIcons.Save, Value = () => r.Saves.Shares.Line(g) is { } id ? r.Saves.Shares.NameOf(g, id) ?? "" : "", Help = r.Saves.Shareable(g) ? "Play, share and manage saves." : "Play and manage saves." };
         if (Whose(r, g, changed) is { } whose) yield return whose;
         if (FromServer(r, g, changed) is { } server) yield return server;
-        yield return new("Game settings", () => { }) { Icon = MenuIcons.Settings, Help = "Picture, sound and console settings for this game.", Sub = () => [Filter(r, g, null), Sound(r, g, null, card: g.Console.Id == Dos.Id && !Myst.Is(g) ? Card(r, g) : null), .. Settings(r, g, null)] };
+        var card = g.Console.Id == Dos.Id && !Myst.Is(g) ? Card(r, g) : null;
+        if (card is not null) yield return card;
+        yield return new("Game settings", () => { }) { Icon = MenuIcons.Settings, Help = "Picture, sound and console settings for this game.", Sub = () => [Filter(r, g, null), Sound(r, g, null), .. Settings(r, g, null, card)] };
     }
 
     /// <summary>Brings a game of the VibeCast server here to stay, or takes it off this PC. Null for one's own.</summary>
@@ -116,7 +118,7 @@ internal static class GameMenu
     /// <summary>The sound of this game, or of all: the filter and the mode in one menu.</summary>
     /// <param name="speakers">How many Windows has for it, or 0 when that isn't known.</param>
     /// <param name="card">The sound card of a game for DOS, see <see cref="Card"/>.</param>
-    public static MenuItem Sound(Retro r, Game g, Action? changed, int speakers = 0, MenuItem? card = null)
+    public static MenuItem Sound(Retro r, Game g, Action? changed, int speakers = 0)
     {
         void Done() { r.Settings.Save(); changed?.Invoke(); }
         bool OwnSound() => r.Settings.Games.GetValueOrDefault(g.Id)?.Settings is { } own && (own.Sound is not null || own.Mode is not null);
@@ -126,7 +128,6 @@ internal static class GameMenu
             Help = "Sound filter and surround mode. " + (changed is null ? "Changes apply only to this game." : "After a change, the last few seconds play again."),
             Sub = () => SoundLines(() => SoundOf(r, g), id => { r.Settings.Of(g).Settings.Sound = id; Done(); }, () => FilterOf(r, g),
                     () => ModeOf(r, g), c => { r.Settings.Of(g).Settings.Mode = c; Done(); }, speakers)
-                .Concat(card is null ? [] : [card])
                 .Append(new("Applies to", () => { }, Then.Stay)
                 {
                     Icon = MenuIcons.Pad, Value = () => OwnSound() ? "This game" : "All games", Help = "Which games use this sound filter and mode. OK shows how to use them for more or fewer games.",
@@ -162,10 +163,11 @@ internal static class GameMenu
         {
             if (!SoundCard.Ready("mt32", folder)) _ = Task.Run(() => FindCard(r));
             yield return new("Automatic", () => Set(null), Then.Stay, Now() is null) { Radio = true, Help = "Uses the best sound card the game supports. With an unsupported card, there may be no sound." };
-            var asked = SoundCard.All.Where(c => g.Cards.Contains(c.Id) || c.Id == "sbpro" && g.Cards.Contains("sb")).ToList();
+            var all = SoundCard.All.Where(c => SoundCard.Works(g, c.Id) || Now() == c.Id).ToList();
+            var asked = all.Where(c => g.Cards.Contains(c.Id) || c.Id == "sbpro" && g.Cards.Contains("sb")).ToList();
             // Without headings between them, since only neighbours take the mark from each other.
             foreach (var c in asked) yield return One(c, true);
-            foreach (var c in SoundCard.All.Except(asked)) yield return One(c, false);
+            foreach (var c in all.Except(asked)) yield return One(c, false);
             if (again is not null)
             {
                 yield return MenuItem.Heading("This game");
@@ -321,8 +323,10 @@ internal static class GameMenu
     }
 
     /// <param name="changed">Takes the new settings into a running game. Null when none runs.</param>
-    public static IEnumerable<MenuItem> Settings(Retro r, Game g, Action? changed)
+    /// <param name="card">The line for the sound card of a game for DOS, see <see cref="Card"/>. It comes first, since that is where people look when a game is silent.</param>
+    public static IEnumerable<MenuItem> Settings(Retro r, Game g, Action? changed, MenuItem? card = null)
     {
+        if (card is not null) yield return card;
         var s = r.Settings.Of(g).Settings;
         void Now() { r.Settings.Save(); changed?.Invoke(); }
         MenuItem Choice<T>(string name, string icon, string help, (T Value, string Name)[] all, Func<T> get, Action<T> set) => new(name, () => { }, Then.Stay)

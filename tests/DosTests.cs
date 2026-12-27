@@ -181,6 +181,16 @@ public sealed class DosTests(ITestOutputHelper say) : IDisposable
         finally { core.Close(); }
     }
 
+    [Theory, InlineData("Duke Nukem 3D - Atomic Edition", "run.bat", null, "2.0"), InlineData("Duke", "Duke3D\\DUKE3D.EXE", "gm", "2.0"), InlineData("Duke Nukem 3D", "run.bat", "sbpro", "1.2"), InlineData("Duke Nukem II", "NUKEM2.EXE", null, "1.0")]
+    public void TheMusicOfDukeNukem3DIsHeardOverItsShots(string name, string program, string? card, string loud)
+    {
+        var g = Game.Of(name + ".zip", null, 1, 1, null, null, GameSystem.Of(Dos.Id), name) with { Programs = [program] };
+        Assert.Equal(loud, Fit.Options(g, new() { Card = card })["dosbox_pure_volume_adlib"]);
+        // It freezes or ends with the others, so they aren't offered.
+        Assert.Equal(loud == "1.0", SoundCard.Works(g, "gus"));
+        Assert.True(SoundCard.Works(g, "sb") && SoundCard.Works(g, "gm"));
+    }
+
     /// <summary>The 7th Guest draws each picture of its videos where it is seen. Only finished ones are shown then, but in no other game, which could count on it.</summary>
     [Theory, InlineData("7th Guest, The (1993)", true), InlineData("Slow Painter (1993)", false)]
     public async Task ThePicturesOfTheSeventhGuestAreShownWhenTheyAreDone(string name, bool whole)
