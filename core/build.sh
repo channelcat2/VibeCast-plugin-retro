@@ -322,6 +322,241 @@ void Rasterize(vertexi * vtx, int vertices, int dzdx)
 	}
 """), ('#include <algorithm>', '#include <algorithm>\n#include <cmath>'))
 SNAP
+  # The ground of Super Mario 64 is made of pieces that don't quite meet, and the sky showed in thin and dotted lines between them. The console hides such
+  # gaps, since it draws each pixel that a triangle only touches. See closeSeams below.
+  python3 - << 'SEAMS'
+def change(path, *pairs):
+    text = open(path).read()
+    for old, new in pairs:
+        assert text.count(old) == 1, (path, old, text.count(old))
+        text = text.replace(old, new)
+    open(path, 'w').write(text)
+change('GLideN64/src/SoftwareRender.cpp', ('f32 renderAndDrawTriangles(const SPVertex *_pVertices,', """/* 1: the hairline gaps between pieces of a scene are closed */
+extern "C" { int close_seams = 0; }
+
+/* The edges of solid surfaces in this picture that no other triangle shares, in pixels of the console. */
+struct OpenEdge
+{
+	f32 x, y, dx, dy, length; /* where it begins, and its direction */
+	f32 ox, oy; /* away from the surface */
+	f32 w0, w1;
+	u64 key;
+	u32 seen;
+};
+
+class OpenEdges
+{
+public:
+	void begin()
+	{
+		if (m_list == dwnd().getBuffersSwapCount() && m_image == gDP.colorImage.address)
+			return;
+		m_list = dwnd().getBuffersSwapCount();
+		m_image = gDP.colorImage.address;
+		m_edges.clear();
+		m_entries.clear();
+		std::fill(std::begin(m_first), std::end(m_first), -1);
+	}
+
+	/* each edge that lies along this one */
+	template <typename F> void near(const OpenEdge & _edge, F _found)
+	{
+		++m_look;
+		cells(_edge, 1.5f, [&](u32 cell) {
+			for (s32 at = m_first[cell]; at >= 0; at = m_entries[at].next) {
+				OpenEdge & other = m_edges[m_entries[at].edge];
+				if (other.seen == m_look)
+					continue;
+				other.seen = m_look;
+				_found(other);
+			}
+		});
+	}
+
+	void add(const OpenEdge & _edge)
+	{
+		if (m_edges.size() >= 20000)
+			return;
+		const u32 number = static_cast<u32>(m_edges.size());
+		m_edges.push_back(_edge);
+		m_edges.back().seen = 0;
+		cells(_edge, 0.0f, [&](u32 cell) {
+			m_entries.push_back({ number, m_first[cell] });
+			m_first[cell] = static_cast<s32>(m_entries.size()) - 1;
+		});
+	}
+
+private:
+	static const s32 Wide = 80, High = 60;
+	static constexpr f32 Size = 8.0f;
+	struct Entry { u32 edge; s32 next; };
+
+	/* the squares that an edge goes through */
+	template <typename F> static void cells(const OpenEdge & _edge, f32 _margin, F _each)
+	{
+		const f32 x0 = _edge.x, y0 = _edge.y, x1 = x0 + _edge.dx * _edge.length, y1 = y0 + _edge.dy * _edge.length;
+		const f32 top = std::min(y0, y1) - _margin, bottom = std::max(y0, y1) + _margin;
+		const s32 from = static_cast<s32>(std::max(std::floor((top) / Size), 0.0f)), to = static_cast<s32>(std::min(std::floor(bottom / Size), High - 1.0f));
+		for (s32 row = from; row <= to; ++row) {
+			f32 left = std::min(x0, x1), right = std::max(x0, x1);
+			if (std::abs(_edge.dy) > 1e-3f) {
+				/* the part of it in this row */
+				const f32 a = x0 + (row * Size - _margin - y0) / _edge.dy * _edge.dx, b = x0 + ((row + 1) * Size + _margin - y0) / _edge.dy * _edge.dx;
+				left = std::max(left, std::min(a, b));
+				right = std::min(right, std::max(a, b));
+			}
+			const s32 begin = static_cast<s32>(std::max(std::floor((left - _margin) / Size), 0.0f)), end = static_cast<s32>(std::min(std::floor((right + _margin) / Size), Wide - 1.0f));
+			for (s32 column = begin; column <= end; ++column)
+				_each(static_cast<u32>(row * Wide + column));
+		}
+	}
+
+	std::vector<OpenEdge> m_edges;
+	std::vector<Entry> m_entries;
+	s32 m_first[Wide * High];
+	u32 m_look = 0, m_list = ~0u, m_image = ~0u;
+};
+
+/* The console draws every pixel that a triangle touches, which hides gaps of less than a pixel between the pieces of a scene. Here only those are drawn
+   whose middle lies inside, and there are many more of them, so what is behind shone through as thin or dotted lines. Where an edge has another one beside it
+   that belongs to a surface on its other side, the surface goes on to there, just behind both, so nothing else in the picture changes. */
+static void closeSeams(std::vector<SPVertex> & _vertices)
+{
+	const auto & mode = gDP.otherMode;
+	if (close_seams == 0 || (gSP.geometryMode & G_ZBUFFER) == 0 || mode.cycleType > G_CYC_2CYCLE || mode.depthCompare == 0 || mode.depthUpdate == 0 ||
+		mode.depthSource != G_ZS_PIXEL || mode.depthMode > ZMODE_INTER || mode.AAEnable == 0 || mode.forceBlender != 0 || mode.cvgXAlpha != 0 || mode.alphaCompare != 0)
+		return;
+	/* these small pictures of Pokemon Snap are counted, not shown */
+	if ((config.generalEmulation.hacks & hack_Snap) != 0 && gDP.colorImage.width == 64)
+		return;
+	const f32 wide = gSP.viewport.vscale[0], high = gSP.viewport.vscale[1] * (GBI.isNegativeY() ? -1.0f : 1.0f);
+	if (std::abs(wide) < 1.0f || std::abs(high) < 1.0f)
+		return;
+
+	static OpenEdges open;
+	open.begin();
+
+	/* most edges are shared by two triangles */
+	const size_t count = _vertices.size();
+	static std::vector<u64> corners, edges, sorted;
+	corners.resize(count);
+	for (size_t i = 0; i < count; ++i) {
+		u32 at[3];
+		memcpy(at, &_vertices[i].x, 8);
+		memcpy(at + 2, &_vertices[i].w, 4);
+		u64 sum = 0;
+		for (u32 part : at) {
+			sum = (sum ^ part) * 0x9E3779B97F4A7C15ull;
+			sum ^= sum >> 29;
+		}
+		corners[i] = sum;
+	}
+	edges.clear();
+	for (size_t i = 0; i < count; i += 3)
+		for (size_t k = 0; k < 3; ++k)
+			edges.push_back(corners[i + k] + corners[i + (k + 1) % 3]);
+	sorted = edges;
+	std::sort(sorted.begin(), sorted.end());
+
+	for (size_t i = 0; i < count; i += 3) {
+		const SPVertex tri[3] = { _vertices[i], _vertices[i + 1], _vertices[i + 2] };
+		if (((tri[0].modify | tri[1].modify | tri[2].modify) & (MODIFY_XY | MODIFY_Z)) != 0 || tri[0].w <= 0.0f || tri[1].w <= 0.0f || tri[2].w <= 0.0f)
+			continue;
+		f32 x[3], y[3], z[3];
+		for (u32 k = 0; k < 3; ++k) {
+			x[k] = gSP.viewport.vtrans[0] + tri[k].x / tri[k].w * wide;
+			y[k] = gSP.viewport.vtrans[1] + tri[k].y / tri[k].w * high;
+			z[k] = tri[k].z / tri[k].w;
+		}
+		const f32 ax = x[1] - x[0], ay = y[1] - y[0], bx = x[2] - x[0], by = y[2] - y[0], twice = ax * by - bx * ay;
+		if (!(std::abs(twice) > 1e-3f))
+			continue;
+		const f32 zx = ((z[1] - z[0]) * by - (z[2] - z[0]) * ay) / twice, zy = ((z[2] - z[0]) * ax - (z[1] - z[0]) * bx) / twice;
+		for (u32 k = 0; k < 3; ++k) {
+			const u64 key = edges[i + k];
+			const auto same = std::equal_range(sorted.begin(), sorted.end(), key);
+			if (same.second - same.first > 1)
+				continue;
+			const u32 n = (k + 1) % 3;
+			OpenEdge edge;
+			edge.x = x[k];
+			edge.y = y[k];
+			edge.dx = x[n] - x[k];
+			edge.dy = y[n] - y[k];
+			edge.length = std::sqrt(edge.dx * edge.dx + edge.dy * edge.dy);
+			if (!(edge.length > 0.05f))
+				continue;
+			edge.dx /= edge.length;
+			edge.dy /= edge.length;
+			/* away from the third corner */
+			edge.ox = twice > 0.0f ? edge.dy : -edge.dy;
+			edge.oy = twice > 0.0f ? -edge.dx : edge.dx;
+			edge.w0 = tri[k].w;
+			edge.w1 = tri[n].w;
+			edge.key = key;
+
+			auto depth = [](const OpenEdge & e, f32 along) {
+				const f32 part = std::min(std::max(along / e.length, 0.0f), 1.0f);
+				return 1.0f / ((1.0f - part) / e.w0 + part / e.w1);
+			};
+			/* the surface at this part of the edge, that far outside of it. It lies a hundredth of the way further back, so that whatever is in the gap stays. */
+			auto corner = [&](f32 along, f32 out) {
+				const f32 part = along / edge.length, u = part * edge.w0 / (edge.w1 + part * (edge.w0 - edge.w1));
+				const SPVertex & p = tri[k], & q = tri[n];
+				SPVertex to = p;
+				auto between = [u](f32 one, f32 two) { return one + (two - one) * u; };
+				to.x = between(p.x, q.x); to.y = between(p.y, q.y); to.z = between(p.z, q.z); to.w = between(p.w, q.w);
+				to.r = between(p.r, q.r); to.g = between(p.g, q.g); to.b = between(p.b, q.b); to.a = between(p.a, q.a);
+				to.s = between(p.s, q.s); to.t = between(p.t, q.t);
+				const f32 mx = edge.ox * out, my = edge.oy * out, further = to.z + std::max(zx * mx + zy * my, 0.0f) * to.w + std::max((to.w - to.z) * 0.01f, to.w * 1e-5f);
+				to.x += mx / wide * to.w;
+				to.y += my / high * to.w;
+				to.z = to.z <= to.w ? std::min(further, to.w) : further;
+				return to;
+			};
+
+			open.near(edge, [&](const OpenEdge & other) {
+				/* the same corners leave no gap, and it has to be a surface on the other side */
+				if (other.key == edge.key || other.ox * edge.ox + other.oy * edge.oy > -0.97f)
+					return;
+				const f32 rx = other.x - edge.x, ry = other.y - edge.y;
+				const f32 t0 = rx * edge.dx + ry * edge.dy, d0 = rx * edge.ox + ry * edge.oy;
+				const f32 ends = other.dx * edge.dx + other.dy * edge.dy, leans = other.dx * edge.ox + other.dy * edge.oy;
+				const f32 t1 = t0 + ends * other.length;
+				const f32 from = std::max(std::min(t0, t1), 0.0f), to = std::min(std::max(t0, t1), edge.length);
+				if (to - from < 0.02f)
+					return;
+				/* how wide the gap is at both ends */
+				const f32 g0 = d0 + (from - t0) / ends * leans, g1 = d0 + (to - t0) / ends * leans;
+				if (std::max(g0, g1) > 1.0f || std::min(g0, g1) < -0.5f)
+					return;
+				for (f32 at : { from, to }) {
+					const f32 here = depth(edge, at), there = depth(other, (at - t0) / ends);
+					if (std::abs(here - there) > 0.015f * std::max(here, there))
+						return;
+				}
+				const f32 begin = std::max(from - 0.1f, 0.0f), end = std::min(to + 0.1f, edge.length);
+				const SPVertex a = corner(begin, 0.0f), b = corner(end, 0.0f), c = corner(begin, std::max(g0, 0.0f) + 0.05f), d = corner(end, std::max(g1, 0.0f) + 0.05f);
+				/* the same way round as the triangle */
+				for (const SPVertex & v : { b, a, c, b, c, d })
+					_vertices.push_back(v);
+			});
+			open.add(edge);
+		}
+	}
+}
+
+f32 renderAndDrawTriangles(const SPVertex *_pVertices,"""),
+  ('\tif (!vResult.empty()) {\n', '\tif (!vResult.empty()) {\n\t\tcloseSeams(vResult);\n'),
+  ('#include <vector>', '#include <vector>\n#include <cmath>\n#include <cstring>\n#include "DisplayWindow.h"'))
+change('libretro/libretro.c', ('extern int even_pictures;\nextern uint32_t count_at_start;\nstatic void update_variables(bool startup)\n{', """extern int even_pictures;
+extern uint32_t count_at_start;
+extern int close_seams;
+static void update_variables(bool startup)
+{
+    struct retro_variable seams = { "vibecast_seams", NULL };
+    close_seams = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &seams) && seams.value ? atoi(seams.value) : 0;"""))
+SEAMS
   # GLideN64 draws. Angrylion says nothing about its licence, and paraLLEl needs Vulkan from whoever shows the picture.
   MSYSTEM=MINGW64 make $jobs platform=win $tools CC_AS=$cross-gcc STRINGS=$cross-strings HAVE_THR_AL=0 HAVE_PARALLEL_RDP=0 HAVE_PARALLEL_RSP=0 LLE=0
   keep mupen64plus_next_libretro.dll

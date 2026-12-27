@@ -621,7 +621,7 @@ internal static class Fit
             ["mupen64plus-rdp-plugin"] = "gliden64", ["mupen64plus-rsp-plugin"] = "hle", ["mupen64plus-ThreadedRenderer"] = "False", ["mupen64plus-cpucore"] = "dynamic_recompiler", ["mupen64plus-alt-map"] = "True",
             ["mupen64plus-BilinearMode"] = "3point", ["mupen64plus-aspect"] = "4:3", ["mupen64plus-43screensize"] = Math.Clamp(s.Sharper ?? 4, 1, 9) switch { 1 => "320x240", 2 => "640x480", 3 => "960x720", 4 or 5 => "1280x960", 6 or 7 => "1920x1440", _ => "2880x2160" },
             ["mupen64plus-EnableNativeResFactor"] = "0", ["mupen64plus-MultiSampling"] = "0", ["mupen64plus-FrameDuping"] = "False", ["mupen64plus-astick-deadzone"] = "0", ["mupen64plus-pak1"] = s.Pak ?? "memory", ["mupen64plus-pak2"] = s.Pak ?? "memory", ["mupen64plus-pak3"] = s.Pak ?? "memory", ["mupen64plus-pak4"] = s.Pak ?? "memory",
-            ["mupen64plus-EnableTexCoordBounds"] = Strips(g) ? "True" : "False", ["vibecast_even"] = Even(g).ToString(),
+            ["mupen64plus-EnableTexCoordBounds"] = Strips(g) ? "True" : "False", ["vibecast_even"] = Even(g).ToString(), ["vibecast_seams"] = "1",
             ["vibecast_on"] = Late(g) ? "600" : "0", ["mupen64plus-CountPerOp"] = Late(g) ? "1" : "0",
         },
         "pcsx_rearmed" => new()
