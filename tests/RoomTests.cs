@@ -484,6 +484,24 @@ public sealed class RoomShelfTests
         Assert.All(bar.Tabs.All, t => { Assert.True(t.Badge!.Wide <= Browse.CellWide && t.Badge.High * Browse.Grown < 2 * Browse.IconRow); Assert.InRange(t.IconAt - t.IconWide * Browse.Grown / 2, 5, t.Wide); });
     }
 
+    /// <summary>DOS games on floppy disks and on CDs look different on the shelf, and are still one console in the bar.</summary>
+    [Fact]
+    public void EveryConsoleIsInTheBarOnce()
+    {
+        var games = Games(12).Select((g, i) => g.Console.Id == Dos.Id && i % 3 == 0 ? g with { Cd = true } : g).ToList();
+        var dos = games.Where(g => g.Console.Id == Dos.Id).ToList();
+        Assert.Equal([false, true], dos.Select(g => g.Cd).Distinct().Order());
+        var shelf = new Shelf(games, dos.Take(3), dos.Skip(3).Take(3));
+        foreach (var from in shelf.Places.Where(p => p.Game.Console.Id == Dos.Id))
+        {
+            var tabs = Browse.Consoles(shelf, from);
+            Assert.Equal(tabs.All.Count, tabs.All.Select(t => t.Name).Distinct().Count());
+            Assert.True(Browse.Together(tabs.Now.First, from));
+            Assert.Equal(dos.Count, tabs.All.Single(t => t.Name == dos[0].Console.Name).Count);
+        }
+        Assert.All(Browse.Consoles(shelf, shelf.Places[0]).All.Where(t => !t.First.Prized), t => Assert.Equal(games.Count(g => g.Console == t.First.Game.Console), t.Count));
+    }
+
     [Fact]
     public void AConsoleBeginsWhereTheyLastWereInIt()
     {

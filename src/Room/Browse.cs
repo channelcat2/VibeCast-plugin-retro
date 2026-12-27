@@ -47,12 +47,12 @@ internal sealed class Browse
     /// <summary>The letters are being chosen, not the consoles.</summary>
     public bool Low { get; private set; }
 
-    /// <summary>All parts of the wall, with the one that this place belongs to chosen.</summary>
+    /// <summary>All parts of the wall, with the one that this place belongs to chosen. Games on floppy disks and on CDs for the same console are one part.</summary>
     public static Line Consoles(Shelf shelf, Place from)
     {
-        var groups = shelf.Places.GroupBy(p => (p.Section, Kit: p.Prized ? null : p.Kit)).ToList();
+        var groups = shelf.Places.GroupBy(p => (p.Section, Machine: p.Prized ? null : p.Kit.Machine)).ToList();
         return Lay(groups.Select(g => (g.Key.Section switch { Section.Lately => "Recently played", Section.Favourites => "Favourites", _ => g.First().Game.Console.Name },
-                g.Key.Section switch { Section.Lately => Badge.Lately, Section.Favourites => Badge.Favourites, _ => Badge.Of(g.First().Kit.Id) }, g.First(), g.Count())), true,
+                g.Key.Section switch { Section.Lately => Badge.Lately, Section.Favourites => Badge.Favourites, _ => Badge.Of(g.Key.Machine!.Id) }, g.First(), g.Count())), true,
             Math.Max(0, groups.FindIndex(g => g.Contains(from))));
     }
     /// <summary>Both are in the same part of the wall.</summary>
