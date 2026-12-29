@@ -21,7 +21,7 @@ internal sealed partial class Shared : IDisposable
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _busy = new(StringComparer.OrdinalIgnoreCase);
     private Dictionary<string, SharedFile> _files = new(StringComparer.OrdinalIgnoreCase); // By the place on this PC.
     private string? _rev, _of;
-    private (string?, bool) _was;
+    private (string?, bool, bool) _was;
     private bool _syncing, _again;
     private CancellationTokenSource? _work;
 
@@ -48,14 +48,32 @@ internal sealed partial class Shared : IDisposable
     public bool Joined => _server.Joined;
     public string Title => _server.Title;
     /// <summary>Its games are wanted here.</summary>
-    public bool On => _server.Joined && _settings.Shared;
+    public bool On => _server.Joined && _settings.Shared && Allowed;
+    public const string Permission = "library";
+    /// <summary>
+    /// The groups of whoever is here allow the server's games. That is remembered, so that they don't show again whenever the server is away. What was
+    /// downloaded stays on the disk for those who are allowed.
+    /// </summary>
+    public bool Allowed
+    {
+        get
+        {
+            if (Root is not { } root) return true;
+            if (!_server.Online || _server.Me is null) return !File.Exists(root + Closed);
+            var may = _server.Can("retro." + Permission);
+            try { if (may) File.Delete(root + Closed); else if (!File.Exists(root + Closed)) { Directory.CreateDirectory(_folder); File.WriteAllText(root + Closed, ""); } }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            return may;
+        }
+    }
+    private const string Closed = ".closed";
     private string? Root => _server.Id is { } id ? Path.Combine(_folder, id) : null;
 
     // ---- What the server has ----
 
     private void OnServer()
     {
-        var now = (_server.Id, _server.Online);
+        var now = (_server.Id, _server.Online, Allowed);
         if (now == _was) return;
         _was = now;
         _ = Sync();

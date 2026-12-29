@@ -15,6 +15,7 @@ public sealed class ArtShelfTests : IDisposable
     internal sealed class Wall : IServer
     {
         public void Browses(Browsing? now) { }
+        public bool Can(string permission) => true;
         public Browsing? BrowsingOf(string person) => null;
         public event Action<string>? BrowsingChanged { add { } remove { } }
         public Dictionary<string, byte[]> Art { get; } = [];

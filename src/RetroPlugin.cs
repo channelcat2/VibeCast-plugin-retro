@@ -8,6 +8,7 @@ public sealed class RetroPlugin : IPlugin
 
     public void Start(IPluginHost host)
     {
+        host.AddPermissions(new("Retro games", [new(Shared.Permission, "Use the retro library", "See and play the games on the server.") { Covers = ["games"] }]));
         var settings = RetroSettings.Load(host.Data, host.Log);
         settings.Use(host.Profile is null ? null : host.ProfileData, host.Log);
         // The settings show whether there are headphones, and Windows takes a moment to say it the first time.
@@ -112,7 +113,7 @@ public sealed class RetroPlugin : IPlugin
         yield return new("Games", MenuIcons.Folder, "Games folder", () => (s.Folder is null ? "" : $"{s.Folder}. ") + $"Use one folder for all consoles. Subfolders and .zip files are included. Supported files: {GameSystem.Files}. PlayStation games can also be in .7z files.")
             { Value = () => s.Folder is null ? "Choose" : System.IO.Path.GetFileName(s.Folder.TrimEnd('\\')) is { Length: > 0 } n ? n : s.Folder, Do = () => r.Host.Open(new FolderScreen(r)) };
         yield return new("Games", MenuIcons.Wifi, "Server games", () => "Play games stored on a VibeCast server. They download when you play them. You can also download them in advance, manage storage and add your own games.")
-            { Value = () => !r.Shared.Joined ? "Not connected" : !s.Shared ? "Hidden" : r.Shared.Title, Do = () => r.Host.Open(new SharedScreen(r)) };
+            { Value = () => !r.Shared.Joined ? "Not connected" : !r.Shared.Allowed ? "Not allowed" : !s.Shared ? "Hidden" : r.Shared.Title, Do = () => r.Host.Open(new SharedScreen(r)) };
         yield return new("Games", MenuIcons.Save, "Storage for unpacked discs", () => $"PlayStation games in .zip and .7z files are unpacked the first time you play them, so they start faster later. When this limit is reached, the least recently played games are removed. The original files and your saves are kept. {SharedScreen.Bytes(r.Unpacked.Used())} used.")
         {
             Value = () => s.DiscRoom is { } n ? $"{n} GB" : "No limit", Choices = () => [.. Rooms.Select(n => n is null ? "No limit" : $"{n} GB")], At = () => Math.Max(0, Array.IndexOf(Rooms, s.DiscRoom)), Pick = i => { s.DiscRoom = Rooms[i]; s.Save(); },

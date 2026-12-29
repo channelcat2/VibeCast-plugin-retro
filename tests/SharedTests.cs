@@ -14,6 +14,7 @@ public sealed class SharedTests : IDisposable
     private sealed class Pretend : IServer
     {
         public void Browses(Browsing? now) { }
+        public bool Can(string permission) => Allows;
         public Browsing? BrowsingOf(string person) => null;
         public event Action<string>? BrowsingChanged { add { } remove { } }
         public Dictionary<string, (byte[] Bytes, SharedFile File)> Files { get; } = [];
@@ -29,10 +30,12 @@ public sealed class SharedTests : IDisposable
         public bool Online { get; set; } = true;
         public string? Id => "ABCD";
         public string Title => "Attic";
-        public Person? Me => null;
+        public Person? Me { get; set; }
+        public bool Allows { get; set; } = true;
         public IReadOnlyList<Person> People => [];
         public Party? Party => null;
-        public event Action? Changed { add { } remove { } }
+        public event Action? Changed;
+        public void Change() => Changed?.Invoke();
         public event Action<Live>? Heard { add { } remove { } }
         public void Say(Live message) { }
         public void Put(string path, byte[] bytes, long day, List<SharedRom>? roms = null, string? text = null) => Files[path] = (bytes, new(path, bytes.Length, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(day).Ticks, roms, text));
@@ -109,6 +112,34 @@ public sealed class SharedTests : IDisposable
         Assert.Equal(new string('A', 32), File.ReadAllText(Path.ChangeExtension(game.Path, ".dkey")));
         File.Delete(Path.ChangeExtension(game.Path, ".dkey"));
         Assert.False(shared.Here(game));
+    }
+
+    [Fact]
+    public async Task WithoutThePermissionItsGamesAreGoneButStayOnTheDisk()
+    {
+        var (server, settings, library) = (new Pretend { Me = new("1", "Ana", "cat", 1) }, new RetroSettings(), new Library(_folder, _ => { }));
+        server.Put("Some game.sfc", Rom(1), 1000, Of(Rom(1)));
+        using var shared = new Shared(server, settings, library, _folder, _ => { });
+        await shared.Sync();
+        await library.Look(null);
+        var game = Assert.Single(shared.Theirs);
+        await shared.Fetch(game, null, default);
+
+        server.Allows = false;
+        server.Change();
+        await shared.Sync();
+        Assert.Empty(library.Games);
+        Assert.True(File.Exists(game.Path));
+        // Not even while the server is away.
+        server.Online = false;
+        server.Change();
+        await shared.Sync();
+        Assert.Empty(library.Games);
+
+        (server.Online, server.Allows) = (true, true);
+        server.Change();
+        await shared.Sync();
+        Assert.True(shared.Here(Assert.Single(library.Games)));
     }
 
     [Fact]

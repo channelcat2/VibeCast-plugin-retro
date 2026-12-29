@@ -55,6 +55,11 @@ internal sealed class SharedScreen : Screen
         void Now() { set.Save(); Fill(); }
         if (!s.Joined)
             yield return new("Connect to a VibeCast server", () => _retro.Host.ShowSettings("Server"), Then.Open) { Icon = MenuIcons.Wifi, Help = "Store games on a server so everyone can play them. Games download when you play them." };
+        else if (!s.Allowed)
+        {
+            yield return MenuItem.Heading(s.Title);
+            yield return new("No access", () => { }, Then.Stay) { Icon = MenuIcons.Wifi, Help = "Your group can't use the games on this server. Ask an admin of the server. Your own games and saves aren't affected." };
+        }
         else
         {
             yield return MenuItem.Heading(s.Title);

@@ -159,6 +159,7 @@ public sealed class FarTests(ITestOutputHelper output)
     internal sealed class Near : IServer
     {
         public void Browses(Browsing? now) { }
+        public bool Can(string permission) => true;
         public Browsing? BrowsingOf(string person) => null;
         public event Action<string>? BrowsingChanged { add { } remove { } }
         public WebSocket? Other { get; private set; }

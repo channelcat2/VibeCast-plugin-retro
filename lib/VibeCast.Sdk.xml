@@ -1285,6 +1285,66 @@
         <member name="P:VibeCast.PlayerInfo.Facts">
             <summary>What its page of details says, such as "Picture" and "3840 × 1600".</summary>
         </member>
+        <member name="T:VibeCast.FilmFrame">
+            <summary>One picture of a film. Since version 46.</summary>
+        </member>
+        <member name="M:VibeCast.FilmFrame.#ctor(System.TimeSpan,System.Byte[])">
+            <summary>One picture of a film. Since version 46.</summary>
+        </member>
+        <member name="T:VibeCast.IPopups">
+            <summary>
+            Popups over one film, series or video, each at its moment. They rest while that isn't in front, and go on when it is again, until they are ended or others
+            begin. Use it on the interface thread. Since version 46.
+            </summary>
+        </member>
+        <member name="P:VibeCast.IPopups.Open">
+            <summary>False once they were ended, or others took their place.</summary>
+        </member>
+        <member name="P:VibeCast.IPopups.Paused">
+            <summary>None is shown while this is on.</summary>
+        </member>
+        <member name="P:VibeCast.IPopups.At">
+            <summary>Where the film is. Null while it isn't in front, or an ad is on.</summary>
+        </member>
+        <member name="P:VibeCast.IPopups.Left">
+            <summary>So many are still to come.</summary>
+        </member>
+        <member name="P:VibeCast.IPopups.All">
+            <summary>All that were added, by their time, and whether each was shown already.</summary>
+        </member>
+        <member name="P:VibeCast.IPopups.Last">
+            <summary>The one that was shown last, also with <see cref="M:VibeCast.IPopups.Show(VibeCast.Core.Popup)"/>.</summary>
+        </member>
+        <member name="M:VibeCast.IPopups.Remove(System.Func{VibeCast.Core.Popup,System.Boolean})">
+            <summary>Takes out those that fit, so that they don't come. Says how many that were.</summary>
+        </member>
+        <member name="M:VibeCast.IPopups.Add(System.Collections.Generic.IEnumerable{VibeCast.Core.Popup})">
+            <summary>More of them, in any order. What lies behind already only comes after somebody goes back.</summary>
+        </member>
+        <member name="M:VibeCast.IPopups.Counts(System.Collections.Generic.IReadOnlyList{VibeCast.Core.PopupTally})">
+            <summary>What is counted on the screen, up to four. Those that are gone from the list go from the screen.</summary>
+        </member>
+        <member name="P:VibeCast.IPopups.Quiet">
+            <summary>None of their sounds is heard.</summary>
+        </member>
+        <member name="M:VibeCast.IPopups.Total(System.String)">
+            <summary>What a tally has come to.</summary>
+        </member>
+        <member name="M:VibeCast.IPopups.Count(System.String,System.Int32)">
+            <summary>Moves a tally on, without a popup.</summary>
+        </member>
+        <member name="P:VibeCast.IPopups.State">
+            <summary>What goes on while there is nothing to see yet, in a few words, for the quick menu. Empty when all is there. Since version 47.</summary>
+        </member>
+        <member name="P:VibeCast.IPopups.Change">
+            <summary>Takes what somebody wants to be different, in their own words, such as "make the rules harder". The quick menu asks for it, and is gone by then. Since version 47.</summary>
+        </member>
+        <member name="P:VibeCast.IPopups.Menu">
+            <summary>More lines for their part of the quick menu, each with a drawing. VibeCast has those for the timeline, the rules, the counts and pausing itself. Since version 47.</summary>
+        </member>
+        <member name="M:VibeCast.IPopups.Show(VibeCast.Core.Popup)">
+            <summary>Shows one now, whatever its time is. Lost while something lies over the film.</summary>
+        </member>
         <member name="T:VibeCast.IGuide">
             <summary>
             Finds what there is to watch and play, everywhere VibeCast looks: Plex, the streaming services, videos and the games of other plugins. Opening
@@ -1339,12 +1399,32 @@
             streaming app. The person may not want to know what is in it. Since version 34.
             </summary>
         </member>
+        <member name="M:VibeCast.IGuide.Mine(VibeCast.Pick,System.Threading.CancellationToken)">
+            <summary>
+            The same film or series in their own library, when it came from somewhere else, such as a list of all films there are. Itself when it isn't in there,
+            or when that can't be found out now. Since version 45.
+            </summary>
+        </member>
         <member name="M:VibeCast.IGuide.Seek(System.TimeSpan,System.Boolean)">
             <summary>Goes to this place, as with the timeline. Says what is wrong, or null. Since version 31.</summary>
             <param name="plays">It goes on from there. Otherwise it stays paused if it was.</param>
         </member>
         <member name="M:VibeCast.IGuide.Choose(System.String,System.String)">
             <summary>Picks one of the <see cref="P:VibeCast.PlayerInfo.Choices"/>, for what is on now. Says what is wrong, or null. Since version 31.</summary>
+        </member>
+        <member name="M:VibeCast.IGuide.Popups(System.String)">
+            <summary>Begins popups over what is on, in the place of those before. In a party the others see them too. Null when nothing plays. Since version 46.</summary>
+        </member>
+        <member name="M:VibeCast.IGuide.Frames(System.Collections.Generic.IReadOnlyList{System.TimeSpan},System.Boolean,System.Threading.CancellationToken)">
+            <summary>
+            Pictures of the film that is on, as JPEG files, in the order they were asked for and without those that could not be had. Only films, series and videos of Plex
+            have any, for the picture of a service is protected. The person may not want pictures to leave the PC. Since version 46.
+            </summary>
+            <param name="sharp">Taken from the film itself at exactly that time, 640 wide, which takes a second or two for each. Otherwise from the small ones that the Plex server
+            has made, if it has, which are some seconds off.</param>
+        </member>
+        <member name="P:VibeCast.IGuide.HasFrames">
+            <summary>There can be pictures of what is on. Since version 46.</summary>
         </member>
         <member name="M:VibeCast.IGuide.Owned(VibeCast.OwnedWish,System.Threading.CancellationToken)">
             <summary>All films or series of their own library that fit, the newest first. Throws when the library does not answer. Since version 32.</summary>
@@ -1476,6 +1556,20 @@
         <member name="P:VibeCast.Assistant.Check">
             <summary>Looks through what a search found, and gives the places of those that are what was meant, the best first. Null when it can't. Since version 39.</summary>
         </member>
+        <member name="P:VibeCast.Assistant.Judge">
+            <summary>
+            Looks through what a search found, leaves out what isn't meant, and puts the rest into the groups of the plan, in each the greatest thrill to win first. Used in
+            place of <see cref="P:VibeCast.Assistant.Check"/>. Null when it can't. Since version 44.
+            </summary>
+        </member>
+        <member name="P:VibeCast.Assistant.Read">
+            <summary>Reads a sentence of VibeCast aloud, such as why something failed, if the person has answers read aloud. Otherwise does nothing. Since version 41.</summary>
+        </member>
+        <member name="P:VibeCast.Assistant.TakeBack">
+            <summary>
+            They said "never mind", which VibeCast understands itself. Stops an answer that is being made, and says whether there was one. Since version 43.
+            </summary>
+        </member>
         <member name="T:VibeCast.PlanWish">
             <summary>What somebody wants to play for. Since version 39.</summary>
             <param name="Words">As somebody said it, or the name of what they chose.</param>
@@ -1510,8 +1604,20 @@
         <member name="P:VibeCast.WishPlan.Name">
             <summary>A short name for it, such as "YouTube Poop classics".</summary>
         </member>
+        <member name="P:VibeCast.WishPlan.Groups">
+            <summary>The parts that the wish has, such as mostly this and a little of that. Empty when it is all one. In each group, titles and games are the greatest thrill first. Since version 44.</summary>
+        </member>
+        <member name="P:VibeCast.WishPlan.GameGroups">
+            <summary>The place in <see cref="P:VibeCast.WishPlan.Groups"/> of each of <see cref="P:VibeCast.WishPlan.Games"/>, or empty. Since version 44.</summary>
+        </member>
         <member name="P:VibeCast.WishPlan.Games">
             <summary>Places in <see cref="P:VibeCast.PlanWish.Games"/>.</summary>
+        </member>
+        <member name="P:VibeCast.WishPlan.Wrong">
+            <summary>Why there is nothing in it, in a sentence for the person that says what they can do. Null when it isn't known. Since version 41.</summary>
+        </member>
+        <member name="P:VibeCast.WishPlan.TakenBack">
+            <summary>They took the wish back while they said it, so nothing is to be done. Since version 43.</summary>
         </member>
         <member name="T:VibeCast.CheckWish">
             <summary>What was found for a wish. Since version 39.</summary>
@@ -1523,6 +1629,60 @@
         </member>
         <member name="P:VibeCast.CheckWish.Found">
             <summary>Each with its title and channel.</summary>
+        </member>
+        <member name="T:VibeCast.WishGroup">
+            <summary>One part of a wish. Since version 44.</summary>
+            <param name="Name">A few words, such as "terrible videos".</param>
+            <param name="Share">Of what comes out of the packs, from 0 to 1.</param>
+        </member>
+        <member name="M:VibeCast.WishGroup.#ctor(System.String,System.Double)">
+            <summary>One part of a wish. Since version 44.</summary>
+            <param name="Name">A few words, such as "terrible videos".</param>
+            <param name="Share">Of what comes out of the packs, from 0 to 1.</param>
+        </member>
+        <member name="P:VibeCast.WishGroup.Name">
+            <summary>A few words, such as "terrible videos".</summary>
+        </member>
+        <member name="P:VibeCast.WishGroup.Share">
+            <summary>Of what comes out of the packs, from 0 to 1.</summary>
+        </member>
+        <member name="P:VibeCast.WishGroup.From">
+            <summary>How rare the commonest of it should be, from 0 for common to 4 for legendary.</summary>
+        </member>
+        <member name="P:VibeCast.WishGroup.To">
+            <summary>How rare the rarest of it should be.</summary>
+        </member>
+        <member name="T:VibeCast.JudgeWish">
+            <summary>What was found for a wish, to be judged. Since version 44.</summary>
+            <param name="Found">Each with its title, channel, length, views and age, and how its description begins.</param>
+        </member>
+        <member name="M:VibeCast.JudgeWish.#ctor(System.String,System.Collections.Generic.IReadOnlyList{System.String})">
+            <summary>What was found for a wish, to be judged. Since version 44.</summary>
+            <param name="Found">Each with its title, channel, length, views and age, and how its description begins.</param>
+        </member>
+        <member name="P:VibeCast.JudgeWish.Found">
+            <summary>Each with its title, channel, length, views and age, and how its description begins.</summary>
+        </member>
+        <member name="T:VibeCast.Judged">
+            <summary>One that is meant. Since version 44.</summary>
+            <param name="Place">In <see cref="P:VibeCast.JudgeWish.Found"/>.</param>
+            <param name="Group">In <see cref="P:VibeCast.JudgeWish.Groups"/>, or 0 without any.</param>
+            <param name="Why">What makes it great, only when that is known. Mostly empty.</param>
+        </member>
+        <member name="M:VibeCast.Judged.#ctor(System.Int32,System.Int32,System.String)">
+            <summary>One that is meant. Since version 44.</summary>
+            <param name="Place">In <see cref="P:VibeCast.JudgeWish.Found"/>.</param>
+            <param name="Group">In <see cref="P:VibeCast.JudgeWish.Groups"/>, or 0 without any.</param>
+            <param name="Why">What makes it great, only when that is known. Mostly empty.</param>
+        </member>
+        <member name="P:VibeCast.Judged.Place">
+            <summary>In <see cref="P:VibeCast.JudgeWish.Found"/>.</summary>
+        </member>
+        <member name="P:VibeCast.Judged.Group">
+            <summary>In <see cref="P:VibeCast.JudgeWish.Groups"/>, or 0 without any.</summary>
+        </member>
+        <member name="P:VibeCast.Judged.Why">
+            <summary>What makes it great, only when that is known. Mostly empty.</summary>
         </member>
         <member name="T:VibeCast.SuggestWish">
             <summary>What titles are wanted for. Since version 37.</summary>
@@ -1554,6 +1714,9 @@
         <member name="P:VibeCast.Suggestion.Why">
             <summary>A few words for whoever gets it.</summary>
         </member>
+        <member name="P:VibeCast.Suggestion.Group">
+            <summary>The place in <see cref="P:VibeCast.WishPlan.Groups"/>. Since version 44.</summary>
+        </member>
         <member name="T:VibeCast.InHand">
             <summary>What was used last: a keyboard, a remote, a controller or the mouse. Everything that names a button asks here. Since version 6.</summary>
         </member>
@@ -1581,6 +1744,24 @@
         </member>
         <member name="M:VibeCast.Look.Rgb(System.UInt32)">
             <summary>A colour from a number such as 0xE5A00D.</summary>
+        </member>
+        <member name="T:VibeCast.LookPaint">
+            <summary>
+            What a look has at the edges of its panels, from a garland to a row of grass. It stands still, stays out from under the words as far as there is room, and
+            is fainter over a film or a game. A panel is painted rarely, so none of this is kept.
+            </summary>
+        </member>
+        <member name="M:VibeCast.LookPaint.Behind(System.Windows.Media.DrawingContext,System.Windows.Rect,System.Double)">
+            <summary>What lies under the panel and looks out around it.</summary>
+        </member>
+        <member name="M:VibeCast.LookPaint.Lit(System.Windows.Media.DrawingContext,System.Windows.Rect,System.Double)">
+            <summary>What a highlight has on top of its colour.</summary>
+        </member>
+        <member name="M:VibeCast.LookPaint.Slim(System.Windows.Rect)">
+            <summary>Most panels have words close to the edge.</summary>
+        </member>
+        <member name="M:VibeCast.LookPaint.Glint(System.Windows.Media.DrawingContext,System.Windows.Rect,System.Windows.Media.Color,System.Double,System.Nullable{System.Windows.Media.Color})">
+            <summary>A thin line of light along the top edge, brightest in its middle.</summary>
         </member>
         <member name="F:VibeCast.Then.Close">
             <summary>Close the menu, then act.</summary>
@@ -1684,6 +1865,12 @@
         <member name="E:VibeCast.MenuList.Pointed">
             <summary>The pointer went to a line.</summary>
         </member>
+        <member name="P:VibeCast.MenuList.Scrolls">
+            <summary>There is more than fits.</summary>
+        </member>
+        <member name="M:VibeCast.MenuList.Wheel(System.Int32,System.Windows.Point)">
+            <summary>The wheel moves the lines under the pointer, and the highlight goes to the one that comes to lie there. In a list that fits it goes from line to line.</summary>
+        </member>
         <member name="P:VibeCast.MenuList.Active">
             <summary>Whether the highlight is here, rather than somewhere else on the page.</summary>
         </member>
@@ -1714,6 +1901,60 @@
         <member name="M:VibeCast.MenuList.Row.Nudge(System.Int32)">
             <summary>The value gives way a little to the side it was pushed.</summary>
         </member>
+        <member name="T:VibeCast.LookEdge">
+            <summary>How the corners of everything in the menus are.</summary>
+        </member>
+        <member name="T:VibeCast.LookTouch">
+            <summary>What is drawn at the edges of a panel. It stands still, and never lies behind words in a way that one would notice.</summary>
+        </member>
+        <member name="T:VibeCast.MenuLook">
+            <summary>
+            How the menus look, which goes with the theme of the home page. Everything else about them, such as sizes, places and words, is the same in each. The
+            values here are those of the classic look, and VibeCast's MenuLooks.cs has the others.
+            </summary>
+        </member>
+        <member name="M:VibeCast.MenuLook.#ctor(System.String)">
+            <summary>
+            How the menus look, which goes with the theme of the home page. Everything else about them, such as sizes, places and words, is the same in each. The
+            values here are those of the classic look, and VibeCast's MenuLooks.cs has the others.
+            </summary>
+        </member>
+        <member name="P:VibeCast.MenuLook.High">
+            <summary>What a panel is made of, at its top and its bottom.</summary>
+        </member>
+        <member name="P:VibeCast.MenuLook.GroundHigh">
+            <summary>The same for the menus at the side and for dialogs, which nothing shines through.</summary>
+        </member>
+        <member name="P:VibeCast.MenuLook.Panel">
+            <summary>Boxes on a page and what lies on them.</summary>
+        </member>
+        <member name="P:VibeCast.MenuLook.Rim">
+            <summary>The line around a panel, from one end to the other.</summary>
+        </member>
+        <member name="P:VibeCast.MenuLook.Frame">
+            <summary>The line around a dialog. The classic one is of one colour, and the others have the one above.</summary>
+        </member>
+        <member name="P:VibeCast.MenuLook.RaisedHigh">
+            <summary>What a small card of its own is made of, where it is not the same as a panel.</summary>
+        </member>
+        <member name="P:VibeCast.MenuLook.LitHigh">
+            <summary>The highlight, at its top and its bottom.</summary>
+        </member>
+        <member name="P:VibeCast.MenuLook.Gleam">
+            <summary>The one of the quick menu begins a little brighter.</summary>
+        </member>
+        <member name="P:VibeCast.MenuLook.Halo">
+            <summary>The light around that.</summary>
+        </member>
+        <member name="P:VibeCast.MenuLook.Second">
+            <summary>The second light on a menu at the side.</summary>
+        </member>
+        <member name="P:VibeCast.MenuLook.Wash">
+            <summary>The colours of the parts of the quick menu go this far towards this one, so that they belong to the rest.</summary>
+        </member>
+        <member name="P:VibeCast.MenuLook.Soft">
+            <summary>How round the corners are, compared with the classic ones.</summary>
+        </member>
         <member name="T:VibeCast.OverlayWindow">
             <summary>
             Controls drawn over the video. A separate window, because nothing in the main window can appear above native video.
@@ -1741,6 +1982,9 @@
         </member>
         <member name="P:VibeCast.OverlayWindow.AppearAfter">
             <summary>How long it waits, in milliseconds, before it fades in the next time it is shown.</summary>
+        </member>
+        <member name="M:VibeCast.OverlayWindow.LetClicksThrough">
+            <summary>The mouse goes through all of it, to what lies under it. Once it has a window.</summary>
         </member>
         <member name="M:VibeCast.OverlayWindow.Raise">
             <summary>In front of the program's other windows, without taking the keyboard.</summary>
@@ -1895,6 +2139,12 @@
         </member>
         <member name="M:VibeCast.IPluginHost.Provide``1(``0)">
             <summary>Offers something of its own to the plugins that need this one. Both sides must know the type, so it comes from an assembly of this plugin.</summary>
+        </member>
+        <member name="M:VibeCast.IPluginHost.AddPermissions(VibeCast.Core.PluginPermissions)">
+            <summary>
+            What admins of a VibeCast server can allow or forbid each group there, beside the server's own permissions. It reaches the server with the VibeCast of
+            an admin who has this plugin. Until then, and on an older server, everybody may do all of it. Ask with <see cref="M:VibeCast.IServer.Can(System.String)"/>. Since version 49.
+            </summary>
         </member>
         <member name="M:VibeCast.IPluginHost.Get``1">
             <summary>What a plugin this one requires has provided, or null.</summary>
@@ -2062,6 +2312,12 @@
         <member name="P:VibeCast.IServer.Party">
             <summary>The people they watch and play together with. Null without a party, and while the server is away. Since version 8. Who is which player is in it since version 20.</summary>
         </member>
+        <member name="M:VibeCast.IServer.Can(System.String)">
+            <summary>
+            Whether the groups of whoever uses this VibeCast allow something on the server. For a permission that the plugin added, its id is "plugin.permission",
+            such as "retro.library". True without a server, on an older one, and for what the server has not heard of. Since version 49.
+            </summary>
+        </member>
         <member name="E:VibeCast.IServer.Changed">
             <summary>Anything of the above is another one now.</summary>
         </member>
@@ -2197,6 +2453,12 @@
         <member name="P:VibeCast.Pointer.Place">
             <summary>On the screen, also over a browser or a game, which tell nobody.</summary>
         </member>
+        <member name="M:VibeCast.Pointer.Turned">
+            <summary>The wheel was turned. What slides under the pointer since then is not what it points at.</summary>
+        </member>
+        <member name="P:VibeCast.Pointer.Chooses">
+            <summary>What is under the pointer may take the highlight. Not after a turn of the wheel, until the mouse has gone further than a hand on the wheel moves it.</summary>
+        </member>
         <member name="T:VibeCast.SoundMenu">
             <summary>The menu for the sound modes, for films and for plugins that play sound. Since version 3.</summary>
         </member>
@@ -2225,6 +2487,75 @@
         </member>
         <member name="M:VibeCast.Sounds.Mix(System.Double,System.ValueTuple{System.Double,System.Double,System.Double,System.Double}[])">
             <summary>Soft bell notes: pitch, start, loudness and how fast each dies away.</summary>
+        </member>
+        <member name="T:VibeCast.Theming">
+            <summary>
+            The colours every menu is drawn with. They are brushes that change by themselves when the look does, so whatever is painted with one of them goes along,
+            also in plugins, whose lists and buttons are the ones from here. None of them may be frozen: use <see cref="P:VibeCast.Theming.Now"/> for a colour to keep.
+            </summary>
+        </member>
+        <member name="F:VibeCast.Theming.ChangeMs">
+            <summary>How long the colours take to change. A test makes it longer to see the way.</summary>
+        </member>
+        <member name="T:VibeCast.Theming.Set">
+            <summary>A brush belongs to the thread it is used on.</summary>
+        </member>
+        <member name="P:VibeCast.Theming.Quiet">
+            <summary>A film or a game is under the menus, which then keep to themselves.</summary>
+        </member>
+        <member name="E:VibeCast.Theming.Changed">
+            <summary>Corners and what is drawn at the edges are others. The colours are on their way already.</summary>
+        </member>
+        <member name="P:VibeCast.Theming.Tint">
+            <summary>A little of the accent, behind a drawing in it.</summary>
+        </member>
+        <member name="P:VibeCast.Theming.Lit">
+            <summary>The highlight of a list, and that of the quick menu.</summary>
+        </member>
+        <member name="P:VibeCast.Theming.Plate">
+            <summary>Behind the quick menu, and behind the menus at the side and dialogs.</summary>
+        </member>
+        <member name="P:VibeCast.Theming.Frame">
+            <summary>The line around a dialog.</summary>
+        </member>
+        <member name="P:VibeCast.Theming.Raised">
+            <summary>A small card of its own, and what it ends with.</summary>
+        </member>
+        <member name="P:VibeCast.Theming.RimWide">
+            <summary>How thick that is. Pixels and tubes are thicker.</summary>
+        </member>
+        <member name="M:VibeCast.Theming.Take(VibeCast.MenuLook,System.Boolean)">
+            <summary>The menus look like this from now on. On the thread of the windows.</summary>
+        </member>
+        <member name="M:VibeCast.Theming.While(System.Windows.FrameworkElement,System.Action)">
+            <summary>What to do when the look changes, as long as this is on a page.</summary>
+        </member>
+        <member name="M:VibeCast.Theming.IsCircle(System.Windows.Rect,System.Double)">
+            <summary>What is meant to be a circle or a pill stays one. Pixels make it in steps.</summary>
+        </member>
+        <member name="M:VibeCast.Theming.Outline(System.Windows.Rect,System.Double,VibeCast.MenuLook)">
+            <summary>The outline of something with corners as round as this, in the way of the look. As round as half its height it is a circle.</summary>
+        </member>
+        <member name="T:VibeCast.LookBorder">
+            <summary>A border with the corners of the look. In the classic one it is an ordinary border.</summary>
+        </member>
+        <member name="P:VibeCast.LookBorder.Touched">
+            <summary>What belongs to the look is drawn at its edges too. For large panels.</summary>
+        </member>
+        <member name="P:VibeCast.LookBorder.Lit">
+            <summary>It is the highlight.</summary>
+        </member>
+        <member name="M:VibeCast.LookBorder.Draw(System.Windows.Media.DrawingContext,System.Windows.Controls.Border)">
+            <summary>Draws a border in the way of the look. False when it is one that draws itself.</summary>
+        </member>
+        <member name="T:VibeCast.LookShape">
+            <summary>Something with the corners of the look that runs from place to place without any layout.</summary>
+        </member>
+        <member name="P:VibeCast.LookShape.Plain">
+            <summary>Whether what it draws depends on where it is by nothing but its outline.</summary>
+        </member>
+        <member name="M:VibeCast.LookShape.Rounded(System.Windows.Rect,System.Double,System.Int32)">
+            <param name="at">Where it goes.</param>
         </member>
         <member name="T:VibeCast.Screen">
             <summary>One full page. Every remote, keyboard and media key arrives here as a <see cref="T:VibeCast.Nav"/>.</summary>
@@ -2327,6 +2658,9 @@
         </member>
         <member name="P:VibeCast.ChipRow.HoverFocus">
             <summary>The focus follows the pointer, as in an ordinary menu.</summary>
+        </member>
+        <member name="M:VibeCast.ChipRow.Light.To(System.Windows.Rect,System.Double,System.Boolean,System.Boolean)">
+            <param name="fresh">Nothing was lit before, so it opens up in its place.</param>
         </member>
         <member name="M:VibeCast.ChipRow.PlacePill">
             <summary>Under the chip in focus, once that has its place.</summary>

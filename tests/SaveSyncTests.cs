@@ -24,6 +24,7 @@ public sealed class SaveSyncTests : IDisposable
     private sealed class Desk(Attic attic, string who) : IServer
     {
         public void Browses(Browsing? now) { }
+        public bool Can(string permission) => true;
         public Browsing? BrowsingOf(string person) => null;
         public event Action<string>? BrowsingChanged { add { } remove { } }
         public bool Joined => true;
