@@ -10,7 +10,7 @@ internal sealed class Beat
     private const int Often = 3;
     private const double Within = 5, Apart = 0.25, Longest = 600;
     private readonly Queue<double> _misses = new();
-    private double _due, _needed = -1, _calm = 60;
+    private double _due, _needed, _counted = -1, _calm = 60;
 
     /// <summary>One more picture may wait.</summary>
     public bool Two { get; private set; }
@@ -49,9 +49,10 @@ internal sealed class Beat
     /// <summary>A picture came a refresh too late.</summary>
     public void Missed(double now)
     {
-        var alone = now - _needed >= Apart;
+        var alone = now - _counted >= Apart;
         _needed = now;
         if (Two || !alone) return; // One long halt makes some pictures late, and that is not again and again.
+        _counted = now;
         _misses.Enqueue(now);
         while (_misses.Peek() < now - Within) _misses.Dequeue();
         if (_misses.Count < Often) return;

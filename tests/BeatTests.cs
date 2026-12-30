@@ -61,6 +61,18 @@ public class BeatTests
         Assert.True(now.Beat.Two);
     }
 
+    /// <summary>19 pictures a second came late in that game, so hardly any was a quarter of a second after the last late one.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    [InlineData(10)]
+    public void PicturesThatAreLateOneAfterTheOtherCountToo(int every)
+    {
+        var beat = new Beat();
+        for (var i = 0; i < 120; i += every) beat.Missed(1 + i * Period);
+        Assert.Equal((true, 1), (beat.Two, beat.Times));
+    }
+
     [Fact]
     public void AQuickGameAnswersAtOnce()
     {
