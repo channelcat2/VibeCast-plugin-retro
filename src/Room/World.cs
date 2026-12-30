@@ -259,7 +259,9 @@ internal sealed partial class World(Models models, Shelf shelf, ICovers covers)
     public float On => OverSlot + 0.72f + Paid;
     public float End => OverSlot + 1.00f + 1.35f * Paid;
     /// <summary>How fast the play runs on the way back, and how it slows down while the box goes home to its shelf, so that it settles there instead of stopping. Not for somebody in a hurry.</summary>
-    public static float Homeward(float t, bool hurry) => hurry ? 1.55f * 1.5f : 1.55f * Ease.Mix(0.55f, 1, Ease.Part(t, 0, Arrive));
+    public static float Homeward(float t, bool hurry) => hurry ? 2.325f : Homewards * Ease.Mix(0.55f, 1, Ease.Part(t, 0, Arrive));
+    /// <summary>Calmly: 1.3 times as long as it once took, which was too sudden. The sounds on the way back, in <see cref="Ears"/>, are timed for this speed.</summary>
+    internal const float Homewards = 1.55f / 1.3f;
     public const float Lens = 0.315f;
     /// <summary>
     /// When a game is started again: the camera comes to the console, where a finger lies on the button until somebody is sure. Then it goes down and

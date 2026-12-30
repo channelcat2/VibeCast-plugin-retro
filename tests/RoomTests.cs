@@ -278,7 +278,7 @@ public sealed class RoomTests
             }
     }
 
-    /// <summary>A game that is put away slows down before its shelf, takes hardly longer for it, and not at all when somebody is in a hurry.</summary>
+    /// <summary>A game that is put away goes home calmly, 1.3 times as long as at the speed it once had, and slows down before its shelf. Not when somebody is in a hurry.</summary>
     [Fact]
     public void AGamePutAwaySettlesSoftly()
     {
@@ -300,10 +300,12 @@ public sealed class RoomTests
                 }
                 return (seen.Count / 120f, Vector3.Distance(seen[^13], seen[^1]));
             }
-            var (even, soft, hurried) = (Run(_ => 1.55f), Run(t => World.Homeward(t, false)), Run(t => World.Homeward(t, true)));
+            var (even, soft, hurried) = (Run(_ => World.Homewards), Run(t => World.Homeward(t, false)), Run(t => World.Homeward(t, true)));
+            var once = Run(t => World.Homeward(t, false) * 1.3f);
+            Assert.InRange(soft.Took / once.Took, 1.27f, 1.33f);
             Assert.InRange(soft.Left, 0, even.Left * 0.6f);
-            Assert.InRange(soft.Took - even.Took, 0.03f, 0.2f);
-            Assert.True(hurried.Took < even.Took);
+            Assert.InRange(soft.Took - even.Took, 0.03f, 0.25f);
+            Assert.True(hurried.Took < once.Took);
         }
     }
 

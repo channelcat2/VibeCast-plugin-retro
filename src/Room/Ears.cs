@@ -53,13 +53,13 @@ internal sealed class Ears(World world, Action<Heard> play, Random? chance = nul
         var (over, into, pushed) = (w.OverSlot, w.In, w.Pushed);
         List<Mark> all =
         [
-            new(World.TakeOut + 0.22f, "keep." + v.Media, 1, Spot.Media), new(World.Lies - 0.02f, "up." + v.Box, 1, Spot.Box),
-            new(World.OpenBox + 0.10f, "shut." + v.Box, 1, Spot.Opening), new(0.42f, "turn." + v.Box, 0.6f, Spot.Box), new(0.16f, "home." + v.Box, 1.5f, Spot.Box),
+            new(World.TakeOut + (v.Media == "disc" ? 0.20f : 0.16f), "keep." + v.Media, 1, Spot.Media), new(World.Lies - 0.02f, "up." + v.Box, 1, Spot.Box),
+            new(World.OpenBox + 0.07f, "shut." + v.Box, 1, Spot.Opening), new(0.42f, "turn." + v.Box, 0.6f, Spot.Box), new(0.145f, "home." + v.Box, 1.5f, Spot.Box),
         ];
         switch (v.Way)
         {
             case "press":
-                all.AddRange([new(pushed + 0.28f, "flap", 1, Spot.Console), new(pushed + 0.06f, Sized("loose", v), 1, Spot.Console), new(into, Sized("rub." + v.Media, v), 0.9f, Spot.Media), new(over - 0.57f, Sized("clap", v), 0.7f, Spot.Console)]);
+                all.AddRange([new(pushed + 0.28f, "flap", 1, Spot.Console), new(pushed + 0.04f, Sized("loose", v), 1, Spot.Console), new(into, Sized("rub." + v.Media, v), 0.9f, Spot.Media), new(over - 0.57f, Sized("clap", v), 0.7f, Spot.Console)]);
                 break;
             case "lid":
                 all.AddRange([new(pushed + 0.29f, Sized("lid", v), 1, Spot.Console), new(pushed + 0.01f, Sized("stop", v), 0.8f, Spot.Console), new(pushed - 0.05f, Sized("hub", v), 0.8f, Spot.Media), new(over - 0.58f, Sized("clap", v), 1, Spot.Console)]);
@@ -68,7 +68,7 @@ internal sealed class Ears(World world, Action<Heard> play, Random? chance = nul
                 all.AddRange([new(pushed + 0.29f, Sized("trayout", v), 1, Spot.Console), new(into, "lay", 0.5f, Spot.Media), new(over - 0.15f, Sized("trayin", v), 1, Spot.Console)]);
                 break;
             case "pull": all.Add(new(pushed + 0.05f, Sized("give", v), 1, Spot.Console)); break;
-            default: all.Add(new(into + 0.08f, Sized("pull." + v.Media, v), 1, Spot.Console)); break;
+            default: all.Add(new(into + 0.065f, Sized("pull." + v.Media, v), 1, Spot.Console)); break;
         }
         return all;
     }
