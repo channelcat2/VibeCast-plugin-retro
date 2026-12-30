@@ -81,7 +81,7 @@ internal sealed unsafe class Stage : IDisposable
         _size = Client();
         var d = new SwapChainDescription1
         {
-            Width = (uint)_size.W, Height = (uint)_size.H, Format = hdr ? Format.R10G10B10A2_UNorm : Format.B8G8R8A8_UNorm, BufferCount = room ? 3u : 2u, BufferUsage = Usage.RenderTargetOutput, SampleDescription = new(1, 0),
+            Width = (uint)_size.W, Height = (uint)_size.H, Format = hdr ? Format.R10G10B10A2_UNorm : Format.B8G8R8A8_UNorm, BufferCount = 3, BufferUsage = Usage.RenderTargetOutput, SampleDescription = new(1, 0),
             SwapEffect = SwapEffect.FlipDiscard, Scaling = Scaling.Stretch, AlphaMode = AlphaMode.Ignore, Flags = SwapChainFlags.FrameLatencyWaitableObject,
         };
         using var chain = factory.CreateSwapChainForHwnd(_device, window, d);

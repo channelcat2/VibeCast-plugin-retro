@@ -47,6 +47,10 @@ internal sealed unsafe class Runner : IDisposable
     private double _answered;
     private int _answers, _missed, _lines;
     private readonly Rest _rest = new();
+    private readonly Beat _beat = new();
+    private readonly Slowest _slow = new();
+    /// <summary>For the log: which pictures took too long, and why.</summary>
+    public string Slow => _slow.ToString();
 
     /// <summary>The sticks of the controllers are sticks for this game as well.</summary>
     public volatile bool Sticks;
@@ -346,12 +350,12 @@ internal sealed unsafe class Runner : IDisposable
     private volatile int _disc, _discs;
     public int Discs => _discs;
 
-    private double _carded, _filtered, _slowest, _rested;
+    private double _lastCard, _carded, _filtered, _slowest, _rested;
     private int _filters;
     private (int W, int H) _drawnAt;
     private int _caught;
     /// <summary>For checks and the log.</summary>
-    public string Describe() => $"{_frameSize.W}x{_frameSize.H}, {_pictures} pictures, {_ran} of the console, {_late} late, {_worked / Math.Max(1.0, _pictures) / 1000:0.00} ms each{(_carded > 0 ? $" with {1000 * _carded / Math.Max(1, _pictures):0.00} ms for the graphics card" : "")}, {_caught} caught up, {(_filters > 0 ? $"drawn with {_showing.Filter.Id} at {_drawnAt.W}x{_drawnAt.H} in {1000 * _filtered / _filters:0.00} ms and {1000 * _slowest:0.0} at most, " : "")}{(_answers > 0 ? $"shown {1000 * _answered / _answers:0.0} ms after the controllers were read, {_missed} a refresh late, begun {1000 * _rested / Math.Max(1, _pictures):0.0} ms later than it could{(_lines > 0 ? $", {_lines} times a line was ended" : "")}, " : "")}{_way}, sound {_audio?.State.Waiting * 1000:0} ms waiting at {_audio?.State.Ratio:0.0000} from {_rate} Hz, {_audio?.Trouble.Dry} times late, {_audio?.Trouble.Left} times too much, {_mode.Name} for {Speakers} speakers{_audio?.Surround switch { 6 => ", 5.1 from the game", 2 => ", surround decoded from stereo", _ => "" }}";
+    public string Describe() => $"{_frameSize.W}x{_frameSize.H}, {_pictures} pictures, {_ran} of the console, {_late} late, {_worked / Math.Max(1.0, _pictures) / 1000:0.00} ms each{(_carded > 0 ? $" with {1000 * _carded / Math.Max(1, _pictures):0.00} ms for the graphics card" : "")}, {_caught} caught up, {(_filters > 0 ? $"drawn with {_showing.Filter.Id} at {_drawnAt.W}x{_drawnAt.H} in {1000 * _filtered / _filters:0.00} ms and {1000 * _slowest:0.0} at most, " : "")}{(_answers > 0 ? $"shown {1000 * _answered / _answers:0.0} ms after the controllers were read, {_missed} a refresh late, {_beat.Times} times one more could wait, begun {1000 * _rested / Math.Max(1, _pictures):0.0} ms later than it could{(_lines > 0 ? $", {_lines} times a line was ended" : "")}, " : "")}{_way}, sound {_audio?.State.Waiting * 1000:0} ms waiting at {_audio?.State.Ratio:0.0000} from {_rate} Hz, {_audio?.Trouble.Dry} times late, {_audio?.Trouble.Left} times too much, {_mode.Name} for {Speakers} speakers{_audio?.Surround switch { 6 => ", 5.1 from the game", 2 => ", surround decoded from stereo", _ => "" }}";
 
     /// <summary>
     /// Only keeps the sound until the emulator is done with the picture. Some call this from a stack of their own of a few KB (bsnes does),
@@ -479,7 +483,8 @@ internal sealed unsafe class Runner : IDisposable
         void Loud(bool on) => (core.OnPicture, core.OnSound) = on ? (seen, heard) : (null, null);
         var clock = Stopwatch.StartNew();
         double Now() => clock.Elapsed.TotalSeconds;
-        var (due, looked, saved, started, sounding) = (Now(), -10.0, Now(), false, false);
+        var (looked, saved, started, sounding) = (-10.0, Now(), false, false);
+        _beat.Begin(Now());
         var hz = 60.0;
         Action? live = null;
         var lent = true;
@@ -495,7 +500,7 @@ internal sealed unsafe class Runner : IDisposable
             {
                 if (sounding) { core.Untype(); _pads.Calm(); _audio!.Play(sounding = false); _battery?.Keep(core); }
                 Watch(core, far, ref stage, away, Now(), timer);
-                due = Now();
+                _beat.Begin(Now());
                 if (!started && _frameSize.W > 0) { started = true; Started?.Invoke(); }
                 continue;
             }
@@ -522,7 +527,7 @@ internal sealed unsafe class Runner : IDisposable
                     else Sleep(timer, 0.012);
                 }
                 else _wake.WaitOne(100);
-                due = Now();
+                _beat.Begin(Now());
                 continue;
             }
             _unseen = false;
@@ -537,23 +542,23 @@ internal sealed unsafe class Runner : IDisposable
             if (!away)
             {
                 stage.Wait();
-                if (stage.Carded() is { } card) { if (locked) _rest.Carded(card); (_filtered, _filters, _slowest) = (_filtered + card, _filters + 1, Math.Max(_slowest, card)); }
+                if (stage.Carded() is { } card) { _lastCard = card; if (locked) _rest.Carded(card); (_filtered, _filters, _slowest) = (_filtered + card, _filters + 1, Math.Max(_slowest, card)); }
                 if (stage.Answered() is ({ } took and < 0.25, var after))
                 {
                     (_answered, _answers) = (_answered + took, _answers + 1);
                     if (locked) { stage.Hurry(took, period); _lines = stage.Lines; }
-                    if (locked && after > period * 1.25) { _missed++; _rest.Missed(); }
+                    if (locked && after > period * 1.25) { _missed++; _rest.Missed(); _beat.Missed(Now()); }
                 }
             }
             var now = Now();
             core.OnCard = !away && OnlyShown ? _onCard : null;
-            if (core.FastForward) due = now;
-            // The clock's pace; and with the screen a guard, for a window that isn't on it is never waited for.
-            var gate = locked ? due - period * 0.25 : due;
+            if (core.FastForward) _beat.Begin(now);
+            var gate = _beat.Gate(period, locked);
             if (now < gate) { Sleep(timer, gate - now); now = Now(); }
-            var behind = now - due;
-            var late = behind > period * 0.9;
-            if (late && started) _late++;
+            var behind = _beat.Behind(now);
+            var late = _beat.Late(now, period);
+            var extra = 0.0;
+            if (late && started) { _late++; if (locked) _beat.Missed(now); }
             // After a picture that took too long the console does one step that nobody sees, so that the music and the game never fall behind.
             if (late && locked && started && behind < period * 4 && _shares?.Lead is null && _audio!.Short)
             {
@@ -564,14 +569,12 @@ internal sealed unsafe class Runner : IDisposable
                 Sound();
                 _ran++;
                 _caught++;
-                due += period;
+                extra = Now() - now;
                 now = Now();
-                if (now - due > period * 1.5) due = now;
+                _beat.Caught(now, period);
             }
-            else if (late) due = now;
-            else if (locked) due += behind * 0.02; // Nobody knows exactly how often the screen is drawn.
-            due += period;
-            if (locked && _rest.Before(period) is > 0.0005 and var rest) { Sleep(timer, rest); now = Now(); _rested += rest; }
+            else _beat.Next(now, behind, period, locked);
+            if (locked && !_beat.Two && _rest.Before(period) is > 0.0005 and var rest) { Sleep(timer, rest); now = Now(); _rested += rest; }
             var began = Stopwatch.GetTimestamp();
             Far.Leading? lead = null;
             if (_follow is { } follow)
@@ -608,6 +611,7 @@ internal sealed unsafe class Runner : IDisposable
             if (core.Ended) { _log("the emulator gave this game up"); Failed?.Invoke("The emulator can't continue this game. The file may be damaged."); return; }
             if (core.FastForward) { core.Run(); core.Run(); }
             _ran += core.FastForward ? 3 : 1;
+            var emulated = Stopwatch.GetElapsedTime(began).TotalMilliseconds;
             Sound();
             if (core.SampleRate != _rate)
             {
@@ -619,13 +623,15 @@ internal sealed unsafe class Runner : IDisposable
                 Hides();
                 sounding = false;
             }
-            if (_lent is not null && !away) stage.Ahead = 1;
+            if (!away) stage.Ahead = _beat.Two && locked ? 2 : 1;
             if (away) Give(core);
             else Draw(core, ref stage, _showing, now, locked ? (int)times : core.FastForward ? 1 : 0);
             if (_shares is not null && Bytes(core) is { } made) _shares?.Seen(made, _frameSize.W, _frameSize.H, core.Aspect, core.Fps);
             _carded += core.CardTime;
             _worked += (long)Stopwatch.GetElapsedTime(began).TotalMicroseconds;
-            if (locked) _rest.Took(Stopwatch.GetElapsedTime(began).TotalSeconds);
+            var needs = Stopwatch.GetElapsedTime(began).TotalSeconds;
+            if (locked) { _rest.Took(needs); _beat.Took(now, needs + _lastCard, period); }
+            if (started) _slow.Add(new(now, emulated, core.CardTime * 1000, needs * 1000 - emulated, extra * 1000), _audio!.Trouble.Dry);
             if (!sounding) { _audio!.Play(sounding = true); }
             _audio!.Steer(locked ? hz / times / core.Fps : pace);
             _pictures++;
