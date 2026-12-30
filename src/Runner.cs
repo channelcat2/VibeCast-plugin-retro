@@ -350,7 +350,7 @@ internal sealed unsafe class Runner : IDisposable
     private volatile int _disc, _discs;
     public int Discs => _discs;
 
-    private double _lastCard, _carded, _filtered, _slowest, _rested;
+    private double _begun, _lastCard, _carded, _filtered, _slowest, _rested;
     private int _filters;
     private (int W, int H) _drawnAt;
     private int _caught;
@@ -631,7 +631,8 @@ internal sealed unsafe class Runner : IDisposable
             _worked += (long)Stopwatch.GetElapsedTime(began).TotalMicroseconds;
             var needs = Stopwatch.GetElapsedTime(began).TotalSeconds;
             if (locked) { _rest.Took(needs); _beat.Took(now, needs + _lastCard, period); }
-            if (started) _slow.Add(new(now, emulated, core.CardTime * 1000, needs * 1000 - emulated, extra * 1000), _audio!.Trouble.Dry);
+            if (started) _slow.Add(new(now, emulated, core.CardTime * 1000, needs * 1000 - emulated, extra * 1000, _begun > 0 ? (now - _begun) * 1000 : 0), _audio!.Trouble.Dry);
+            _begun = now;
             if (!sounding) { _audio!.Play(sounding = true); }
             _audio!.Steer(locked ? hz / times / core.Fps : pace);
             _pictures++;

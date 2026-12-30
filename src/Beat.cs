@@ -75,11 +75,12 @@ internal sealed class Beat
 internal sealed class Slowest
 {
     /// <param name="At">In seconds since the game began.</param>
-    /// <param name="Extra">For a step that nobody saw, before it. All these in ms.</param>
-    internal readonly record struct One(double At, double Emulator, double Card, double Drawing, double Extra)
+    /// <param name="Extra">For a step that nobody saw, before it.</param>
+    /// <param name="Since">Since the picture before it was begun, which also has what is in none of the others. All these in ms.</param>
+    internal readonly record struct One(double At, double Emulator, double Card, double Drawing, double Extra, double Since)
     {
         public double All => Emulator + Drawing + Extra;
-        public override string ToString() => FormattableString.Invariant($"{At:0.0} s: {All:0} ms (emulator {Emulator:0}, graphics card {Card:0} of it, drawing {Drawing:0}, catching up {Extra:0})");
+        public override string ToString() => FormattableString.Invariant($"{At:0.0} s: {All:0} ms (emulator {Emulator:0}, graphics card {Card:0} of it, drawing {Drawing:0}, catching up {Extra:0}, {Since:0} after the one before)");
     }
 
     private const int Most = 8;

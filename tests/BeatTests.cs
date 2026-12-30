@@ -86,14 +86,14 @@ public class BeatTests
     public void TheLogTellsWhenPicturesWereSlowAndWhy()
     {
         var s = new Slowest();
-        for (var i = 0; i < 600; i++) s.Add(new(i / 60.0, 5, 1, 1, 0), 0);
-        s.Add(new(10, 60, 2, 1, 0), 1);
-        s.Add(new(11, 20, 15, 1, 0), 1);
+        for (var i = 0; i < 600; i++) s.Add(new(i / 60.0, 5, 1, 1, 0, 17), 0);
+        s.Add(new(10, 60, 2, 1, 0, 33), 1);
+        s.Add(new(11, 20, 15, 1, 0, 62), 1);
         var said = s.ToString();
         Assert.Contains("12 ms: 2, 17 ms: 2, 25 ms: 1, 50 ms: 1", said);
-        Assert.Contains("slowest at 10.0 s: 61 ms (emulator 60, graphics card 2 of it, drawing 1, catching up 0), 11.0 s: 21 ms", said);
-        Assert.EndsWith("sound first late at 10.0 s: 61 ms (emulator 60, graphics card 2 of it, drawing 1, catching up 0)", said);
-        for (var i = 0; i < 1000; i++) s.Add(new(i, 30 + i, 1, 1, 0), i);
+        Assert.Contains("slowest at 10.0 s: 61 ms (emulator 60, graphics card 2 of it, drawing 1, catching up 0, 33 after the one before), 11.0 s: 21 ms", said);
+        Assert.EndsWith("sound first late at 10.0 s: 61 ms (emulator 60, graphics card 2 of it, drawing 1, catching up 0, 33 after the one before)", said);
+        for (var i = 0; i < 1000; i++) s.Add(new(i, 30 + i, 1, 1, 0, 40), i);
         Assert.InRange(s.ToString().Length, 100, 2000); // However bad it was.
     }
 }
