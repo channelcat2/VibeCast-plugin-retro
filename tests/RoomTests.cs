@@ -226,6 +226,115 @@ public sealed class RoomTests
         }
     }
 
+    /// <summary>What an emulator's program leaves on a graphics card for others, made on a device of its own.</summary>
+    private sealed class Left : IDisposable
+    {
+        private readonly ID3D11Device _device;
+        private readonly ID3D11DeviceContext _context;
+        private readonly ID3D11Texture2D _picture;
+        private readonly ID3D11RenderTargetView _target;
+        public IDXGIKeyedMutex Turn { get; }
+        public nint Place { get; }
+        public Left(int w, int h, DriverType card = DriverType.Hardware, Format format = Format.B8G8R8A8_UNorm)
+        {
+            D3D11.D3D11CreateDevice(null, card, DeviceCreationFlags.BgraSupport, [FeatureLevel.Level_11_0], out ID3D11Device device, out ID3D11DeviceContext context).CheckError();
+            (_device, _context) = (device, context);
+            _picture = device.CreateTexture2D(new Texture2DDescription(format, (uint)w, (uint)h, 1, 1, BindFlags.ShaderResource | BindFlags.RenderTarget, miscFlags: ResourceOptionFlags.SharedKeyedMutex));
+            _target = device.CreateRenderTargetView(_picture);
+            Turn = _picture.QueryInterface<IDXGIKeyedMutex>();
+            using var shared = _picture.QueryInterface<IDXGIResource>();
+            Place = shared.SharedHandle;
+        }
+        public void Paint(float r, float g, float b) { Turn.AcquireSync(0, 1000); _context.ClearRenderTargetView(_target, new(r, g, b, 0)); Turn.ReleaseSync(0); _context.Flush(); }
+        public void Dispose() { Turn.Dispose(); _target.Dispose(); _picture.Dispose(); _context.ClearState(); _context.Flush(); _context.Dispose(); _device.Dispose(); }
+    }
+
+    private static async Task<(int B, int G, int R)> Middle(Stage stage)
+    {
+        var wanted = stage.Wanted = new();
+        Assert.True(stage.Show(new(new Copies(), new Dictionary<string, double>(), "tv", 200), 4 / 3f, 0, 0));
+        var still = Assert.IsType<Still>(await wanted.Task);
+        var at = (still.Height / 2 * still.Width + still.Width / 2) * 4;
+        return (still.Pixels[at], still.Pixels[at + 1], still.Pixels[at + 2]);
+    }
+
+    private static byte[] Blue(int w, int h) => [.. Enumerable.Range(0, w * h).SelectMany(_ => new byte[] { 255, 0, 0, 255 })];
+
+    /// <summary>The size changes, a party begins, which needs them in memory, and ends, the emulator goes, and the graphics card is lost.</summary>
+    [Fact]
+    public async Task PicturesOnTheGraphicsCardChangeAndGo()
+    {
+        using var window = new TakeOverTests.Unseen(320, 240);
+        using var stage = new Stage(window.Handle, false, true);
+        var lent = new Lent(stage);
+        void Give(Left from, int w, int h) => lent.Give(from.Place, w, h, 4 / 3f, h, default);
+        using (var small = new Left(160, 120)) { small.Paint(1, 0, 0); Give(small, 160, 120); Assert.True(lent.Take(out _)); }
+        var game = new Left(320, 240);
+        game.Paint(0, 1, 0);
+        Give(game, 320, 240);
+        Assert.True(lent.Take(out _));
+        Assert.Equal((0, 255, 0), await Middle(stage));
+        lent.Give(Blue(320, 240), 320, 240, 4 / 3f, 240, default);
+        Assert.True(lent.Take(out _));
+        Assert.Equal((255, 0, 0), await Middle(stage));
+        game.Paint(1, 0, 0);
+        Give(game, 320, 240);
+        Assert.True(lent.Take(out _));
+        Assert.Equal((0, 0, 255), await Middle(stage));
+        // Its program is gone, and the room still shows its last picture while the camera goes back.
+        game.Dispose();
+        Assert.True(lent.Take(out _, true));
+        Assert.Equal((0, 0, 255), await Middle(stage));
+        Assert.False(lent.Refuses);
+        // A new stage has never seen it, so it can't be had there any more. Nothing breaks.
+        using var other = new TakeOverTests.Unseen(320, 240);
+        using var next = new Stage(other.Handle, false, true);
+        using var fresh = new Left(320, 240);
+        fresh.Paint(0, 1, 0);
+        lent.Stage = next;
+        Give(fresh, 320, 240);
+        Assert.True(lent.Take(out _));
+        Assert.Equal((0, 255, 0), await Middle(next));
+    }
+
+    /// <summary>The emulator draws on another graphics card than the room. Here the other one is Windows itself.</summary>
+    [Fact]
+    public async Task APictureOnAnotherGraphicsCardComesThroughMemory()
+    {
+        using var window = new TakeOverTests.Unseen(320, 240);
+        using var stage = new Stage(window.Handle, false, true);
+        var lent = new Lent(stage);
+        using var there = new Left(320, 240, DriverType.Warp);
+        there.Paint(1, 0, 0);
+        lent.Give(there.Place, 320, 240, 4 / 3f, 240, default);
+        Assert.False(lent.Take(out _));
+        Assert.True(lent.Refuses);
+        lent.Give(Blue(320, 240), 320, 240, 4 / 3f, 240, default);
+        Assert.True(lent.Take(out _));
+        Assert.Equal((255, 0, 0), await Middle(stage));
+    }
+
+    /// <summary>An emulator that hangs while it has the picture doesn't hold up the room.</summary>
+    [Fact]
+    public async Task APictureThatIsNeverGivenBackComesThroughMemory()
+    {
+        using var window = new TakeOverTests.Unseen(320, 240);
+        using var stage = new Stage(window.Handle, false, true);
+        var lent = new Lent(stage);
+        using var game = new Left(320, 240);
+        game.Paint(1, 0, 0);
+        game.Turn.AcquireSync(0, 1000);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        lent.Give(game.Place, 320, 240, 4 / 3f, 240, default);
+        Assert.False(lent.Take(out _));
+        Assert.InRange(watch.ElapsedMilliseconds, 50, 1000);
+        Assert.True(lent.Refuses);
+        game.Turn.ReleaseSync(0);
+        lent.Give(Blue(320, 240), 320, 240, 4 / 3f, 240, default);
+        Assert.True(lent.Take(out _));
+        Assert.Equal((255, 0, 0), await Middle(stage));
+    }
+
     /// <summary>The program of an emulator has a device of its own, and its picture reaches the television of the room without coming through memory.</summary>
     [Fact]
     public async Task TheRoomShowsAPictureThatStaysOnTheGraphicsCard()

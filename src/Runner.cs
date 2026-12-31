@@ -526,7 +526,8 @@ internal sealed unsafe class Runner : IDisposable
                     _redraw = true;
                 }
                 var how = _showing;
-                if (away) { if (_redraw) { _redraw = false; Give(core); } _wake.WaitOne(100); }
+                // The last one before it was paused may be one that the room could not take.
+                if (away) { if (_redraw || _place != 0 && _lent!.Refuses) { _redraw = false; Give(core); } _wake.WaitOne(100); }
                 else if (_redraw || how.Filter.Moves || Passes || stage.Size != Seen())
                 {
                     _redraw = false;
