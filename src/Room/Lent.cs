@@ -12,6 +12,11 @@ internal sealed class Lent(Stage stage)
     private byte[] _picture = [];
     private (int W, int H, float Aspect, int Lines, (float, float, float, float) Edges) _size;
     private long _number, _taken;
+    private nint _place; // Where the picture is on the graphics card, or 0 when it is here.
+
+    /// <summary>Pictures can't stay on the graphics card here, so the game has to give them in memory.</summary>
+    public bool Refuses => _refuses;
+    private volatile bool _refuses;
 
     /// <summary>Another one takes its place when the graphics card was gone.</summary>
     public volatile Stage Stage = stage;
@@ -37,6 +42,12 @@ internal sealed class Lent(Stage stage)
             aspect = _size.Aspect;
             if (_number == _taken && !again || _number == 0) return false;
             _taken = _number;
+            if (_place != 0)
+            {
+                if (Stage.Take(_place, _size.W, _size.H, _size.Lines, _size.Edges)) return true;
+                _refuses = true; // The next one comes through memory. Until then the last one stays.
+                return false;
+            }
             fixed (byte* p = _picture) Stage.Take((nint)p, _size.W, _size.H, _size.W * 4, _size.Lines, _size.Edges);
             return true;
         }
@@ -53,8 +64,14 @@ internal sealed class Lent(Stage stage)
         {
             if (_picture.Length != picture.Length) _picture = new byte[picture.Length];
             Buffer.BlockCopy(picture, 0, _picture, 0, picture.Length);
-            (_size, _number) = ((w, h, aspect, lines, edges), _number + 1);
+            (_size, _place, _number) = ((w, h, aspect, lines, edges), 0, _number + 1);
         }
+    }
+
+    /// <summary>The same for a picture that the program of an emulator left on the graphics card.</summary>
+    public void Give(nint place, int w, int h, float aspect, int lines, (float, float, float, float) edges)
+    {
+        lock (_lock) (_size, _place, _number) = ((w, h, aspect, lines, edges), place, _number + 1);
     }
 
     public void End() => _room = true;

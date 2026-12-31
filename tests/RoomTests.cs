@@ -2,6 +2,9 @@ using System.IO;
 using System.Numerics;
 using VibeCast.Core;
 using VibeCast.Retro.Room;
+using Vortice.Direct3D;
+using Vortice.Direct3D11;
+using Vortice.DXGI;
 using Xunit;
 using static VibeCast.Retro.Tests.RoomTests;
 
@@ -197,6 +200,74 @@ public sealed class RoomTests
         lent.ToGame();
         lent.End();
         Assert.True(lent.Room);
+    }
+
+    /// <summary>Puts a picture on a target of the same size.</summary>
+    private sealed class Copies : VideoFilter
+    {
+        public override string Id => "copies";
+        public override string Name => "Copies";
+        public override string Help => "";
+        public override IFilterPass Create(nint device) => new Pass();
+        private sealed class Pass : IFilterPass
+        {
+            public void Draw(in FilterFrame frame, IReadOnlyDictionary<string, double> values)
+            {
+                ID3D11DeviceContext context = new(frame.Context);
+                using var from = new ID3D11ShaderResourceView(frame.Source).Resource.QueryInterface<ID3D11Texture2D>();
+                // Through memory, for one without a fourth byte can't be copied onto one that has it.
+                using var read = from.Device.CreateTexture2D(new Texture2DDescription(from.Description.Format, from.Description.Width, from.Description.Height, 1, 1, BindFlags.None, ResourceUsage.Staging, CpuAccessFlags.Read));
+                context.CopyResource(read, from);
+                var map = context.Map(read, 0, MapMode.Read);
+                context.UpdateSubresource(new ID3D11RenderTargetView(frame.Target).Resource, 0, null, map.DataPointer, map.RowPitch, 0);
+                context.Unmap(read, 0);
+            }
+            public void Dispose() { }
+        }
+    }
+
+    /// <summary>The program of an emulator has a device of its own, and its picture reaches the television of the room without coming through memory.</summary>
+    [Fact]
+    public async Task TheRoomShowsAPictureThatStaysOnTheGraphicsCard()
+    {
+        using var window = new TakeOverTests.Unseen(320, 240);
+        using var stage = new Stage(window.Handle, false, true);
+        D3D11.D3D11CreateDevice(null, DriverType.Hardware, DeviceCreationFlags.BgraSupport, [FeatureLevel.Level_11_0], out ID3D11Device device, out ID3D11DeviceContext context).CheckError();
+        using var _ = device;
+        using var __ = context;
+        using var picture = device.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm, 320, 240, 1, 1, BindFlags.ShaderResource | BindFlags.RenderTarget, miscFlags: ResourceOptionFlags.SharedKeyedMutex));
+        using var target = device.CreateRenderTargetView(picture);
+        using var turn = picture.QueryInterface<IDXGIKeyedMutex>();
+        using var shared = picture.QueryInterface<IDXGIResource>();
+        void Paint(float r, float g, float b) { turn.AcquireSync(0, 1000); context.ClearRenderTargetView(target, new(r, g, b, 1)); turn.ReleaseSync(0); context.Flush(); }
+        async Task<(int B, int G, int R)> Seen()
+        {
+            var wanted = stage.Wanted = new();
+            Assert.True(stage.Show(new(new Copies(), new Dictionary<string, double>(), "tv", 200), 4 / 3f, 0, 0));
+            var still = Assert.IsType<Still>(await wanted.Task);
+            var at = (still.Height / 2 * still.Width + still.Width / 2) * 4;
+            return (still.Pixels[at], still.Pixels[at + 1], still.Pixels[at + 2]);
+        }
+        var lent = new Lent(stage);
+        Paint(1, 0, 0);
+        lent.Give(shared.SharedHandle, 320, 240, 4 / 3f, 240, default);
+        Assert.True(lent.Take(out var aspect));
+        Assert.Equal(4 / 3f, aspect);
+        Assert.Equal((0, 0, 255), await Seen());
+        Assert.False(lent.Take(out aspect)); // Nothing new.
+        Paint(0, 1, 0);
+        lent.Give(shared.SharedHandle, 320, 240, 4 / 3f, 240, default);
+        Assert.True(lent.Take(out aspect));
+        Assert.Equal((0, 255, 0), await Seen());
+        Assert.False(lent.Refuses);
+        // One that can't be had there: the last one stays, and from then on they come through memory.
+        lent.Give(0x7FFFFFF0, 320, 240, 4 / 3f, 240, default);
+        Assert.False(lent.Take(out aspect));
+        Assert.True(lent.Refuses);
+        Assert.Equal((0, 255, 0), await Seen());
+        lent.Give([.. Enumerable.Range(0, 320 * 240).SelectMany(_ => new byte[] { 255, 0, 0, 255 })], 320, 240, 4 / 3f, 240, default);
+        Assert.True(lent.Take(out aspect));
+        Assert.Equal((255, 0, 0), await Seen());
     }
 
     /// <summary>

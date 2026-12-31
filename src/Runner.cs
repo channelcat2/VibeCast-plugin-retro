@@ -43,6 +43,7 @@ internal sealed unsafe class Runner : IDisposable
     private Battery? _battery;
     private Device _port1, _port2;
     private long _pictures, _ran, _late, _worked;
+    private long _went; // Microseconds in which it was not paused.
     private string _way = "";
     private double _answered;
     private int _answers, _missed, _lines;
@@ -450,7 +451,7 @@ internal sealed unsafe class Runner : IDisposable
             stage = _lent?.Stage ?? _given ?? new Stage(_window, _session.Hdr);
             _given = null;
             _program = core.Program;
-            if (_program != 0) _efforts = new(_session.Library, () => (_program, Interlocked.Read(ref _pictures), Interlocked.Read(ref _ran), Interlocked.Read(ref _worked)));
+            if (_program != 0) _efforts = new(_session.Library, () => (_program, Interlocked.Read(ref _pictures), Interlocked.Read(ref _ran), Interlocked.Read(ref _worked), Interlocked.Read(ref _went)));
             Loop(core, twin, ref stage, timer);
         }
         catch (Exception e)
@@ -508,6 +509,7 @@ internal sealed unsafe class Runner : IDisposable
                 if (sounding) { core.Untype(); _pads.Calm(); _audio!.Play(sounding = false); _battery?.Keep(core); }
                 Watch(core, far, ref stage, away, Now(), timer);
                 _beat.Begin(Now());
+                _begun = 0;
                 if (!started && _frameSize.W > 0) { started = true; Started?.Invoke(); }
                 continue;
             }
@@ -535,6 +537,7 @@ internal sealed unsafe class Runner : IDisposable
                 }
                 else _wake.WaitOne(100);
                 _beat.Begin(Now());
+                _begun = 0;
                 continue;
             }
             _unseen = false;
@@ -558,7 +561,7 @@ internal sealed unsafe class Runner : IDisposable
                 }
             }
             var now = Now();
-            core.OnCard = !away && OnlyShown ? _onCard : null;
+            core.OnCard = OnlyShown && !(away && _lent!.Refuses) ? _onCard : null;
             if (core.FastForward) _beat.Begin(now);
             var gate = _beat.Gate(period, locked);
             if (now < gate) { Sleep(timer, gate - now); now = Now(); }
@@ -566,8 +569,8 @@ internal sealed unsafe class Runner : IDisposable
             var late = _beat.Late(now, period);
             var extra = 0.0;
             if (late && started) { _late++; if (locked) _beat.Missed(now); }
-            // After a picture that took too long the console does one step that nobody sees, so that the music and the game never fall behind.
-            if (late && locked && started && behind < period * 4 && _shares?.Lead is null && _audio!.Short)
+            var paced = locked || away && !core.FastForward && _follow is null;
+            if (paced && started && _shares?.Lead is null && _beat.Catches(now, period, _audio!.Short))
             {
                 Loud(false);
                 core.OnSound = heard;
@@ -639,6 +642,7 @@ internal sealed unsafe class Runner : IDisposable
             var needs = Stopwatch.GetElapsedTime(began).TotalSeconds;
             if (locked) { _rest.Took(needs); _beat.Took(now, needs + _lastCard, period); }
             if (started) _slow.Add(new(now, emulated, core.CardTime * 1000, needs * 1000 - emulated, extra * 1000, _begun > 0 ? (now - _begun) * 1000 : 0), _audio!.Trouble.Dry);
+            if (_begun > 0) Interlocked.Add(ref _went, (long)((now - _begun) * 1e6));
             _begun = now;
             if (!sounding) { _audio!.Play(sounding = true); }
             _audio!.Steer(locked ? hz / times / core.Fps : pace);
@@ -714,7 +718,13 @@ internal sealed unsafe class Runner : IDisposable
     }
     private volatile TaskCompletionSource<Still?>? _still;
 
-    private void Give(Core core) { if (_frameSize.W > 0 && Bytes(core) is { } data) _lent!.Give(data, _frameSize.W, _frameSize.H, Aspect(core), Lines(core), _edges.Now); }
+    private void Give(Core core)
+    {
+        if (_frameSize.W == 0) return;
+        // A fine picture has 15 MB and more, and through memory it would be copied four times. A game that is paused has only one to give, which must arrive.
+        if (_place != 0 && !_paused && !_lent!.Refuses) _lent.Give(_place, _frameSize.W, _frameSize.H, Aspect(core), Lines(core), _edges.Now);
+        else if (Bytes(core) is { } data) _lent!.Give(data, _frameSize.W, _frameSize.H, Aspect(core), Lines(core), _edges.Now);
+    }
 
     private void Draw(Core core, ref Stage stage, Showing how, double time, int refreshes)
     {

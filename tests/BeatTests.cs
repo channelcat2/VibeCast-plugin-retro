@@ -3,7 +3,7 @@ using Xunit;
 namespace VibeCast.Retro.Tests;
 
 /// <summary>The loop of <see cref="Runner"/> with a screen of 120 Hz and a sound card, without waiting for either.</summary>
-public class BeatTests
+public class BeatTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     private const double Refresh = 1 / 120.0, Period = 2 * Refresh;
 
@@ -59,6 +59,48 @@ public class BeatTests
         var now = Play(game);
         Assert.True(now is { Missed: < 0.005, Dry: <= 3 }, $"{now}");
         Assert.True(now.Beat.Two);
+    }
+
+    /// <summary>
+    /// As Katamari Damacy was on a TV once it kept up: half of the pictures took more than 12 ms, 8 of 100 more than 17 and 3 of 1000 more than 25. How they
+    /// were spread over the time nobody knows, so both are tried: every other one heavy, and all by chance.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AGameThatKeepsUpButIsUnevenNeedsTheExtraPicture(bool turns)
+    {
+        var random = new Random(2);
+        double Heavy() => random.NextDouble() switch { < 0.006 => 25 + 4 * random.NextDouble(), < 0.166 => 17 + 4 * random.NextDouble(), _ => 12 + 3 * random.NextDouble() };
+        double[] game = [.. Enumerable.Range(0, 11000).Select(i => ((turns ? i % 2 == 1 : random.Next(2) == 1) ? Heavy() : 5 + 3 * random.NextDouble()) / 1000)];
+        var (one, two) = (Play(game, stubborn: true, card: 0.0045), Play(game, card: 0.0045));
+        output.WriteLine($"turns {turns}, one: {one.Missed:P2} missed, {one.Dry} dry, {one.Answer * 1000:0.0} ms; one more: {two.Missed:P2} missed, {two.Dry} dry, {two.Answer * 1000:0.0} ms, on {two.Beat.Times} times");
+        Assert.True(one.Missed > 0.05, $"{one}");
+        Assert.True(two is { Missed: < 0.01, Beat: { Two: true, Times: 1 } }, $"{two}");
+    }
+
+    /// <summary>On the television of the room, by the clock: a second of pictures that take nearly twice as long as they may. Steps that nobody sees win back half of it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AGameThatIsSlowWhileTheRoomIsSeenLosesLess(bool catches)
+    {
+        const double period = 1 / 59.94;
+        var beat = new Beat();
+        var (now, steps) = (0.0, 0);
+        beat.Begin(0);
+        while (now < 4)
+        {
+            now = Math.Max(now, beat.Gate(period, false));
+            var behind = beat.Behind(now);
+            if (catches && beat.Catches(now, period, true)) { now += 0.009; steps++; beat.Caught(now, period); }
+            else beat.Next(now, behind, period, false);
+            now += now is > 1.8 and < 2.8 ? 0.030 : 0.010;
+            steps++;
+        }
+        var lost = now - steps * period;
+        output.WriteLine($"catches {catches}: {lost * 1000:0} ms lost");
+        if (catches) Assert.InRange(lost, -0.05, 0.23); else Assert.InRange(lost, 0.4, 0.5);
     }
 
     /// <summary>19 pictures a second came late in that game, so hardly any was a quarter of a second after the last late one.</summary>

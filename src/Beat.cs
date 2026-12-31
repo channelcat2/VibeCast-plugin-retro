@@ -29,6 +29,13 @@ internal sealed class Beat
     public double Behind(double now) => now - _due;
     public bool Late(double now, double period) => Behind(now) > period * 0.9;
 
+    /// <summary>
+    /// Whether the console does one step that nobody sees after a picture that took too long, so that the music and the game never fall behind. Also while
+    /// the game is still on the television of the room and goes by the clock: there the time was lost for good, and the sound ran dry.
+    /// </summary>
+    /// <param name="hungry">Less sound waits than should.</param>
+    public bool Catches(double now, double period, bool hungry) => hungry && Late(now, period) && Behind(now) < period * 4;
+
     /// <summary>The console did one step that nobody saw, and it is this late then.</summary>
     public void Caught(double now, double period)
     {

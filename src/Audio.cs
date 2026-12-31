@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using SDL;
 using static SDL.SDL3;
 using VibeCast.Core;
@@ -39,7 +40,7 @@ internal sealed unsafe class Audio : IDisposable
     private double _least = 0.02; // Seconds that have to wait, so that the sound card always finds some.
     private short[]? _cut; // The beginning of what was left out.
     private int _dry, _left;
-    private long _came; // When the game was last done with a picture.
+    private long _came; // When the game was last done with a picture. By the exact clock: the other one goes on by 16 ms at a time, and then a picture that was in time looked overdue.
 
     /// <param name="wanted">Seconds of sound that should wait. More for what comes from far, which does not come evenly.</param>
     public Audio(int rate, Action<string> log, double wanted = 0.045)
@@ -127,7 +128,7 @@ internal sealed unsafe class Audio : IDisposable
     /// <param name="from">2, or 6 for real surround.</param>
     public void Add(short* data, int frames, int from = 2)
     {
-        _came = Environment.TickCount64;
+        Volatile.Write(ref _came, Stopwatch.GetTimestamp());
         if (_stream is null || frames == 0) return;
         lock (_gate)
         {
@@ -197,7 +198,7 @@ internal sealed unsafe class Audio : IDisposable
                 }
                 if (_over || !_playing || _trying || _heard == 0 || _mend.Made > 0.15) continue;
                 // Between two pictures little may wait. Only when the next is overdue, the sound card must not come too near to the end.
-                if (Waiting >= (Environment.TickCount64 - Volatile.Read(ref _came) > 28 ? _least : 0.004)) continue;
+                if (Waiting >= (Stopwatch.GetElapsedTime(Volatile.Read(ref _came)).TotalMilliseconds > 28 ? _least : 0.004)) continue;
                 if (_mend.Made == 0)
                 {
                     _dry++;

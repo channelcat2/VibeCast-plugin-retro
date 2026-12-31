@@ -9,8 +9,10 @@ namespace VibeCast.Retro;
 
 /// <summary>How hard the computer worked for a game during some seconds. What nobody could tell is less than 0.</summary>
 /// <param name="At">When these seconds were over, since the game began.</param>
+/// <param name="Ran">For how many seconds of the time since the look before the game ran. The rest it was paused, or had not begun.</param>
+/// <param name="Of">And how long that was. What the threads and programs did is told in parts of this.</param>
 /// <param name="Took">ms for a picture, as the game's loop counts it.</param>
-/// <param name="Steps">Steps of the console in a second. Fewer than it should have means that the game was slow.</param>
+/// <param name="Steps">Steps of the console in a second in which it ran. Fewer than it should have means that the game was slow.</param>
 /// <param name="Draws">How much of the time the emulator's first thread was busy, in %. It hands the pictures to the graphics card.</param>
 /// <param name="Others">The same for its other threads that did most, the busiest first. One near 100 is what holds the game up; when none is, they waited.</param>
 /// <param name="Ours">VibeCast itself, in % of one core.</param>
@@ -22,12 +24,12 @@ namespace VibeCast.Retro;
 /// <param name="Held">Why it runs no faster, as the bits that NVIDIA has for it.</param>
 /// <param name="Fetched">Pages of memory a second that had to come from the disk.</param>
 /// <param name="Free">MB that Windows can still promise to programs.</param>
-internal readonly record struct Effort(double At, double Took, double Steps, double Draws, double[] Others, double Ours, double Whole, double Speed, int Clock, int Busy, int State, long Held, double Fetched, long Free)
+internal readonly record struct Effort(double At, double Ran, double Of, double Took, double Steps, double Draws, double[] Others, double Ours, double Whole, double Speed, int Clock, int Busy, int State, long Held, double Fetched, long Free)
 {
     public override string ToString()
     {
         static string Or(double v, string how) => v < 0 ? "?" : v.ToString(how, CultureInfo.InvariantCulture);
-        return $"{Or(At, "0")} s: {Or(Took, "0.0")} ms a picture, {Or(Steps, "0.0")} steps a second, emulator's first thread {Or(Draws, "0")} % and others {(Others.Length == 0 ? "?" : string.Join(", ", Others.Select(o => Or(o, "0"))))} %, VibeCast {Or(Ours, "0")} %, "
+        return $"{Or(At, "0")} s, running {Or(Ran, "0.0")} of {Or(Of, "0.0")} s: {Or(Took, "0.0")} ms a picture, {Or(Steps, "0.0")} steps a second, emulator's first thread {Or(Draws, "0")} % and others {(Others.Length == 0 ? "?" : string.Join(", ", Others.Select(o => Or(o, "0"))))} %, VibeCast {Or(Ours, "0")} %, "
             + $"processor {Or(Whole, "0")} % at {Or(Speed, "0")} % of its clock, graphics card {Or(Busy, "0")} % at {Or(Clock, "0")} MHz in state {Or(State, "0")}{(Held > 0 ? $" held by {Held:X}" : "")}, {Or(Fetched, "0")} pages a second from the disk, {Or(Free, "0")} MB left";
     }
 }
@@ -40,15 +42,16 @@ internal sealed class Efforts : IDisposable
 {
     private const int Every = 5000, Most = 720; // An hour. Then the oldest go.
     private readonly ManualResetEvent _over = new(false);
-    private readonly Func<(int Program, long Pictures, long Steps, long Worked)> _game;
+    private readonly Func<(int Program, long Pictures, long Steps, long Worked, long Went)> _game;
     private readonly List<Effort> _all = [];
     private string? _trouble;
     private readonly string _library;
     private string? _file;
+    private bool _read; // Once is enough, also when it could not be read.
 
     /// <param name="library">The file of the emulator, of which the log tells exactly which one it was.</param>
-    /// <param name="game">The number of the emulator's program, how many pictures and steps there were, and how many microseconds the pictures took.</param>
-    public Efforts(string library, Func<(int Program, long Pictures, long Steps, long Worked)> game)
+    /// <param name="game">The number of the emulator's program, how many pictures and steps there were, how many microseconds the pictures took, and for how many it ran.</param>
+    public Efforts(string library, Func<(int Program, long Pictures, long Steps, long Worked, long Went)> game)
     {
         (_library, _game) = (library, game);
         // Without it there is less in the log, and the game goes on.
@@ -92,23 +95,23 @@ internal sealed class Efforts : IDisposable
             _ = PdhCollectQueryData(query);
         });
         var since = Stopwatch.StartNew();
-        (double At, (int Program, long Pictures, long Steps, long Worked) Game, List<(int Id, TimeSpan Took)> Threads, TimeSpan Ours) Look() => (since.Elapsed.TotalSeconds, _game(), Threads(_game().Program), Ours());
-        var last = (At: 0.0, Game: (Program: 0, Pictures: 0L, Steps: 0L, Worked: 0L), Threads: new List<(int Id, TimeSpan Took)>(), Ours: TimeSpan.Zero);
+        (double At, (int Program, long Pictures, long Steps, long Worked, long Went) Game, List<(int Id, TimeSpan Took)> Threads, TimeSpan Ours) Look() => (since.Elapsed.TotalSeconds, _game(), Threads(_game().Program), Ours());
+        var last = (At: 0.0, Game: (Program: 0, Pictures: 0L, Steps: 0L, Worked: 0L, Went: 0L), Threads: new List<(int Id, TimeSpan Took)>(), Ours: TimeSpan.Zero);
         Try(() => last = Look());
-        if (!_over.WaitOne(Every)) Try(() => { var file = File(_library); lock (_all) _file = file; }); // Not while the game begins.
         while (!_over.WaitOne(Every))
+        {
             Try(() =>
             {
                 var (before, now) = (last, Look());
                 last = now;
                 if (query != 0) _ = PdhCollectQueryData(query);
-                var (pictures, passed) = (now.Game.Pictures - before.Game.Pictures, now.At - before.At);
+                var (pictures, passed, ran) = (now.Game.Pictures - before.Game.Pictures, now.At - before.At, (now.Game.Went - before.Game.Went) / 1e6);
                 // While a game is paused there is nothing to tell.
                 if (pictures <= 0 || now.Game.Program != before.Game.Program) return;
                 double Share(TimeSpan more) => 100 * more.TotalSeconds / passed;
                 var shares = now.Threads.Select(t => Share(t.Took - before.Threads.FirstOrDefault(b => b.Id == t.Id).Took)).ToList();
                 var (mhz, busy, state, held) = Asked(card);
-                var one = new Effort(now.At, (now.Game.Worked - before.Game.Worked) / 1000.0 / pictures, (now.Game.Steps - before.Game.Steps) / passed, shares.Count > 0 ? shares[0] : -1,
+                var one = new Effort(now.At, ran, passed, (now.Game.Worked - before.Game.Worked) / 1000.0 / pictures, ran > 0 ? (now.Game.Steps - before.Game.Steps) / ran : -1, shares.Count > 0 ? shares[0] : -1,
                     [.. shares.Skip(1).OrderDescending().Take(4)], Share(now.Ours - before.Ours), Value(whole), Value(clock), mhz, busy, state, held, Value(fetched), Left());
                 lock (_all)
                 {
@@ -116,6 +119,8 @@ internal sealed class Efforts : IDisposable
                     _all.Add(one);
                 }
             });
+            if (!_read) { _read = true; Try(() => { var file = File(_library); lock (_all) _file = file; }); } // Not while the game begins.
+        }
         if (query != 0) Try(() => _ = PdhCloseQuery(query));
     }
 
