@@ -45,6 +45,8 @@ internal unsafe class Core
     /// </summary>
     public Action<nint, int, int>? OnCard;
     public virtual void Fetch() { }
+    /// <summary>The number of the program it runs in, or 0 when that is VibeCast itself.</summary>
+    public virtual int Program => 0;
     /// <summary>Sound, left and right in turn, at <see cref="SampleRate"/>.</summary>
     public delegate void Sound(short* data, int frames);
     public Sound? OnSound;

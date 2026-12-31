@@ -82,6 +82,7 @@ internal sealed unsafe class Apart : Core
         (_go, _done) = (new(false, EventResetMode.AutoReset, name + "go"), new(false, EventResetMode.AutoReset, name + "done"));
         _process = Process.Start(new ProcessStartInfo(_player, $"{name} {Environment.ProcessId}") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(_player) })!;
         _wait = [_done, new Ending(_process)];
+        _program = _process.Id;
     }
 
     private Tick? _tick;
@@ -211,6 +212,8 @@ internal sealed unsafe class Apart : Core
     public override void Run() => Do(Order.Run);
     public override void Fetch() => Do(Order.Fetch);
     public override int Lines => 0;
+    private int _program;
+    public override int Program => _program;
     public override void Type(uint key, bool down)
     {
         if (key >= KeyRoom || !(down ? _down.Add(key) : _down.Remove(key))) return;

@@ -1061,6 +1061,7 @@ internal sealed class PlayScreen : Room.Running
             catch (AggregateException e) { _retro.Host.Log($"the place could not be kept: {e.InnerException?.Message}"); }
             r.Dispose();
             _retro.Host.Log($"{_game.Title}: {r.Describe()}"); _retro.Host.Log($"{_game.Title}: {r.Slow}");
+            if (r.Effort is { } effort) _retro.Host.Log($"{_game.Title}: {effort}");
         }
         Finish();
         _retro.Pads.Taken = false;

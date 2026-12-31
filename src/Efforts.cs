@@ -1,0 +1,171 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.InteropServices;
+
+namespace VibeCast.Retro;
+
+/// <summary>How hard the computer worked for a game during some seconds. What nobody could tell is less than 0.</summary>
+/// <param name="At">When these seconds were over, since the game began.</param>
+/// <param name="Took">ms for a picture, as the game's loop counts it.</param>
+/// <param name="Steps">Steps of the console in a second. Fewer than it should have means that the game was slow.</param>
+/// <param name="Draws">How much of the time the emulator's first thread was busy, in %. It hands the pictures to the graphics card.</param>
+/// <param name="Others">The same for its other threads that did most, the busiest first. One near 100 is what holds the game up; when none is, they waited.</param>
+/// <param name="Ours">VibeCast itself, in % of one core.</param>
+/// <param name="Whole">All programs, in % of all cores.</param>
+/// <param name="Speed">The processor's clock, in % of what it is sold with. More than 100 when it has turned itself up.</param>
+/// <param name="Clock">The graphics card's, in MHz.</param>
+/// <param name="Busy">The graphics card, in %.</param>
+/// <param name="State">Its power state: 0 is the fastest, 8 and more are for a desktop.</param>
+/// <param name="Held">Why it runs no faster, as the bits that NVIDIA has for it.</param>
+/// <param name="Fetched">Pages of memory a second that had to come from the disk.</param>
+/// <param name="Free">MB that Windows can still promise to programs.</param>
+internal readonly record struct Effort(double At, double Took, double Steps, double Draws, double[] Others, double Ours, double Whole, double Speed, int Clock, int Busy, int State, long Held, double Fetched, long Free)
+{
+    public override string ToString()
+    {
+        static string Or(double v, string how) => v < 0 ? "?" : v.ToString(how, CultureInfo.InvariantCulture);
+        return $"{Or(At, "0")} s: {Or(Took, "0.0")} ms a picture, {Or(Steps, "0.0")} steps a second, emulator's first thread {Or(Draws, "0")} % and others {(Others.Length == 0 ? "?" : string.Join(", ", Others.Select(o => Or(o, "0"))))} %, VibeCast {Or(Ours, "0")} %, "
+            + $"processor {Or(Whole, "0")} % at {Or(Speed, "0")} % of its clock, graphics card {Or(Busy, "0")} % at {Or(Clock, "0")} MHz in state {Or(State, "0")}{(Held > 0 ? $" held by {Held:X}" : "")}, {Or(Fetched, "0")} pages a second from the disk, {Or(Free, "0")} MB left";
+    }
+}
+
+/// <summary>
+/// Looks every few seconds what a game in a program of its own needs, for the log: a slow game can't be understood from how long its pictures took, as an
+/// emulator that works and one that waits take equally long. It has a thread of its own, so that the game never waits for it, and only asks: nothing is set.
+/// </summary>
+internal sealed class Efforts : IDisposable
+{
+    private const int Every = 5000, Most = 720; // An hour. Then the oldest go.
+    private readonly ManualResetEvent _over = new(false);
+    private readonly Func<(int Program, long Pictures, long Steps, long Worked)> _game;
+    private readonly List<Effort> _all = [];
+    private string? _trouble;
+
+    /// <param name="game">The number of the emulator's program, how many pictures and steps there were, and how many microseconds the pictures took.</param>
+    public Efforts(Func<(int Program, long Pictures, long Steps, long Worked)> game)
+    {
+        _game = game;
+        new Thread(Work) { IsBackground = true, Name = "Efforts", Priority = ThreadPriority.BelowNormal }.Start();
+    }
+
+    /// <summary>The thread ends by itself, and nobody waits for that.</summary>
+    public void Dispose() => _over.Set();
+
+    public override string ToString()
+    {
+        lock (_all) return Told(_all) + (_trouble is null ? "" : $" ({_trouble})");
+    }
+
+    /// <summary>The usual one, which has half of them on each side, and the slowest: each as it was, for what belongs together must stay together.</summary>
+    internal static string Told(IReadOnlyList<Effort> all)
+    {
+        if (all.Count == 0) return "too short to tell what it needed";
+        var sorted = all.OrderBy(e => e.Took).ToList();
+        return $"looked {all.Count} times, usual at {sorted[(sorted.Count - 1) / 2]}; slowest at {string.Join("; at ", sorted.AsEnumerable().Reverse().Take(3))}";
+    }
+
+    private void Work()
+    {
+        nint query = 0;
+        try
+        {
+            var card = Card();
+            var (clock, whole, fetched) = ((nint)0, (nint)0, (nint)0);
+            if (PdhOpenQueryW(null, 0, out query) == 0)
+            {
+                _ = PdhAddEnglishCounterW(query, @"\Processor Information(_Total)\% Processor Performance", 0, out clock);
+                _ = PdhAddEnglishCounterW(query, @"\Processor Information(_Total)\% Processor Time", 0, out whole);
+                _ = PdhAddEnglishCounterW(query, @"\Memory\Pages Input/sec", 0, out fetched);
+                _ = PdhCollectQueryData(query);
+            }
+            var since = Stopwatch.StartNew();
+            var (at, last, threads, ours) = (0.0, _game(), Threads(_game().Program), Ours());
+            while (!_over.WaitOne(Every))
+            {
+                var (now, game) = (since.Elapsed.TotalSeconds, _game());
+                var (these, own, passed) = (Threads(game.Program), Ours(), now - at);
+                if (query != 0) _ = PdhCollectQueryData(query);
+                var pictures = game.Pictures - last.Pictures;
+                // While a game is paused there is nothing to tell.
+                if (pictures > 0 && game.Program == last.Program)
+                {
+                    double Share(TimeSpan more) => 100 * more.TotalSeconds / passed;
+                    var shares = these.Select(t => (t.Id, Is: Share(t.Took - threads.FirstOrDefault(b => b.Id == t.Id).Took))).ToList();
+                    var (mhz, busy, state, held) = Asked(card);
+                    var one = new Effort(now, (game.Worked - last.Worked) / 1000.0 / pictures, (game.Steps - last.Steps) / passed, shares.Count > 0 ? shares[0].Is : -1,
+                        [.. shares.Skip(1).Select(s => s.Is).OrderDescending().Take(4)], Share(own - ours), Value(whole), Value(clock), mhz, busy, state, held, Value(fetched), Left());
+                    lock (_all)
+                    {
+                        if (_all.Count == Most) _all.RemoveAt(0);
+                        _all.Add(one);
+                    }
+                }
+                (at, last, threads, ours) = (now, game, these, own);
+            }
+        }
+        catch (Exception e) { lock (_all) _trouble = e.Message; } // It is only for the log, and must never end a game.
+        finally { if (query != 0) _ = PdhCloseQuery(query); }
+    }
+
+    /// <summary>What each thread of a program took until now, the first one first. Empty when it is gone.</summary>
+    private static List<(int Id, TimeSpan Took)> Threads(int program)
+    {
+        var all = new List<(int Id, TimeSpan Took, DateTime Began)>();
+        if (program == 0) return [];
+        try
+        {
+            using var p = Process.GetProcessById(program);
+            foreach (ProcessThread t in p.Threads)
+                using (t)
+                    try { all.Add((t.Id, t.TotalProcessorTime, t.StartTime)); }
+                    catch (Exception e) when (e is Win32Exception or InvalidOperationException) { } // It has just ended.
+        }
+        catch (Exception e) when (e is ArgumentException or Win32Exception or InvalidOperationException) { return []; }
+        return [.. all.OrderBy(t => t.Began).Select(t => (t.Id, t.Took))];
+    }
+
+    private static TimeSpan Ours() { using var p = Process.GetCurrentProcess(); return p.TotalProcessorTime; }
+
+    private static double Value(nint counter) => counter != 0 && PdhGetFormattedCounterValue(counter, 0x200, out _, out var v) == 0 && v.Status <= 1 ? v.Value : -1; // 0x200: as a double. 0 and 1: it is good.
+
+    private static long Left()
+    {
+        var m = new Status { Length = (uint)Marshal.SizeOf<Status>() };
+        return GlobalMemoryStatusEx(ref m) ? (long)(m.PageLeft >> 20) : -1;
+    }
+
+    /// <summary>The first card of NVIDIA, or 0. Its library comes with the driver and lets everybody ask.</summary>
+    private static nint Card()
+    {
+        try { return nvmlInit_v2() == 0 && nvmlDeviceGetHandleByIndex_v2(0, out var card) == 0 ? card : 0; }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException) { return 0; }
+    }
+
+    private static (int Clock, int Busy, int State, long Held) Asked(nint card)
+    {
+        if (card == 0) return (-1, -1, -1, -1);
+        try
+        {
+            return (nvmlDeviceGetClockInfo(card, 0, out var mhz) == 0 ? (int)mhz : -1, nvmlDeviceGetUtilizationRates(card, out var use) == 0 ? (int)use.Card : -1,
+                nvmlDeviceGetPerformanceState(card, out var state) == 0 ? state : -1, nvmlDeviceGetCurrentClocksThrottleReasons(card, out var held) == 0 ? (long)held : -1);
+        }
+        catch (EntryPointNotFoundException) { return (-1, -1, -1, -1); }
+    }
+
+    [StructLayout(LayoutKind.Sequential)] private struct Status { public uint Length, Load; public ulong Total, Left, PageTotal, PageLeft, OwnTotal, OwnLeft, Extended; }
+    [StructLayout(LayoutKind.Sequential)] private struct Counted { public uint Status; public double Value; }
+    [StructLayout(LayoutKind.Sequential)] private struct Use { public uint Card, Memory; }
+    [DllImport("kernel32")] private static extern bool GlobalMemoryStatusEx(ref Status status);
+    [DllImport("pdh", CharSet = CharSet.Unicode)] private static extern uint PdhOpenQueryW(string? source, nint user, out nint query);
+    [DllImport("pdh", CharSet = CharSet.Unicode)] private static extern uint PdhAddEnglishCounterW(nint query, string path, nint user, out nint counter);
+    [DllImport("pdh")] private static extern uint PdhCollectQueryData(nint query);
+    [DllImport("pdh")] private static extern uint PdhGetFormattedCounterValue(nint counter, uint format, out uint type, out Counted value);
+    [DllImport("pdh")] private static extern uint PdhCloseQuery(nint query);
+    [DllImport("nvml"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)] private static extern int nvmlInit_v2();
+    [DllImport("nvml"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)] private static extern int nvmlDeviceGetHandleByIndex_v2(uint index, out nint card);
+    [DllImport("nvml"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)] private static extern int nvmlDeviceGetClockInfo(nint card, int kind, out uint clock);
+    [DllImport("nvml"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)] private static extern int nvmlDeviceGetUtilizationRates(nint card, out Use use);
+    [DllImport("nvml"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)] private static extern int nvmlDeviceGetPerformanceState(nint card, out int state);
+    [DllImport("nvml"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)] private static extern int nvmlDeviceGetCurrentClocksThrottleReasons(nint card, out ulong reasons);
+}

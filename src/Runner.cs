@@ -51,6 +51,10 @@ internal sealed unsafe class Runner : IDisposable
     private readonly Slowest _slow = new();
     /// <summary>For the log: which pictures took too long, and why.</summary>
     public string Slow => _slow.ToString();
+    private Efforts? _efforts;
+    private volatile int _program;
+    /// <summary>For the log: what the computer did meanwhile, and with which settings. Null for an emulator that runs inside of VibeCast.</summary>
+    public string? Effort => _efforts is { } e ? $"{e}; settings {string.Join(", ", _session.Options.OrderBy(o => o.Key, StringComparer.Ordinal).Select(o => $"{o.Key}={o.Value}"))}" : null;
 
     /// <summary>The sticks of the controllers are sticks for this game as well.</summary>
     public volatile bool Sticks;
@@ -445,6 +449,8 @@ internal sealed unsafe class Runner : IDisposable
             }
             stage = _lent?.Stage ?? _given ?? new Stage(_window, _session.Hdr);
             _given = null;
+            _program = core.Program;
+            if (_program != 0) _efforts = new(() => (_program, Interlocked.Read(ref _pictures), Interlocked.Read(ref _ran), Interlocked.Read(ref _worked)));
             Loop(core, twin, ref stage, timer);
         }
         catch (Exception e)
@@ -455,6 +461,7 @@ internal sealed unsafe class Runner : IDisposable
         finally
         {
             _end = true;
+            _efforts?.Dispose();
             _pads.Calm();
             core?.Use();
             while (_orders.TryDequeue(out var o)) o(core is { Ended: true } ? null! : core!);
@@ -490,7 +497,7 @@ internal sealed unsafe class Runner : IDisposable
         var lent = true;
         while (!_end)
         {
-            while (_orders.TryDequeue(out var o)) { o(core); _disc = core.Disc; }
+            while (_orders.TryDequeue(out var o)) { o(core); (_disc, _program) = (core.Disc, core.Program); }
             // The room has the screen: the game goes by the clock, and its pictures go onto the glass of the television there.
             var away = _lent?.Look() == true;
             // Also a game that is paused gives the room its picture of now, not the last one from before it had the screen.

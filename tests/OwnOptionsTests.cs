@@ -23,4 +23,14 @@ public class OwnOptionsTests
         Assert.Equal(own || offset, options.ContainsKey("pcsx2_half_pixel_offset"));
         Assert.Contains("pcsx2_upscale_multiplier", options.Keys);
     }
+
+    [Theory]
+    [InlineData("Katamari Damacy (USA)", true)]
+    [InlineData("Grand Theft Auto - San Andreas", true)]
+    [InlineData("We Love Katamari", false)]
+    public void The_second_processor_has_a_thread_of_its_own_where_that_is_wanted(string name, bool own) =>
+        Assert.Equal(own, Options(name).GetValueOrDefault("pcsx2_mtvu") == "enabled");
+
+    [Fact]
+    public void Katamari_keeps_the_fixes_of_the_emulators_list() => Assert.DoesNotContain("pcsx2_enable_hw_hacks", Options("Katamari Damacy").Keys);
 }
