@@ -14,7 +14,7 @@ internal sealed unsafe class Apart : Core
 {
     private enum Order { Load = 1, Run, Save, Restore, Reset, Disc, Options, Close, Fetch }
     private const int Players = 5, SoundRoom = 1 << 17, LogRoom = 1 << 14, TextRoom = 1 << 15, KeyRoom = 512, DataAt = 1 << 20;
-    private const long Size = 384L << 20; // Windows only takes what is used of it.
+    private const long Size = 384L << 20; // Only what is used takes memory, but Windows counts all of it at once towards what it has promised to programs.
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Head

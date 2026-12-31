@@ -32,4 +32,27 @@ public class EffortsTests
 
     [Fact]
     public void A_short_game_tells_nothing() => Assert.Equal("too short to tell what it needed", Efforts.Told([]));
+
+    [Fact]
+    public void The_log_tells_which_file_the_emulator_was()
+    {
+        var path = System.IO.Path.GetTempFileName();
+        try
+        {
+            System.IO.File.WriteAllText(path, "abc");
+            Assert.Equal($"{System.IO.Path.GetFileName(path)} BA7816BF8F01", Efforts.File(path));
+        }
+        finally { System.IO.File.Delete(path); }
+    }
+
+    [Fact]
+    public async Task A_game_that_cant_be_asked_harms_nothing_and_ends_at_once()
+    {
+        var efforts = new Efforts("no such file", () => throw new InvalidOperationException("gone"));
+        for (var i = 0; i < 100 && !efforts.ToString().Contains("gone"); i++) await Task.Delay(20);
+        Assert.Contains("not everything could be told: gone", efforts.ToString());
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        efforts.Dispose();
+        Assert.True(watch.ElapsedMilliseconds < 100);
+    }
 }

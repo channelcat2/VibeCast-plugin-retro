@@ -1,7 +1,9 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 
 namespace VibeCast.Retro;
 
@@ -41,20 +43,25 @@ internal sealed class Efforts : IDisposable
     private readonly Func<(int Program, long Pictures, long Steps, long Worked)> _game;
     private readonly List<Effort> _all = [];
     private string? _trouble;
+    private readonly string _library;
+    private string? _file;
 
+    /// <param name="library">The file of the emulator, of which the log tells exactly which one it was.</param>
     /// <param name="game">The number of the emulator's program, how many pictures and steps there were, and how many microseconds the pictures took.</param>
-    public Efforts(Func<(int Program, long Pictures, long Steps, long Worked)> game)
+    public Efforts(string library, Func<(int Program, long Pictures, long Steps, long Worked)> game)
     {
-        _game = game;
-        new Thread(Work) { IsBackground = true, Name = "Efforts", Priority = ThreadPriority.BelowNormal }.Start();
+        (_library, _game) = (library, game);
+        // Without it there is less in the log, and the game goes on.
+        try { new Thread(Work) { IsBackground = true, Name = "Efforts", Priority = ThreadPriority.BelowNormal }.Start(); }
+        catch (Exception e) when (e is OutOfMemoryException or ThreadStartException) { _trouble = e.Message; }
     }
 
-    /// <summary>The thread ends by itself, and nobody waits for that.</summary>
+    /// <summary>The thread ends by itself, at once or after the look it is at, and nobody waits for that.</summary>
     public void Dispose() => _over.Set();
 
     public override string ToString()
     {
-        lock (_all) return Told(_all) + (_trouble is null ? "" : $" ({_trouble})");
+        lock (_all) return Told(_all) + (_file is null ? "" : $"; emulator {_file}") + (_trouble is null ? "" : $" (not everything could be told: {_trouble})");
     }
 
     /// <summary>The usual one, which has half of them on each side, and the slowest: each as it was, for what belongs together must stay together.</summary>
@@ -65,47 +72,58 @@ internal sealed class Efforts : IDisposable
         return $"looked {all.Count} times, usual at {sorted[(sorted.Count - 1) / 2]}; slowest at {string.Join("; at ", sorted.AsEnumerable().Reverse().Take(3))}";
     }
 
+    /// <summary>One part that fails takes none of the others with it, and never the game: what a thread throws would end all of VibeCast.</summary>
+    private void Try(Action what)
+    {
+        try { what(); }
+        catch (Exception e) { lock (_all) _trouble ??= e.Message; }
+    }
+
     private void Work()
     {
-        nint query = 0;
-        try
+        var (query, clock, whole, fetched, card) = ((nint)0, (nint)0, (nint)0, (nint)0, (nint)0);
+        Try(() => card = Card());
+        Try(() =>
         {
-            var card = Card();
-            var (clock, whole, fetched) = ((nint)0, (nint)0, (nint)0);
-            if (PdhOpenQueryW(null, 0, out query) == 0)
+            if (PdhOpenQueryW(null, 0, out query) != 0) { query = 0; return; }
+            _ = PdhAddEnglishCounterW(query, @"\Processor Information(_Total)\% Processor Performance", 0, out clock);
+            _ = PdhAddEnglishCounterW(query, @"\Processor Information(_Total)\% Processor Time", 0, out whole);
+            _ = PdhAddEnglishCounterW(query, @"\Memory\Pages Input/sec", 0, out fetched);
+            _ = PdhCollectQueryData(query);
+        });
+        var since = Stopwatch.StartNew();
+        (double At, (int Program, long Pictures, long Steps, long Worked) Game, List<(int Id, TimeSpan Took)> Threads, TimeSpan Ours) Look() => (since.Elapsed.TotalSeconds, _game(), Threads(_game().Program), Ours());
+        var last = (At: 0.0, Game: (Program: 0, Pictures: 0L, Steps: 0L, Worked: 0L), Threads: new List<(int Id, TimeSpan Took)>(), Ours: TimeSpan.Zero);
+        Try(() => last = Look());
+        if (!_over.WaitOne(Every)) Try(() => { var file = File(_library); lock (_all) _file = file; }); // Not while the game begins.
+        while (!_over.WaitOne(Every))
+            Try(() =>
             {
-                _ = PdhAddEnglishCounterW(query, @"\Processor Information(_Total)\% Processor Performance", 0, out clock);
-                _ = PdhAddEnglishCounterW(query, @"\Processor Information(_Total)\% Processor Time", 0, out whole);
-                _ = PdhAddEnglishCounterW(query, @"\Memory\Pages Input/sec", 0, out fetched);
-                _ = PdhCollectQueryData(query);
-            }
-            var since = Stopwatch.StartNew();
-            var (at, last, threads, ours) = (0.0, _game(), Threads(_game().Program), Ours());
-            while (!_over.WaitOne(Every))
-            {
-                var (now, game) = (since.Elapsed.TotalSeconds, _game());
-                var (these, own, passed) = (Threads(game.Program), Ours(), now - at);
+                var (before, now) = (last, Look());
+                last = now;
                 if (query != 0) _ = PdhCollectQueryData(query);
-                var pictures = game.Pictures - last.Pictures;
+                var (pictures, passed) = (now.Game.Pictures - before.Game.Pictures, now.At - before.At);
                 // While a game is paused there is nothing to tell.
-                if (pictures > 0 && game.Program == last.Program)
+                if (pictures <= 0 || now.Game.Program != before.Game.Program) return;
+                double Share(TimeSpan more) => 100 * more.TotalSeconds / passed;
+                var shares = now.Threads.Select(t => Share(t.Took - before.Threads.FirstOrDefault(b => b.Id == t.Id).Took)).ToList();
+                var (mhz, busy, state, held) = Asked(card);
+                var one = new Effort(now.At, (now.Game.Worked - before.Game.Worked) / 1000.0 / pictures, (now.Game.Steps - before.Game.Steps) / passed, shares.Count > 0 ? shares[0] : -1,
+                    [.. shares.Skip(1).OrderDescending().Take(4)], Share(now.Ours - before.Ours), Value(whole), Value(clock), mhz, busy, state, held, Value(fetched), Left());
+                lock (_all)
                 {
-                    double Share(TimeSpan more) => 100 * more.TotalSeconds / passed;
-                    var shares = these.Select(t => (t.Id, Is: Share(t.Took - threads.FirstOrDefault(b => b.Id == t.Id).Took))).ToList();
-                    var (mhz, busy, state, held) = Asked(card);
-                    var one = new Effort(now, (game.Worked - last.Worked) / 1000.0 / pictures, (game.Steps - last.Steps) / passed, shares.Count > 0 ? shares[0].Is : -1,
-                        [.. shares.Skip(1).Select(s => s.Is).OrderDescending().Take(4)], Share(own - ours), Value(whole), Value(clock), mhz, busy, state, held, Value(fetched), Left());
-                    lock (_all)
-                    {
-                        if (_all.Count == Most) _all.RemoveAt(0);
-                        _all.Add(one);
-                    }
+                    if (_all.Count == Most) _all.RemoveAt(0);
+                    _all.Add(one);
                 }
-                (at, last, threads, ours) = (now, game, these, own);
-            }
-        }
-        catch (Exception e) { lock (_all) _trouble = e.Message; } // It is only for the log, and must never end a game.
-        finally { if (query != 0) _ = PdhCloseQuery(query); }
+            });
+        if (query != 0) Try(() => _ = PdhCloseQuery(query));
+    }
+
+    /// <summary>The name of a file, and the beginning of its SHA-256, which says exactly which one it is.</summary>
+    internal static string File(string path)
+    {
+        using var file = System.IO.File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        return $"{Path.GetFileName(path)} {Convert.ToHexString(SHA256.HashData(file))[..12]}";
     }
 
     /// <summary>What each thread of a program took until now, the first one first. Empty when it is gone.</summary>

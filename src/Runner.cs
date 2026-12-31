@@ -450,7 +450,7 @@ internal sealed unsafe class Runner : IDisposable
             stage = _lent?.Stage ?? _given ?? new Stage(_window, _session.Hdr);
             _given = null;
             _program = core.Program;
-            if (_program != 0) _efforts = new(() => (_program, Interlocked.Read(ref _pictures), Interlocked.Read(ref _ran), Interlocked.Read(ref _worked)));
+            if (_program != 0) _efforts = new(_session.Library, () => (_program, Interlocked.Read(ref _pictures), Interlocked.Read(ref _ran), Interlocked.Read(ref _worked)));
             Loop(core, twin, ref stage, timer);
         }
         catch (Exception e)
